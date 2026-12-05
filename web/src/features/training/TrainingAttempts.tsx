@@ -167,7 +167,12 @@ function StallAlert({
           : m.training_stall_move()
       }
       action={
-        <Button size="small" loading={control.busy} onClick={control.pause}>
+        <Button
+          size="small"
+          disabled={!control.canStop}
+          loading={control.busy}
+          onClick={control.pause}
+        >
           {m.training_pause()}
         </Button>
       }

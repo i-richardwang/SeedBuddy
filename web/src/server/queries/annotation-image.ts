@@ -11,6 +11,7 @@ import {
 import { corpusNavigation } from "../corpus/public";
 import { atImageObservation, atImageUnit } from "../experiments/public";
 import { imageDishState } from "../images/public";
+import { runnableVersion } from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -18,6 +19,7 @@ import {
   experiments,
   experimentUnits,
   images,
+  inferenceTasks,
   models,
   modelVersions,
 } from "../infra/db/schema";
@@ -91,6 +93,8 @@ export function annotationImage({
         dishAnalysis: images.dishAnalysis,
         dishOverride: images.dishOverride,
         version: modelVersions.id,
+        runnableCurrent: runnableVersion(models.currentVersionId),
+        runnableSelected: runnableVersion(modelVersions.id),
       })
       .from(models)
       .innerJoin(images, eq(images.id, ref.digest))
@@ -112,9 +116,42 @@ export function annotationImage({
       selectedVersionId ?? current,
     );
     if (!review) return null;
+    const runnable = selectedVersionId
+      ? binding.runnableSelected
+      : binding.runnableCurrent;
+    const [inference] = runnable
+      ? await db
+          .select({
+            status: inferenceTasks.status,
+            error: inferenceTasks.error,
+          })
+          .from(inferenceTasks)
+          .where(
+            and(
+              eq(inferenceTasks.imageId, digest),
+              eq(inferenceTasks.modelVersionId, runnable),
+            ),
+          )
+      : [];
+    const waiting =
+      !!runnable &&
+      (inference
+        ? inference.status === "running" || inference.status === "queued"
+        : runnable === current &&
+          !!corpus &&
+          !review.complete &&
+          review.detection === null);
+
     return {
       review,
-      hasCurrentVersion: current !== null,
+      waiting,
+      versionRetired:
+        (selectedVersionId ?? current) !== null && runnable === null,
+      hasCurrentVersion: binding.runnableCurrent !== null,
+      failure:
+        runnable && inference?.status === "failed"
+          ? { versionId: runnable, error: inference.error }
+          : null,
       selectedVersionId,
       corpus,
       model: toModel(binding.model),

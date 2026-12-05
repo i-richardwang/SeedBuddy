@@ -3,11 +3,12 @@ import { and, eq, sql } from "drizzle-orm";
 import type { SampleOverview } from "../../domain/corpus/read-model";
 import type { ModelArea } from "../../domain/models/area";
 import { resolveDishCoverage } from "../images/public";
-import { currentVersion } from "../inference/public";
+import { currentVersion, runnableVersion } from "../inference/public";
 import { database, type Executor } from "../infra/db/client";
 import {
   annotations,
   images,
+  inferenceTasks,
   modelSamples,
   modelSampleTagItems,
 } from "../infra/db/schema";
@@ -113,6 +114,7 @@ export async function listSampleOverviews(
             ...sampleFields,
             ...membershipFields,
             ...geometry,
+            inferenceStatus: inferenceTasks.status,
             complete: readings.complete,
             annotationCount: sql<
               number | null
@@ -126,6 +128,16 @@ export async function listSampleOverviews(
           })
           .from(modelSamples)
           .innerJoin(images, eq(images.id, modelSamples.imageId))
+          .leftJoin(
+            inferenceTasks,
+            and(
+              eq(inferenceTasks.imageId, modelSamples.imageId),
+              eq(
+                inferenceTasks.modelVersionId,
+                runnableVersion(currentVersion(modelSamples.modelId)),
+              ),
+            ),
+          )
           .$dynamic(),
       ),
     )

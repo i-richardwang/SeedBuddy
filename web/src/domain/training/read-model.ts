@@ -17,6 +17,8 @@ interface OfflineRecord {
 export type TrainingRecord = ManagedRecord | OfflineRecord;
 
 export type TrainingRunOverview = TrainingRecord & {
+  senderId: string | null;
+  senderName: string | null;
   completed: number;
   snapshotArea: ModelArea | null;
 };
@@ -37,6 +39,8 @@ export type TrainingRecordDetail =
   ManagedTrainingDetail | (RecordDetail & OfflineRecord);
 
 export interface ManagedTrainingDetail extends RecordDetail, ManagedRecord {
+  senderId: string | null;
+  senderName: string | null;
   stall: TrainingRunStall | null;
   /** Active run for the same model blocking this paused/failed run from resuming. */
   blockedByRunId: string | null;

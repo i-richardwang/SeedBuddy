@@ -182,8 +182,18 @@ export const updateObservationImages = createServerFn({ method: "POST" })
   );
 
 export const removeObservationImage = createServerFn({ method: "POST" })
-  .validator(observationImageRefSchema)
-  .handler(({ data }) => unassignObservationImage(data));
+  .validator(
+    observationImageRefSchema.extend({
+      returnToInbox: z.boolean().default(true),
+    }),
+  )
+  .handler(async ({ data }) =>
+    unassignObservationImage(
+      data,
+      undefined,
+      data.returnToInbox ? (await requireAccount()).id : undefined,
+    ),
+  );
 
 export const createImageAnalysisRetry = createServerFn({ method: "POST" })
   .validator(observationImageRefSchema)

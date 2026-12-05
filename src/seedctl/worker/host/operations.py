@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import sys
+import threading
 import time
 from collections import deque
 from collections.abc import Iterator
@@ -20,7 +22,8 @@ from seedctl.worker.connection import (
     WorkerRefusedError,
     WorkerSuspendedError,
 )
-from seedctl.worker.host.launchd import service_loaded
+from seedctl.worker.host.launchd import launch_agent_path, service_loaded, stop_service
+from seedctl.worker.host.lock import running_alone
 from seedctl.worker.host.logging import profile_logging
 from seedctl.worker.host.profiles import (
     WorkerProfile,
@@ -187,9 +190,22 @@ def profile_summary(name: str) -> str:
         state = "stale"
     if status and status.get("detail"):
         state = f"{state}: {status['detail']}"
-    device = profile.device or "cpu"
+    device = profile.device or "auto"
     service = "loaded" if service_loaded(name) else "not loaded"
     return f"{name}\t{state}\t{service}\t{device}"
+
+
+def remove_profile(name: str) -> None:
+    directory = profile_directory(name)
+    if not (directory / "config.toml").is_file():
+        raise FileNotFoundError(f"worker profile does not exist: {name}")
+    if sys.platform == "darwin":
+        stop_service(name)
+        launch_agent_path(name).unlink(missing_ok=True)
+    # Refuse to remove a foreground worker while it owns its work directory.
+    with running_alone(directory, threading.Event(), wait=0):
+        (directory / "config.toml").unlink()
+    shutil.rmtree(directory)
 
 
 def tail_log(name: str, *, lines: int, follow: bool) -> None:

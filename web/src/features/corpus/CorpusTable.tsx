@@ -61,11 +61,19 @@ export function CorpusTable({
 }) {
   useRouteRefresh(
     10_000,
-    (hasCurrentVersion && images.some((i) => i.state === "unread")) ||
-      images.some((i) => i.hasPendingAi),
+    hasCurrentVersion &&
+      images.some(
+        (image) =>
+          image.inferenceStatus === "queued" ||
+          image.inferenceStatus === "running" ||
+          (image.inferenceStatus === null &&
+            image.state !== "reviewed" &&
+            image.detectionCount === null),
+      ),
   );
   const { split, filter, tag, q } = filters;
   const [page, setPage] = useState(1);
+  const [acrossPages, setAcrossPages] = useState(false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const matches = images.filter((image) => matchesSample(image, filters));
   const current = Math.min(
@@ -73,25 +81,35 @@ export function CorpusTable({
     Math.max(1, Math.ceil(matches.length / PAGE_SIZE)),
   );
   const shown = matches.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
-  const selected = matches
-    .filter((image) => checked.has(image.digest))
-    .map((image) => image.digest);
+  const selectedRows = (acrossPages ? matches : shown).filter((image) =>
+    checked.has(image.digest),
+  );
+  const selected = selectedRows.map((image) => image.digest);
   const allShown =
     shown.length > 0 && shown.every((image) => checked.has(image.digest));
   const change = (update: SampleFilters) => {
     setPage(1);
+    setAcrossPages(false);
     setChecked(new Set());
     setFilters(update);
   };
-  const tick = (digests: string[], on: boolean) =>
+  const tick = (digests: string[], on: boolean) => {
+    if (acrossPages) setAcrossPages(false);
     setChecked((previous) => {
-      const next = new Set(previous);
+      const next = new Set(
+        acrossPages
+          ? shown
+              .filter((image) => previous.has(image.digest))
+              .map((image) => image.digest)
+          : previous,
+      );
       for (const digest of digests) {
         if (on) next.add(digest);
         else next.delete(digest);
       }
       return next;
     });
+  };
   return (
     <>
       <Table
@@ -160,7 +178,10 @@ export function CorpusTable({
               current={current}
               total={matches.length}
               pageSize={PAGE_SIZE}
-              onChange={setPage}
+              onChange={(next) => {
+                if (!acrossPages) setChecked(new Set());
+                setPage(next);
+              }}
             />
           ) : undefined
         }
@@ -270,7 +291,22 @@ export function CorpusTable({
             model={model.id}
             tags={tags}
             digests={selected}
-            clear={() => setChecked(new Set())}
+            allLocked={selectedRows.every((image) => image.splitLocked)}
+            selectAllMatching={
+              allShown && !acrossPages && matches.length > shown.length
+                ? {
+                    count: matches.length,
+                    onSelect: () => {
+                      setChecked(new Set(matches.map((image) => image.digest)));
+                      setAcrossPages(true);
+                    },
+                  }
+                : undefined
+            }
+            clear={() => {
+              setAcrossPages(false);
+              setChecked(new Set());
+            }}
           />
         </div>
       )}

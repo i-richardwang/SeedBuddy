@@ -88,6 +88,7 @@
   "training_cancel_confirm": "取消训练",
   "training_cancel_note": "已完成的轮次仍可查看，但这次训练不能再继续。",
   "training_cancel_title": "取消训练 {run}？",
+  "training_control_forbidden": "只有此次训练的发起人或管理员可以暂停或取消训练。",
   "training_counts_failed": "未能加载样本数量。请重新选择范围以重试。",
   "training_counts_loading": "正在加载样本数量…",
   "training_curves": "曲线",
@@ -154,6 +155,8 @@
   "training_scope_counts": "当前范围内已确认 · 训练集 {train} · 验证集 {val}",
   "training_scope_required": "训练集和验证集均需至少一张已确认图片。",
   "training_selected_epoch": "版本 {version} 采用第 {epoch} 轮",
+  "training_sender": "发起人",
+  "training_sent_by": "发起人：{name}",
   "training_size_step": "请输入 32 的整数倍。",
   "training_stall_move": "可以先暂停，再换一个计算节点继续。",
   "training_stall_no_progress": [

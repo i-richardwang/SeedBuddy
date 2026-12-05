@@ -51,6 +51,7 @@ export function errorMessage(error: unknown): string {
     const label = BUSINESS_ERROR_LABELS.get(code)?.(details);
     if (label) return label;
     return {
+      forbidden: m.training_control_forbidden,
       not_found: m.error_not_found,
       conflict: m.error_conflict,
       invalid_request: m.error_invalid_request,

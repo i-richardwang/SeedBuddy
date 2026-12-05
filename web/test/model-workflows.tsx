@@ -97,6 +97,8 @@ await render(
         {
           kind: "offline",
           completed: 2,
+          senderId: null,
+          senderName: null,
           snapshotArea: null,
           run: {
             id: "outside-run",

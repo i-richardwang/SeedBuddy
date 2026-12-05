@@ -84,7 +84,11 @@ function RecordObservationSession({
     placing,
     day: value.observedOn,
   });
-  const canSubmit = initialDay !== null && !action.busy && !photos.pending;
+  const canSubmit =
+    initialDay !== null &&
+    !action.busy &&
+    !photos.pending &&
+    photos.unmatched === 0;
 
   return (
     <FormDialog

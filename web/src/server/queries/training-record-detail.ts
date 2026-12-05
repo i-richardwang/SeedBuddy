@@ -43,6 +43,8 @@ export async function trainingRecordDetail(
       ...detail,
       kind: "managed",
       run,
+      senderId: history.senderId,
+      senderName: history.senderName,
       scopeLabel: history.scopeLabel,
       stall: trainingRunStall(run, {
         at,

@@ -1,5 +1,7 @@
+import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { isAdmin } from "../../domain/auth/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import type { ManagedTrainingDetail } from "../../domain/training/read-model";
 import type { TrainingControl } from "../../domain/training/schema";
@@ -10,11 +12,13 @@ import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 
+const workbench = getRouteApi("/_workbench");
 export function useTrainingRunControl(
-  detail: Pick<ManagedTrainingDetail, "run" | "blockedByRunId">,
+  detail: Pick<ManagedTrainingDetail, "run" | "blockedByRunId" | "senderId">,
 ) {
   const confirmDestructive = useConfirmDestructive();
-  const { run } = detail;
+  const { run, senderId } = detail;
+  const { user } = workbench.useLoaderData();
   // Poll while blocked so the view updates when the blocking run finishes.
   useRouteRefresh(
     10_000,
@@ -24,6 +28,7 @@ export function useTrainingRunControl(
   const [resuming, setResuming] = useState(false);
   const send = (control: TrainingControl) => controlRun(detail, control);
   return {
+    canStop: senderId === null || senderId === user.id || isAdmin(user),
     busy: action.busy,
     pause: () => {
       void action.run(() => send({ action: "pause" }), m.training_not_paused());

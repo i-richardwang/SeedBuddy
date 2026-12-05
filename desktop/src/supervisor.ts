@@ -34,7 +34,11 @@ export interface Ports {
     device: WindowsTrainingDevice,
     signal: AbortSignal,
   ): Promise<void>;
-  enroll(workerName: string, signal: AbortSignal): Promise<Enrollment>;
+  enroll(
+    workerName: string,
+    signal: AbortSignal,
+    ownerId?: string | null,
+  ): Promise<Enrollment>;
   configure(
     workerName: string,
     token: string,
@@ -104,6 +108,27 @@ export class Supervisor {
   navigated(): void {
     if (this.#settings.serving && !this.#settings.enrolled)
       void this.reconcile();
+  }
+
+  rememberOwner(ownerId: string): Promise<void> {
+    return this.#save({ ownerId });
+  }
+
+  async switchAccount(ownerId: string): Promise<void> {
+    this.#revision++;
+    this.#abort.abort();
+    await this.#passes.run(async () => {
+      if (this.#closed) return;
+      this.#enrollment = {};
+      await this.#stop();
+      await this.#save({
+        enrolled: false,
+        ownerId,
+        workerName: this.#ports.newWorkerName(),
+        serving: true,
+      });
+      await this.#reconcile();
+    });
   }
 
   /** Drains the running Worker if a newer runtime is available without blocking #passes. */
@@ -207,7 +232,7 @@ export class Supervisor {
           (status) => {
             const persisted =
               status?.state === "unenrolled" && this.#enrollment === enrollment
-                ? this.#save({ enrolled: false })
+                ? this.#save({ enrolled: false, ownerId: null })
                 : Promise.resolve();
             const current = this.#running === running && !running.stopping;
             if (this.#running === running) this.#running = null;
@@ -244,10 +269,15 @@ export class Supervisor {
     let enrollment = await this.#ports.enroll(
       this.#settings.workerName,
       signal,
+      this.#settings.ownerId,
     );
     if (enrollment.kind === "taken") {
       await this.#save({ workerName: this.#ports.newWorkerName() });
-      enrollment = await this.#ports.enroll(this.#settings.workerName, signal);
+      enrollment = await this.#ports.enroll(
+        this.#settings.workerName,
+        signal,
+        this.#settings.ownerId,
+      );
     }
     if (enrollment.kind === "signed-out") {
       this.#show({ kind: "signed-out" });
@@ -264,7 +294,10 @@ export class Supervisor {
       signal,
     );
     this.#enrollment = {};
-    await this.#save({ enrolled: true });
+    await this.#save({
+      enrolled: true,
+      ownerId: enrollment.ownerId ?? this.#settings.ownerId ?? null,
+    });
     return true;
   }
 

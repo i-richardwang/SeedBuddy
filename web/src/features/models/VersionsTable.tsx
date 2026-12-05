@@ -45,7 +45,11 @@ export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
   useRouteRefresh(
     10_000,
     versions.some(
-      (item) => item.comparison !== null && isReading(item.comparison),
+      (item) =>
+        item.version.artifact &&
+        !item.version.retiredAt &&
+        item.comparison !== null &&
+        isReading(item.comparison),
     ),
   );
   return (

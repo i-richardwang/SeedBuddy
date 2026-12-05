@@ -30,6 +30,7 @@ import {
   inferenceOutcomes,
   modelSamples,
   models,
+  users,
 } from "../infra/db/schema";
 import { requireBatch } from "./changesets";
 
@@ -179,6 +180,7 @@ async function summarizeChangesets(modelId: string, db: Executor, id?: string) {
   const rows = await db
     .select({
       batch: batches,
+      actorName: users.name,
       images: sql<number>`coalesce(${imageStats.images}, 0)`,
       valImages: sql<number>`coalesce(${imageStats.valImages}, 0)`,
       kind: sql<
@@ -195,6 +197,7 @@ async function summarizeChangesets(modelId: string, db: Executor, id?: string) {
       reverted: sql<number>`coalesce(${opStats.reverted}, 0)`,
     })
     .from(batches)
+    .leftJoin(users, eq(users.id, batches.actor))
     .leftJoin(imageStats, eq(imageStats.changesetId, batches.id))
     .leftJoin(opStats, eq(opStats.changesetId, batches.id))
     .where(batchFilter)

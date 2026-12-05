@@ -7,11 +7,13 @@ import {
 } from "../domain/annotation/schema";
 import { sampleFiltersSchema } from "../domain/corpus/filters";
 import { resourceIdSchema } from "../domain/identifiers/schema";
+import { inferenceTargetSchema } from "../domain/inference/assignments";
 import {
   confirmImageScan,
   restoreAnnotationRevision,
   storeAnnotation,
 } from "../server/annotations/public";
+import { retryInferenceTask } from "../server/inference/public";
 import {
   annotationHistory,
   annotationImage,
@@ -100,3 +102,10 @@ export const restoreAnnotation = createServerFn({ method: "POST" })
       (await requireAccount()).id,
     ),
   }));
+
+export const retrySampleInference = createServerFn({ method: "POST" })
+  .validator(inferenceTargetSchema)
+  .handler(async ({ data }) => {
+    await requireAccount();
+    await retryInferenceTask(data);
+  });

@@ -11,6 +11,7 @@
   "counts_label": "计数",
   "create_action": "创建",
   "delete_action": "删除",
+  "deleted_user": "已删除用户",
   "document_title": "{page} · {app}",
   "dropzone_label": "将照片拖到此处或从文件夹选择",
   "dropzone_limits": [

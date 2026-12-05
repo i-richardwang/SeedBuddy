@@ -1,7 +1,16 @@
+import { useState } from "react";
+
 import { m } from "../../paraglide/messages";
 import { CopyableCode } from "../../ui/CopyableCode";
+import { Flexbox } from "../../ui/kit/Flex";
 import { Modal } from "../../ui/kit/Modal";
+import { Tabs } from "../../ui/kit/Tabs";
 import { Text } from "../../ui/kit/Text";
+import {
+  type WorkerPlatform,
+  workerInstallCommand,
+  workerSetupCommand,
+} from "./commands";
 
 export function InstallWorkerDialog({
   command,
@@ -19,15 +28,62 @@ export function InstallWorkerDialog({
       title={m.worker_install_title()}
       footer={null}
     >
-      {command === null ? (
-        <Text type="secondary">{m.worker_install_unavailable()}</Text>
-      ) : (
+      <WorkerCommands url={command} />
+    </Modal>
+  );
+}
+
+export function WorkerCommands({
+  url,
+  workerId,
+}: {
+  url: string | null;
+  workerId?: string;
+}) {
+  const [platform, setPlatform] = useState<WorkerPlatform>("macOS");
+  const profile = workerId ?? "my-worker";
+  return (
+    <Flexbox gap={12}>
+      <Tabs
+        aria-label={m.worker_platform()}
+        activeKey={platform}
+        onChange={setPlatform}
+        items={(["macOS", "Linux (CUDA)", "Windows"] as const).map((key) => ({
+          key,
+          label: key,
+        }))}
+      />
+      {url ? (
         <CopyableCode
-          value={command}
+          value={workerInstallCommand(url, platform)}
           label={m.worker_install_command_label()}
           description={m.worker_install_command_description()}
         />
+      ) : (
+        <Text type="secondary">{m.worker_install_unavailable()}</Text>
       )}
-    </Modal>
+      <CopyableCode
+        value={workerSetupCommand(profile, platform)}
+        label={m.worker_enroll_setup_label()}
+        description={
+          workerId
+            ? m.worker_enroll_setup_description()
+            : m.worker_setup_example({ name: profile })
+        }
+      />
+      {platform === "macOS" ? (
+        <Text type="secondary">{m.worker_background()}</Text>
+      ) : (
+        <CopyableCode
+          value={`seedctl worker run ${profile}`}
+          label={m.worker_foreground()}
+          description={
+            platform === "Windows"
+              ? m.worker_keep_terminal()
+              : m.worker_systemd()
+          }
+        />
+      )}
+    </Flexbox>
   );
 }

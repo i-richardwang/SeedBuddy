@@ -7,6 +7,9 @@ import { body, browser, button, render, unmount } from "./dom";
 
 const submissions: unknown[] = [];
 mock.module("@tanstack/react-router", () => ({
+  getRouteApi: () => ({
+    useLoaderData: () => ({ user: { id: "member", role: "member" } }),
+  }),
   useRouter: () => ({ invalidate: async () => {} }),
 }));
 mock.module("../src/functions/training", () => ({

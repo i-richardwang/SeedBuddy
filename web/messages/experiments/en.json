@@ -169,6 +169,9 @@
   "experiment_units_all_treatments": "All treatments",
   "experiment_units_not_loaded": "Units not loaded",
   "experiment_units_table_label": "Units of {experiment}",
+  "experiment_waiting_offline": "Photos are waiting for a compute worker to come online.",
+  "experiment_waiting_queued": "Photos queued for inference: {count}",
+  "experiment_waiting_training": "All online workers are training. Photo inference resumes when a worker is free.",
   "experiments_description": "Lay out treatments and units, take photos on each observation day, and read the results.",
   "experiments_empty": "No experiments yet",
   "experiments_empty_description": "Start an experiment to lay out its treatments and units.",
@@ -208,6 +211,7 @@
   "observation_not_recorded": "Observation not recorded",
   "observation_not_saved": "Observation not saved",
   "observation_photos_check_failed": "Could not check whether the experiment already holds these photographs",
+  "observation_photos_choose_units": "Choose a unit for each remaining photo ({count}) or fill in order.",
   "observation_photos_conflicting": [
     {
       "declarations": [
@@ -234,20 +238,7 @@
   ],
   "observation_photos_not_matched": "Photos not matched",
   "observation_photos_placed": "Already {unit}, {day}",
-  "observation_photos_remaining": [
-    {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural",
-        "local formattedCount = count: number"
-      ],
-      "match": {
-        "countPlural=one": "Match the remaining photo",
-        "countPlural=other": "Match the remaining {formattedCount} photos"
-      },
-      "selectors": ["countPlural"]
-    }
-  ],
+  "observation_photos_remaining": "Unmatched photos will be skipped ({count}). Place the matched photos ({matched}) or fill the remaining units in order.",
   "observation_photos_repeated": "Same as {file}",
   "observation_photos_unit_label": "Unit shown by {file}",
   "observation_photos_unmatched": "Unmatched",
@@ -267,6 +258,7 @@
       "selectors": ["countPlural"]
     }
   ],
+  "observation_replace_unit": "{code} (assigned · replace)",
   "rate_anomaly": "⚠ Above 100%",
   "summary_chart_day": "Observation day",
   "summary_chart_title": "{measure} by treatment, mean ± SD",
@@ -368,6 +360,7 @@
   "unit_replace": "Replace",
   "unit_replace_heading": "Replace {file}",
   "unit_retry": "Count again",
+  "unit_return_inbox": "Return photo to my inbox",
   "unit_steps": "Units and observation days",
   "unit_title": "Unit {code} of {experiment}",
   "unit_unmatch": "Unmatch",

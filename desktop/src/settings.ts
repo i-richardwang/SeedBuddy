@@ -3,6 +3,7 @@ import path from "node:path";
 
 export interface Settings {
   server: string | null;
+  ownerId?: string | null;
   workerName: string;
   enrolled: boolean;
   serving: boolean;
@@ -10,12 +11,13 @@ export interface Settings {
 
 function isSettings(value: unknown): value is Settings {
   if (typeof value !== "object" || value === null) return false;
-  const { server, workerName, enrolled, serving } = value as Record<
+  const { server, ownerId, workerName, enrolled, serving } = value as Record<
     string,
     unknown
   >;
   return (
     (server === null || typeof server === "string") &&
+    (ownerId == null || typeof ownerId === "string") &&
     typeof workerName === "string" &&
     typeof enrolled === "boolean" &&
     typeof serving === "boolean"

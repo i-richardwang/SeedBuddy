@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,6 +23,9 @@ from seedctl.worker.connection import (
 
 DEFAULT_POLL_SECONDS = 5.0
 LEASE_REFRESH_SECONDS = 30.0
+LEASE_RETRY_SECONDS = 210.0
+LEASE_REQUEST_SECONDS = 8.0
+INITIAL_BACKOFF = 1.0
 
 
 class LeaseLostError(RuntimeError):
@@ -113,16 +117,47 @@ def keep_lease(
     *,
     cancelled: Callable[[], bool],
 ) -> Iterator[Callable[[], bool]]:
-    renew()
     closed = threading.Event()
     error: Exception | None = None
+
+    def retry(operation: Callable[[], None]) -> None:
+        deadline = time.monotonic() + LEASE_RETRY_SECONDS
+        delay = INITIAL_BACKOFF
+        while not closed.is_set():
+            try:
+                operation()
+                return
+            except (httpx.TransportError, httpx.HTTPStatusError) as failure:
+                if (
+                    isinstance(failure, httpx.HTTPStatusError)
+                    and not failure.response.is_server_error
+                ):
+                    raise
+                if time.monotonic() + delay >= deadline:
+                    raise
+                until = time.monotonic() + delay
+                while (remaining := until - time.monotonic()) > 0:
+                    if closed.wait(min(remaining, 0.25)):
+                        return
+                    if cancelled():
+                        raise LeaseLostError(
+                            "Worker stopped during lease renewal"
+                        ) from failure
+                delay = min(delay * 2, 30)
+
+    retry(renew)
+
+    def renew_and_heartbeat() -> None:
+        # Renew again after a heartbeat blip so a recovered cycle always starts a fresh lease.
+        renew()
+        if not closed.is_set():
+            client.heartbeat(deadline=time.monotonic() + LEASE_REQUEST_SECONDS)
 
     def refresh() -> None:
         nonlocal error
         while not closed.wait(LEASE_REFRESH_SECONDS):
             try:
-                renew()
-                client.heartbeat()
+                retry(renew_and_heartbeat)
             except Exception as failure:  # noqa: BLE001
                 error = failure
                 return

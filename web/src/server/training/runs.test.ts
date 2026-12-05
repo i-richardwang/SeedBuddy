@@ -700,7 +700,13 @@ test("a personal worker trains only the runs its owner sends it", async () => {
   expect(await claimTrainingRun(shared)).toBeNull();
   expect((await claimTrainingRun(laptop))?.id).toBe(sent.id);
 
-  await controlTrainingRun(modelId, sent.id, 1, { action: "pause" }, account);
+  await controlTrainingRun(
+    modelId,
+    sent.id,
+    1,
+    { action: "pause" },
+    laptopOwner.id,
+  );
   const resume = { action: "resume", targetWorkerId: null } as const;
   await expect(
     controlTrainingRun(
@@ -720,7 +726,13 @@ test("a personal worker trains only the runs its owner sends it", async () => {
   );
   expect((await claimTrainingRun(laptop))?.attempt).toBe(2);
 
-  await controlTrainingRun(modelId, sent.id, 2, { action: "pause" }, account);
+  await controlTrainingRun(
+    modelId,
+    sent.id,
+    2,
+    { action: "pause" },
+    laptopOwner.id,
+  );
   await controlTrainingRun(
     modelId,
     sent.id,
@@ -730,20 +742,20 @@ test("a personal worker trains only the runs its owner sends it", async () => {
   );
   expect(await claimTrainingRun(laptop)).toBeNull();
   expect((await claimTrainingRun(shared))?.id).toBe(sent.id);
-  await controlTrainingRun(modelId, sent.id, 3, { action: "cancel" }, account);
+  await controlTrainingRun(modelId, sent.id, 3, { action: "cancel" }, other.id);
 });
 
 test("a run sent to a worker stays with its sender when the worker's name changes hands", async () => {
   const { user: first } = await signInAs("member");
   const { user: second } = await signInAs("member");
   const modelId = await trainingModel("handed-over");
-  const cancel = (run: TrainingRun) =>
+  const cancel = (run: TrainingRun, sender: string) =>
     controlTrainingRun(
       modelId,
       run.id,
       run.attempt,
       { action: "cancel" },
-      first.id,
+      sender,
     );
 
   for (const [name, owner] of [
@@ -760,7 +772,7 @@ test("a run sent to a worker stays with its sender when the worker's name change
     await removeWorker(name);
     await enrollWorker(name, second.id);
     expect(await claimTrainingRun(await trainer(name))).toBeNull();
-    await cancel(run);
+    await cancel(run, first.id);
   }
 
   const sent = await createTrainingRun(
@@ -770,7 +782,7 @@ test("a run sent to a worker stays with its sender when the worker's name change
   );
   const claimed = await claimTrainingRun(await trainer("handed-laptop"));
   expect(claimed?.id).toBe(sent.id);
-  if (claimed) await cancel(claimed);
+  if (claimed) await cancel(claimed, second.id);
 });
 
 test("final artifact parts verify size and integrity before assembly and expire with the attempt", async () => {
@@ -925,3 +937,36 @@ test.each([-1, 1])(
     }
   },
 );
+
+test("only the sender or an admin can interrupt an owned run", async () => {
+  const other = await signInAs("member"),
+    admin = await signInAs("admin");
+  const model = await trainingModel("pause-permission");
+  const run = await createTrainingRun(
+    model,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  for (const action of ["pause", "cancel"] as const)
+    await expect(
+      controlTrainingRun(model, run.id, run.attempt, { action }, other.user.id),
+    ).rejects.toMatchObject({ category: "forbidden" });
+  await controlTrainingRun(
+    model,
+    run.id,
+    run.attempt,
+    { action: "pause" },
+    account,
+  );
+  expect(
+    (
+      await controlTrainingRun(
+        model,
+        run.id,
+        run.attempt,
+        { action: "cancel" },
+        admin.user.id,
+      )
+    ).state.status,
+  ).toBe("cancelled");
+});

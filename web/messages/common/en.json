@@ -11,6 +11,7 @@
   "counts_label": "Counts",
   "create_action": "Create",
   "delete_action": "Delete",
+  "deleted_user": "Deleted user",
   "document_title": "{page} · {app}",
   "dropzone_label": "Drop photos here or choose from a folder",
   "dropzone_limits": [

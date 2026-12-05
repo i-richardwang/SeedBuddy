@@ -27,7 +27,9 @@ import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
+import { Checkbox } from "../../ui/kit/Checkbox";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
+import { Flexbox } from "../../ui/kit/Flex";
 import { toast } from "../../ui/kit/Toast";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
 import { UnitBaselineDialog } from "./UnitBaselineDialog";
@@ -99,20 +101,33 @@ export function UnitMenu({
       icon: ImageMinus,
       danger: true,
       label: m.unit_menu_unmatch(),
-      onClick: () =>
+      onClick: () => {
+        let returnToInbox = true;
         confirmDestructive({
           title: m.unit_unmatch_title({
             file: image.review.filename,
             code: unit.code,
           }),
-          content: m.unit_unmatch_note(),
+          content: (
+            <Flexbox gap={12}>
+              <p>{m.unit_unmatch_note()}</p>
+              <ReturnToInbox
+                onChange={(value) => {
+                  returnToInbox = value;
+                }}
+              />
+            </Flexbox>
+          ),
           confirmLabel: m.unit_unmatch(),
           failure: m.unit_photo_not_unmatched(),
           onConfirm: async () => {
-            await removeObservationImage({ data: image.ref });
+            await removeObservationImage({
+              data: { ...image.ref, returnToInbox },
+            });
           },
           onSuccess: () => toast.success(m.unit_photo_unmatched()),
-        }),
+        });
+      },
     });
   }
   if (canRemove) {
@@ -186,5 +201,20 @@ export function UnitMenu({
         </>
       ) : null}
     </>
+  );
+}
+
+function ReturnToInbox({ onChange }: { onChange: (value: boolean) => void }) {
+  const [checked, setChecked] = useState(true);
+  return (
+    <Checkbox
+      checked={checked}
+      onChange={(value) => {
+        setChecked(value);
+        onChange(value);
+      }}
+    >
+      {m.unit_return_inbox()}
+    </Checkbox>
   );
 }

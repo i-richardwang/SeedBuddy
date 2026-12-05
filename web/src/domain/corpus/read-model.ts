@@ -17,6 +17,7 @@ export interface SampleOverview {
   filename: string;
   detectionCount: number | null;
   state: SampleState;
+  inferenceStatus: "failed" | "queued" | "running" | "succeeded" | null;
   pendingAiCount: number;
   hasPendingScan: boolean;
   hasPendingAi: boolean;

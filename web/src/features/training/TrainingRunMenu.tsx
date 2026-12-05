@@ -21,7 +21,7 @@ export function TrainingRunMenu({
   control: TrainingRunControl;
 }) {
   const resumable = isTrainingRunResumable(run);
-  if (!resumable && !isTrainingRunActive(run))
+  if (!resumable && (!control.canStop || !isTrainingRunActive(run)))
     return <TrainingRunState run={run} />;
 
   const items: DropdownItem[] = resumable
@@ -50,16 +50,17 @@ export function TrainingRunMenu({
           onClick: control.pause,
         },
       ];
-  items.push(
-    { type: "divider" },
-    {
-      key: "cancel",
-      icon: CircleSlash,
-      danger: true,
-      label: m.training_menu_cancel(),
-      onClick: control.cancel,
-    },
-  );
+  if (control.canStop)
+    items.push(
+      { type: "divider" },
+      {
+        key: "cancel",
+        icon: CircleSlash,
+        danger: true,
+        label: m.training_menu_cancel(),
+        onClick: control.cancel,
+      },
+    );
 
   return (
     <DropdownMenu items={items}>

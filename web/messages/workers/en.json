@@ -1,7 +1,5 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "compute_offline": "No workers online",
-  "compute_offline_training": "Offline · {training} training",
   "compute_online": [
     {
       "declarations": [
@@ -17,10 +15,13 @@
     }
   ],
   "compute_status": "{online} online · {training} training",
+  "compute_tasks": "Inference in queue or running: {queued} · Failed: {failed}",
+  "compute_training_paused": "Training active; inference paused",
   "worker_activity_idle": "Idle",
   "worker_activity_inference": "Detecting {image}",
   "worker_activity_inference_unnamed": "Detecting an image",
   "worker_activity_training": "Training {scope}",
+  "worker_background": "Setup starts a background service through launchd.",
   "worker_column_activity": "Activity",
   "worker_column_seen": "Last seen",
   "worker_enroll": "Enroll Worker",
@@ -32,11 +33,13 @@
   "worker_enroll_setup_label": "Setup command",
   "worker_enroll_shown_once": "Shown only this once. Anyone with the token can act as this Worker.",
   "worker_enroll_token_label": "Token",
+  "worker_foreground": "Run in the foreground",
   "worker_install_command_description": "Run this on the Worker. It installs the Worker package this workbench ships, replacing the one already there.",
   "worker_install_command_label": "Install command",
   "worker_install_not_loaded": "Install command not loaded",
   "worker_install_title": "Install the Worker package",
   "worker_install_unavailable": "This workbench ships no Worker package. Install seedctl from its source.",
+  "worker_keep_terminal": "Keep the terminal open while the worker serves.",
   "worker_menu_install": "Install command…",
   "worker_menu_remove": "Remove…",
   "worker_never_seen": "Never connected",
@@ -47,12 +50,15 @@
   "worker_owner_personal_description": "Your own computer detects for everyone while it runs, and trains only what you send it.",
   "worker_owner_shared": "Shared",
   "worker_owner_shared_description": "A shared Worker runs detection and training for everyone.",
+  "worker_platform": "Operating system",
   "worker_presence_offline": "Offline",
   "worker_presence_online": "Online",
   "worker_presence_stale": "Stale",
   "worker_remove_description": "Its token stops working at once, and the work it holds returns to the queue. Enroll it again to reconnect the Worker.",
   "worker_remove_title": "Remove {name}?",
   "worker_removed": "{name} removed",
+  "worker_setup_example": "Replace {name} with your enrolled worker’s name. Paste its token when prompted.",
+  "worker_systemd": "Keep the terminal open, or manage this command with systemd.",
   "workers_empty": "No Workers enrolled yet",
   "workers_empty_description_admin": "Enroll a Worker, then run the install and setup commands on it.",
   "workers_empty_description_member": "Enroll your own computer, then run the install and setup commands on it. Administrators enroll the shared Workers."

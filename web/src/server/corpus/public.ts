@@ -7,8 +7,10 @@ export {
 } from "./records";
 export {
   addModelSamples,
+  eligibleExperimentPhotos,
   removeModelSamples,
   setSampleSplit,
+  setSamplesSplit,
   withTags,
 } from "./samples";
 export {

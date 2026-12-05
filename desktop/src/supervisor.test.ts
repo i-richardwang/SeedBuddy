@@ -648,3 +648,26 @@ test("new and enrolled Workers train and report status with the device selected 
     device: world.device,
   });
 });
+
+test("changing accounts stops the old process and enrolls a fresh name", async () => {
+  const world = new World({ enrolled: true, ownerId: "old" });
+  await world.supervisor.reconcile();
+  world.did = [];
+  world.enrollments.push({
+    kind: "enrolled",
+    token: "new-token",
+    ownerId: "new",
+  });
+  await world.supervisor.switchAccount("new");
+  expect(world.did).toEqual([
+    "stop",
+    "enroll lab-mac-2",
+    "configure lab-mac-2 new-token",
+    "start lab-mac-2",
+  ]);
+  expect(world.settings).toMatchObject({
+    workerName: "lab-mac-2",
+    ownerId: "new",
+    enrolled: true,
+  });
+});

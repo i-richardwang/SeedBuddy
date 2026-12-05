@@ -5,6 +5,7 @@ import {
   attachTag,
   detachTag,
   removeModelSamples,
+  setSamplesSplit,
 } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
@@ -13,6 +14,7 @@ import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Button } from "../../ui/kit/Button";
 import { DropdownMenu } from "../../ui/kit/DropdownMenu";
 import { Text } from "../../ui/kit/Text";
+import { toast } from "../../ui/kit/Toast";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "../../ui/kit/Toolbar";
 
 export function SampleSelectionBar({
@@ -20,11 +22,15 @@ export function SampleSelectionBar({
   tags,
   digests,
   clear,
+  allLocked,
+  selectAllMatching,
 }: {
   model: string;
   tags: ModelTag[];
   digests: string[];
   clear: () => void;
+  allLocked: boolean;
+  selectAllMatching?: { count: number; onSelect: () => void };
 }) {
   const action = useAsyncAction();
   const confirm = useConfirmDestructive();
@@ -39,7 +45,41 @@ export function SampleSelectionBar({
       >
         {selected}
       </Text>
+      {selectAllMatching ? (
+        <ToolbarButton
+          render={
+            <Button type="text" onClick={selectAllMatching.onSelect}>
+              {m.corpus_select_matching({ count: selectAllMatching.count })}
+            </Button>
+          }
+        />
+      ) : null}
       <ToolbarSeparator />
+      <DropdownMenu
+        disabled={action.busy || allLocked}
+        items={(
+          [
+            { key: "train", label: m.image_split_train() },
+            { key: "val", label: m.image_split_val() },
+          ] as const
+        ).map(({ key, label }) => ({
+          key,
+          label,
+          onClick: () =>
+            void action.run(
+              () => setSamplesSplit({ data: { model, digests, split: key } }),
+              m.corpus_update_failed(),
+              {
+                onSuccess: (result) =>
+                  toast.success(m.corpus_split_result(result)),
+              },
+            ),
+        }))}
+      >
+        <Button type="text" render={<ToolbarButton />}>
+          {m.image_split()}
+        </Button>
+      </DropdownMenu>
       {(
         [
           ["attach", m.corpus_attach_tag(), attachTag, Tags],

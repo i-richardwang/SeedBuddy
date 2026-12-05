@@ -21,6 +21,20 @@ describe("suggesting a unit from an image filename", () => {
     expect(suggestUnit("IMG_0413_T1-2.jpg", codes)).toBe("T1-2");
   });
 
+  test("matches a unique prefix only at a separator", () => {
+    for (const name of [
+      "T1-1_D7.jpg",
+      "T1-1_20260915.jpg",
+      "T1-1 (1).jpg",
+      "T1-1(1).jpg",
+    ])
+      expect(suggestUnit(name, codes)).toBe("T1-1");
+    for (const name of ["T1-10_D7.jpg", "T1-1a.jpg"])
+      expect(suggestUnit(name, codes)).toBeNull();
+    expect(suggestUnit("T1-1_D7.jpg", ["T1", "T1-1"])).toBeNull();
+    expect(suggestUnit("T1-1_CK-1.jpg", codes)).toBe("CK-1");
+  });
+
   test("leaves an unmatched filename to the operator", () => {
     expect(suggestUnit("IMG_0413.jpg", codes)).toBeNull();
     expect(suggestUnit(".jpg", codes)).toBeNull();

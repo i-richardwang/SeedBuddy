@@ -14,13 +14,14 @@ import { Input } from "../../ui/kit/Input";
 import { Text } from "../../ui/kit/Text";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { RevealOnceDialog } from "../../ui/RevealOnceDialog";
-import { readWorkerInstallCommand, workerSetupCommand } from "./commands";
+import { readWorkerPackageUrl } from "./commands";
+import { WorkerCommands } from "./InstallWorkerDialog";
 
 const FORM_ID = "enroll-worker";
 
 interface Enrollment {
   install: string | null;
-  setup: string;
+  workerId: string;
   token: string;
 }
 
@@ -63,20 +64,9 @@ export function EnrollWorkerDialog({
           setEnrollment(null);
         }}
       >
-        {({ install, setup, token }) => (
+        {({ install, workerId, token }) => (
           <>
-            {install === null ? null : (
-              <CopyableCode
-                value={install}
-                label={m.worker_install_command_label()}
-                description={m.worker_install_command_description()}
-              />
-            )}
-            <CopyableCode
-              value={setup}
-              label={m.worker_enroll_setup_label()}
-              description={m.worker_enroll_setup_description()}
-            />
+            <WorkerCommands url={install} workerId={workerId} />
             <CopyableCode value={token} label={m.worker_enroll_token_label()} />
           </>
         )}
@@ -110,14 +100,14 @@ function EnrollWorkerForm({
         void run(
           async () => {
             // Fetch install command before enrolling so a failure cannot discard the one-time token.
-            const install = await readWorkerInstallCommand();
+            const install = await readWorkerPackageUrl();
             const { workerId, token } = await createWorker({
               data: {
                 workerId: String(form.get("workerId") ?? ""),
                 personal: owner === "personal",
               },
             });
-            return { install, setup: workerSetupCommand(workerId), token };
+            return { install, workerId, token };
           },
           m.worker_not_enrolled(),
           { invalidate: false, onSuccess: onEnrolled },

@@ -1,5 +1,6 @@
 import {
   createFileRoute,
+  getRouteApi,
   Link,
   notFound,
   redirect,
@@ -130,6 +131,8 @@ export const Route = createFileRoute("/_workbench/experiments/$experiment/")({
   component: ExperimentPage,
 });
 
+const workbench = getRouteApi("/_workbench");
+
 function ExperimentPage() {
   const { frame, models, versions, view } = Route.useLoaderData();
   const navigate = Route.useNavigate();
@@ -143,6 +146,11 @@ function ExperimentPage() {
     );
   useReadingProgress(frame);
   const active = experiment.archivedAt === null;
+  const { status } = workbench.useLoaderData();
+  const runnable = versions.some(
+    (version) => version.id === frame.effectiveVersionId,
+  );
+  const blocked = status.onlineWorkers <= status.busyTrainingWorkers;
   const waiting = frame.progress.waiting > 0;
   const summaryEmpty =
     view.tab === "summary" &&
@@ -227,11 +235,28 @@ function ExperimentPage() {
             }
           />
         )}
-      {active &&
-        frame.effectiveVersionId === null &&
-        frame.progress.photographs > 0 && (
-          <NoVersionAlert model={experiment.modelId} />
-        )}
+      {active && !runnable && frame.progress.photographs > 0 && (
+        <NoVersionAlert model={experiment.modelId} />
+      )}
+      {waiting && runnable && (
+        <Alert
+          type={blocked ? "warning" : "info"}
+          title={
+            status.onlineWorkers === 0
+              ? m.experiment_waiting_offline()
+              : blocked
+                ? m.experiment_waiting_training()
+                : m.experiment_waiting_queued({ count: frame.progress.waiting })
+          }
+          action={
+            blocked && (
+              <Button size="small" render={<Link to="/workers" />}>
+                {m.workers_label()}
+              </Button>
+            )
+          }
+        />
+      )}
       <Tabs
         activeKey={view.tab}
         items={[

@@ -3,7 +3,7 @@ import { Search, SearchX, Trash2 } from "lucide-react";
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import { removePhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
-import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { usePagedSearch } from "../../ui/hooks/usePagedSearch";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Empty } from "../../ui/kit/Empty";
@@ -21,7 +21,7 @@ import {
 import { previewSrc } from "../../ui/viewport/picture";
 
 export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
-  const action = useAsyncAction();
+  const confirm = useConfirmDestructive();
   const { query, setQuery, shown, pagination } = usePagedSearch(photos, {
     text: (photo) => photo.filename,
   });
@@ -91,12 +91,14 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
               <ActionIcon
                 icon={Trash2}
                 title={m.remove_action()}
-                disabled={action.busy}
                 onClick={() =>
-                  void action.run(
-                    () => removePhotos({ data: { digests: [photo.digest] } }),
-                    m.inbox_remove_failed(),
-                  )
+                  confirm({
+                    title: m.inbox_remove_one({ name: photo.filename }),
+                    confirmLabel: m.remove_action(),
+                    failure: m.inbox_remove_failed(),
+                    onConfirm: () =>
+                      removePhotos({ data: { digests: [photo.digest] } }),
+                  })
                 }
               />
             </TableCell>

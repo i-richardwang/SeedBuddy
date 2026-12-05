@@ -1,4 +1,14 @@
-import { and, asc, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  not,
+  notExists,
+  or,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 
 import {
   CorpusNotFoundError,
@@ -9,6 +19,11 @@ import type {
   AddSamples,
   ObservationPhotographs,
 } from "../../domain/corpus/schema";
+import {
+  CULTURE_EVENT_TYPES,
+  cultureEventExcludesFromAnalysis,
+  cultureEventIsTerminal,
+} from "../../domain/experiments/culture-events";
 import { ExperimentObservationImageNotFoundError } from "../../domain/experiments/errors";
 import type {
   ObservationImageRef,
@@ -22,6 +37,7 @@ import {
   operationTime,
 } from "../infra/db/client";
 import {
+  experimentCultureEvents,
   experimentObservationImages,
   experiments,
   images,
@@ -73,6 +89,38 @@ interface ObservedImage {
   digest: string;
   filename: string;
   modelId: string;
+}
+
+// Whole-experiment imports omit unclear images and units excluded from analysis or removed from the bench.
+export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
+  const cell = experimentObservationImages;
+  return observedImages(db)
+    .innerJoin(images, eq(images.id, cell.imageId))
+    .where(
+      and(
+        experiment ? eq(cell.experimentId, experiment) : undefined,
+        eq(images.unclear, false),
+        notExists(
+          db
+            .select({ id: experimentCultureEvents.id })
+            .from(experimentCultureEvents)
+            .where(
+              and(
+                eq(experimentCultureEvents.experimentId, cell.experimentId),
+                eq(experimentCultureEvents.unitId, cell.unitId),
+                inArray(
+                  experimentCultureEvents.type,
+                  CULTURE_EVENT_TYPES.filter(
+                    (type) =>
+                      cultureEventIsTerminal(type) ||
+                      cultureEventExcludesFromAnalysis(type),
+                  ),
+                ),
+              ),
+            ),
+        ),
+      ),
+    );
 }
 
 function observedImages(db: Executor) {
@@ -230,9 +278,7 @@ export function addModelSamples(
     else {
       const observed =
         !Array.isArray(source) && !("observation" in source)
-          ? await observedImages(db).where(
-              eq(experimentObservationImages.experimentId, source.experiment),
-            )
+          ? await eligibleExperimentPhotos(db, source.experiment)
           : await resolveObservedImages(source as ObservationPhotographs, db);
       if (!observed.length)
         throw new ExperimentObservationImageNotFoundError(
@@ -312,5 +358,34 @@ export function setSampleSplit(
       );
     await db.update(modelSamples).set({ split }).where(condition);
     return null;
+  });
+}
+
+export function setSamplesSplit({
+  model,
+  digests,
+  split,
+}: {
+  model: string;
+  digests: string[];
+  split: ImageSplit;
+}) {
+  return inTransaction(undefined, async (db) => {
+    await lockCorpus(model, db);
+    const updated = await db
+      .update(modelSamples)
+      .set({ split })
+      .where(
+        and(
+          eq(modelSamples.modelId, model),
+          inArray(modelSamples.imageId, digests),
+          not(trainedWith(model, modelSamples.imageId)),
+        ),
+      )
+      .returning({ digest: modelSamples.imageId });
+    return {
+      updated: updated.length,
+      skipped: new Set(digests).size - updated.length,
+    };
   });
 }

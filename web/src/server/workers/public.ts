@@ -2,6 +2,7 @@ export {
   authenticateWorker,
   enrollWorker,
   listEnrolledWorkers,
+  ownsPersonalWorker,
   reenrollPersonalWorker,
   removePersonalWorker,
   removeWorker,

@@ -6,7 +6,7 @@ import type { AgentOperation } from "./definition";
 import { agentOperations } from "./operations";
 
 export type AgentFailureCode =
-  "invalid_request" | "not_found" | "conflict" | "internal_error";
+  "forbidden" | "invalid_request" | "not_found" | "conflict" | "internal_error";
 
 export type AgentCallResult =
   | { ok: true; output: unknown }

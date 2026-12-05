@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 
 import { ImageNotFoundError } from "../../domain/images/errors";
 import { addModelSamples } from "../corpus/public";
-import { assignObservationImages } from "../experiments/observation-images";
+import {
+  assignObservationImages,
+  unassignObservationImage,
+} from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
 import { collectImages } from "../images/collection";
 import { lockImage } from "../images/public";
@@ -14,7 +17,12 @@ import {
   testDatabaseUrl,
   waitForLockContention,
 } from "../testing/contention";
-import { createExperiment, INOCULATED, unitsOf } from "../testing/experiments";
+import {
+  createExperiment,
+  INOCULATED,
+  observeImages,
+  unitsOf,
+} from "../testing/experiments";
 import { storeTexts } from "../testing/images";
 import { addInboxPhoto, listInboxPhotos, removeInboxPhotos } from "./inbox";
 
@@ -29,7 +37,7 @@ test("inbox membership is private and idempotent, sorted by filename, and keeps 
   await addInboxPhoto(owner, { digest: two!, filename: "dish2.jpg" });
   expect((await listInboxPhotos(owner)).map((row) => row.filename)).toEqual([
     "dish2.jpg",
-    "dish10.jpg",
+    "repeat.jpg",
   ]);
   expect(await listInboxPhotos(other)).toEqual([]);
   await addInboxPhoto(other, photo);
@@ -130,3 +138,16 @@ contendedTest(
     }
   },
 );
+
+test("removing a placed photo returns it to the chosen account's inbox", async () => {
+  const owner = await account();
+  const source = await observeImages("return-photo", ["inbox-return"]);
+  await unassignObservationImage(source.images[0]!, undefined, owner);
+  expect(await listInboxPhotos(owner)).toMatchObject([
+    {
+      digest: source.digests[0],
+      filename: "inbox-return.jpg",
+      addedAt: expect.any(String),
+    },
+  ]);
+});

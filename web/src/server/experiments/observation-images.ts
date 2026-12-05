@@ -30,7 +30,7 @@ import {
   images,
   models,
 } from "../infra/db/schema";
-import { releasePlacedPhotos } from "../photos/public";
+import { addInboxPhoto, releasePlacedPhotos } from "../photos/public";
 import { createObservation } from "./observations";
 import {
   assertExperimentActive,
@@ -181,6 +181,7 @@ export async function assignObservationImages(
 export async function unassignObservationImage(
   value: ObservationImageRef,
   db?: Executor,
+  inboxOwner?: string,
 ): Promise<void> {
   const { experiment: experimentId, observationImage: observationImageId } =
     value;
@@ -189,12 +190,16 @@ export async function unassignObservationImage(
     const [row] = await db
       .delete(experimentObservationImages)
       .where(atObservationImage(experimentId, observationImageId))
-      .returning({ id: experimentObservationImages.id });
+      .returning({
+        digest: experimentObservationImages.imageId,
+        filename: experimentObservationImages.filename,
+      });
     if (!row) {
       throw new ExperimentObservationImageNotFoundError(
         `Unknown observation image: ${observationImageId}`,
       );
     }
+    if (inboxOwner) await addInboxPhoto(inboxOwner, row, db);
   });
 }
 

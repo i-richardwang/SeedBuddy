@@ -3,7 +3,7 @@ import { z } from "zod";
 export const businessFailureSchema = z.strictObject({
   kind: z.literal("business_failure"),
   code: z.string().min(1),
-  category: z.enum(["not_found", "conflict", "invalid_request"]),
+  category: z.enum(["not_found", "conflict", "invalid_request", "forbidden"]),
   details: z.record(z.string(), z.json()),
 });
 export type BusinessFailure = z.infer<typeof businessFailureSchema>;

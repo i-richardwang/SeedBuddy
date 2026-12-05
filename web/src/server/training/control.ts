@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import {
+  TrainingControlForbiddenError,
   TrainingRunConflictError,
   TrainingRunNotFoundError,
 } from "../../domain/training/errors";
@@ -10,7 +11,7 @@ import {
   type TrainingRun,
 } from "../../domain/training/schema";
 import { operationTime, transaction } from "../infra/db/client";
-import { trainingJobs } from "../infra/db/schema";
+import { trainingJobs, users } from "../infra/db/schema";
 import {
   activeTrainingRun,
   lockTrainingRun,
@@ -31,6 +32,22 @@ export async function controlTrainingRun(
     const at = await operationTime(db);
     if (run.modelId !== modelId)
       throw new TrainingRunNotFoundError(`Training run not found: ${runId}`);
+    if (control.action !== "resume") {
+      const [job] = await db
+        .select({ senderId: trainingJobs.senderId })
+        .from(trainingJobs)
+        .where(eq(trainingJobs.id, runId));
+      if (job!.senderId !== null && job!.senderId !== user) {
+        const [actor] = await db
+          .select({ role: users.role })
+          .from(users)
+          .where(eq(users.id, user));
+        if (actor?.role !== "admin")
+          throw new TrainingControlForbiddenError(
+            "Only the sender or an administrator can pause or cancel this run",
+          );
+      }
+    }
     if (run.attempt !== expectedAttempt)
       throw new TrainingRunConflictError(
         "Training changed; refresh before controlling it",

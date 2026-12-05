@@ -23,17 +23,22 @@ import { imageReturnTarget } from "../../features/annotation/return-to-review";
 import { useRemoveSample } from "../../features/corpus/RemoveImageButton";
 import { SampleTags, SplitControl } from "../../features/corpus/SampleControls";
 import { modelCrumbs } from "../../features/models/crumbs";
-import { getAnnotationImage } from "../../functions/review";
+import {
+  getAnnotationImage,
+  retrySampleInference,
+} from "../../functions/review";
 import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { Day } from "../../ui/Day";
 import { documentTitle } from "../../ui/documentTitle";
+import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { useStep } from "../../ui/hooks/useStep";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { DescriptionsItem } from "../../ui/kit/Descriptions";
+import { Flexbox } from "../../ui/kit/Flex";
 import { TextLink } from "../../ui/kit/TextLink";
 import { Stepper } from "../../ui/Stepper";
 import { WorkbenchFooter } from "../../ui/shell/Workbench";
@@ -91,17 +96,19 @@ export const Route = createFileRoute(
 function AnnotationImage() {
   const view = Route.useLoaderData();
   const search = Route.useSearch();
+  const retry = useAsyncAction();
+  const failure = view.failure;
   const remove = useRemoveSample(view.model);
   const returnTarget = imageReturnTarget(view.model.id, search);
   const navigateAfterWrite = useNavigateAfterWrite();
   const { pending, step, warm } = useStep(shownPictures);
   useRouteRefresh(
     5000,
-    ((view.hasCurrentVersion || !!view.selectedVersionId) &&
-      view.review.detection === null &&
-      view.review.annotation === null) ||
-      view.review.progress !== null ||
-      (view.model.area === "dish" && view.dish.status === "pending"),
+    !failure &&
+      !view.versionRetired &&
+      (view.waiting ||
+        view.review.progress !== null ||
+        (view.model.area === "dish" && view.dish.status === "pending")),
   );
   const targetOf = (digest?: string) =>
     digest
@@ -158,28 +165,60 @@ function AnnotationImage() {
       stepping={pending}
       onNext={go(navigation?.nextPending)}
       context={{
-        alert: view.selectedVersionId && (
-          <Alert
-            type="info"
-            title={m.version_image_inspecting({
-              version: identifierLabel(view.selectedVersionId),
-            })}
-            action={
-              <Button
-                size="small"
-                render={
-                  <Link
-                    to="/models/$model"
-                    params={{ model: view.model.id }}
-                    search={{ version: view.selectedVersionId }}
-                  />
-                }
-              >
-                {m.version_image_return()}
-              </Button>
-            }
-          />
-        ),
+        alert:
+          failure || view.selectedVersionId ? (
+            <Flexbox gap={8}>
+              {failure && (
+                <Alert
+                  type="error"
+                  title={m.sample_inference_failed()}
+                  detail={failure.error ?? undefined}
+                  action={
+                    <Button
+                      size="small"
+                      loading={retry.busy}
+                      onClick={() =>
+                        void retry.run(
+                          () =>
+                            retrySampleInference({
+                              data: {
+                                digest: view.review.ref.digest,
+                                versionId: failure.versionId,
+                              },
+                            }),
+                          m.sample_retry_failed(),
+                        )
+                      }
+                    >
+                      {m.retry_action()}
+                    </Button>
+                  }
+                />
+              )}
+              {view.selectedVersionId && (
+                <Alert
+                  type="info"
+                  title={m.version_image_inspecting({
+                    version: identifierLabel(view.selectedVersionId),
+                  })}
+                  action={
+                    <Button
+                      size="small"
+                      render={
+                        <Link
+                          to="/models/$model"
+                          params={{ model: view.model.id }}
+                          search={{ version: view.selectedVersionId }}
+                        />
+                      }
+                    >
+                      {m.version_image_return()}
+                    </Button>
+                  }
+                />
+              )}
+            </Flexbox>
+          ) : undefined,
         queue: !!view.queue,
         menu: removeMenu,
         facts: (

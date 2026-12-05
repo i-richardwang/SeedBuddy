@@ -28,7 +28,7 @@ function looseCode(value: string): string {
     .replace(/^-|-$/g, "");
 }
 
-// Match an exact normalized stem first, else a unique separator-prefixed suffix (e.g. IMG_0413_T1-2).
+// Prefer an exact code, then a suffix, then a prefix at a filename boundary.
 export function suggestUnit(
   filename: string,
   codes: readonly string[],
@@ -39,8 +39,12 @@ export function suggestUnit(
   if (exact.length === 1) return exact[0]!;
   if (exact.length > 1) return null;
   const suffixed = codes.filter((code) => stem.endsWith(`-${looseCode(code)}`));
-  if (suffixed.length !== 1) return null;
-  return suffixed[0]!;
+  if (suffixed.length) return suffixed.length === 1 ? suffixed[0]! : null;
+  const prefixed = codes.filter((code) => {
+    const prefix = looseCode(code);
+    return stem.startsWith(`${prefix}-`) || stem.startsWith(`${prefix}(`);
+  });
+  return prefixed.length === 1 ? prefixed[0]! : null;
 }
 
 function compareFilenames(left: string, right: string): number {

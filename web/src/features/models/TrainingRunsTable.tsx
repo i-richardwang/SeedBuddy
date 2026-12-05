@@ -58,6 +58,7 @@ export function TrainingRunsTable({
         <tr>
           <TableHead>{m.run_column_run()}</TableHead>
           <TableHead>{m.exp_sort_created()}</TableHead>
+          <TableHead>{m.training_sender()}</TableHead>
           <TableHead>{m.training_run_kind()}</TableHead>
           <TableHead>{m.status_label()}</TableHead>
           <TableHead>{m.corpus_training_scope()}</TableHead>
@@ -89,6 +90,13 @@ export function TrainingRunsTable({
             <TableCell cellLabel={m.exp_sort_created()}>
               <Timestamp value={entry.run.createdAt} />
             </TableCell>
+            <TableCell cellLabel={m.training_sender()}>
+              {entry.kind === "managed" ? (
+                (entry.senderName ?? m.deleted_user())
+              ) : (
+                <Absent />
+              )}
+            </TableCell>
             <TableCell cellLabel={m.training_run_kind()}>
               {entry.kind === "managed"
                 ? m.training_managed()
@@ -96,7 +104,11 @@ export function TrainingRunsTable({
             </TableCell>
             <TableCell cellLabel={m.status_label()}>
               {entry.kind === "managed" ? (
-                <RunControl run={entry.run} training={training} />
+                <RunControl
+                  senderId={entry.senderId}
+                  run={entry.run}
+                  training={training}
+                />
               ) : (
                 <Status tone="success">{m.batch_state_done()}</Status>
               )}
@@ -162,9 +174,11 @@ export function TrainingRunsTable({
   );
 }
 function RunControl({
+  senderId,
   run,
   training,
 }: {
+  senderId: string | null;
   run: TrainingRun;
   training: TrainingReadiness;
 }) {
@@ -172,7 +186,7 @@ function RunControl({
     training.active && training.active.id !== run.id
       ? training.active.id
       : null;
-  const control = useTrainingRunControl({ run, blockedByRunId });
+  const control = useTrainingRunControl({ run, senderId, blockedByRunId });
   return (
     <>
       <TrainingRunMenu run={run} control={control} blocked={!!blockedByRunId} />

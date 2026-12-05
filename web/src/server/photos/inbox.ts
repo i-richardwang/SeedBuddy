@@ -10,27 +10,32 @@ import {
 import {
   database,
   type Executor,
+  inTransaction,
   operationTime,
-  transaction,
 } from "../infra/db/client";
 import { images, photoInbox } from "../infra/db/schema";
 
 export async function addInboxPhoto(
   ownerId: string,
   { digest, filename }: InboxPhotoInput,
+  executor?: Executor,
 ) {
-  await transaction(async (db) => {
+  await inTransaction(executor, async (db) => {
     await lockImage(digest, db);
     await requireStoredImage(digest, db);
+    const addedAt = await operationTime(db);
     await db
       .insert(photoInbox)
       .values({
         ownerId,
         imageId: digest,
         filename,
-        addedAt: await operationTime(db),
+        addedAt,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [photoInbox.ownerId, photoInbox.imageId],
+        set: { filename, addedAt },
+      });
   });
 }
 
@@ -62,6 +67,7 @@ export async function listInboxPhotos(owner: string): Promise<InboxPhoto[]> {
     .select({
       digest: images.id,
       filename: photoInbox.filename,
+      addedAt: photoInbox.addedAt,
       width: images.width,
       height: images.height,
       bytes: images.bytes,
@@ -74,6 +80,7 @@ export async function listInboxPhotos(owner: string): Promise<InboxPhoto[]> {
   return rows
     .map(({ dishAnalysis, dishOverride, ...photo }) => ({
       ...photo,
+      addedAt: photo.addedAt.toISOString(),
       dish:
         resolveDishCoverage({ ...photo, dishAnalysis, dishOverride })
           .coverage !== null,

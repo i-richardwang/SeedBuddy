@@ -65,3 +65,10 @@ test("only a web address opens in the browser", () => {
   expect(opensInBrowser("file:///etc/hosts")).toBe(false);
   expect(opensInBrowser("smb://server/share")).toBe(false);
 });
+
+test("retry, cancel and change are local connection-page actions", () => {
+  for (const action of ["retry", "cancel", "change"] as const)
+    expect(
+      destination(`${connectPage}?action=${action}`, SERVER, CONNECT_PAGE),
+    ).toEqual({ kind: action });
+});

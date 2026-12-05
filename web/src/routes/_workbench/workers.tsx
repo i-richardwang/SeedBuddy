@@ -3,7 +3,7 @@ import { Download, Plus, Server } from "lucide-react";
 import { useState } from "react";
 
 import { isAdmin } from "../../domain/auth/schema";
-import { readWorkerInstallCommand } from "../../features/workers/commands";
+import { readWorkerPackageUrl } from "../../features/workers/commands";
 import { EnrollWorkerDialog } from "../../features/workers/EnrollWorkerDialog";
 import { InstallWorkerDialog } from "../../features/workers/InstallWorkerDialog";
 import { WorkersTable } from "../../features/workers/WorkersTable";
@@ -43,7 +43,7 @@ function WorkersPage() {
   const install = () =>
     installing.show(
       "install",
-      readWorkerInstallCommand,
+      readWorkerPackageUrl,
       m.worker_install_not_loaded(),
     );
 

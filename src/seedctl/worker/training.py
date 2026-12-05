@@ -30,7 +30,12 @@ from seedctl.training.documents import (
 from seedctl.worker.images import ImageCache, wait_for
 from seedctl.worker.local_training import attempt_directory, prepare_local_training
 from seedctl.worker.process import ProcessScope
-from seedctl.worker.session import LeaseLostError, WorkerClient, keep_lease
+from seedctl.worker.session import (
+    LEASE_REQUEST_SECONDS,
+    LeaseLostError,
+    WorkerClient,
+    keep_lease,
+)
 from seedctl.worker.training_process import run_training_process
 
 LOGGER = logging.getLogger(__name__)
@@ -85,6 +90,7 @@ class TrainingClient:
         response = self.worker.request(
             "POST",
             f"api/worker/training/runs/{claim.run_id}/lease",
+            deadline=time.monotonic() + LEASE_REQUEST_SECONDS,
             headers=self.worker.lease_headers(claim.attempt),
         )
         self.worker.require_current_session(response)

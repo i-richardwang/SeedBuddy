@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { AddSamples, ModelTag } from "../../domain/corpus/schema";
 import { addModelSamples } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
@@ -15,15 +15,7 @@ import { ImageDropZone } from "../upload/ImageDropZone";
 import { usePhotosOnHand } from "../upload/usePhotosOnHand";
 import { ImportArchiveForm } from "./ImportArchiveForm";
 
-export function AddSamplesDialog({
-  model,
-  tags,
-  images,
-  experiments,
-  open,
-  onClose,
-  name: modelLabel,
-}: {
+interface AddSamplesDialogProps {
   model: string;
   tags: ModelTag[];
   images?: AddSamples["images"];
@@ -31,7 +23,24 @@ export function AddSamplesDialog({
   open: boolean;
   onClose: () => void;
   name?: string;
-}) {
+}
+export function AddSamplesDialog(props: AddSamplesDialogProps) {
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => <AddSamplesSession {...props} afterClose={afterClose} />}
+    </DialogSession>
+  );
+}
+function AddSamplesSession({
+  model,
+  tags,
+  images,
+  experiments,
+  open,
+  onClose,
+  name: modelLabel,
+  afterClose,
+}: AddSamplesDialogProps & { afterClose: () => void }) {
   const [tag, setTag] = useState("");
   const [name, setName] = useState("");
   const [experiment, setExperiment] = useState(experiments?.[0]?.id ?? "");
@@ -57,6 +66,7 @@ export function AddSamplesDialog({
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={images ? m.corpus_add_menu() : m.corpus_add_samples()}
       busy={action.busy}
       {...(sourceTab === "archive"
@@ -139,7 +149,10 @@ export function AddSamplesDialog({
             />
           )}
           {sourceTab === "experiment" && experiments && (
-            <Form.Field label={m.experiment_column_experiment()}>
+            <Form.Field
+              label={m.experiment_column_experiment()}
+              desc={m.corpus_experiment_eligible()}
+            >
               <Select
                 value={experiment}
                 onChange={setExperiment}

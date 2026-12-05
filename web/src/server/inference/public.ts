@@ -5,7 +5,11 @@ export {
   renewInferenceTask,
 } from "./attempts";
 export { unknownTrainingMembership, validationBenchmark } from "./benchmark";
-export { currentVersion, effectiveExperimentVersion } from "./reading-sql";
+export {
+  currentVersion,
+  effectiveExperimentVersion,
+  runnableVersion,
+} from "./reading-sql";
 export {
   attemptIsActive,
   maintainInferenceTasks,

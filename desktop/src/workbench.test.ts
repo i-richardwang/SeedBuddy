@@ -10,6 +10,7 @@ import {
   type Fetch,
   IncompatibleRuntime,
   parseServer,
+  personalWorkerStatus,
 } from "./workbench";
 
 const SERVER = "https://seedbuddy.example.org";
@@ -249,4 +250,18 @@ test("any other refusal to enroll is an error", async () => {
   const { fetch } = workbench(() => new Response("", { status: 400 }));
 
   await expect(enroll(fetch, SERVER, "lab mac", signal)).rejects.toThrow("400");
+});
+
+test("ownership checks use current browser credentials and distinguish sign-out from a different account", async () => {
+  const account = { userId: "member", userName: "Researcher", owned: false };
+  const { fetch, requests } = workbench(() =>
+    Response.json({ ...account, workerId: "lab" }),
+  );
+  expect(await personalWorkerStatus(fetch, SERVER, "lab")).toEqual(account);
+  expect(requests[0]).toMatchObject({
+    url: `${SERVER}/api/personal-workers?workerId=lab`,
+    init: { credentials: "include", cache: "no-store" },
+  });
+  const signedOut = workbench(() => new Response(null, { status: 401 }));
+  expect(await personalWorkerStatus(signedOut.fetch, SERVER, "lab")).toBeNull();
 });

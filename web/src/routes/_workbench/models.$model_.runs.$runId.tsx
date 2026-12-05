@@ -215,6 +215,9 @@ function History({
       }
       meta={[
         scope,
+        detail.kind === "managed"
+          ? m.training_sent_by({ name: detail.senderName ?? m.deleted_user() })
+          : null,
         (detail.snapshotArea ?? output?.area) === "dish"
           ? m.version_area_dish()
           : (detail.snapshotArea ?? output?.area) === "image"

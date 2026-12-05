@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { appendFile, mkdir } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 
@@ -32,6 +32,7 @@ import {
   enroll,
   type Fetch,
   parseServer,
+  personalWorkerStatus,
 } from "./workbench";
 import { HostedWorker, workerNameFor } from "./worker";
 
@@ -65,10 +66,15 @@ let awake: number | null = null;
 let release: Release | null = null;
 const writes = new Serial();
 const connections = new Serial();
+let lastUrl: string | null = null;
+let addressAttempt = 0;
+const prompted = new Set<string>();
+let checkingOwner = false;
+let checkRequested = false;
 let acceptingConnections = true;
 
 function record(detail: string): void {
-  writeFile(failureFile, `${new Date().toISOString()}\n${detail}\n`).catch(
+  appendFile(failureFile, `${new Date().toISOString()}\n${detail}\n`).catch(
     () => {},
   );
 }
@@ -105,6 +111,20 @@ function showMenu(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: status, enabled: false },
+      ...(settings.server && settings.enrolled
+        ? [{ label: text.worker(settings.workerName), enabled: false }]
+        : []),
+      ...(phase &&
+      ["failed", "unavailable", "suspended", "signed-out"].includes(phase.kind)
+        ? [{ label: text.retryNow, click: () => void supervisor?.reconcile() }]
+        : []),
+      {
+        label: text.logs,
+        click: () =>
+          void openLogs().catch((error) =>
+            dialog.showErrorBox(text.logs, String(error)),
+          ),
+      },
       ...(device ? [{ label: text.device(device), enabled: false }] : []),
       { type: "separator" },
       {
@@ -133,6 +153,68 @@ function showMenu(): void {
       { label: text.quit, role: "quit" },
     ]),
   );
+}
+
+async function openLogs(): Promise<void> {
+  await mkdir(data, { recursive: true });
+  await appendFile(failureFile, "");
+  const error = await shell.openPath(failureFile);
+  if (error) throw new Error(error);
+}
+
+// Collapse navigation bursts, including those that arrive while a check or its prompt is open.
+function scheduleOwnerCheck(): void {
+  checkRequested = true;
+  if (checkingOwner) return;
+  checkingOwner = true;
+  setTimeout(async () => {
+    checkRequested = false;
+    try {
+      await checkOwner();
+    } catch (error) {
+      record(String(error));
+    } finally {
+      checkingOwner = false;
+      if (checkRequested) scheduleOwnerCheck();
+    }
+  }, 500);
+}
+
+async function checkOwner(): Promise<void> {
+  const { server, workerName, enrolled } = settings;
+  const serving = supervisor;
+  if (!enrolled || !server || !serving || !acceptingConnections) return;
+  const current = () =>
+    acceptingConnections &&
+    serving === supervisor &&
+    settings.server === server &&
+    settings.workerName === workerName;
+  const account = await personalWorkerStatus(sessionFetch, server, workerName);
+  if (!account || !current()) return;
+  if (
+    account.owned &&
+    (!settings.ownerId || settings.ownerId === account.userId)
+  ) {
+    if (!settings.ownerId) await serving.rememberOwner(account.userId);
+    return;
+  }
+  const pair = JSON.stringify([server, workerName, account.userId]);
+  if (prompted.has(pair)) return;
+  prompted.add(pair);
+  const { response } = await dialog.showMessageBox({
+    type: "question",
+    message: text.mismatch,
+    buttons: [text.enrollFor(account.userName), text.keep, text.pause],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (!current()) return;
+  if (response === 2) await serving.setServing(false);
+  if (response === 0) {
+    const latest = await personalWorkerStatus(sessionFetch, server, workerName);
+    if (current() && latest?.userId === account.userId)
+      await serving.switchAccount(account.userId);
+  }
 }
 
 async function offerRelease(): Promise<void> {
@@ -188,7 +270,8 @@ function serve(): void {
         ),
       bindDevice: (name, device, signal) =>
         bindTrainingDevice(runtime.seedctl, home, name, device, signal),
-      enroll: (name, signal) => enroll(sessionFetch, server, name, signal),
+      enroll: (name, signal, ownerId) =>
+        enroll(sessionFetch, server, name, signal, ownerId),
       configure: (name, token, device, signal) =>
         worker.configure(name, server, token, device?.id ?? "mps", signal),
       start: (name, onStatus, onExit) => worker.start(name, onStatus, onExit),
@@ -208,7 +291,7 @@ function serve(): void {
   void supervisor.reconcile();
 }
 
-function connect(server: string | null): Promise<void> {
+function connect(server: string): Promise<void> {
   return connections.run(async () => {
     if (!acceptingConnections || server === settings.server) return;
     const leaving = supervisor;
@@ -216,39 +299,42 @@ function connect(server: string | null): Promise<void> {
     supervisor = null;
     keepAwake(false);
     showMenu();
-    await save({ server, enrolled: false });
+    lastUrl = null;
+    await save({ server, enrolled: false, ownerId: null });
     serve();
   });
 }
 
 async function tryAddress(typed: string): Promise<void> {
+  const attempt = ++addressAttempt;
   const server = parseServer(typed);
   if (server !== null && (await answers(sessionFetch, server))) {
+    if (attempt !== addressAttempt) return;
     await connect(server);
     await showWorkbench();
-  } else await askForWorkbench(typed);
+  } else if (attempt === addressAttempt) await askForWorkbench(typed);
 }
 
-async function changeWorkbench(): Promise<void> {
-  if (await askForWorkbench()) await connect(null);
+function changeWorkbench(): Promise<void> {
+  addressAttempt++;
+  return askForWorkbench();
 }
 
-// Returns false if unload was canceled (e.g., unsaved work) or navigation was superseded.
-function askForWorkbench(tried?: string): Promise<boolean> {
+function askForWorkbench(tried?: string, offline = false): Promise<void> {
   return frontWindow()
     .loadFile(connectPage, {
       query: {
         lang: text.lang,
-        heading: text.connectHeading,
-        hint: text.connectHint,
+        heading: offline ? text.offline : text.connectHeading,
+        hint: offline ? (lastUrl ?? "") : text.connectHint,
+        server: tried ?? settings.server ?? "",
+        ...(settings.server && { cancel: text.cancel }),
+        ...(offline && { retry: text.retry, change: text.changeWorkbench }),
         connect: text.connect,
-        ...(tried && { server: tried, refused: text.refused(tried) }),
+        ...(tried && { refused: text.refused(tried) }),
       },
     })
-    .then(
-      () => true,
-      () => false,
-    );
+    .catch(() => {}); // Unload can be cancelled by the current page.
 }
 
 async function showWorkbench(): Promise<void> {
@@ -256,7 +342,7 @@ async function showWorkbench(): Promise<void> {
   // Load failures are handled by the did-fail-load listener.
   else
     await frontWindow()
-      .loadURL(settings.server)
+      .loadURL(lastUrl ?? settings.server)
       .catch(() => {});
 }
 
@@ -286,6 +372,11 @@ function frontWindow(): BrowserWindow {
     const to = destination(event.url, settings.server, connectPage);
     if (to.kind === "workbench") return;
     event.preventDefault();
+    if (to.kind === "cancel" || to.kind === "retry") {
+      addressAttempt++;
+      void showWorkbench();
+    }
+    if (to.kind === "change") void changeWorkbench();
     if (to.kind === "address") void tryAddress(to.typed);
     if (to.kind === "browser") void shell.openExternal(to.url);
   };
@@ -303,13 +394,27 @@ function frontWindow(): BrowserWindow {
     });
     if (choice === 0) event.preventDefault();
   });
-  webContents.on("did-fail-load", (_event, code, _reason, _url, mainFrame) => {
-    if (mainFrame && code !== ERR_ABORTED && settings.server !== null)
-      void askForWorkbench(settings.server);
+  webContents.on("did-fail-load", (_event, code, _reason, url, mainFrame) => {
+    if (
+      mainFrame &&
+      code !== ERR_ABORTED &&
+      settings.server &&
+      URL.parse(url)?.origin === settings.server
+    ) {
+      lastUrl = url;
+      void askForWorkbench(undefined, true);
+    }
   });
-  const navigated = () => supervisor?.navigated();
-  webContents.on("did-navigate", navigated);
-  webContents.on("did-navigate-in-page", navigated);
+  const navigated = (url: string) => {
+    if (!settings.server || URL.parse(url)?.origin !== settings.server) return;
+    lastUrl = url;
+    supervisor?.navigated();
+    scheduleOwnerCheck();
+  };
+  webContents.on("did-navigate", (_event, url) => navigated(url));
+  webContents.on("did-navigate-in-page", (_event, url, mainFrame) => {
+    if (mainFrame) navigated(url);
+  });
   opened.on("closed", () => {
     window = null;
   });

@@ -12,6 +12,13 @@ import {
 import { addModelSamples, listModelTags } from "../../src/server/corpus/public";
 import { createObservation } from "../../src/server/experiments/observations";
 import { assignObservationImages } from "../../src/server/experiments/public";
+import { retryInferenceTask } from "../../src/server/inference/public";
+import { database } from "../../src/server/infra/db/client";
+import { inferenceTasks } from "../../src/server/infra/db/schema";
+import {
+  retireModelVersion,
+  setCurrentVersion,
+} from "../../src/server/models/registry";
 import {
   annotationImage,
   modelDetail,
@@ -211,5 +218,50 @@ test("review opens the selected task, steps only through its images, and retains
       position: { index: 1, total: 2 },
       nextPending: { unit: origin.unit, observation: later.id },
     },
+  });
+});
+
+test("failed samples expose a retryable error, while retired versions never wait", async () => {
+  const version = await singleClassVersion("failed-sample-view", "current");
+  const model = version.modelId;
+  const [digest] = await storeTexts(["failed-sample-view"]);
+  const ref = { modelId: model, digest: digest! };
+  await addModelSamples({
+    model,
+    images: [{ digest: ref.digest, filename: "retry.jpg" }],
+  });
+  const db = await database();
+  const at = new Date();
+  await db.insert(inferenceTasks).values({
+    modelVersionId: version.id,
+    imageId: ref.digest,
+    status: "failed",
+    createdAt: at,
+    availableAt: at,
+    finishedAt: at,
+    error: "Could not read image",
+  });
+  const tab = () => modelDetail(model, "reader", undefined, "samples");
+  expect((await tab())?.samples[0]?.inferenceStatus).toBe("failed");
+  expect(await annotationImage(ref)).toMatchObject({
+    waiting: false,
+    failure: { versionId: version.id, error: "Could not read image" },
+  });
+  await retryInferenceTask({ versionId: version.id, digest: ref.digest });
+  expect(await annotationImage(ref)).toMatchObject({
+    waiting: true,
+    failure: null,
+  });
+  const next = await singleClassVersion(model, "next");
+  await setCurrentVersion({ model, version: next.id });
+  await retireModelVersion({ model, version: version.id });
+  expect(await tab()).toMatchObject({
+    currentVersionId: next.id,
+    samples: [{ inferenceStatus: null }],
+  });
+  expect(await annotationImage({ ...ref, version: version.id })).toMatchObject({
+    waiting: false,
+    failure: null,
+    selectedVersionId: version.id,
   });
 });

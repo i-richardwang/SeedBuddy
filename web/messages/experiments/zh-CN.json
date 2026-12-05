@@ -138,6 +138,9 @@
   "experiment_units_all_treatments": "全部处理",
   "experiment_units_not_loaded": "试验单元未加载",
   "experiment_units_table_label": "{experiment} 的试验单元",
+  "experiment_waiting_offline": "暂无在线计算节点，照片正在等待推理。",
+  "experiment_waiting_queued": "等待推理的照片：{count} 张",
+  "experiment_waiting_training": "所有在线计算节点均在训练。节点空闲后将恢复照片推理。",
   "experiments_description": "按处理布置试验单元，在每个观测日拍照，读出萌发与再生的结果。",
   "experiments_empty": "还没有实验",
   "experiments_empty_description": "新建实验，布置处理与试验单元。",
@@ -177,6 +180,7 @@
   "observation_not_recorded": "观测未记录",
   "observation_not_saved": "观测日未保存",
   "observation_photos_check_failed": "未能核对照片是否已在本实验中",
+  "observation_photos_choose_units": "请为剩余 {count} 张照片选择单元，或按顺序填入。",
   "observation_photos_conflicting": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -197,14 +201,7 @@
   ],
   "observation_photos_not_matched": "照片未对应",
   "observation_photos_placed": "已用作 {unit} · {day}",
-  "observation_photos_remaining": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "请为剩余 {formattedCount} 张照片对应试验单元"
-      }
-    }
-  ],
+  "observation_photos_remaining": "将跳过 {count} 张未匹配照片。可提交已匹配的 {matched} 张，或按顺序填入空余单元。",
   "observation_photos_repeated": "与 {file} 相同",
   "observation_photos_unit_label": "{file} 对应的试验单元",
   "observation_photos_unmatched": "未对应",
@@ -223,6 +220,7 @@
       "selectors": ["countPlural"]
     }
   ],
+  "observation_replace_unit": "{code}（已分配，可替换）",
   "rate_anomaly": "⚠ 超过 100%",
   "summary_chart_day": "观测日",
   "summary_chart_title": "各处理{measure}（均值 ± 标准差）",
@@ -324,6 +322,7 @@
   "unit_replace": "更换",
   "unit_replace_heading": "更换 {file}",
   "unit_retry": "重新计数",
+  "unit_return_inbox": "将照片放回我的照片收件箱",
   "unit_steps": "试验单元与观测日",
   "unit_title": "{experiment} 的试验单元 {code}",
   "unit_unmatch": "撤下",

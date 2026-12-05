@@ -4,7 +4,14 @@ import type { InboxPhoto } from "../../domain/photos/read-model";
 import { getInboxPhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
 import { Button } from "../../ui/kit/Button";
-import { DropdownMenu } from "../../ui/kit/DropdownMenu";
+import { Checkbox } from "../../ui/kit/Checkbox";
+import { Flexbox } from "../../ui/kit/Flex";
+import { Input } from "../../ui/kit/Input";
+import { Modal } from "../../ui/kit/Modal";
+import { PreviewThumb } from "../../ui/kit/PreviewLayout";
+import { Text } from "../../ui/kit/Text";
+import { Timestamp } from "../../ui/Timestamp";
+import { previewSrc } from "../../ui/viewport/picture";
 import type { PhotosOnHandView } from "../upload/usePhotosOnHand";
 
 export function InboxPicker({
@@ -24,27 +31,124 @@ export function InboxPicker({
     ),
   );
   const waiting = inbox.filter((p) => !held.has(p.digest));
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   if (!waiting.length) return null;
-  const items = [
-    ...(multiple && waiting.length > 1
-      ? [
-          {
-            key: "__all__",
-            label: m.inbox_take_all({ count: waiting.length }),
-            onClick: () => onHand.take(waiting),
-          },
-        ]
-      : []),
-    ...waiting.map((photo) => ({
-      key: photo.digest,
-      label: photo.filename,
-      onClick: () => onHand.take([photo]),
-    })),
-  ];
+  const shown = waiting.filter((photo) =>
+    photo.filename.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const selected = waiting.filter((photo) => checked.has(photo.digest));
+  const take = (photos: InboxPhoto[]) => {
+    onHand.take(photos);
+    setOpen(false);
+  };
   return (
-    <DropdownMenu disabled={disabled} items={items}>
-      <Button size="small">{m.inbox_choose()}</Button>
-    </DropdownMenu>
+    <>
+      <Button
+        size="small"
+        disabled={disabled}
+        onClick={() => {
+          setQuery("");
+          setChecked(new Set());
+          setOpen(true);
+        }}
+      >
+        {m.inbox_choose()}
+      </Button>
+      <Modal
+        width="wide"
+        open={open}
+        onClose={() => setOpen(false)}
+        title={m.inbox_choose()}
+        {...(multiple
+          ? {
+              okText: m.inbox_take_all({ count: selected.length }),
+              okDisabled: !selected.length || disabled,
+              onOk: () => take(selected),
+            }
+          : { footer: null })}
+      >
+        <Flexbox gap={12}>
+          <Input
+            type="search"
+            aria-label={m.inbox_search()}
+            placeholder={m.inbox_search()}
+            value={query}
+            onValueChange={setQuery}
+          />
+          {multiple && (
+            <Flexbox horizontal gap={8}>
+              <Button
+                size="small"
+                disabled={!shown.length}
+                onClick={() =>
+                  setChecked(
+                    new Set([
+                      ...checked,
+                      ...shown.map((photo) => photo.digest),
+                    ]),
+                  )
+                }
+              >
+                {m.ui_table_select_all()}
+              </Button>
+              <Button
+                size="small"
+                disabled={!checked.size}
+                onClick={() => setChecked(new Set())}
+              >
+                {m.experiment_selection_clear()}
+              </Button>
+            </Flexbox>
+          )}
+          <Flexbox gap={8} className="max-h-96 overflow-y-auto">
+            {!shown.length && (
+              <Text type="secondary">{m.inbox_no_matches()}</Text>
+            )}
+            {shown.map((photo) =>
+              multiple ? (
+                <Checkbox
+                  key={photo.digest}
+                  checked={checked.has(photo.digest)}
+                  onChange={(on) => {
+                    const next = new Set(checked);
+                    if (on) next.add(photo.digest);
+                    else next.delete(photo.digest);
+                    setChecked(next);
+                  }}
+                >
+                  <InboxPhotoLabel photo={photo} />
+                </Checkbox>
+              ) : (
+                <Button
+                  key={photo.digest}
+                  type="text"
+                  className="h-auto w-full justify-start py-1.5"
+                  onClick={() => take([photo])}
+                >
+                  <InboxPhotoLabel photo={photo} />
+                </Button>
+              ),
+            )}
+          </Flexbox>
+        </Flexbox>
+      </Modal>
+    </>
+  );
+}
+
+function InboxPhotoLabel({ photo }: { photo: InboxPhoto }) {
+  return (
+    <Flexbox horizontal align="center" gap={10} className="min-w-0 flex-1">
+      <PreviewThumb src={previewSrc(photo.digest)} alt="" />
+      <Flexbox gap={2} className="min-w-0 flex-1">
+        <Text ellipsis>{photo.filename}</Text>
+        <Text size="sm" type="secondary">
+          <Timestamp value={photo.addedAt} />
+        </Text>
+      </Flexbox>
+    </Flexbox>
   );
 }
 

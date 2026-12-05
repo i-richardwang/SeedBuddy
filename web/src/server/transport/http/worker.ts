@@ -95,7 +95,12 @@ function statusOf(error: unknown): number | null {
   if (error instanceof WorkerRequestError) return error.status;
   const category = failureCategory(error);
   if (category !== null)
-    return { not_found: 404, conflict: 409, invalid_request: 422 }[category];
+    return {
+      not_found: 404,
+      conflict: 409,
+      invalid_request: 422,
+      forbidden: 403,
+    }[category];
   return null;
 }
 

@@ -6,15 +6,19 @@ import {
   insertImportedAnnotations,
   storeAnnotation,
 } from "../annotations/documents";
+import { recordCultureEvents } from "../experiments/public";
+import { markImageUnclear } from "../images/public";
 import { storeImage } from "../images/store";
 import { transaction } from "../infra/db/client";
 import { createModel, deleteModel, lockCorpus } from "../models/public";
+import { modelDetail } from "../queries/public";
 import {
   contendedTest,
   testDatabaseUrl,
   waitForLockContention,
 } from "../testing/contention";
 import { observeSamples, reviewedCorpus } from "../testing/corpus";
+import { observeImages, unitsOf } from "../testing/experiments";
 import { FIXTURE_EDGE, resultFor, storeTexts } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { singleClassVersion } from "../testing/models";
@@ -27,7 +31,12 @@ import { freezeSamples, recipe } from "../testing/training";
 import { testHeartbeat } from "../testing/workers";
 import { importTrainingRecord } from "../training/import";
 import { listCorpusSamples } from "./records";
-import { addModelSamples, removeModelSamples, setSampleSplit } from "./samples";
+import {
+  addModelSamples,
+  removeModelSamples,
+  setSampleSplit,
+  setSamplesSplit,
+} from "./samples";
 import { createModelTag, deleteModelTag, renameModelTag } from "./tags";
 
 const worker = testHeartbeat("corpus-worker");
@@ -83,6 +92,17 @@ test("a previously trained image stays locked across removal, reupload and tag d
   ).toMatchObject({ split: "train", splitLocked: true, tags: [] });
   await expect(change()).rejects.toMatchObject({ category: "conflict" });
   expect((await freezeSamples(model)).id).toBe(snap.id);
+  const unlocked = snap.images.find((i) => i.split === "val")!.digest;
+  expect(
+    await setSamplesSplit({
+      model,
+      digests: [digest, unlocked],
+      split: "train",
+    }),
+  ).toEqual({ updated: 1, skipped: 1 });
+  expect(
+    (await listCorpusSamples(model)).find((i) => i.digest === unlocked)?.split,
+  ).toBe("train");
 });
 test("direct uploads work before the first experiment or version and empty tags never block deletion", async () => {
   const { id: model } = await createModel({
@@ -324,4 +344,41 @@ test("hash assignments that already cover both splits keep their original sides"
     "train",
     "train",
   ]);
+});
+
+test("the experiment picker and bulk import agree on eligible photos", async () => {
+  const version = await singleClassVersion("bulk-eligible", "first");
+  const source = await observeImages(
+    "Bulk eligible",
+    ["bulk-good", "bulk-unclear", "bulk-excluded", "bulk-removed"],
+    version,
+  );
+  const experiment = source.experiment.id;
+  const units = await unitsOf(experiment);
+  await markImageUnclear({ digest: source.digests[1]! });
+  await recordCultureEvents({
+    experiment,
+    observation: source.observation.id,
+    units: [units.get("Test-3")!],
+    type: "contaminated",
+  });
+  await recordCultureEvents({
+    experiment,
+    observation: source.observation.id,
+    units: [units.get("Test-4")!],
+    type: "harvested",
+  });
+  const picker = async () =>
+    (
+      await modelDetail(version.modelId, "reader", undefined, "samples")
+    )?.experiments.map((item) => item.id);
+  expect(await picker()).toContain(experiment);
+  expect(
+    await addModelSamples({ model: version.modelId, images: { experiment } }),
+  ).toMatchObject({ added: 1 });
+  expect(
+    (await listCorpusSamples(version.modelId)).map((item) => item.digest),
+  ).toEqual([source.digests[0]!]);
+  await markImageUnclear({ digest: source.digests[0]! });
+  expect(await picker()).not.toContain(experiment);
 });

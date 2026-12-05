@@ -7,6 +7,7 @@ import {
   trainingJobs,
   trainingRecords,
   trainingSnapshots,
+  users,
 } from "../infra/db/schema";
 import { listTrainingEpochs, toTrainingRecord } from "../training/public";
 
@@ -20,9 +21,11 @@ export function readTrainingHistory(
         record: trainingRecords,
         snapshotArea: trainingSnapshots.area,
         job: trainingJobs,
+        senderName: users.name,
       })
       .from(trainingRecords)
       .leftJoin(trainingJobs, eq(trainingJobs.id, trainingRecords.id))
+      .leftJoin(users, eq(users.id, trainingJobs.senderId))
       .leftJoin(
         trainingSnapshots,
         eq(trainingSnapshots.id, trainingRecords.snapshotId),
@@ -46,6 +49,8 @@ export function readTrainingHistory(
       .where(eq(modelVersions.trainingRecordId, runId))
       .orderBy(desc(modelVersions.createdAt), modelVersions.id);
     return {
+      senderId: row.job?.senderId ?? null,
+      senderName: row.senderName,
       ...toTrainingRecord(row.record, row.job),
       snapshotArea: row.record.kind === "managed" ? row.snapshotArea : null,
       epochs: await listTrainingEpochs(runId, row.job?.attempt ?? null, db),

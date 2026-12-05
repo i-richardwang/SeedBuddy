@@ -1,15 +1,16 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "inbox_choose": "从待归档照片选择",
-  "inbox_clear": "清空待归档照片",
-  "inbox_clear_confirm": "移除全部 {count} 张待归档照片？",
-  "inbox_empty": "暂无待归档照片",
+  "inbox_choose": "从照片收件箱选择",
+  "inbox_clear": "清空照片收件箱",
+  "inbox_clear_confirm": "从照片收件箱移除全部 {count} 张照片？",
+  "inbox_empty": "照片收件箱为空",
   "inbox_no_matches": "没有匹配的照片",
   "inbox_remove_failed": "未能移除照片",
-  "inbox_retry": "重新加载待归档照片",
+  "inbox_remove_one": "从照片收件箱移除“{name}”？",
+  "inbox_retry": "重新加载照片收件箱",
   "inbox_search": "搜索照片",
-  "inbox_take_all": "全部选用（{count}）",
-  "photo_inbox": "待归档照片",
-  "photos_description": "在此上传照片，供观测记录或模型样本库使用。",
-  "photos_label": "待归档照片"
+  "inbox_take_all": "添加所选的 {count} 张照片",
+  "photo_inbox": "照片收件箱",
+  "photos_description": "在此上传照片，供观测记录或模型样本库使用。只有你能看到自己照片收件箱里的照片。",
+  "photos_label": "照片收件箱"
 }

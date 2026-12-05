@@ -88,6 +88,20 @@ export async function removePersonalWorker(
   await remove(workerId, eq(workers.ownerId, user));
 }
 
+export async function ownsPersonalWorker(
+  user: string,
+  workerId: string | null,
+) {
+  if (!workerId) return false;
+  const db = await database();
+  return (
+    (await db.$count(
+      workers,
+      and(eq(workers.id, workerId), eq(workers.ownerId, user)),
+    )) > 0
+  );
+}
+
 export async function authenticateWorker(
   token: string,
 ): Promise<{ workerId: string; suspended: boolean } | null> {

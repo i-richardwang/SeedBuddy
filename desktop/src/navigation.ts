@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 export type Destination =
   | { kind: "workbench" }
   | { kind: "address"; typed: string }
+  | { kind: "retry" | "cancel" | "change" }
   | { kind: "browser"; url: string }
   | { kind: "nowhere" };
 
@@ -22,11 +23,15 @@ export function destination(
     return url.origin === server
       ? { kind: "workbench" }
       : { kind: "browser", url: target };
+  if (
+    url.protocol !== "file:" ||
+    url.host ||
+    url.pathname !== pathToFileURL(connectPage).pathname
+  )
+    return { kind: "nowhere" };
+  const action = url.searchParams.get("action");
+  if (action === "retry" || action === "cancel" || action === "change")
+    return { kind: action };
   const typed = url.searchParams.get("server");
-  return url.protocol === "file:" &&
-    url.host === "" &&
-    url.pathname === pathToFileURL(connectPage).pathname &&
-    typed !== null
-    ? { kind: "address", typed }
-    : { kind: "nowhere" };
+  return typed === null ? { kind: "nowhere" } : { kind: "address", typed };
 }

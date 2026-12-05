@@ -274,7 +274,13 @@ function ModelPage() {
                     {
                       key: "archive",
                       icon: Download,
-                      label: m.corpus_export(),
+                      label: tag
+                        ? m.corpus_export_tag({
+                            tag:
+                              detail.tags.find((item) => item.id === tag)
+                                ?.name ?? tag,
+                          })
+                        : m.corpus_export(),
                       href: `/models/${encodeURIComponent(model.id)}/archive${tag ? `?tag=${encodeURIComponent(tag)}` : ""}`,
                     },
                     {
@@ -386,7 +392,16 @@ function ModelPage() {
       />
 
       {tab === "samples" && dialog === "tags" && (
-        <ManageTagsDialog model={model.id} tags={detail.tags} onClose={close} />
+        <ManageTagsDialog
+          model={model.id}
+          tags={detail.tags.map((tag) => ({
+            ...tag,
+            count: detail.samples.filter((sample) =>
+              sample.tags.includes(tag.id),
+            ).length,
+          }))}
+          onClose={close}
+        />
       )}
       {tab === "samples" && dialog === "samples" && (
         <AddSamplesDialog
