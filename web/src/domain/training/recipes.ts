@@ -45,6 +45,10 @@ export function resolveTrainingRecipe(
   );
   return trainingRecipeSchema.parse({
     ...preset.recipe,
-    parameters: { ...preset.recipe.parameters, ...defined },
+    parameters: Object.fromEntries(
+      Object.entries({ ...preset.recipe.parameters, ...defined }).filter(
+        ([, value]) => value !== null,
+      ),
+    ),
   });
 }

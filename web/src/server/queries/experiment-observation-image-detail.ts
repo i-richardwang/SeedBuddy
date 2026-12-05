@@ -9,6 +9,7 @@ import {
   requireObservation,
   toExperiment,
 } from "../experiments/public";
+import { imageDishState } from "../images/public";
 import { effectiveExperimentVersion } from "../inference/public";
 import { type Executor, inSnapshot } from "../infra/db/client";
 import {
@@ -43,8 +44,12 @@ async function readObservationImage(
       taskStatus: inferenceTasks.status,
       taskError: inferenceTasks.error,
       versionId: modelVersions.id,
-      canInfer: sql<boolean>`${modelVersions.artifact} is not null`,
+      canInfer: sql<boolean>`${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null`,
       unclear: images.unclear,
+      width: images.width,
+      height: images.height,
+      dishAnalysis: images.dishAnalysis,
+      dishOverride: images.dishOverride,
     })
     .from(experimentObservationImages)
     .innerJoin(images, eq(images.id, experimentObservationImages.imageId))
@@ -98,6 +103,7 @@ async function readObservationImage(
             error: row.taskError,
           }
         : null,
+    dish: imageDishState(row),
     unclear: row.unclear,
   };
 }

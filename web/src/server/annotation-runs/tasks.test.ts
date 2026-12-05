@@ -580,6 +580,9 @@ test("a sweep retains its recorded empty base revision when the image is edited 
   expect((await readReadings(ref, await database()))?.pendingAi).toMatchObject([
     { changesetId: run.id, fullScan: true },
   ]);
+  expect(
+    (await readReadings(ref, await database()))?.pendingScan?.instances,
+  ).toEqual([later, ...detail.ops[0]!.delta.after]);
   await acceptPendingBatch(ref, run.id);
   expect((await readReadings(ref, await database()))?.pendingAi).toEqual([]);
   expect((await readAnnotationReading(ref)).review).toEqual([
@@ -619,6 +622,9 @@ test("automatic adoption leaves a conflicted full refit and its current draft in
     status: "pending",
     conflict: "source-changed",
   });
+  expect(
+    (await readReadings(ref, await database()))?.pendingScan?.instances,
+  ).toBeNull();
   const addition = detail.ops.find((row) => row.op.type === "add")!;
   expect(addition.status).toBe("pending");
   expect((await readAnnotation(ref))!.instances).toEqual([changed, added]);

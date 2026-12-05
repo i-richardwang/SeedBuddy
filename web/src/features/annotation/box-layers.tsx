@@ -7,6 +7,7 @@ import {
 } from "../../domain/annotation/detection";
 import {
   boxAround,
+  clipToImage,
   HANDLES,
   type Handle,
   handlePositions,
@@ -179,7 +180,7 @@ export function ChecksLayer({
   layers,
 }: {
   image: ImageSize;
-  checks: AnnotationInstance[];
+  checks: { id: string; bbox: ImageRectangle }[];
   layers: ReadonlySet<LayerKey>;
 }) {
   const { scale } = useViewport();
@@ -206,6 +207,12 @@ export function ChecksLayer({
 }
 
 type BoxGesture =
+  | {
+      kind: "create";
+      pointerId: number;
+      start: Point;
+      box: ImageRectangle | null;
+    }
   | {
       kind: "move";
       pointerId: number;
@@ -258,19 +265,22 @@ export function EditableBoxLayer({
   const shown = layers.has("boxes");
   const editable = shown && !panning;
 
-  const addBoxAt = (center: Point) => {
-    const box = boxAround(center, initialBoxSide(instances, image), image);
-    if (!box) return;
-    const instance = instanceFromBox(activeClass, box);
-    onInstancesChange([...instances, instance]);
-    onSelect(instance.id);
+  const placement = (start: Point, end: Point) => {
+    const dx = end.x - start.x,
+      dy = end.y - start.y;
+    if (Math.hypot(dx, dy) * viewport.scale <= 4)
+      return boxAround(start, initialBoxSide(instances, image), image);
+    return clipToImage(
+      {
+        x: Math.min(start.x, end.x),
+        y: Math.min(start.y, end.y),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      },
+      image,
+    );
   };
-
-  const pan = usePanGesture(viewport, (point) => {
-    if (!editable) return;
-    if (selectedId !== null) onSelect(null);
-    else addBoxAt(point);
-  });
+  const pan = usePanGesture(viewport);
 
   const onPointerDown = (event: React.PointerEvent) => {
     event.stopPropagation();
@@ -287,7 +297,13 @@ export function EditableBoxLayer({
       null;
     const instance = instances.find((item) => item.id === id);
     if (!instance) {
-      pan.onPointerDown(event);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setGesture({
+        kind: "create",
+        pointerId: event.pointerId,
+        start: viewport.toImagePoint(event),
+        box: null,
+      });
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -321,6 +337,10 @@ export function EditableBoxLayer({
     }
     if (gesture.pointerId !== event.pointerId) return;
     const point = viewport.toImagePoint(event);
+    if (gesture.kind === "create") {
+      setGesture({ ...gesture, box: placement(gesture.start, point) });
+      return;
+    }
     const delta = {
       x: point.x - gesture.start.x,
       y: point.y - gesture.start.y,
@@ -341,6 +361,15 @@ export function EditableBoxLayer({
     }
     if (gesture.pointerId !== event.pointerId) return;
     setGesture(null);
+    if (gesture.kind === "create") {
+      const box = placement(gesture.start, viewport.toImagePoint(event));
+      if (box && editable) {
+        const instance = instanceFromBox(activeClass, box);
+        onInstancesChange([...instances, instance]);
+        onSelect(instance.id);
+      }
+      return;
+    }
     const instance = instances.find((item) => item.id === gesture.id);
     if (!instance) return;
     if (sameBox(instance.bbox, gesture.box)) {
@@ -373,11 +402,16 @@ export function EditableBoxLayer({
       onPointerCancel={onPointerCancel}
     >
       <rect width={image.width} height={image.height} fill="transparent" />
+      {gesture?.kind === "create" && gesture.box && (
+        <Box box={gesture.box} color={classColor(classes, activeClass).hex} />
+      )}
       {shown
         ? instances.map((instance, index) => {
             const hidden = hiddenIds?.has(instance.id) ?? false;
             const box =
-              gesture?.id === instance.id ? gesture.box : instance.bbox;
+              gesture && gesture.kind !== "create" && gesture.id === instance.id
+                ? gesture.box
+                : instance.bbox;
             const selected = instance.id === selectedId;
             const highlighted = highlightedIds?.has(instance.id) ?? false;
             return (

@@ -194,6 +194,7 @@ export async function revertChangeset(
       const applied = byImage.get(ref.digest) ?? [];
       let reverted: string[];
       if (member.scanStatus !== null) {
+        if (member.scanStatus !== "confirmed") continue;
         if (!(await revertScan(ref, member, actor, db))) {
           outcome.skippedImages++;
           continue;

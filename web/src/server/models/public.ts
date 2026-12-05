@@ -18,6 +18,8 @@ export {
   readModelVersion,
   registerModelVersion,
   requireModel,
+  restoreModelVersion,
+  retireModelVersion,
   setCurrentVersion,
   setModelSettings,
   toModel,

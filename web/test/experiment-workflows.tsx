@@ -135,6 +135,7 @@ const series: UnitDetail = {
     treatment: null,
   },
   shown: {
+    dish: { circle: null, source: "auto", status: "absent" },
     ref: { experiment: source.experiment.id, observationImage: photo.id },
     experimentName: source.experiment.name,
     model: source.model,

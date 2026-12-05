@@ -19,6 +19,7 @@ import { lockImage, requireStoredImage } from "../images/public";
 import { type Executor, transaction } from "../infra/db/client";
 import {
   pendingImageOps,
+  pendingImageScans,
   pendingOutcome,
 } from "../infra/db/pending-annotations";
 import { changesetOps } from "../infra/db/schema";
@@ -26,6 +27,7 @@ import { requireModel } from "../models/public";
 import { settleFullScans } from "./changesets";
 import { refreshImagePendingConflicts } from "./conflicts";
 import { canonical, revisionAt, writeRevision } from "./revisions";
+import { scanProposal } from "./scan-proposal";
 
 export async function annotationDocument(
   ref: AnnotationRef,
@@ -56,6 +58,24 @@ export async function storeAnnotation(
     await lockImage(ref.digest, db);
     const current = await canonical(ref, db);
     assertAnnotationRevision(current, expectedRevisionId);
+    if (settleScanId) {
+      const scan = (await pendingImageScans(ref, db)).find(
+        (row) => row.changesetId === settleScanId,
+      );
+      if (!scan)
+        throw new AnnotationConflictError("The AI scan is no longer pending");
+      if (
+        !(await scanProposal(
+          ref,
+          settleScanId,
+          current?.document.instances ?? [],
+          db,
+        ))
+      )
+        throw new AnnotationConflictError(
+          "The scan conflicts with the current annotation",
+        );
+    }
     const document = await annotationDocument(ref, instances, db);
     const diff = diffBoxes(
       current?.document.instances ?? [],
@@ -68,7 +88,7 @@ export async function storeAnnotation(
       document,
       diff,
       { actor, source: "human" },
-      Boolean(complete || current?.complete),
+      Boolean(complete || (!settleScanId && current?.complete)),
     );
     if (complete) await settleFullScans(ref, actor, db);
     else if (settleScanId)

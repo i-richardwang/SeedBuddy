@@ -299,3 +299,29 @@ contendedTest(
     ).rejects.toMatchObject({ category: "conflict" });
   },
 );
+
+test("hash assignments that already cover both splits keep their original sides", async () => {
+  const { id: model } = await createModel({
+    id: "hash-split",
+    name: "Hash split",
+    classes: ["seed"],
+  });
+  const digests = ["00000000", "00000001", "00000002"].map((prefix) =>
+    prefix.padEnd(64, "f"),
+  );
+  await transaction(async (db) => {
+    for (const digest of digests)
+      await db.execute(
+        sql`insert into images(id,width,height,bytes,received_at) values(${digest},1,1,1,now())`,
+      );
+  });
+  await addModelSamples({
+    model,
+    images: digests.map((digest) => ({ digest, filename: digest })),
+  });
+  expect((await listCorpusSamples(model)).map((row) => row.split)).toEqual([
+    "val",
+    "train",
+    "train",
+  ]);
+});

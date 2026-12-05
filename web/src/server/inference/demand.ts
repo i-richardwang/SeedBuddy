@@ -27,7 +27,7 @@ export async function materializeInferenceDemand(
     )
     insert into inference_tasks (image_id, model_version_id, status, created_at, available_at)
     select d.image_id, d.model_version_id, 'queued', ${at.toISOString()}::timestamptz, ${at.toISOString()}::timestamptz
-    from demand d join model_versions runnable on runnable.id=d.model_version_id and runnable.artifact is not null
+    from demand d join model_versions runnable on runnable.id=d.model_version_id and runnable.artifact is not null and runnable.retired_at is null
     where not exists (select 1 from inference_outcomes o where o.image_id=d.image_id and o.model_version_id=d.model_version_id)
     order by d.model_version_id, d.image_id
     on conflict do nothing

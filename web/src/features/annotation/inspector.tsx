@@ -78,12 +78,14 @@ export function CountsSection({
 export function ChecksSection({
   review,
   checks,
+  reason,
   proposed,
   at,
   onStep,
 }: {
   review: Review;
   checks: number;
+  reason?: string;
   proposed?: number;
   at: number | null;
   onStep: (index: number) => void;
@@ -106,6 +108,7 @@ export function ChecksSection({
           max={progress.total}
         />
       ) : null}
+      {reason && <Text size="sm">{reason}</Text>}
       {checks > 0 ? (
         <div className="flex items-center justify-between gap-3">
           <Text as="span" size="sm" type="secondary">

@@ -204,11 +204,12 @@ export function SuggestionReview({
   useReviewKeys({
     accept,
     reject,
-    close: focused ? () => onFocus() : undefined,
+    close: ready && focused ? () => onFocus() : undefined,
     reclassify,
-    previous: rows.length > 1 ? () => step(-1) : undefined,
-    next: rows.length > 1 ? () => step(1) : undefined,
-    before: focused ? onBefore : undefined,
+    classCount: classes.length,
+    previous: ready && rows.length > 0 ? () => step(-1) : undefined,
+    next: ready && rows.length > 0 ? () => step(1) : undefined,
+    before: ready && focused ? onBefore : undefined,
   });
 
   const acceptLabel = m.ai_accept_image();
@@ -284,6 +285,7 @@ export function SuggestionReview({
                           type="text"
                           size="small"
                           block
+                          disabled={!ready}
                           data-ai-suggestion=""
                           data-ai-suggestion-id={row.id}
                           aria-pressed={selected}
@@ -330,7 +332,7 @@ export function SuggestionReview({
           </ScrollShadow>
         ) : null}
       </WorkbenchSection>
-      {focused ? (
+      {focused && ready ? (
         <WorkbenchReviewBar label={m.ai_suggestions_label()}>
           <Stepper
             previous={{
@@ -365,7 +367,7 @@ export function SuggestionReview({
             <>
               <span aria-hidden className="h-4 w-px flex-none bg-divider" />
               <Flexbox horizontal align="center" gap={4} wrap="wrap">
-                {classes.slice(0, 4).map((name, at) => (
+                {classes.map((name, at) => (
                   <Tooltip
                     key={name}
                     title={m.ai_accept_as({

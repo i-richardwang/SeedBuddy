@@ -27,11 +27,11 @@
         "local formattedCount = count: number",
         "local countPlural = count: plural"
       ],
-      "selectors": ["countPlural"],
       "match": {
         "countPlural=one": "{formattedCount} suggestion",
         "countPlural=other": "{formattedCount} suggestions"
-      }
+      },
+      "selectors": ["countPlural"]
     }
   ],
   "ai_pending_tag_count": "AI · {count}",
@@ -51,6 +51,8 @@
   "ai_revert_task": "Revert accepted suggestions",
   "ai_revert_task_description": "Revert this task's accepted suggestions where the affected boxes have not changed since acceptance.",
   "ai_save_edits_first": "Save or discard your canvas edits to continue.",
+  "ai_scan_conflict": "This scan conflicts with the current annotation. Reject it before running another scan.",
+  "ai_scan_draft_conversion": "Saving a draft closes this AI scan and keeps the canvas as a manual draft.",
   "ai_split_count": "Split into {count} boxes",
   "ai_start_review": "Start reviewing",
   "ai_suggestions_count": "AI suggestions ({count})",
@@ -138,11 +140,11 @@
         "local formattedCount = count: number",
         "local countPlural = count: plural"
       ],
-      "selectors": ["countPlural"],
       "match": {
         "countPlural=one": "{formattedCount} change decided",
         "countPlural=other": "{formattedCount} changes decided"
-      }
+      },
+      "selectors": ["countPlural"]
     }
   ],
   "batch_progress_open": [
@@ -174,11 +176,11 @@
         "local formattedCount = count: number",
         "local countPlural = count: plural"
       ],
-      "selectors": ["countPlural"],
       "match": {
         "countPlural=one": "{kind} · {formattedCount} image",
         "countPlural=other": "{kind} · {formattedCount} images"
-      }
+      },
+      "selectors": ["countPlural"]
     }
   ],
   "batch_update": "Edit box",
@@ -192,6 +194,16 @@
       }
     }
   ],
+  "dish_absent": "No dish detected",
+  "dish_adjust": "Adjust circle",
+  "dish_detected": "Dish detected",
+  "dish_disabled": "Full image selected",
+  "dish_failed": "Could not save dish framing",
+  "dish_framing": "Dish framing",
+  "dish_full": "Use full image",
+  "dish_manual": "Manual circle",
+  "dish_pending": "Awaiting automatic detection",
+  "dish_reset": "Re-detect automatically",
   "history_preview": "Preview revision",
   "history_preview_banner": "Viewing a past revision · read only",
   "history_preview_exit": "Exit preview"

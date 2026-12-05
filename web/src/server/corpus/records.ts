@@ -23,6 +23,7 @@ const geometry = {
   width: images.width,
   height: images.height,
   dishAnalysis: images.dishAnalysis,
+  dishOverride: images.dishOverride,
 };
 const membershipFields = {
   splitLocked: trainedWith(modelSamples.modelId, modelSamples.imageId),
@@ -84,11 +85,11 @@ export async function listManifestRecords(
     )
     .where(scope(modelId, tagIds))
     .orderBy(...sampleOrder());
-  return rows.map(({ dishAnalysis, ...image }) => ({
+  return rows.map(({ dishAnalysis, dishOverride, ...image }) => ({
     ...image,
     coverage:
       area === "dish"
-        ? resolveDishCoverage({ ...image, dishAnalysis }).coverage
+        ? resolveDishCoverage({ ...image, dishAnalysis, dishOverride }).coverage
         : null,
   }));
 }
@@ -135,13 +136,15 @@ export async function listSampleOverviews(
       width,
       height,
       dishAnalysis,
+      dishOverride,
       complete,
       annotationCount,
       ...sample
     }) => ({
       ...sample,
       dish:
-        resolveDishCoverage({ width, height, dishAnalysis }).coverage !== null,
+        resolveDishCoverage({ width, height, dishAnalysis, dishOverride })
+          .coverage !== null,
       state: complete
         ? "reviewed"
         : annotationCount !== null

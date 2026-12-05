@@ -8,6 +8,8 @@ Uploaded JPEG, PNG, and TIFF files canonicalize to oriented, opaque sRGB AVIF st
 
 Runs in a lazy per-process worker thread via pinned OpenCV.js 4.12 WASM on a ≤1200 px RGB thumbnail of the stored AVIF, persisting to `images.dish_analysis` (circle found / `null` circle = analyzed, no dish, not retried / `null` analysis = pending).
 
+For a dish-area model the inspector shows the detected circle and its 15% margin. Drag the center or radius handle and save to store a manual circle in `images.dish_override`. Use full image stores an explicit full-frame override. Automatic maintenance writes only its analysis and attempt timestamp. Reset clears the override and queues fresh detection. Annotation runs, training snapshots and inference assignments freeze the effective coverage when they are prepared.
+
 Hough parameters and coverage margin live in `src/seedctl/contracts/dish-recipe.json` (shared with Python, 1 px thumbnail radius tolerance between Sharp Lanczos3 and OpenCV `INTER_AREA`). Analysis identity hashes detection parameters, preprocessing, and an explicit implementation revision (excluding dependency versions and coverage margin).
 
 ## Maintenance

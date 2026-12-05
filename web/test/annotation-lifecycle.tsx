@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { mock } from "bun:test";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, Fragment, type ReactNode } from "react";
 
 import type { Review } from "../src/domain/annotation/readings";
 import { body, browser, button, render as renderNode, unmount } from "./dom";
@@ -141,11 +141,14 @@ mock.module("../src/functions/changesets", () => ({
   },
 }));
 mock.module("../src/functions/images", () => ({
+  setImageDishOverride: async () => {},
+  resetImageDishOverride: async () => {},
   createUnclearMark: async () => {},
   removeUnclearMark: async () => {},
 }));
 const { ImageWorkbench } =
   await import("../src/features/annotation/ImageWorkbench");
+const { ModalHost } = await import("../src/ui/kit/Modal");
 const { SEED_DETECTOR } = await import("../src/domain/models/builtins");
 const { m } = await import("../src/paraglide/messages");
 const imageSize = { digest: "a".repeat(64), width: 1000, height: 800 };
@@ -192,15 +195,21 @@ const render = (
   compareDetection = false,
 ) =>
   renderNode(
-    createElement(ImageWorkbench, {
-      title: "Seed",
-      model: SEED_DETECTOR,
-      review: reading,
-      compareDetection,
-      unclear: false,
-      context: { queue: !!onNext },
-      onNext,
-    }),
+    createElement(
+      Fragment,
+      null,
+      createElement(ImageWorkbench, {
+        title: "Seed",
+        model: SEED_DETECTOR,
+        review: reading,
+        dish: { circle: null, source: "auto", status: "absent" },
+        compareDetection,
+        unclear: false,
+        context: { queue: !!onNext },
+        onNext,
+      }),
+      createElement(ModalHost),
+    ),
   );
 const click = (label: string) =>
   act(async () => {
@@ -252,6 +261,15 @@ const tapEmpty = async () => {
 };
 
 assert.equal(boxes(), 1);
+await click(m.dish_adjust());
+const ring = surface.querySelector("circle[stroke-dasharray]");
+assert.ok(ring, "adjusting framing previews the margin ring");
+assert.equal(
+  Number(ring.getAttribute("r")),
+  Math.min(review.width, review.height) * 0.45 * 1.15,
+);
+await click(m.ui_cancel());
+assert.equal(surface.querySelector("circle[stroke-dasharray]"), null);
 await tapEmpty();
 assert.equal(boxes(), 1, "locked boxes take no edits");
 const unlock = body.querySelector(
@@ -303,6 +321,17 @@ const held = surface.style.transform;
 await tapEmpty();
 assert.equal(boxes(), 2);
 assert.equal(surface.style.transform, held);
+const empty = surface.querySelector("svg rect")!;
+await pointer(empty, "pointerdown", 120, 90);
+await pointer(empty, "pointermove", 160, 130);
+await pointer(empty, "pointerup", 160, 130);
+assert.equal(
+  boxes(),
+  3,
+  "dragging on empty canvas creates another box with a selection active",
+);
+await key({ key: "z", ctrlKey: true });
+assert.equal(boxes(), 2);
 await key({ key: "z", ctrlKey: true });
 assert.equal(boxes(), 1);
 await tapEmpty();
@@ -442,6 +471,17 @@ assert.ok(says(m.annotation_ai_checks()));
 await tapEmpty();
 assert.equal(boxes(), 2);
 await click(m.annotation_save_draft());
+assert.ok(
+  says(m.ai_scan_draft_conversion()),
+  "saving a pending scan as draft warns before converting it",
+);
+await act(async () => {
+  const confirmButton = Array.from(
+    body.querySelectorAll('[role="dialog"] button'),
+  ).find((element) => element.textContent === m.annotation_save_draft());
+  assert.ok(confirmButton, "draft conversion confirmation button");
+  (confirmButton as unknown as { click(): void }).click();
+});
 assert.equal(
   saved!.data.decision.settleScanId,
   changesetId,
@@ -490,6 +530,15 @@ await key({ key: "Enter" });
 assert.equal(scan?.data.instances.length, 3);
 assert.deepEqual(scan?.data.decision.opIds, [redrawOp.id]);
 
+await render({
+  ...review,
+  pendingScan: { changesetId: redrawId, initial: false, instances: null },
+  pendingAi: [redrawOp],
+});
+assert.ok(says(m.ai_scan_conflict()));
+assert.equal(button(m.ai_adopt_confirm())?.disabled, true);
+assert.equal(button(m.ai_reject_redraw())?.disabled, false);
+
 const secondScanId = crypto.randomUUID();
 await render({
   ...review,
@@ -525,14 +574,18 @@ await render({ ...draft, pendingAi: [suggestion] }, () => {
 });
 assert.equal(boxes(), 0);
 await key({ key: "s", ctrlKey: true });
-assert.equal(saved!.data.decision.complete, true, "Mod+S confirms a draft");
+assert.equal(
+  saved!.data.decision.complete,
+  false,
+  "Mod+S saves a draft without confirming",
+);
 await act(async () => releaseSave?.("saved", 1));
 assert.equal(
   advances,
   0,
   "confirmation keeps the unresolved calibration on screen",
 );
-await key({ key: "s", ctrlKey: true });
+await key({ key: "Enter" });
 assert.equal(
   saved!.data.expectedRevisionId,
   savedRevisionId,

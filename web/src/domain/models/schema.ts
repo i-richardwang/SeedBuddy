@@ -84,6 +84,7 @@ export const modelArtifactSchema = z.strictObject({
 });
 
 const modelVersionIdentity = {
+  retiredAt: timestampSchema.nullable().default(null),
   id: resourceIdSchema,
   modelId: resourceIdSchema,
   /** Subset of the model's `classes`, preserved in the model's declared order. */
@@ -145,5 +146,8 @@ export function sameModelVersion(
   left: ModelVersion,
   right: ModelVersion,
 ): boolean {
-  return canonicalJson(left) === canonicalJson(right);
+  return (
+    canonicalJson({ ...left, retiredAt: null }) ===
+    canonicalJson({ ...right, retiredAt: null })
+  );
 }

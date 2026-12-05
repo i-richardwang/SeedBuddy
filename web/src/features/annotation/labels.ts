@@ -20,6 +20,7 @@ export function standingStatus(standing: Standing) {
 }
 
 const LAYER_LABELS = {
+  dish: m.dish_framing,
   boxes: m.annotation_layer_boxes,
   ids: m.annotation_layer_ids,
   checks: m.annotation_ai_checks,

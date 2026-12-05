@@ -32,6 +32,7 @@ export async function corpusNavigation(
       width: images.width,
       height: images.height,
       dishAnalysis: images.dishAnalysis,
+      dishOverride: images.dishOverride,
       splitLocked: trainedWith(model, digest),
     })
     .from(modelSamples)

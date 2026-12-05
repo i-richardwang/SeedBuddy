@@ -502,7 +502,7 @@ test("new sweeps supersede older scans and edited confirmation commits once with
   const first = await sweep(proposalBoxes);
   const second = await sweep(proposalBoxes);
   expect((await changesetDetail(empty, db)).images[0]?.scanStatus).toBe(
-    "rejected",
+    "superseded",
   );
   expect((await changesetDetail(first, db)).ops[0]).toMatchObject({
     status: "rejected",
@@ -868,7 +868,7 @@ test.each([
   "clear",
   "uncertain",
   "flag",
-  "conflict",
+  "touching",
   "existing-draft",
 ] as const)("clear adoption handles a %s scan as a whole", async (scenario) => {
   const { ref, db, draft, scan } = await fixture(`auto-scan-${scenario}`);
@@ -882,18 +882,20 @@ test.each([
       ? { type: "flag", point: { x: 20, y: 20 } }
       : {
           type: "add",
-          box: box("second", scenario === "conflict" ? 3 : 20),
+          box: box("second", scenario === "touching" ? 3 : 20),
           uncertain: scenario === "uncertain",
         },
   ]);
   const outcome = await adoptClearImageSuggestions(ref, "reviewer");
   const detail = await changesetDetail(batch.id, db);
-  if (scenario === "clear") {
+  if (scenario === "clear" || scenario === "touching") {
     expect(outcome).toMatchObject({ remaining: 0, hasPendingScan: false });
     const current = (await canonical(ref, db))!;
     expect(current).toMatchObject({
       complete: true,
-      document: { instances: [first, box("second", 20)] },
+      document: {
+        instances: [first, box("second", scenario === "touching" ? 3 : 20)],
+      },
     });
     expect(detail.images[0]).toMatchObject({
       scanStatus: "confirmed",
@@ -912,28 +914,15 @@ test.each([
     { type: "add", box: box("patch-2", 50) },
   ]);
   await submitChangeset(patches.id, "agent");
-  await adoptClearImageSuggestions(ref, "reviewer");
-  const current = (await canonical(ref, db))!;
-  expect(current).toMatchObject({
-    complete: false,
-    document: { instances: [box("patch-1", 40), box("patch-2", 50)] },
+  expect(await adoptClearImageSuggestions(ref, "reviewer")).toMatchObject({
+    accepted: 0,
+    skipped: 1,
   });
-  expect(await listAnnotationRevisions(ref, db)).toHaveLength(1);
+  expect(await canonical(ref, db)).toBeNull();
   expect(
-    (await changesetDetail(patches.id, db)).ops.map(
-      ({ appliedRevisionId }) => appliedRevisionId,
-    ),
-  ).toEqual([current.revisionId, current.revisionId]);
-  expect(
-    (await changesetDetail(batch.id, db)).ops.map((row) => row.status),
+    (await changesetDetail(patches.id, db)).ops.map((op) => op.status),
   ).toEqual(["pending", "pending"]);
-  expect(await revertChangeset(patches.id, "reviewer")).toEqual({
-    revertedImages: 1,
-    skippedImages: 0,
-    revertedOps: 2,
-    skippedOps: 0,
-  });
-  expect(await listAnnotationRevisions(ref, db)).toHaveLength(2);
+  expect(await listAnnotationRevisions(ref, db)).toHaveLength(0);
 });
 
 test("empty scans count as pending with zero operations and can confirm an unchanged empty draft", async () => {
@@ -1159,4 +1148,38 @@ test("edited scan receipts reflect surviving, reclassified and deleted boxes", a
       appliedDelta: null,
     },
   ]);
+});
+
+test("draft conversion supersedes the scan and only confirmed scan members count in revert", async () => {
+  const { ref, db, scan } = await fixture("draft-conversion");
+  const human = await storeAnnotation(ref, [], null, "reviewer", true);
+  const boxes = [box("one", 4)];
+  const batch = await scan([{ type: "add", box: boxes[0]! }]);
+  expect((await revertChangeset(batch.id, "reviewer")).skippedImages).toBe(0);
+  await storeAnnotation(
+    ref,
+    boxes,
+    human.revisionId,
+    "reviewer",
+    false,
+    batch.id,
+  );
+  expect(await canonical(ref, db)).toMatchObject({
+    complete: false,
+    document: { instances: boxes },
+  });
+  expect((await changesetDetail(batch.id, db)).images[0]?.scanStatus).toBe(
+    "superseded",
+  );
+  expect((await revertChangeset(batch.id, "reviewer")).skippedImages).toBe(0);
+  const rejected = await scan([{ type: "remove", boxId: "one" }]);
+  await rejectImageScan(
+    ref,
+    rejected.id,
+    (await canonical(ref, db))!.revisionId,
+    "reviewer",
+  );
+  expect((await revertChangeset(rejected.id, "reviewer")).skippedImages).toBe(
+    0,
+  );
 });

@@ -106,7 +106,7 @@ function VersionSession({
   const label = identifierLabel(version.id);
   const unfound = unfoundClasses(model.classes, version.classes);
 
-  if (!version.artifact)
+  if (!version.artifact || version.retiredAt)
     return (
       <FormDialog
         open={open}
@@ -149,6 +149,11 @@ function VersionSession({
         }}
       >
         <Flexbox gap={16}>
+          <Text size="sm">
+            {version.artifact.inference.area === "dish"
+              ? m.version_area_dish()
+              : m.version_area_image()}
+          </Text>
           {version.source.kind === "import" ? (
             <Text type="secondary">
               {m.version_imported_provenance({
@@ -292,7 +297,11 @@ function Comparison({
           }
         />
       ) : (
-        <Text type="tertiary">{m.version_dialog_waiting()}</Text>
+        <Text type="tertiary">
+          {isReading(comparison)
+            ? m.version_dialog_waiting()
+            : m.version_no_score()}
+        </Text>
       )}
       <ImageTable
         version={version}

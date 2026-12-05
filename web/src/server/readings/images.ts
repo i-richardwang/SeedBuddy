@@ -167,7 +167,12 @@ export async function readReadings(
       ? {
           changesetId: scan.changesetId,
           initial: !row.annotation,
-          instances: await scanProposal(ref, scan, db),
+          instances: await scanProposal(
+            ref,
+            scan.changesetId,
+            row.annotation?.instances ?? [],
+            db,
+          ),
         }
       : null,
   };

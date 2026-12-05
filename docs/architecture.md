@@ -31,9 +31,9 @@ Each experiment uses its pinned version when present. An active experiment witho
 ## Annotation lifetime
 
 - `ImageWorkbench` keeps one `ImageViewport` mounted across edits, saves, and conflicts (preserving layers, zoom, pan, and preview-to-full layering).
-- An image initially opens locked when it has a canonical annotation and no pending review work. Other images open unlocked. An explicit lock choice applies across image switches until reload.
+- An image initially opens locked when it has a canonical annotation and no pending review work. Other images open unlocked. A lock choice on an annotated image without pending suggestions persists across similar images. A lock on a pending or unannotated image applies to that view alone.
 - Drafts track the loaded base revision (`null` if unreviewed). Unedited drafts track live refreshes; once edited, saves send the base revision so external edits fail with a conflict without closing the draft.
-- Enter or Mod+S confirms an unverified image. Save draft preserves partial coverage. Whole-image confirmation submits the edited scan candidate with its observed revision and operation IDs.
+- Enter confirms whole-image coverage. Mod+S saves a draft or preserves the confirmation of an edited annotation. Saving a scan as a draft supersedes the scan. Whole-image confirmation submits the edited scan candidate with its observed revision and operation IDs.
 
 ## Python boundaries and execution identity
 

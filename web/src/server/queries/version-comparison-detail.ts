@@ -34,6 +34,7 @@ export async function versionComparisonDetail(
           eq(modelVersions.modelId, modelId),
           eq(modelVersions.id, versionId),
           isNotNull(modelVersions.artifact),
+          isNull(modelVersions.retiredAt),
         ),
       );
     if (!version || version.current === versionId) return null;

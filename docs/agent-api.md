@@ -56,6 +56,8 @@ See [Corpus transfer](domain.md#corpus-transfer) for scope names, limits and arc
 
 ## Model corpus operations
 
+With the models scope, `retire-model-version` and `restore-model-version` accept a model and version ID. Retire a non-current version to stop inference and benchmarking. Restore requires retained weights. `use-model-version` selects an available version as current. The weights upload PUT accepts a models-scoped API key or an authenticated workbench session.
+
 Use `list-model-samples`, `add-model-samples`, `remove-model-samples` and `set-sample-split` with a model ID. Add stored digests and filenames, or select photographs from a linked experiment. `find-images` accepts a filename or workbench link and optional model and tag filters. Each result identifies a model and digest and lists all experiment and corpus placements for that pair. A model image link can also resolve an unplaced stored image. A tag filter requires corpus membership with that tag for every input type.
 
 Use `list-model-tags`, `create-model-tag`, `rename-model-tag` and `delete-model-tag` to manage labels. `tag-model-samples` and `untag-model-samples` take a model ID, tag ID and image digests.

@@ -34,6 +34,7 @@ import {
   unitTableSearch,
   unitTableSizeSchema,
 } from "../../features/experiments/unit-table";
+import { NoVersionAlert } from "../../features/models/NoVersionAlert";
 import { getExperimentPage } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
@@ -225,6 +226,11 @@ function ExperimentPage() {
               </Button>
             }
           />
+        )}
+      {active &&
+        frame.effectiveVersionId === null &&
+        frame.progress.photographs > 0 && (
+          <NoVersionAlert model={experiment.modelId} />
         )}
       <Tabs
         activeKey={view.tab}

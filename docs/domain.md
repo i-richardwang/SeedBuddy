@@ -33,6 +33,8 @@ Each account has a private inbox keyed by image digest. Placing a photo in an ob
 
 ## Model samples and validation
 
+A version with weights and no retirement timestamp can become current or be pinned to an experiment. Retiring a non-current version preserves weights, training provenance, detections and existing pins. A version with retained weights can be restored. A newly created model supports manual annotation before its first import or training run.
+
 A model’s corpus contains one sample per canonical image digest. The sample stores its filename, addition time and train or validation split. Uploads and photographs from linked experiments share this corpus. Unconfirmed samples queue detection when the model has a current version. Tags group samples within a model. Tag names are case-insensitively unique within their model. A tag may have the same name as its model ID. Renaming or deleting a tag preserves its samples.
 
 Training freezes the confirmed annotations in the whole corpus or the union of selected tags. New samples receive a stable split when added to the corpus. A snapshot requires at least one confirmed training image and one confirmed validation image in the selected scope. Once a model has trained on an image in a snapshot or a declared offline corpus, that image stays in the training split even after removal and reimport. Each run retains its scope label even when another tag selection produces the same snapshot.

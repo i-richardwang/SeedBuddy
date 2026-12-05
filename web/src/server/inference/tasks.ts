@@ -213,7 +213,7 @@ export async function retryInferenceTask(
       .where(
         and(
           taskKey(target),
-          sql`exists (select 1 from ${modelVersions} where ${modelVersions.id} = ${target.versionId} and ${modelVersions.artifact} is not null)`,
+          sql`exists (select 1 from ${modelVersions} where ${modelVersions.id} = ${target.versionId} and ${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null)`,
         ),
       );
   });

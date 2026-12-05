@@ -1,3 +1,4 @@
+import type { ModelArea } from "../models/area";
 import type { Model } from "../models/schema";
 import type { TrainingWorkerOverview } from "../workers/read-model";
 import type { ObservedEpoch, OfflineRun } from "./history";
@@ -17,13 +18,19 @@ export type TrainingRecord = ManagedRecord | OfflineRecord;
 
 export type TrainingRunOverview = TrainingRecord & {
   completed: number;
+  snapshotArea: ModelArea | null;
 };
 
 interface RecordDetail {
+  snapshotArea: ModelArea | null;
   model: Model;
   currentVersionId: string | null;
   epochs: ObservedEpoch[];
-  outputs: { id: string; selectedEpoch: number | null }[];
+  outputs: {
+    id: string;
+    area: ModelArea | null;
+    selectedEpoch: number | null;
+  }[];
 }
 
 export type TrainingRecordDetail =

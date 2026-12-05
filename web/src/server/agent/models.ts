@@ -20,6 +20,8 @@ import {
   listModels,
   listModelVersions,
   prepareModelUpload,
+  restoreModelVersion,
+  retireModelVersion,
   setCurrentVersion,
   setModelSettings,
 } from "../models/public";
@@ -100,6 +102,27 @@ export const modelOperations = [
     }),
     output: modelVersionSchema,
     handler: ({ uploadId, history }) => importModelUpload(uploadId, history),
+  }),
+  command({
+    scopes: ["models"],
+    transaction: "operation",
+    name: "retire-model-version",
+    description:
+      "Retire a non-current version while preserving its historical readings.",
+    destructive: true,
+    input: modelVersionRefSchema,
+    output: modelVersionSchema,
+    handler: (input, db) => retireModelVersion(input, db),
+  }),
+  command({
+    scopes: ["models"],
+    transaction: "operation",
+    name: "restore-model-version",
+    description: "Restore a retired version with available weights.",
+    destructive: false,
+    input: modelVersionRefSchema,
+    output: modelVersionSchema,
+    handler: (input, db) => restoreModelVersion(input, db),
   }),
   command({
     scopes: ["models"],

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { reviewSchema } from "../annotation/readings";
 import { REVIEW_SOURCES } from "../annotation/schema";
+import { dishStateSchema } from "../images/coverage";
 import { imageDigestSchema } from "../images/schema";
 import { inferenceTaskFailureSchema } from "../inference/tasks";
 import { classNameSchema, tallySchema } from "../models/classes";
@@ -118,6 +119,7 @@ const experimentObservationImageSchema = z.strictObject({
   observation: experimentObservationSchema,
   model: modelSchema,
   review: reviewSchema,
+  dish: dishStateSchema,
   effectiveVersionId: z.string().nullable(),
   canInfer: z.boolean(),
   failure: inferenceTaskFailureSchema.nullable(),

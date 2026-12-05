@@ -68,7 +68,9 @@ test("offline observations can precede a version, merge missing cells and relink
   const history = await readTrainingHistory({ runId });
   if (history?.kind !== "offline")
     throw new Error("Expected the imported training record");
-  expect(history.outputs).toEqual([{ id: version.id, selectedEpoch: 2 }]);
+  expect(history.outputs).toEqual([
+    { id: version.id, selectedEpoch: 2, area: bundle.inference.area },
+  ]);
   expect(history.epochs[0]).toMatchObject({
     train: { box: 0.5, classification: 0.4 },
   });
@@ -184,7 +186,7 @@ test("a conflict during combined registration rolls back the version as well as 
   const { runId } = await selectEpoch(2);
   await expect(selectEpoch(1)).rejects.toThrow(/different selected epoch/);
   expect((await readTrainingHistory({ runId }))?.outputs).toEqual([
-    { id: version.id, selectedEpoch: 2 },
+    { id: version.id, selectedEpoch: 2, area: bundle.inference.area },
   ]);
 });
 

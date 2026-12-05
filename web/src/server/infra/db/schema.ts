@@ -25,6 +25,7 @@ import {
   type BoxDelta,
   operationStatuses,
   type SemanticOp,
+  scanStatuses,
 } from "../../../domain/annotation/changesets";
 import type { AnnotationDocument } from "../../../domain/annotation/schema";
 import {
@@ -38,6 +39,7 @@ import { CULTURE_EVENT_TYPES } from "../../../domain/experiments/culture-events"
 import type { TreatmentFactor } from "../../../domain/experiments/schema";
 import type {
   DishAnalysis,
+  DishOverride,
   ImageCoverage,
 } from "../../../domain/images/coverage";
 import type { ImageRegion } from "../../../domain/images/geometry";
@@ -427,6 +429,7 @@ export const modelVersions = pgTable(
     classes: jsonb("classes").$type<string[]>().notNull(),
     createdAt: instant("created_at"),
     source: jsonb("source").$type<ModelVersion["source"]>().notNull(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
     artifact: jsonb("artifact").$type<ModelArtifact>(),
     trainingRecordId: text("training_record_id"),
     selectedEpoch: integer("selected_epoch"),
@@ -439,6 +442,7 @@ export const modelVersions = pgTable(
       columns: [table.trainingRecordId, table.modelId],
       foreignColumns: [trainingRecords.id, trainingRecords.modelId],
     }).onDelete("restrict"),
+    index("model_versions_weights_idx").on(table.weightsKey),
     index("model_versions_record_idx").on(table.trainingRecordId),
     index("model_versions_model_idx").on(table.modelId, table.createdAt),
     unique("model_versions_id_model").on(table.id, table.modelId),
@@ -470,20 +474,24 @@ export const modelVersions = pgTable(
   ],
 );
 
-export const modelUploads = pgTable("model_uploads", {
-  id: text("id").primaryKey(),
-  modelId: text("model_id")
-    .notNull()
-    .references(() => models.id),
-  bundle: jsonb("bundle").$type<ModelBundle>().notNull(),
-  weightsKey: text("weights_key").notNull(),
-  expiresAt: timestamp("expires_at", {
-    withTimezone: true,
-    mode: "date",
-  }).notNull(),
-  artifactDigest: text("artifact_digest"),
-  versionId: text("version_id").references(() => modelVersions.id),
-});
+export const modelUploads = pgTable(
+  "model_uploads",
+  {
+    id: text("id").primaryKey(),
+    modelId: text("model_id")
+      .notNull()
+      .references(() => models.id),
+    bundle: jsonb("bundle").$type<ModelBundle>().notNull(),
+    weightsKey: text("weights_key").notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    artifactDigest: text("artifact_digest"),
+    versionId: text("version_id").references(() => modelVersions.id),
+  },
+  (t) => [index("model_uploads_expiry_idx").on(t.expiresAt)],
+);
 
 export const modelSampleTags = pgTable(
   "model_sample_tags",
@@ -516,6 +524,7 @@ export const images = pgTable(
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     bytes: integer("bytes").notNull(),
+    dishOverride: jsonb("dish_override").$type<DishOverride | null>(),
     dishAnalysis: jsonb("dish_analysis").$type<DishAnalysis>(),
     dishAnalysisAttemptedAt: timestamp("dish_analysis_attempted_at", {
       withTimezone: true,
@@ -650,6 +659,7 @@ export const annotations = pgTable(
     updatedAt: instant("updated_at"),
   },
   (table) => [
+    index("annotations_model_idx").on(table.modelId),
     primaryKey({ columns: [table.imageId, table.modelId] }),
     foreignKey({
       name: "annotation_head_subject_fk",
@@ -667,16 +677,26 @@ export const annotations = pgTable(
   ],
 );
 
-export const annotationChangesets = pgTable("annotation_changesets", {
-  id: uuid("id").primaryKey(),
-  modelId: text("model_id")
-    .notNull()
-    .references(() => models.id),
-  title: text("title").notNull(),
-  actor: text("actor").notNull(),
-  frozen: boolean("frozen").notNull().default(false),
-  createdAt: instant("created_at"),
-});
+export const annotationChangesets = pgTable(
+  "annotation_changesets",
+  {
+    id: uuid("id").primaryKey(),
+    modelId: text("model_id")
+      .notNull()
+      .references(() => models.id),
+    title: text("title").notNull(),
+    actor: text("actor").notNull(),
+    frozen: boolean("frozen").notNull().default(false),
+    createdAt: instant("created_at"),
+  },
+  (t) => [
+    index("changesets_model_frozen_created_idx").on(
+      t.modelId,
+      t.frozen,
+      t.createdAt,
+    ),
+  ],
+);
 export const changesetImages = pgTable(
   "annotation_changeset_images",
   {
@@ -690,17 +710,18 @@ export const changesetImages = pgTable(
       () => annotationRevisions.id,
     ),
     scanStatus: text("scan_status", {
-      enum: ["pending", "confirmed", "rejected", "reverted"],
+      enum: scanStatuses,
     }),
     confirmedRevisionId: uuid("confirmed_revision_id").references(
       () => annotationRevisions.id,
     ),
   },
   (t) => [
+    index("changeset_images_image_idx").on(t.imageId),
     primaryKey({ columns: [t.changesetId, t.imageId] }),
     check(
       "changeset_image_scan_status",
-      sql`${t.scanStatus} in ('pending','confirmed','rejected','reverted')`,
+      sql`${t.scanStatus} in ('pending','confirmed','rejected','superseded','reverted')`,
     ),
   ],
 );
@@ -730,6 +751,8 @@ export const changesetOps = pgTable(
       columns: [t.changesetId, t.imageId],
       foreignColumns: [changesetImages.changesetId, changesetImages.imageId],
     }).onDelete("cascade"),
+    index("changeset_ops_changeset_idx").on(t.changesetId),
+    index("changeset_ops_revision_idx").on(t.appliedRevisionId),
     index("changeset_ops_image").on(t.imageId, t.status),
     check(
       "changeset_op_status",
@@ -761,6 +784,8 @@ export const annotationRevisions = pgTable(
     createdAt: instant("created_at"),
   },
   (t) => [
+    index("annotation_revisions_model_idx").on(t.modelId),
+    index("annotation_revisions_changeset_idx").on(t.changesetId),
     index("revision_history").on(t.imageId, t.modelId, t.sequence),
     unique("revision_one_child").on(t.parentRevisionId),
     unique("revision_subject").on(t.id, t.imageId, t.modelId),
@@ -1341,6 +1366,7 @@ export const trainingJobs = pgTable(
     modelVersionId: text("model_version_id"),
   },
   (table) => [
+    index("training_jobs_worker_idx").on(table.workerId),
     foreignKey({
       name: "training_jobs_record_fk",
       columns: [table.id, table.modelId, table.recordKind],

@@ -64,7 +64,7 @@ export async function createChangeset(
     );
   });
 }
-export async function observedBoxes(
+async function observedBoxes(
   ref: AnnotationRef,
   baseRevisionId: string | null,
   db: Executor,
@@ -254,7 +254,7 @@ export async function settleFullScans(
     );
   await db
     .update(changesetImages)
-    .set({ scanStatus: "rejected" })
+    .set({ scanStatus: "superseded" })
     .where(
       and(
         eq(changesetImages.imageId, ref.digest),

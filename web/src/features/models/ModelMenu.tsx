@@ -2,6 +2,7 @@ import { Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type { ModelArea } from "../../domain/models/area";
+import { SEED_DETECTOR_MODEL_ID } from "../../domain/models/builtins";
 import {
   MODEL_RECORD_KINDS,
   type ModelRecords,
@@ -19,7 +20,7 @@ import {
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { Form } from "../../ui/kit/Form";
-import { TextArea } from "../../ui/kit/Input";
+import { InputNumber, TextArea } from "../../ui/kit/Input";
 import { toast } from "../../ui/kit/Toast";
 import { modelName } from "../../ui/model-names";
 import { CountedClassesField } from "./CountedClassesField";
@@ -47,7 +48,10 @@ export function ModelMenu({
       onClick: () => setEditing(true),
     },
   ];
-  if (MODEL_RECORD_KINDS.every((kind) => records[kind] === 0)) {
+  if (
+    model.id !== SEED_DETECTOR_MODEL_ID &&
+    MODEL_RECORD_KINDS.every((kind) => records[kind] === 0)
+  ) {
     items.push(
       { type: "divider" },
       {
@@ -118,6 +122,7 @@ function ModelSettingsForm({
   action: AsyncAction;
   onDone: () => void;
 }) {
+  const [tiling, setTiling] = useState(model.annotation);
   const [instructions, setInstructions] = useState(
     model.annotation.instructions,
   );
@@ -132,7 +137,7 @@ function ModelSettingsForm({
             model: model.id,
             countedClasses,
             area,
-            annotation: { ...model.annotation, instructions },
+            annotation: { ...tiling, instructions },
           },
         }),
       m.model_settings_not_saved(),
@@ -168,7 +173,38 @@ function ModelSettingsForm({
         value={countedClasses}
         onChange={setCountedClasses}
       />
-      <ModelAreaField value={area} onChange={setArea} disabled={busy} />
+      <Form.Group collapsible title={m.model_tiling()}>
+        {(["coreSize", "halo", "displayScale"] as const).map((key) => (
+          <Form.Field
+            key={key}
+            label={
+              {
+                coreSize: m.model_core(),
+                halo: m.model_halo(),
+                displayScale: m.model_scale(),
+              }[key]
+            }
+          >
+            <InputNumber
+              value={tiling[key]}
+              min={key === "halo" ? 0 : key === "coreSize" ? 16 : 1}
+              max={
+                key === "displayScale"
+                  ? 4
+                  : key === "halo"
+                    ? tiling.coreSize
+                    : 2048
+              }
+              step={1}
+              disabled={busy}
+              onChange={(value) => {
+                if (value !== null) setTiling({ ...tiling, [key]: value });
+              }}
+            />
+          </Form.Field>
+        ))}
+      </Form.Group>
+      <ModelAreaField future value={area} onChange={setArea} disabled={busy} />
     </Form>
   );
 }

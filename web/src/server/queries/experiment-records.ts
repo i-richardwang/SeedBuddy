@@ -1,4 +1,13 @@
-import { and, count, eq, isNotNull, not, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  isNotNull,
+  isNull,
+  not,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 
 import type {
@@ -95,7 +104,7 @@ function imageState({ reviewed, detected }: ReadingFacts) {
     when ${reviewed} then 'reviewed'
     when ${taskFailed} then 'failed'
     when ${detected} then 'analyzed'
-    when ${modelVersions.artifact} is not null then 'pending'
+    when ${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null then 'pending'
     else 'unread' end`;
 }
 
@@ -104,6 +113,7 @@ function pending({ reviewed, detected }: ReadingFacts) {
   return and(
     not(reviewed),
     isNotNull(modelVersions.artifact),
+    isNull(modelVersions.retiredAt),
     sql`${inferenceTasks.status} is distinct from 'failed'`,
     not(detected),
   );

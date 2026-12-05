@@ -89,12 +89,17 @@ export function setExperimentVersionPin(
     const current = await assertExperimentActive(experiment, tx);
     if (current.pinnedVersionId === versionId) return current;
     if (versionId !== null) {
+      await tx
+        .select({ id: models.id })
+        .from(models)
+        .where(eq(models.id, current.modelId))
+        .for("share");
       const version = await readModelVersion(versionId, tx);
       if (version?.modelId !== current.modelId)
         throw new ModelVersionNotFoundError(
           `Unknown version for ${current.modelId}: ${versionId}`,
         );
-      if (!version.artifact)
+      if (!version.artifact || version.retiredAt)
         throw new ExperimentRetiredPinError(
           `Cannot pin a retired version: ${versionId}`,
         );

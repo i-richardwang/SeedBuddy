@@ -66,14 +66,17 @@ export async function listInboxPhotos(owner: string): Promise<InboxPhoto[]> {
       height: images.height,
       bytes: images.bytes,
       dishAnalysis: images.dishAnalysis,
+      dishOverride: images.dishOverride,
     })
     .from(photoInbox)
     .innerJoin(images, eq(images.id, photoInbox.imageId))
     .where(eq(photoInbox.ownerId, owner));
   return rows
-    .map(({ dishAnalysis, ...photo }) => ({
+    .map(({ dishAnalysis, dishOverride, ...photo }) => ({
       ...photo,
-      dish: resolveDishCoverage({ ...photo, dishAnalysis }).coverage !== null,
+      dish:
+        resolveDishCoverage({ ...photo, dishAnalysis, dishOverride })
+          .coverage !== null,
     }))
     .sort(
       (a, b) =>

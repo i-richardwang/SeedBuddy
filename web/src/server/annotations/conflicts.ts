@@ -26,7 +26,14 @@ export function pendingConflict(
   if (locationFlag(row.op)) return null;
   if (
     pending.some(
-      (other) => other.id !== row.id && conflictsWithPending(row.delta, other),
+      (other) =>
+        other.id !== row.id &&
+        !(
+          row.fullScan &&
+          other.fullScan &&
+          row.changesetId === other.changesetId
+        ) &&
+        conflictsWithPending(row.delta, other),
     )
   )
     return "pending-overlap";

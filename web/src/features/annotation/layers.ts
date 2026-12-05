@@ -1,1 +1,1 @@
-export type LayerKey = "boxes" | "ids" | "checks";
+export type LayerKey = "boxes" | "ids" | "checks" | "dish";

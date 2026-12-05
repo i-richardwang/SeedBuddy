@@ -18,7 +18,7 @@ test("HTTP uploads and MCP registration share a candidate without creating train
     name: "HTTP import",
     classes: ["seed"],
   });
-  const { user } = await signInAs("member");
+  const { user, headers: browserHeaders } = await signInAs("member");
   const key = await issueApiKey(user.id, {
     name: "Model delivery",
     scopes: ["models"],
@@ -77,6 +77,19 @@ test("HTTP uploads and MCP registration share a candidate without creating train
     }),
   );
   expect(uploaded.status).toBe(200);
+  browserHeaders.set("content-length", String(weights.byteLength));
+  expect(
+    (
+      await serveModelWeightsUpload(
+        uploadId,
+        new Request("http://workbench/upload", {
+          method: "PUT",
+          headers: browserHeaders,
+          body: weights,
+        }),
+      )
+    ).status,
+  ).toBe(200);
   const response = await serveMcp(
     modernRequest(
       `${process.env.BETTER_AUTH_URL}/api/mcp`,

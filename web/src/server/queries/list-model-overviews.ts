@@ -2,6 +2,7 @@ import { and, eq, type SQLWrapper, sql } from "drizzle-orm";
 
 import type { ModelOverview } from "../../domain/models/read-model";
 import { pendingImageCount } from "../annotations/public";
+import { withTags } from "../corpus/public";
 import { type Executor, snapshot } from "../infra/db/client";
 import { annotations, modelSamples, models } from "../infra/db/schema";
 import { modelRecordCounts, toModel, toModelRecords } from "../models/public";
@@ -9,6 +10,7 @@ import { modelRecordCounts, toModel, toModelRecords } from "../models/public";
 export function confirmedSampleCounts(
   model: SQLWrapper | string,
   db: Executor,
+  tags?: string[],
 ) {
   return db
     .select({
@@ -31,8 +33,18 @@ export function confirmedSampleCounts(
       ),
     )
     .where(
-      and(eq(modelSamples.modelId, model), eq(annotations.complete, true)),
+      and(
+        eq(modelSamples.modelId, model),
+        eq(annotations.complete, true),
+        withTags(tags),
+      ),
     );
+}
+
+export function scopedTrainingCounts(model: string, tags: string[]) {
+  return snapshot(
+    async (db) => (await confirmedSampleCounts(model, db, tags))[0]!,
+  );
 }
 
 export function listModelOverviews(): Promise<ModelOverview[]> {

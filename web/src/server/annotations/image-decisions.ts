@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import {
   applyDelta,
@@ -24,7 +24,7 @@ import {
 } from "../infra/db/pending-annotations";
 import { changesetImages, changesetOps } from "../infra/db/schema";
 import { requireModel } from "../models/public";
-import { observedBoxes, settleFullScans } from "./changesets";
+import { settleFullScans } from "./changesets";
 import { pendingConflict, refreshImagePendingConflicts } from "./conflicts";
 import {
   annotationDocument,
@@ -32,6 +32,7 @@ import {
   settleEditedSuggestions,
 } from "./documents";
 import { canonical, writeRevision } from "./revisions";
+import { scanProposal, scanRows } from "./scan-proposal";
 
 type ImageDecision = {
   ids: string[];
@@ -184,57 +185,20 @@ function scanMember(ref: AnnotationRef, changesetId: string) {
   );
 }
 
-function scanRows(ref: AnnotationRef, changesetId: string, db: Executor) {
-  return db
-    .select()
-    .from(changesetOps)
-    .where(
-      and(
-        eq(changesetOps.changesetId, changesetId),
-        eq(changesetOps.imageId, ref.digest),
-      ),
-    )
-    .orderBy(asc(changesetOps.position));
-}
-
-export async function scanProposal(
-  ref: AnnotationRef,
-  scan: Scan,
-  db: Executor,
-  existingRows?: ScanOp[],
-) {
-  const [base, rows] = await Promise.all([
-    observedBoxes(ref, scan.baseRevisionId, db),
-    existingRows ?? scanRows(ref, scan.changesetId, db),
-  ]);
-  return projectScan(
-    base,
-    rows
-      .filter(({ status }) => status === "pending" || status === "applied")
-      .map(({ delta }) => delta),
-    "human",
-  );
-}
-
 async function commitScan(
   ref: AnnotationRef,
   current: Current,
   scan: Scan,
   rows: ScanOp[],
   instances: AnnotationInstance[],
-  proposal: AnnotationInstance[] | null,
+  proposal: AnnotationInstance[],
   actor: string,
   db: Executor,
 ) {
   const document = await annotationDocument(ref, instances, db);
-  const edits = diffBoxes(
-    proposal ?? current?.document.instances ?? [],
-    document.instances,
-  );
+  const edits = diffBoxes(proposal, document.instances);
   const asIs =
-    proposal !== null &&
-    edits.length === 0 &&
-    rows.every(({ status }) => status === "pending");
+    edits.length === 0 && rows.every(({ status }) => status === "pending");
   const revision = await writeRevision(
     db,
     ref,
@@ -309,7 +273,17 @@ export async function confirmImageScan(
       throw new AnnotationConflictError(
         "The AI suggestions changed. Refresh the image and review again.",
       );
-    const proposal = await scanProposal(ref, scan, db, rows);
+    const proposal = await scanProposal(
+      ref,
+      scan.changesetId,
+      current?.document.instances ?? [],
+      db,
+      rows,
+    );
+    if (!proposal)
+      throw new AnnotationConflictError(
+        "The scan conflicts with the current annotation",
+      );
     const revisionId = await commitScan(
       ref,
       current,
@@ -393,7 +367,7 @@ export async function adoptClearImageSuggestions(
         const instances = projectScan(
           [],
           rows.map(({ delta }) => delta),
-          "protected",
+          "human",
         );
         if (instances) {
           await commitScan(
@@ -412,6 +386,8 @@ export async function adoptClearImageSuggestions(
         }
       }
     }
+    if (scan && !accepted)
+      return { ...(await pendingOutcome(ref, db)), accepted, skipped: 1 };
     accepted += await applyPatches(
       ref,
       current,

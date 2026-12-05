@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 // Keep an explicit user choice across image navigations.
 let locked: boolean | null = null;
@@ -11,16 +11,21 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export function setEditLocked(next: boolean) {
+function setEditLocked(next: boolean) {
   if (next === locked) return;
   locked = next;
   for (const listener of listeners) listener();
 }
 
-export function useEditLocked(defaultLocked: boolean): boolean {
-  return useSyncExternalStore(
+export function useEditLocked(persist: boolean) {
+  const [local, setLocal] = useState(false);
+  const preferred = useSyncExternalStore(
     subscribe,
-    () => locked ?? defaultLocked,
-    () => defaultLocked,
+    () => locked ?? true,
+    () => true,
   );
+  return [
+    persist ? preferred : local,
+    persist ? setEditLocked : setLocal,
+  ] as const;
 }

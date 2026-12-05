@@ -88,6 +88,7 @@ export async function completeTrainingRun(
     await putImmutableBlob(weightsKey, weights);
     const version = await registerModelVersion(
       {
+        retiredAt: null,
         id: publicationId(runId, owner.attempt, document),
         modelId: locked.modelId,
         classes: task.classes,

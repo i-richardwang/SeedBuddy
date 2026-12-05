@@ -158,7 +158,7 @@ export async function modelDetail(
       tags,
       runs,
       training,
-      confirmed: counts!.confirmed,
+      ...counts!,
       activeExperimentsCount,
     };
   });

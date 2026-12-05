@@ -180,7 +180,7 @@ test("review opens the selected task, steps only through its images, and retains
     tasks: [{ id: task.id }],
     task: { summary: { id: task.id } },
   });
-  const order = [first!, second!].sort();
+  const order = [second!, first!]; // second.jpg precedes trial.jpg.
   const view = await annotationImage({
     modelId,
     digest: order[0]!,

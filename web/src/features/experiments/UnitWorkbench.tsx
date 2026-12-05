@@ -60,6 +60,7 @@ import {
   ImageWorkbenchSkeleton,
 } from "../annotation/ImageWorkbench";
 import { useWorkbenchKeys } from "../annotation/keys";
+import { NoVersionAlert } from "../models/NoVersionAlert";
 import { CultureMenu } from "./CultureMenu";
 import {
   DayComparison,
@@ -109,7 +110,8 @@ export function UnitWorkbench({
         shown.review.detection === null &&
         !shown.review.complete &&
         shown.failure === null) ||
-        shown.review.progress !== null),
+        shown.review.progress !== null ||
+        (shown.model.area === "dish" && shown.dish.status === "pending")),
   );
 
   const treatment = treatments.find((item) => item.id === unit.treatment)!;
@@ -141,6 +143,9 @@ export function UnitWorkbench({
   );
   const alerts = (
     <>
+      {active && shown && shown.effectiveVersionId === null && (
+        <NoVersionAlert model={experiment.modelId} />
+      )}
       {day?.reading?.source === "manual" && shown && (
         <Alert
           type="info"
@@ -516,6 +521,7 @@ export function UnitWorkbench({
         key={`${shown.model.id}:${shown.review.ref.digest}`}
         model={shown.model}
         review={shown.review}
+        dish={shown.dish}
         unclear={shown.unclear}
         onNext={
           pendingQueue

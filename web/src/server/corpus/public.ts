@@ -5,7 +5,12 @@ export {
   listReviewedRecords,
   listSampleOverviews,
 } from "./records";
-export { addModelSamples, removeModelSamples, setSampleSplit } from "./samples";
+export {
+  addModelSamples,
+  removeModelSamples,
+  setSampleSplit,
+  withTags,
+} from "./samples";
 export {
   createModelTag,
   deleteModelTag,

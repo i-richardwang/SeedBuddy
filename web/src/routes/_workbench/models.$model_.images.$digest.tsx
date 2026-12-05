@@ -100,7 +100,8 @@ function AnnotationImage() {
     ((view.hasCurrentVersion || !!view.selectedVersionId) &&
       view.review.detection === null &&
       view.review.annotation === null) ||
-      view.review.progress !== null,
+      view.review.progress !== null ||
+      (view.model.area === "dish" && view.dish.status === "pending"),
   );
   const targetOf = (digest?: string) =>
     digest

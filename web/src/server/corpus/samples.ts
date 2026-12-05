@@ -184,15 +184,19 @@ export async function insertLockedSamples(
     ...sides.map((row) => row.split),
     ...splits.values(),
   ]);
+  const singleNew = assigned.size === 0 && automatic.length === 1;
   for (const digest of automatic) {
     const bucket = Number.parseInt(digest.slice(0, 8), 16) % 5;
-    splits.set(digest, bucket === 0 ? "val" : "train");
+    const split = bucket === 0 ? "val" : "train";
+    splits.set(digest, split);
+    assigned.add(split);
   }
   const first = automatic.at(0),
     last = automatic.at(-1);
   if (last && !assigned.has("val")) splits.set(last, "val");
   // A new one-image corpus starts on the training side.
-  if (first && !assigned.has("train")) splits.set(first, "train");
+  if (first && (singleNew || !assigned.has("train")))
+    splits.set(first, "train");
   const created = await db
     .insert(modelSamples)
     .values(

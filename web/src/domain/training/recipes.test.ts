@@ -89,3 +89,12 @@ test("high-resolution recipes accept stride-aligned sizes up to 3072", () => {
     ).toThrow();
   }
 });
+
+test("a null tile disables tiled training while omission inherits the preset", () => {
+  expect(
+    resolveTrainingRecipe("yolo26s-tiled-3072-v1", {}).parameters.tile,
+  ).toBe(1536);
+  expect(
+    resolveTrainingRecipe("yolo26s-tiled-3072-v1", { tile: null }).parameters,
+  ).not.toHaveProperty("tile");
+});

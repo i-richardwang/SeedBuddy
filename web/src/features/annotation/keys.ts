@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { MAX_CLASSES } from "../../domain/models/classes";
+
 const KEY_OWNERS =
   "[role='listbox'], [role='menu'], [role='dialog'], [role='alertdialog']";
 
@@ -72,6 +74,7 @@ export function useReviewKeys(handlers: {
   close?: () => unknown;
   previous?: () => unknown;
   next?: () => unknown;
+  classCount?: number;
   reclassify?: (index: number) => unknown;
   before?: (down: boolean) => unknown;
 }) {
@@ -106,7 +109,10 @@ export function useReviewKeys(handlers: {
             ? handlers.previous
             : event.key === "]"
               ? handlers.next
-              : /^[1-4]$/.test(event.key) && handlers.reclassify
+              : /^[1-9]$/.test(event.key) &&
+                  Number(event.key) <=
+                    Math.min(MAX_CLASSES, handlers.classCount ?? 0) &&
+                  handlers.reclassify
                 ? () => handlers.reclassify?.(Number(event.key) - 1)
                 : undefined;
     if (!action) return;

@@ -5,11 +5,12 @@ import type { SampleFilters } from "../../domain/corpus/filters";
 import { imageSteps } from "../../domain/images/steps";
 import {
   annotationImageName,
-  pendingImageDigests,
+  pendingImageMembers,
   taskImageMembers,
 } from "../annotations/public";
 import { corpusNavigation } from "../corpus/public";
 import { atImageObservation, atImageUnit } from "../experiments/public";
+import { imageDishState } from "../images/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -39,11 +40,8 @@ export function annotationImage({
       steps = imageSteps(await taskImageMembers(modelId, task, db), digest);
       if (!steps) return null;
     } else if (queue) {
-      const members = await pendingImageDigests(modelId, db);
-      // Keep the just-settled image in position until the reviewer steps away.
-      if (!members.includes(digest)) members.push(digest);
       steps = imageSteps(
-        members.sort().map((digest) => ({ digest, pending: true })),
+        await pendingImageMembers(modelId, db, digest),
         digest,
       );
     }
@@ -88,6 +86,10 @@ export function annotationImage({
       .select({
         model: models,
         unclear: images.unclear,
+        width: images.width,
+        height: images.height,
+        dishAnalysis: images.dishAnalysis,
+        dishOverride: images.dishOverride,
         version: modelVersions.id,
       })
       .from(models)
@@ -116,6 +118,7 @@ export function annotationImage({
       selectedVersionId,
       corpus,
       model: toModel(binding.model),
+      dish: imageDishState(binding),
       unclear: binding.unclear,
       queue: steps,
       provenance,

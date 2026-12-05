@@ -10,6 +10,7 @@ mock.module("@tanstack/react-router", () => ({
   useRouter: () => ({ invalidate: async () => {} }),
 }));
 mock.module("../src/functions/training", () => ({
+  getTrainingCounts: async () => ({ confirmedTrain: 0, validation: 1 }),
   createTrainingRun: async (value: unknown) => {
     submissions.push(value);
   },
@@ -26,7 +27,9 @@ try {
       onClose={() => {}}
       set={{
         model: "test",
-        tags: [],
+        tags: [{ id: crypto.randomUUID(), name: "Limited training scope" }],
+        confirmedTrain: 1,
+        validation: 1,
         trainingPresets: TRAINING_PRESETS,
         defaultTrainingPresetId: DEFAULT_TRAINING_PRESET_ID,
         training: {
@@ -85,6 +88,30 @@ try {
   };
 
   const form = body.querySelector("form")!;
+  const tag = Array.from(body.querySelectorAll("label span")).find(
+    (element) => element.textContent === "Limited training scope",
+  );
+  await press(tag);
+  await waitFor(
+    () =>
+      body.textContent?.includes(m.training_scope_counts({ train: 0, val: 1 })),
+    "scoped counts arrive",
+  );
+  assert.ok(body.textContent?.includes(m.training_scope_required()));
+  await act(async () => {
+    form.dispatchEvent(
+      new browser.Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  assert.equal(
+    submissions.length,
+    0,
+    "a tag scope without confirmed training data cannot start a run",
+  );
+  await press(tag);
+  assert.ok(
+    body.textContent?.includes(m.training_scope_counts({ train: 1, val: 1 })),
+  );
   const missing = byRole("status").find((element) =>
     element.textContent?.includes(m.training_worker_unavailable()),
   );
@@ -161,6 +188,8 @@ try {
       set={{
         model: "personal-test",
         tags: [],
+        confirmedTrain: 1,
+        validation: 1,
         trainingPresets: TRAINING_PRESETS,
         defaultTrainingPresetId: DEFAULT_TRAINING_PRESET_ID,
         training: {

@@ -3,7 +3,6 @@ import { Play } from "lucide-react";
 
 import type { TrainingReadiness } from "../../domain/corpus/read-model";
 import { identifierLabel } from "../../domain/identifiers/schema";
-import { MIN_SNAPSHOT_IMAGES } from "../../domain/training/schema";
 import { m } from "../../paraglide/messages";
 import { Button } from "../../ui/kit/Button";
 import { Flexbox } from "../../ui/kit/Flex";
@@ -13,15 +12,17 @@ import { formatPercent } from "../../ui/numbers";
 import { TrainingRunState } from "./TrainingRunState";
 
 export function TrainButton({
-  reviewed,
+  confirmedTrain,
+  validation,
   training,
   onClick,
 }: {
-  reviewed: number;
+  confirmedTrain: number;
+  validation: number;
   training: TrainingReadiness;
   onClick: () => void;
 }) {
-  const refusal = trainRefusal({ reviewed, training });
+  const refusal = trainRefusal({ confirmedTrain, validation, training });
   return (
     <Flexbox horizontal align="center" gap={12} wrap="wrap">
       <Tooltip title={refusal}>
@@ -64,15 +65,16 @@ export function TrainButton({
 }
 
 function trainRefusal({
-  reviewed,
+  confirmedTrain,
+  validation,
   training,
 }: {
-  reviewed: number;
+  confirmedTrain: number;
+  validation: number;
   training: TrainingReadiness;
 }) {
   if (training.active !== null) return m.training_refused_active();
-  if (reviewed < MIN_SNAPSHOT_IMAGES) {
-    return m.training_refused_reviewed({ count: MIN_SNAPSHOT_IMAGES });
-  }
+  if (!confirmedTrain) return m.training_need_train();
+  if (!validation) return m.training_need_val();
   return null;
 }

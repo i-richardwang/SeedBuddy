@@ -4,8 +4,11 @@ import { MAX_SOURCE_IMAGE_PIXELS } from "../../domain/images/canonical";
 import {
   type DishAnalysis,
   type DishCircle,
+  type DishOverride,
+  type DishState,
   dishCoverage,
   dishThumbnail,
+  effectiveDishCoverage,
   type ImageCoverage,
 } from "../../domain/images/coverage";
 import { detectDish } from "./dish";
@@ -66,12 +69,41 @@ export function resolveDishCoverage(image: {
   width: number;
   height: number;
   dishAnalysis: DishAnalysis | null;
+  dishOverride?: DishOverride | null;
 }): DishCoverageResolution {
+  if (image.dishOverride)
+    return {
+      coverage: effectiveDishCoverage(
+        image,
+        image.dishAnalysis,
+        image.dishOverride,
+      ),
+      fallback: null,
+    };
   const analysis = image.dishAnalysis;
   if (!analysis) return { coverage: null, fallback: "pending" };
   if (analysis.recipe !== DISH_RECIPE_ID)
     return { coverage: null, fallback: "obsolete" };
   if (!analysis.circle) return { coverage: null, fallback: "no-candidate" };
-  const coverage = dishCoverage(image, analysis.circle);
+  const coverage = effectiveDishCoverage(image, analysis, null);
   return { coverage, fallback: coverage ? null : "invalid-circle" };
+}
+
+export function imageDishState(
+  image: Parameters<typeof resolveDishCoverage>[0],
+): DishState {
+  const { coverage, fallback } = resolveDishCoverage(image);
+  return {
+    circle: coverage?.circle ?? null,
+    source: image.dishOverride ? "manual" : "auto",
+    status: image.dishOverride
+      ? coverage
+        ? "manual"
+        : "disabled"
+      : coverage
+        ? "detected"
+        : fallback === "pending" || fallback === "obsolete"
+          ? "pending"
+          : "absent",
+  };
 }

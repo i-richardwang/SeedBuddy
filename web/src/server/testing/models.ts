@@ -69,6 +69,7 @@ export async function registerTrainedVersion(
   const runId = `${modelId}.${slug}.run`;
   const { classes } = await requireModel(modelId, await database());
   const value: ModelVersion = {
+    retiredAt: null,
     id: `${modelId}.${slug}`,
     modelId,
     classes: selectedClasses ?? classes,

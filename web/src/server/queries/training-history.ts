@@ -1,10 +1,12 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
+import type { ModelArea } from "../../domain/models/area";
 import { database, type Executor, inSnapshot } from "../infra/db/client";
 import {
   modelVersions,
   trainingJobs,
   trainingRecords,
+  trainingSnapshots,
 } from "../infra/db/schema";
 import { listTrainingEpochs, toTrainingRecord } from "../training/public";
 
@@ -16,10 +18,15 @@ export function readTrainingHistory(
     const [row] = await db
       .select({
         record: trainingRecords,
+        snapshotArea: trainingSnapshots.area,
         job: trainingJobs,
       })
       .from(trainingRecords)
       .leftJoin(trainingJobs, eq(trainingJobs.id, trainingRecords.id))
+      .leftJoin(
+        trainingSnapshots,
+        eq(trainingSnapshots.id, trainingRecords.snapshotId),
+      )
       .where(
         and(
           eq(trainingRecords.id, runId),
@@ -32,6 +39,7 @@ export function readTrainingHistory(
     const outputs = await db
       .select({
         id: modelVersions.id,
+        area: sql<ModelArea | null>`${modelVersions.artifact}->'inference'->>'area'`,
         selectedEpoch: modelVersions.selectedEpoch,
       })
       .from(modelVersions)
@@ -39,6 +47,7 @@ export function readTrainingHistory(
       .orderBy(desc(modelVersions.createdAt), modelVersions.id);
     return {
       ...toTrainingRecord(row.record, row.job),
+      snapshotArea: row.record.kind === "managed" ? row.snapshotArea : null,
       epochs: await listTrainingEpochs(runId, row.job?.attempt ?? null, db),
       outputs,
     };

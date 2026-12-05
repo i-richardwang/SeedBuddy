@@ -80,6 +80,7 @@ const versions: VersionOverview[] = ["first", "second"].map((id) => ({
   version: {
     id,
     modelId,
+    retiredAt: createdAt,
     createdAt,
     classes: ["seed"],
     source: { kind: "retired", definition: id },
@@ -96,6 +97,7 @@ await render(
         {
           kind: "offline",
           completed: 2,
+          snapshotArea: null,
           run: {
             id: "outside-run",
             kind: "offline",

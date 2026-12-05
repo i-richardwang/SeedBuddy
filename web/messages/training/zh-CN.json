@@ -88,6 +88,8 @@
   "training_cancel_confirm": "取消训练",
   "training_cancel_note": "已完成的轮次仍可查看，但这次训练不能再继续。",
   "training_cancel_title": "取消训练 {run}？",
+  "training_counts_failed": "未能加载样本数量。请重新选择范围以重试。",
+  "training_counts_loading": "正在加载样本数量…",
   "training_curves": "曲线",
   "training_dialog_title": "训练新版本",
   "training_failed_title": "训练失败",
@@ -105,6 +107,8 @@
   "training_menu_pause": "暂停训练",
   "training_menu_resume": "继续训练…",
   "training_menu_retry": "重试训练…",
+  "training_need_train": "请先在样本中确认至少一张训练集图片。",
+  "training_need_val": "请先在样本中确认至少一张验证集图片。",
   "training_no_epoch_measurements": "尚无轮次指标记录",
   "training_not_cancelled": "训练未取消",
   "training_not_continued": "训练未继续",
@@ -127,14 +131,6 @@
   "training_queued": "训练已加入队列",
   "training_recorded_epochs": "已记录轮次",
   "training_refused_active": "该模型已有训练任务进行中。",
-  "training_refused_reviewed": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "请先复核至少 {formattedCount} 张图片"
-      }
-    }
-  ],
   "training_restore_preset": "恢复预设值",
   "training_resume": "继续训练",
   "training_resume_from": "从哪里开始",
@@ -155,7 +151,10 @@
   "training_runs_empty": "暂无训练记录",
   "training_runs_title": "训练记录",
   "training_runtime": "{framework} {version}",
+  "training_scope_counts": "当前范围内已确认 · 训练集 {train} · 验证集 {val}",
+  "training_scope_required": "训练集和验证集均需至少一张已确认图片。",
   "training_selected_epoch": "版本 {version} 采用第 {epoch} 轮",
+  "training_size_step": "请输入 32 的整数倍。",
   "training_stall_move": "可以先暂停，再换一个计算节点继续。",
   "training_stall_no_progress": [
     {
@@ -169,7 +168,7 @@
     }
   ],
   "training_stall_reconnect": "训练会等它重新连上；也可以先暂停，再换一个计算节点继续。",
-  "training_stall_takeover": "训练会交给下一个空闲的计算节点。",
+  "training_value_invalid": "请输入有效范围内的数值。",
   "training_view_record": "查看训练记录",
   "training_waiting_auto": "等待可用的计算节点",
   "training_waiting_first_epoch": "等待第一轮完成",

@@ -1,9 +1,17 @@
 import { expect, test } from "bun:test";
 import sharp from "sharp";
 
-import { createImageAnalyzer, resolveDishCoverage } from "./analysis";
+import { database } from "../infra/db/client";
+import { analyzedWithDish, FIXTURE_DISH, storeTexts } from "../testing/images";
+import {
+  createImageAnalyzer,
+  imageDishState,
+  resolveDishCoverage,
+} from "./analysis";
 import { DISH_RECIPE_ID } from "./dish-recipe";
+import { resetImageDishOverride, setImageDishOverride } from "./framing";
 import { canonicalize } from "./ingest";
+import { requireStoredImage } from "./records";
 
 async function image() {
   const pixels = Buffer.alloc(1600 * 1000 * 3);
@@ -71,4 +79,37 @@ test("no candidate is completed analysis, failures remain unavailable and stale 
       },
     }),
   ).toEqual({ coverage: null, fallback: "obsolete" });
+});
+
+test("framing overrides take precedence over maintenance and reset requests fresh automatic analysis", async () => {
+  const [digest] = (await storeTexts(["override-dish"])) as [string];
+  const db = await database(),
+    image = () => requireStoredImage(digest, db);
+  await analyzedWithDish(digest);
+  const circle = { x: 15, y: 21, radius: 10 };
+  await setImageDishOverride({ digest, override: { kind: "dish", circle } });
+  expect((await image()).dishAnalysis?.circle).toEqual(FIXTURE_DISH);
+  await analyzedWithDish(digest, { x: 32, y: 32, radius: 22 });
+  expect(imageDishState(await image())).toEqual({
+    circle,
+    status: "manual",
+    source: "manual",
+  });
+  expect(resolveDishCoverage(await image()).coverage).toMatchObject({
+    circle,
+    margin: 0.15,
+  });
+  await setImageDishOverride({ digest, override: { kind: "full" } });
+  expect(resolveDishCoverage(await image())).toEqual({
+    coverage: null,
+    fallback: null,
+  });
+  expect(imageDishState(await image()).status).toBe("disabled");
+  await resetImageDishOverride({ digest });
+  expect(await image()).toMatchObject({
+    dishOverride: null,
+    dishAnalysis: null,
+    dishAnalysisAttemptedAt: null,
+  });
+  expect(imageDishState(await image()).status).toBe("pending");
 });

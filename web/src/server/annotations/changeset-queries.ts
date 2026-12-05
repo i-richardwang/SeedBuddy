@@ -5,6 +5,7 @@ import {
   eq,
   exists,
   getTableColumns,
+  isNotNull,
   isNull,
   or,
   type SQLWrapper,
@@ -87,6 +88,7 @@ export function taskImageMembers(modelId: string, task: string, db: Executor) {
       pending: sql<boolean>`coalesce(${changesetImages.scanStatus} = 'pending',false) or ${hasPendingTaskOps(db)}`,
     })
     .from(changesetImages)
+    .innerJoin(images, eq(images.id, changesetImages.imageId))
     .innerJoin(batches, eq(batches.id, changesetImages.changesetId))
     .where(
       and(
@@ -95,7 +97,11 @@ export function taskImageMembers(modelId: string, task: string, db: Executor) {
         eq(batches.frozen, true),
       ),
     )
-    .orderBy(changesetImages.imageId);
+    .orderBy(
+      imageFilename(changesetImages.imageId, modelId),
+      desc(images.receivedAt),
+      changesetImages.imageId,
+    );
 }
 
 export async function changesetSummaries(modelId: string, db: Executor) {
@@ -210,7 +216,7 @@ async function summarizeChangesets(modelId: string, db: Executor, id?: string) {
   }));
 }
 async function changesetItems(id: string, modelId: string, db: Executor) {
-  const images = await db
+  const members = await db
     .select({
       ...getTableColumns(changesetImages),
       revisionId: annotations.revisionId,
@@ -218,6 +224,7 @@ async function changesetItems(id: string, modelId: string, db: Executor) {
       filename: imageFilename(changesetImages.imageId, modelId),
     })
     .from(changesetImages)
+    .innerJoin(images, eq(images.id, changesetImages.imageId))
     .leftJoin(
       annotations,
       and(
@@ -226,14 +233,18 @@ async function changesetItems(id: string, modelId: string, db: Executor) {
       ),
     )
     .where(eq(changesetImages.changesetId, id))
-    .orderBy(asc(changesetImages.imageId));
+    .orderBy(
+      imageFilename(changesetImages.imageId, modelId),
+      desc(images.receivedAt),
+      changesetImages.imageId,
+    );
   const ops = await db
     .select()
     .from(changesetOps)
     .where(eq(changesetOps.changesetId, id))
     .orderBy(asc(changesetOps.position));
   return {
-    images: images.map((image) => ({
+    images: members.map((image) => ({
       ...image,
       fullScan: image.scanStatus !== null,
       filename: image.filename ?? identifierLabel(image.imageId),
@@ -336,9 +347,33 @@ export function pendingImageCount(
   return db.$count(queueMembers(modelId, db).as("pending_images"));
 }
 
+export async function pendingImageMembers(
+  modelId: string,
+  db: Executor,
+  include?: string,
+) {
+  const members = queueMembers(modelId, db).as("members");
+  return db
+    .select({
+      digest: images.id,
+      pending: sql<boolean>`${members.digest} is not null`,
+    })
+    .from(images)
+    .leftJoin(members, eq(images.id, members.digest))
+    .where(
+      or(
+        isNotNull(members.digest),
+        include ? eq(images.id, include) : undefined,
+      ),
+    )
+    .orderBy(
+      imageFilename(images.id, modelId),
+      desc(images.receivedAt),
+      images.id,
+    );
+}
 export async function pendingImageDigests(modelId: string, db: Executor) {
-  const rows = await queueMembers(modelId, db).orderBy(changesetImages.imageId);
-  return rows.map(({ digest }) => digest);
+  return (await pendingImageMembers(modelId, db)).map((row) => row.digest);
 }
 
 export async function pendingImageQueue(modelId: string, db: Executor) {
@@ -374,7 +409,7 @@ export async function pendingImageQueue(modelId: string, db: Executor) {
         eq(inferenceOutcomes.modelVersionId, models.currentVersionId),
       ),
     )
-    .orderBy(images.id);
+    .orderBy(filename, desc(images.receivedAt), images.id);
   return rows.map((row) => ({
     ...row,
     filename: row.filename ?? identifierLabel(row.digest),

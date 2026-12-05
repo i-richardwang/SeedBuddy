@@ -1,7 +1,8 @@
-export { resolveDishCoverage } from "./analysis";
+export { imageDishState, resolveDishCoverage } from "./analysis";
 export { refreshImageAnalysis } from "./analysis-maintenance";
 export { collectImages } from "./collection";
 export { assertDocumentImage } from "./documents";
+export { resetImageDishOverride, setImageDishOverride } from "./framing";
 export { imageBlobKey } from "./keys";
 export { lockImage } from "./lock";
 export { openImagePreview } from "./preview";

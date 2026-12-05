@@ -81,7 +81,6 @@ export function TrainingAttempts({
         <StallAlert
           stall={stall}
           worker={run.state.workerId}
-          pinned={run.targetWorkerId !== null}
           control={control}
         />
       ) : null}
@@ -148,15 +147,12 @@ export function TrainingAttempts({
 function StallAlert({
   stall,
   worker,
-  pinned,
   control,
 }: {
   stall: TrainingRunStall;
   worker: string;
-  pinned: boolean;
   control: TrainingRunControl;
 }) {
-  const takenOver = stall === "worker-lost" && !pinned;
   return (
     <Alert
       type="warning"
@@ -166,18 +162,14 @@ function StallAlert({
           : m.training_stall_no_progress({ minutes: TRAINING_STALL_MINUTES })
       }
       description={
-        takenOver
-          ? m.training_stall_takeover()
-          : stall === "worker-lost"
-            ? m.training_stall_reconnect()
-            : m.training_stall_move()
+        stall === "worker-lost"
+          ? m.training_stall_reconnect()
+          : m.training_stall_move()
       }
       action={
-        takenOver ? undefined : (
-          <Button size="small" loading={control.busy} onClick={control.pause}>
-            {m.training_pause()}
-          </Button>
-        )
+        <Button size="small" loading={control.busy} onClick={control.pause}>
+          {m.training_pause()}
+        </Button>
       }
     />
   );
