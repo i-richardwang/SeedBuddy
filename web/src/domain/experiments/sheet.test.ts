@@ -72,6 +72,7 @@ describe("the sheet an agent reads", () => {
     ).toEqual(["c1/day-1", "c1/day-2", "t1/day-1", "t1/day-2"]);
     expect(rowCell(sheet, "c1", day1)).toEqual({
       observation: day1.id,
+      unfoundClasses: [],
       reading: null,
       exclusion: null,
       rate: null,
@@ -98,7 +99,6 @@ describe("the sheet an agent reads", () => {
     expect(first.reading).toEqual({
       count: 10,
       source: "detection",
-      unfound: [],
     });
     expect(first.image).toMatchObject({
       id: "c1-day-1",
@@ -110,7 +110,6 @@ describe("the sheet an agent reads", () => {
     expect(rowCell(sheet, "c1", day2).reading).toEqual({
       count: 5,
       source: "review",
-      unfound: [],
     });
   });
 
@@ -241,7 +240,6 @@ describe("a unit's row of the sheet", () => {
     expect(row!.cells[0]!.reading).toEqual({
       count: 10,
       source: "detection",
-      unfound: [],
     });
   });
 

@@ -30,7 +30,7 @@
   "dropzone_select": "选择照片",
   "email_label": "邮箱",
   "error_conflict": "当前状态不允许此操作，请刷新页面后重试。",
-  "error_experiment_archived_pin": "请先重新打开实验，再取消版本固定。",
+  "error_experiment_archived": "请先重新打开已归档的实验，再进行编辑。",
   "error_experiment_has_records": "此实验已有记录，无法进行此修改。",
   "error_experiment_model_locked": "实验已有观测记录，无法更换识别模型。",
   "error_experiment_retired_pin": "请选择可用的模型版本来固定此实验的识别版本。",

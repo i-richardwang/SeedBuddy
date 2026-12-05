@@ -82,7 +82,8 @@ describe("why a unit's day stays out of the analysis", () => {
         : day,
     );
     expect(dayAnalysis([], unit[1]!, frame)).toEqual({
-      reading: { count: 9, source: "manual", unfound: [] },
+      unfoundClasses: [],
+      reading: { count: 9, source: "manual" },
       exclusion: null,
     });
   });
@@ -230,7 +231,30 @@ describe("a unit's rate on a day", () => {
 
   test("an unclear first day leaves the unit without rates until it names another", () => {
     expect(rates(photographed([day1]))).toEqual([null, null, null]);
-    expect(rates(photographed([day1]), day2.id)).toEqual([null, 0.4, 0.6]);
+    expect(rates(photographed([day1]), day2.id)).toEqual([null, null, 0.6]);
+  });
+
+  test("zero is preserved and rates only follow the effective baseline", () => {
+    const unit = photographed();
+    expect(rates(unit, day3.id)).toEqual([null, null, null]);
+    const empty = unit.map((day, i) =>
+      i === 0 ? { ...day, image: { ...day.image!, detectionTally: {} } } : day,
+    );
+    expect(baselineOf(empty)).toMatchObject({
+      gap: "zero",
+      count: 0,
+      wanted: true,
+    });
+    expect(rates(empty)).toEqual([null, null, null]);
+    const small = unit.map((day, i) =>
+      i === 0
+        ? {
+            ...day,
+            image: { ...day.image!, detectionTally: { ungerminated: 4 } },
+          }
+        : day,
+    );
+    expect(rates(small)).toEqual([null, 2, 3]);
   });
 
   test("a day keeps its reading and exclusion beside its rate", () => {

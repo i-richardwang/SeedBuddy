@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { ExperimentObservationImageDetail } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
@@ -43,6 +43,7 @@ async function readObservationImage(
       taskStatus: inferenceTasks.status,
       taskError: inferenceTasks.error,
       versionId: modelVersions.id,
+      canInfer: sql<boolean>`${modelVersions.artifact} is not null`,
       unclear: images.unclear,
     })
     .from(experimentObservationImages)
@@ -88,6 +89,7 @@ async function readObservationImage(
     model: toModel(row.model),
     review,
     effectiveVersionId: row.versionId,
+    canInfer: row.canInfer,
     failure:
       row.taskStatus === "failed" && row.taskError && row.versionId
         ? {

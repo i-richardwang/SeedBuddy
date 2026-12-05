@@ -1,4 +1,3 @@
-import type { ExperimentObservationImageDetail } from "../../domain/experiments/read-model";
 import { updateObservationImages } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
@@ -9,37 +8,39 @@ import { ImageDropZone } from "../upload/ImageDropZone";
 import { storedOnHand } from "../upload/photos-on-hand";
 import { usePhotosOnHand } from "../upload/usePhotosOnHand";
 
-const FORM_ID = "replace-image";
+const FORM_ID = "unit-photo";
 
-interface ReplaceObservationImageDialogProps {
-  image: ExperimentObservationImageDetail;
+interface UnitPhotoDialogProps {
+  experiment: string;
+  observation: string;
+  unit: string;
+  filename?: string;
   open: boolean;
   onClose: () => void;
 }
 
-export function ReplaceObservationImageDialog(
-  props: ReplaceObservationImageDialogProps,
-) {
+export function UnitPhotoDialog(props: UnitPhotoDialogProps) {
   return (
     <DialogSession open={props.open}>
-      {(afterClose) => (
-        <ReplaceObservationImageSession {...props} afterClose={afterClose} />
-      )}
+      {(afterClose) => <UnitPhotoSession {...props} afterClose={afterClose} />}
     </DialogSession>
   );
 }
 
-function ReplaceObservationImageSession({
-  image,
+function UnitPhotoSession({
+  experiment,
+  observation,
+  unit,
+  filename,
   open,
   onClose,
   afterClose,
-}: ReplaceObservationImageDialogProps & { afterClose: () => void }) {
+}: UnitPhotoDialogProps & { afterClose: () => void }) {
   const onHand = usePhotosOnHand();
   const action = useAsyncAction();
   const [photo] = storedOnHand(onHand.photos);
-  const replacement = photo
-    ? { unit: image.unit.id, digest: photo.digest, filename: photo.filename }
+  const assignment = photo
+    ? { unit, digest: photo.digest, filename: photo.filename }
     : undefined;
 
   return (
@@ -47,29 +48,39 @@ function ReplaceObservationImageSession({
       open={open}
       onClose={onClose}
       afterClose={afterClose}
-      title={m.unit_replace_heading({ file: image.review.filename })}
+      title={
+        filename
+          ? m.unit_replace_heading({ file: filename })
+          : m.unit_add_photo()
+      }
       okText={
-        onHand.storing ? m.observation_photos_uploading() : m.unit_replace()
+        onHand.storing
+          ? m.observation_photos_uploading()
+          : filename
+            ? m.unit_replace()
+            : m.unit_add_photo()
       }
       formId={FORM_ID}
       busy={action.busy}
-      okDisabled={onHand.storing || replacement === undefined}
+      okDisabled={onHand.storing || assignment === undefined}
     >
       <Form
         id={FORM_ID}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!replacement) return;
+          if (!assignment) return;
           void action.run(
             () =>
               updateObservationImages({
                 data: {
-                  experiment: image.ref.experiment,
-                  observation: image.observation.id,
-                  images: [replacement],
+                  experiment,
+                  observation,
+                  images: [assignment],
                 },
               }),
-            m.unit_image_not_replaced(),
+            filename
+              ? m.unit_image_not_replaced()
+              : m.observation_photos_not_matched(),
             {
               onSuccess: onClose,
             },

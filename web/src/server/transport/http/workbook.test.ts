@@ -18,7 +18,15 @@ const WORKBOOK: Workbook = {
       name: "萌发试验",
       columns: [{ width: 14 }, { width: 10 }, { width: 10 }],
       rows: [
-        [textCell("萌发", { strong: true, columns: 3 }), blankCell, blankCell],
+        [
+          textCell("萌发", {
+            strong: true,
+            columns: 3,
+            note: "Missing counted class",
+          }),
+          blankCell,
+          blankCell,
+        ],
         [
           dateCell({ year: 2026, month: 9, day: 1 }),
           countCell(15),
@@ -87,6 +95,11 @@ describe("the workbook a browser downloads", () => {
 });
 
 describe("what the spreadsheet holds", () => {
+  test("warnings include a native Excel hover note", async () => {
+    const files = await written("trial.xlsx");
+    expect(part(files, "xl/comments1.xml")).toContain("Missing counted class");
+  });
+
   test("a count is a number", async () => {
     const sheet = part(await written("trial.xlsx"), "xl/worksheets/sheet1.xml");
     expect(sheet).toContain("<v>15</v>");
@@ -110,7 +123,7 @@ describe("what the spreadsheet holds", () => {
 
   test("reads each quantity in the units it is measured in", async () => {
     const styles = part(await written("trial.xlsx"), "xl/styles.xml");
-    expect(styles).toContain(`formatCode="0"`);
+    expect(styles).toContain(`numFmtId="1"`); // Built-in integer format.
     expect(styles).toContain(`formatCode="yyyy-mm-dd"`);
     expect(styles).toContain(`formatCode="0.0"`);
     expect(styles).toContain(`formatCode="0.0%"`);

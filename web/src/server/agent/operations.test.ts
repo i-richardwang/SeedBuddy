@@ -442,7 +442,6 @@ describe("agent operations", () => {
     expect(row.cells[0]!.reading).toEqual({
       count: 7,
       source: "manual",
-      unfound: [],
     });
 
     expect(

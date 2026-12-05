@@ -1,12 +1,10 @@
 import { eq } from "drizzle-orm";
 
-import {
-  ExperimentArchivedPinError,
-  ExperimentRetiredPinError,
-} from "../../domain/experiments/errors";
+import { ExperimentRetiredPinError } from "../../domain/experiments/errors";
 import type {
   ExperimentRef,
   ExperimentVersionPin,
+  ReopenExperiment,
 } from "../../domain/experiments/schema";
 import { ModelVersionNotFoundError } from "../../domain/models/errors";
 import {
@@ -17,7 +15,11 @@ import {
 } from "../infra/db/client";
 import { experiments, models } from "../infra/db/schema";
 import { readModelVersion } from "../models/public";
-import { lockExperiment, toExperiment } from "./records";
+import {
+  assertExperimentActive,
+  lockExperiment,
+  toExperiment,
+} from "./records";
 
 async function writeLifecycle(
   experiment: string,
@@ -44,8 +46,7 @@ export function archiveExperiment(
   db?: Executor,
 ) {
   return inTransaction(db, async (tx) => {
-    const current = await lockExperiment(experiment, tx);
-    if (current.archivedAt) return current;
+    const current = await assertExperimentActive(experiment, tx);
     const model = single(
       await tx
         .select({ version: models.currentVersionId })
@@ -66,12 +67,17 @@ export function archiveExperiment(
 }
 
 export function unarchiveExperiment(
-  { experiment }: ExperimentRef,
+  { experiment, followDefault = false }: ReopenExperiment,
   db?: Executor,
 ) {
   return inTransaction(db, async (tx) => {
-    await lockExperiment(experiment, tx);
-    return writeLifecycle(experiment, { archivedAt: null }, tx);
+    const current = await lockExperiment(experiment, tx);
+    if (current.archivedAt === null) return current;
+    return writeLifecycle(
+      experiment,
+      { archivedAt: null, ...(followDefault && { pinnedVersionId: null }) },
+      tx,
+    );
   });
 }
 
@@ -80,11 +86,7 @@ export function setExperimentVersionPin(
   db?: Executor,
 ) {
   return inTransaction(db, async (tx) => {
-    const current = await lockExperiment(experiment, tx);
-    if (versionId === null && current.archivedAt !== null)
-      throw new ExperimentArchivedPinError(
-        "Reopen an archived experiment before following the model default",
-      );
+    const current = await assertExperimentActive(experiment, tx);
     if (current.pinnedVersionId === versionId) return current;
     if (versionId !== null) {
       const version = await readModelVersion(versionId, tx);

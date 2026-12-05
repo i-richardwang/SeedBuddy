@@ -38,6 +38,7 @@ type DayReads = {
 
 export function ObservationMenu({
   experiment,
+  readOnly,
   inoculatedOn,
   observation,
   observations,
@@ -46,6 +47,7 @@ export function ObservationMenu({
   model,
 }: {
   experiment: string;
+  readOnly: boolean;
   inoculatedOn: string;
   observation: ObservationFrame;
   observations: readonly ExperimentObservation[];
@@ -75,6 +77,22 @@ export function ObservationMenu({
       m.observation_not_loaded(),
     );
 
+  const heading = (
+    <span className="flex flex-col items-start">
+      {name}
+      {question ? (
+        <Text as="span" size="xs" type="quaternary" weight="regular">
+          {question}
+        </Text>
+      ) : null}
+      {observation.note && (
+        <Text as="span" size="xs" type="secondary">
+          {observation.note}
+        </Text>
+      )}
+    </span>
+  );
+  if (readOnly) return heading;
   const items: DropdownItem[] = [];
   if (observation.vacant > 0) {
     items.push({
@@ -143,14 +161,7 @@ export function ObservationMenu({
         items={items}
         busy={day.loading}
       >
-        <span className="flex flex-col items-start">
-          {name}
-          {question ? (
-            <Text as="span" size="xs" type="quaternary" weight="regular">
-              {question}
-            </Text>
-          ) : null}
-        </span>
+        {heading}
       </TableHeadMenu>
 
       {day.last ? (

@@ -28,8 +28,12 @@ const FORM_ID = "remove-culture-event";
 export function CultureMenu({
   experiment,
   unit,
+  defaultObservationId,
+  readOnly,
   observations,
 }: {
+  defaultObservationId?: string;
+  readOnly: boolean;
   experiment: string;
   unit: Unit;
   observations: ExperimentObservation[];
@@ -58,7 +62,7 @@ export function CultureMenu({
       onClick: () => setOpen("remove"),
     });
   }
-  if (items.length === 0)
+  if (readOnly || items.length === 0)
     return (
       <Text as="span" size="sm">
         {status}
@@ -72,6 +76,7 @@ export function CultureMenu({
         </Button>
       </DropdownMenu>
       <RecordCultureEventDialog
+        defaultObservationId={defaultObservationId}
         experiment={experiment}
         choice={{ units: [unit] }}
         observations={observations}

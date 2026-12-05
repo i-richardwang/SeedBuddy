@@ -1,4 +1,4 @@
-import { cellReading, type EvidenceDay } from "./cell-reading";
+import { cellReading, type EvidenceDay, unfoundClasses } from "./cell-reading";
 import {
   type CultureEvent,
   excludingEvent,
@@ -27,6 +27,7 @@ export function analysisFrame(
 }
 
 export interface DayAnalysis {
+  unfoundClasses: string[];
   reading: CellReading | null;
   exclusion: Exclusion | null;
 }
@@ -60,13 +61,17 @@ export function dayAnalysis(
   counting: Pick<ExperimentObservation, "countedClasses"> = day.observation,
 ): DayAnalysis {
   const reading = cellReading(day, counting);
+  const evidence = {
+    reading,
+    unfoundClasses: reading ? [] : unfoundClasses(day.image, counting),
+  };
   const event = excludingEvent(events, day.observation, ordinals);
-  if (event) return { reading, exclusion: { reason: "event", event } };
+  if (event) return { ...evidence, exclusion: { reason: "event", event } };
   const unclear =
     !experiment.countsUnclear &&
     day.image?.unclear === true &&
     reading?.source !== "manual";
-  return { reading, exclusion: unclear ? { reason: "unclear" } : null };
+  return { ...evidence, exclusion: unclear ? { reason: "unclear" } : null };
 }
 
 // Evaluate a day as a baseline over the first observation's countedClasses.
@@ -78,11 +83,12 @@ function dayBaseline(
 ): BaselineDay {
   const { reading, exclusion } = dayAnalysis(events, day, frame, first);
   const gap: BaselineGap | null =
-    exclusion?.reason ?? (reading ? null : "unread");
+    exclusion?.reason ??
+    (!reading ? "unread" : reading.count === 0 ? "zero" : null);
   return {
     observation: day.observation.id,
-    count: gap === null ? reading!.count : null,
-    source: gap === null ? reading!.source : null,
+    count: exclusion ? null : (reading?.count ?? null),
+    source: exclusion ? null : (reading?.source ?? null),
     gap,
   };
 }
@@ -103,7 +109,7 @@ export function baselineDays(
   );
 }
 
-// Compute per-day rates against the named baseline (or first observation); the first day is unrated.
+// Only later observations can use this denominator.
 export function unitAnalysis(
   unit: { events: readonly CultureEvent[]; baseline: string | null },
   days: readonly EvidenceDay[],
@@ -121,7 +127,7 @@ export function unitAnalysis(
     const rated =
       analysis.reading !== null &&
       analysis.exclusion === null &&
-      day.observation.id !== first.id;
+      day.observation.ordinal > named.observation.ordinal;
     return { analysis, rated };
   });
   return {

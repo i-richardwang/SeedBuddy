@@ -449,6 +449,7 @@ export function ImageSubject({
         <CountsSection
           modelId={model.id}
           classes={model.classes}
+          title={context.counted ? m.unit_canvas_count() : undefined}
           counted={context.counted ?? model.classes}
           counts={tally(shownInstances)}
         >

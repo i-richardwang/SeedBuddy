@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 
 import { database, type Executor } from "../infra/db/client";
 import { models, modelVersions } from "../infra/db/schema";
@@ -23,5 +23,5 @@ export async function versionOptions(modelId: string, db: Executor) {
         isNotNull(modelVersions.artifact),
       ),
     )
-    .orderBy(modelVersions.id);
+    .orderBy(desc(modelVersions.createdAt), desc(modelVersions.id));
 }

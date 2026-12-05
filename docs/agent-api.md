@@ -52,7 +52,7 @@ See [Corpus transfer](domain.md#corpus-transfer) for scope names, limits and arc
 
 ## Experiment lifecycle
 
-`create-experiment` requires `model`. `update-experiment` accepts a different model while the experiment has zero observations. Observation operations inherit the experiment model and accept per-day `countedClasses`. `set-experiment-version-pin` takes `{experiment, versionId}`, with null following the model default on an active experiment. Clearing the pin on an archived experiment returns a conflict. `archive-experiment` records the archive time and captures the default version when available. `unarchive-experiment` retains the pin. Both take `{experiment}`.
+`create-experiment` requires `model`. `update-experiment` accepts a different model while the experiment has zero observations. Observation operations inherit the experiment model and accept per-day `countedClasses`. `set-experiment-version-pin` takes `{experiment, versionId}`, with null following the model default on an active experiment. Experiment mutations on an archived experiment return HTTP 409 with code `experiment_archived`. Read operations and workbook export remain available. `archive-experiment` records the archive time and captures the default version when available. `unarchive-experiment` accepts `{experiment, followDefault?}`. Omitting `followDefault` or passing false retains the pin. Passing true resumes the model default on reopen. Experiment sheet cells return `unfoundClasses` and a null reading when a detection cannot cover the requested classes. Summary `unrated` entries give the unit ID, code and baseline gap.
 
 ## Model corpus operations
 

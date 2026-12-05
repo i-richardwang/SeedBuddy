@@ -1,11 +1,28 @@
-import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 
+import {
+  CULTURE_EVENT_TYPES,
+  cultureEventExcludesFromAnalysis,
+  TERMINAL_CULTURE_EVENT_TYPES,
+} from "../../domain/experiments/culture-events";
 import type {
   UnitDetailRead,
   UnitNavigation,
   UnitNavigationEntry,
 } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   UnitRef,
 } from "../../domain/experiments/schema";
@@ -20,7 +37,10 @@ import {
 import type { Executor } from "../infra/db/client";
 import {
   annotations,
+  experimentCultureEvents,
+  experimentManualReadings,
   experimentObservationImages,
+  experimentObservations,
   experimentTreatments,
   experimentUnits,
   images as storedImages,
@@ -65,16 +85,19 @@ export async function unitDetail(
         null,
     };
   });
+  const latest = [...series].reverse();
   const viewing =
     view.observation === undefined
-      ? [...series].reverse().find((item) => item.image !== null)
+      ? (latest.find((item) => item.image) ??
+        latest.find((item) => item.manual) ??
+        latest[0])
       : series.find((item) => item.observation.id === view.observation);
   if (view.observation !== undefined && !viewing) return null;
   const treatment = view.treatment ?? null;
   const [navigation, deletionRefusal, shown] = await Promise.all([
     readNavigation(
       ref,
-      design.experiment.modelId,
+      design.experiment,
       treatment,
       viewing?.observation ?? null,
       db,
@@ -101,7 +124,7 @@ export async function unitDetail(
 
 async function readNavigation(
   { experiment: experimentId, unit: unitId }: UnitRef,
-  modelId: string,
+  experiment: Experiment,
   treatment: string | null,
   observation: ExperimentObservation | null,
   db: Executor,
@@ -118,14 +141,7 @@ async function readNavigation(
     .where(eq(ranked.id, unitId));
   const { position, total, previous, next } = stand!;
   const review = observation
-    ? await readReviewQueue(
-        ranked,
-        experimentId,
-        modelId,
-        position,
-        observation,
-        db,
-      )
+    ? await readReviewQueue(ranked, experiment, position, observation, db)
     : { toReview: 0, nextToReview: null };
   return { treatment, position, total, previous, next, ...review };
 }
@@ -171,12 +187,48 @@ function rankUnits(
 
 async function readReviewQueue(
   ranked: ReturnType<typeof rankUnits>,
-  experimentId: string,
-  modelId: string,
+  experiment: Experiment,
   position: number,
   observation: ExperimentObservation,
   db: Executor,
 ): Promise<Pick<UnitNavigation, "toReview" | "nextToReview">> {
+  const { id: experimentId, modelId, countsUnclear } = experiment;
+  const events = experimentCultureEvents;
+  const manual = experimentManualReadings;
+  const photo = experimentObservationImages;
+  const requiredClasses = sql.join(
+    observation.countedClasses.map((name) => sql`${name}`),
+    sql`, `,
+  );
+  const excluded = db
+    .select({ id: events.id })
+    .from(events)
+    .innerJoin(
+      experimentObservations,
+      and(
+        eq(experimentObservations.experimentId, events.experimentId),
+        eq(experimentObservations.id, events.observationId),
+      ),
+    )
+    .where(
+      and(
+        eq(events.experimentId, experimentId),
+        eq(events.unitId, ranked.id),
+        or(
+          and(
+            inArray(
+              events.type,
+              CULTURE_EVENT_TYPES.filter(cultureEventExcludesFromAnalysis),
+            ),
+            lte(experimentObservations.observedOn, observation.observedOn),
+          ),
+          and(
+            inArray(events.type, [...TERMINAL_CULTURE_EVENT_TYPES]),
+            lt(experimentObservations.observedOn, observation.observedOn),
+          ),
+        ),
+      ),
+    );
   const [next] = await db
     .select({
       id: ranked.id,
@@ -185,35 +237,43 @@ async function readReviewQueue(
       queue: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(ranked)
+    .innerJoin(
+      photo,
+      and(
+        eq(photo.experimentId, experimentId),
+        eq(photo.unitId, ranked.id),
+        eq(photo.observationId, observation.id),
+      ),
+    )
+    .innerJoin(storedImages, eq(storedImages.id, photo.imageId))
+    .leftJoin(
+      annotations,
+      and(
+        eq(annotations.imageId, photo.imageId),
+        eq(annotations.modelId, modelId),
+      ),
+    )
+    .leftJoin(
+      manual,
+      and(
+        eq(manual.experimentId, photo.experimentId),
+        eq(manual.observationId, photo.observationId),
+        eq(manual.unitId, photo.unitId),
+      ),
+    )
     .where(
       and(
         ne(ranked.position, position),
-        exists(
-          db
-            .select({ unit: experimentObservationImages.unitId })
-            .from(experimentObservationImages)
-            .leftJoin(
-              annotations,
-              and(
-                eq(annotations.imageId, experimentObservationImages.imageId),
-                eq(annotations.modelId, modelId),
-              ),
-            )
-            .where(
-              and(
-                eq(experimentObservationImages.experimentId, experimentId),
-                eq(experimentObservationImages.unitId, ranked.id),
-                eq(experimentObservationImages.observationId, observation.id),
-                or(
-                  pendingImageStats(
-                    experimentObservationImages.imageId,
-                    modelId,
-                  ).hasPendingAi,
-                  isNull(annotations.imageId),
-                  eq(annotations.complete, false),
-                ),
-              ),
-            ),
+        notExists(excluded),
+        countsUnclear ? undefined : eq(storedImages.unclear, false),
+        or(
+          isNull(manual.unitId),
+          sql`not (${manual.tally} ?& array[${requiredClasses}]::text[])`,
+        ),
+        or(
+          pendingImageStats(photo.imageId, modelId).hasPendingAi,
+          isNull(annotations.imageId),
+          eq(annotations.complete, false),
         ),
       ),
     )

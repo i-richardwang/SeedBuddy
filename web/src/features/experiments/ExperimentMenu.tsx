@@ -51,6 +51,23 @@ export function ExperimentMenu({
   const action = useAsyncAction();
   const [setting, setSetting] = useState(false);
   const [pin, setPin] = useState<string | null>(experiment.pinnedVersionId);
+  const archived = experiment.archivedAt !== null;
+  const [reopening, setReopening] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const reopen = (followDefault: boolean) =>
+    action.run(
+      () =>
+        unarchiveExperiment({
+          data: { experiment: experiment.id, followDefault },
+        }),
+      m.experiment_not_saved(),
+      {
+        onSuccess: () => {
+          setReopening(false);
+          toast.success(m.exp_reopened_toast());
+        },
+      },
+    );
   const items: DropdownItem[] = [
     {
       key: "export",
@@ -59,47 +76,56 @@ export function ExperimentMenu({
       href: `/experiments/${experiment.id}/workbook`,
     },
     {
-      key: "version",
-      icon: Pin,
-      label: m.exp_version_settings(),
-      onClick: () => {
-        setPin(experiment.pinnedVersionId);
-        setSetting(true);
-      },
-    },
-    {
       key: "archive",
       icon: experiment.archivedAt ? ArchiveRestore : Archive,
       label: experiment.archivedAt ? m.exp_reopen() : m.exp_archive(),
       disabled: action.busy,
-      onClick: () =>
+      onClick: () => {
+        if (archived) {
+          if (experiment.pinnedVersionId) {
+            setFollow(true);
+            setReopening(true);
+          } else void reopen(false);
+          return;
+        }
         void action.run(
           () =>
-            (experiment.archivedAt ? unarchiveExperiment : archiveExperiment)({
+            archiveExperiment({
               data: { experiment: experiment.id },
             }),
           m.experiment_not_saved(),
           {
             onSuccess: (updated) =>
               toast.success(
-                updated.archivedAt === null
-                  ? m.exp_reopened_toast()
-                  : updated.pinnedVersionId
-                    ? m.exp_archived_toast()
-                    : m.exp_archived_plain_toast(),
+                updated.pinnedVersionId
+                  ? m.exp_archived_toast()
+                  : m.exp_archived_plain_toast(),
               ),
           },
-        ),
-    },
-    { type: "divider" },
-    {
-      key: "edit",
-      icon: Pencil,
-      label: m.experiment_menu_edit(),
-      onClick: () => setEditing(true),
+        );
+      },
     },
   ];
-  if (!hasRecords) {
+  if (!archived)
+    items.push(
+      {
+        key: "version",
+        icon: Pin,
+        label: m.exp_version_settings(),
+        onClick: () => {
+          setPin(experiment.pinnedVersionId);
+          setSetting(true);
+        },
+      },
+      { type: "divider" },
+      {
+        key: "edit",
+        icon: Pencil,
+        label: m.experiment_menu_edit(),
+        onClick: () => setEditing(true),
+      },
+    );
+  if (!archived && !hasRecords) {
     items.push({
       key: "delete",
       icon: Trash2,
@@ -129,12 +155,44 @@ export function ExperimentMenu({
         items={items}
       />
       <FormDialog
-        open={setting}
+        open={reopening}
+        onClose={() => setReopening(false)}
+        title={m.exp_reopen()}
+        okText={m.exp_reopen()}
+        formId="reopen-experiment"
+        busy={action.busy}
+      >
+        <Form
+          id="reopen-experiment"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void reopen(follow);
+          }}
+        >
+          <Form.Field label={m.exp_lock()}>
+            <Select
+              disabled={action.busy}
+              value={follow ? "default" : "pin"}
+              options={[
+                { value: "default", label: m.exp_resume_default() },
+                {
+                  value: "pin",
+                  label: m.exp_keep_pin({
+                    version: identifierLabel(experiment.pinnedVersionId ?? ""),
+                  }),
+                },
+              ]}
+              onChange={(v) => setFollow(v === "default")}
+            />
+          </Form.Field>
+        </Form>
+      </FormDialog>
+      <FormDialog
+        open={setting && !archived}
         onClose={() => setSetting(false)}
         title={m.exp_version_settings()}
         okText={m.save_action()}
         formId="experiment-version"
-        okDisabled={experiment.archivedAt !== null && pin === null}
         busy={action.busy}
       >
         <Form
@@ -151,12 +209,7 @@ export function ExperimentMenu({
             );
           }}
         >
-          <Form.Field
-            label={m.exp_lock()}
-            desc={
-              experiment.archivedAt ? m.exp_archived_version_note() : undefined
-            }
-          >
+          <Form.Field label={m.exp_lock()}>
             <Select
               disabled={action.busy}
               value={pin ?? ""}
@@ -164,15 +217,11 @@ export function ExperimentMenu({
               options={[
                 {
                   value: "",
-                  disabled: experiment.archivedAt !== null,
-                  label:
-                    experiment.archivedAt && experiment.pinnedVersionId === null
-                      ? m.exp_no_version()
-                      : defaultVersionId
-                        ? m.exp_follow_version({
-                            version: identifierLabel(defaultVersionId),
-                          })
-                        : m.exp_follow(),
+                  label: defaultVersionId
+                    ? m.exp_follow_version({
+                        version: identifierLabel(defaultVersionId),
+                      })
+                    : m.exp_follow(),
                 },
                 ...(experiment.pinnedVersionId &&
                 !versions.some((v) => v.id === experiment.pinnedVersionId)

@@ -33,11 +33,11 @@ import {
 import { releasePlacedPhotos } from "../photos/public";
 import { createObservation } from "./observations";
 import {
+  assertExperimentActive,
   atImageObservation,
   atImageUnit,
   atObservationImage,
   listObservations,
-  lockExperiment,
   requireObservation,
   requireUnits,
 } from "./records";
@@ -73,21 +73,23 @@ export async function assignObservationImages(
     observation: observationId,
     images: assignments,
   } = value;
-  const unitIds = assignments.map((assignment) => assignment.unit);
-  if (new Set(unitIds).size !== unitIds.length) {
-    throw new ObservationImageConflictError(
-      "Two images cannot be assigned to the same unit",
-    );
-  }
-  const digests = [
-    ...new Set(assignments.map((assignment) => assignment.digest)),
-  ].sort();
-  if (digests.length !== assignments.length) {
-    throw new ObservationImageConflictError("The same image is assigned twice");
-  }
-
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
+    const unitIds = assignments.map((assignment) => assignment.unit);
+    if (new Set(unitIds).size !== unitIds.length) {
+      throw new ObservationImageConflictError(
+        "Two images cannot be assigned to the same unit",
+      );
+    }
+    const digests = [
+      ...new Set(assignments.map((assignment) => assignment.digest)),
+    ].sort();
+    if (digests.length !== assignments.length) {
+      throw new ObservationImageConflictError(
+        "The same image is assigned twice",
+      );
+    }
+
     const observations = await listObservations(experimentId, db);
     const observation = requireObservation(observations, observationId);
     const units = await requireUnits(experimentId, unitIds, db);
@@ -183,7 +185,7 @@ export async function unassignObservationImage(
   const { experiment: experimentId, observationImage: observationImageId } =
     value;
   await inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const [row] = await db
       .delete(experimentObservationImages)
       .where(atObservationImage(experimentId, observationImageId))
@@ -201,6 +203,7 @@ export async function retryObservationImageAnalysis(
   db?: Executor,
 ): Promise<void> {
   await inTransaction(db, async (db) => {
+    await assertExperimentActive(ref.experiment, db);
     const [image] = await db
       .select({
         digest: experimentObservationImages.imageId,

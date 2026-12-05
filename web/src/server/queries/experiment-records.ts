@@ -56,7 +56,8 @@ function onTheirDays<Query extends PgSelect>(query: Query) {
       experiments,
       eq(experiments.id, experimentObservationImages.experimentId),
     )
-    .innerJoin(models, eq(models.id, experiments.modelId));
+    .innerJoin(models, eq(models.id, experiments.modelId))
+    .leftJoin(modelVersions, eq(modelVersions.id, effectiveExperimentVersion));
 }
 
 function withReadings<Query extends PgSelect>(
@@ -92,34 +93,20 @@ function factsOf({ model, detection }: DayReadings): ReadingFacts {
 function imageState({ reviewed, detected }: ReadingFacts) {
   return sql<ImageAnalysisState>`case
     when ${reviewed} then 'reviewed'
-    when ${effectiveExperimentVersion} is null then 'unread'
     when ${taskFailed} then 'failed'
     when ${detected} then 'analyzed'
-    else 'pending' end`;
+    when ${modelVersions.artifact} is not null then 'pending'
+    else 'unread' end`;
 }
 
 // Expressed as WHERE predicates rather than CASE branches so Postgres can plan anti-joins.
 function pending({ reviewed, detected }: ReadingFacts) {
   return and(
     not(reviewed),
-    isNotNull(effectiveExperimentVersion),
+    isNotNull(modelVersions.artifact),
     sql`${inferenceTasks.status} is distinct from 'failed'`,
     not(detected),
   );
-}
-
-function detectionUnfound({ detection }: DayReadings) {
-  return sql<string[]>`case
-    when ${taskFailed} or not ${detection.detected} then '[]'::jsonb
-    else (
-      select coalesce(jsonb_agg(declared.name order by declared.position), '[]'::jsonb)
-      from jsonb_array_elements_text(${models.classes}) with ordinality as declared(name, position)
-      where not exists (
-        select 1 from ${modelVersions}
-        where ${modelVersions.id} = ${effectiveExperimentVersion}
-          and ${modelVersions.classes} @> to_jsonb(declared.name)
-      )
-    ) end`;
 }
 
 export async function listImageCells(
@@ -139,7 +126,9 @@ export async function listImageCells(
           filename: experimentObservationImages.filename,
           state: imageState(factsOf(readings)),
           detectionTally: sql<Tally | null>`case when ${taskFailed} then null else ${readings.detection.detectionTally} end`,
-          detectionUnfound: detectionUnfound(readings),
+          detectionClasses: sql<
+            string[]
+          >`coalesce(${modelVersions.classes}, '[]'::jsonb)`,
           hasPendingAi: readings.model.hasPendingAi,
           annotationTally: readings.model.annotationTally,
           error: sql<

@@ -13,7 +13,12 @@ import {
 } from "../../ui/hooks/useAsyncAction";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
-import { FactorField, factorDraft, submittedFactor } from "./FactorField";
+import {
+  FactorField,
+  factorDraft,
+  incompleteFactor,
+  submittedFactor,
+} from "./FactorField";
 import { DEFAULT_REPLICATES, ReplicatesField } from "./ReplicatesField";
 
 const FORM_ID = "treatment";
@@ -76,7 +81,11 @@ function TreatmentForm({
       id={FORM_ID}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!treatmentNameSchema.safeParse(name).success) return;
+        if (
+          incompleteFactor(factor) ||
+          !treatmentNameSchema.safeParse(name).success
+        )
+          return;
         const draft = {
           name: name.trim(),
           factor: submittedFactor(factor),

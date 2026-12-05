@@ -30,7 +30,7 @@
   "dropzone_select": "Select photos",
   "email_label": "Email",
   "error_conflict": "The current state does not allow this action. Refresh the page and try again.",
-  "error_experiment_archived_pin": "Reopen the experiment before removing its version pin.",
+  "error_experiment_archived": "Reopen this archived experiment before editing it.",
   "error_experiment_has_records": "This experiment has records that prevent this change.",
   "error_experiment_model_locked": "An experiment’s model is fixed once its first observation is recorded.",
   "error_experiment_retired_pin": "Choose an active model version to pin this experiment.",

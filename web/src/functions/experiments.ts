@@ -20,6 +20,7 @@ import {
   observationRefSchema,
   observationUpdateSchema,
   photoSlotsRequestSchema,
+  reopenExperimentSchema,
   replicateRequestSchema,
   treatmentRefSchema,
   treatmentRequestSchema,
@@ -195,7 +196,7 @@ export const archiveExperiment = createServerFn({ method: "POST" })
   .handler(({ data }) => archiveExperimentService(data));
 
 export const unarchiveExperiment = createServerFn({ method: "POST" })
-  .validator(experimentRefSchema)
+  .validator(reopenExperimentSchema)
   .handler(({ data }) => unarchiveExperimentService(data));
 
 export const setExperimentVersionPin = createServerFn({ method: "POST" })

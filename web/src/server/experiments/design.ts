@@ -47,6 +47,7 @@ import {
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import {
+  assertExperimentActive,
   atTreatment,
   atUnit,
   countUnits,
@@ -54,7 +55,6 @@ import {
   hasRecords,
   listObservations,
   listTreatments,
-  lockExperiment,
   requireObservation,
   requireTreatment,
   requireUnit,
@@ -110,7 +110,7 @@ export async function updateExperiment(
 ): Promise<Experiment> {
   const { experiment: experimentId, ...page } = value;
   return inTransaction(db, async (db) => {
-    const current = await lockExperiment(experimentId, db);
+    const current = await assertExperimentActive(experimentId, db);
     const changingModel =
       page.modelId !== undefined && page.modelId !== current.modelId;
     if (changingModel) {
@@ -162,7 +162,7 @@ export async function deleteExperiment(
 ): Promise<void> {
   const { experiment } = value;
   await inTransaction(db, async (db) => {
-    await lockExperiment(experiment, db);
+    await assertExperimentActive(experiment, db);
     if (await hasRecords(experiment, { units: "all" }, db)) {
       throw new ExperimentRecordsConflictError(
         "An experiment with images, counts or culture events cannot be deleted",
@@ -229,7 +229,7 @@ export async function addTreatment(
 ): Promise<Treatment> {
   const { experiment: experimentId, ...design } = value;
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const existing = await listTreatments(experimentId, db);
     return insertTreatment(experimentId, design, existing.length + 1, db);
   });
@@ -245,7 +245,7 @@ export async function addReplicates(
     replicates,
   } = value;
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const treatment = await requireTreatment(experimentId, treatmentId, db);
     return insertReplicates(experimentId, treatment, replicates, db);
   });
@@ -257,7 +257,7 @@ export async function updateTreatment(
 ): Promise<Treatment> {
   const { experiment: experimentId, treatment: treatmentId, ...design } = value;
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const [row] = await refusingUnique(
       "experiment_treatments_name",
       () =>
@@ -282,7 +282,7 @@ export async function deleteTreatment(
 ): Promise<void> {
   const { experiment: experimentId, treatment: treatmentId } = value;
   await inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const [other] = await db
       .select({ id: experimentTreatments.id })
       .from(experimentTreatments)
@@ -330,7 +330,7 @@ export async function updateUnit(
 ): Promise<Unit> {
   const { experiment: experimentId, unit: unitId, code, treatment } = value;
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     await requireTreatment(experimentId, treatment, db);
     const unit = await requireUnit(experimentId, unitId, db);
     await keepEveryTreatment(experimentId, [unit], treatment, db);
@@ -357,7 +357,7 @@ export async function moveUnits(
 ): Promise<Unit[]> {
   const { experiment: experimentId, treatment } = value;
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     await requireTreatment(experimentId, treatment, db);
     const units = await requireUnits(experimentId, value.units, db);
     await keepEveryTreatment(experimentId, units, treatment, db);
@@ -380,7 +380,7 @@ export async function setUnitBaselines(
 ): Promise<UnitsReached> {
   const { experiment: experimentId, observation } = value;
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     if (observation !== null) {
       requireObservation(await listObservations(experimentId, db), observation);
     }
@@ -396,7 +396,7 @@ export async function setUnitBaselines(
 export async function deleteUnit(value: UnitRef, db?: Executor): Promise<void> {
   const { experiment: experimentId, unit: unitId } = value;
   await inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const unit = await requireUnit(experimentId, unitId, db);
     const refusal = await unitDeletionRefusal(experimentId, unit, db);
     if (refusal) throw new UnitConflictError(refusal);

@@ -30,9 +30,9 @@ import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { toast } from "../../ui/kit/Toast";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
-import { ReplaceObservationImageDialog } from "./ReplaceObservationImageDialog";
 import { UnitBaselineDialog } from "./UnitBaselineDialog";
 import { UnitDialog } from "./UnitDialog";
+import { UnitPhotoDialog } from "./UnitPhotoDialog";
 import { unitTableSearch } from "./unit-table";
 
 type Action = "replace" | "edit" | "baseline" | "corpus";
@@ -168,8 +168,11 @@ export function UnitMenu({
 
       {image ? (
         <>
-          <ReplaceObservationImageDialog
-            image={image}
+          <UnitPhotoDialog
+            experiment={experiment}
+            observation={image.observation.id}
+            unit={unit.id}
+            filename={image.review.filename}
             open={open === "replace"}
             onClose={close}
           />

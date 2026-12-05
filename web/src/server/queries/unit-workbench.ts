@@ -12,12 +12,13 @@ export function unitWorkbench(
   return snapshot(async (db) => {
     const series = await unitDetail(ref, view, db);
     if (!series || "instead" in series) return series;
-    const tags = series.shown
-      ? await listModelTags(series.shown.model.id, db)
-      : [];
+    const tags =
+      series.experiment.archivedAt === null && series.shown
+        ? await listModelTags(series.shown.model.id, db)
+        : [];
     const digest = series.shown?.review.ref.digest;
     const pendingQueue =
-      view.queue && digest
+      series.experiment.archivedAt === null && view.queue && digest
         ? await experimentQueueSteps(series.experiment, digest, db)
         : null;
     return { ...series, tags, pendingQueue };

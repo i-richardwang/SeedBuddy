@@ -1,5 +1,9 @@
 import { parseDate } from "@internationalized/date";
 
+import {
+  latestCultureEvent,
+  observationOrdinals,
+} from "../../domain/experiments/culture-events";
 import type {
   ExperimentRecords,
   ExperimentSummary,
@@ -10,18 +14,13 @@ import type {
 import {
   type CalendarDay,
   type Experiment,
-  type ExperimentObservation,
   formatFactor,
-  type Treatment,
 } from "../../domain/experiments/schema";
 import { sheetRows } from "../../domain/experiments/sheet";
 import {
   recordsSummary,
   type SummaryMeasure,
-  summaryCell,
-  summaryMeasure,
 } from "../../domain/experiments/summary";
-import type { Model } from "../../domain/models/schema";
 import {
   blankCell,
   type CellStyle,
@@ -29,7 +28,6 @@ import {
   dateCell,
   decimalCell,
   ratioCell,
-  sheetName,
   textCell,
   type Workbook,
   type WorkbookCell,
@@ -38,33 +36,13 @@ import {
 } from "../../lib/spreadsheet/workbook";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
-import { formatList } from "../../ui/lists";
 import { countedClassesLabel, modelName } from "../../ui/model-names";
-import { observationQuestion } from "./copy";
-import { exclusionLabel, summaryMeasureLabel } from "./labels";
-
-const DESIGN_COLUMNS = [
-  { width: 22 },
-  { width: 16 },
-  { width: 14 },
-  { width: 12 },
-];
-
-const HEADING_ROWS = 2;
-
-const DAY_WIDTH = 14;
-
-const SUMMARY_DESIGN_COLUMNS = [{ width: 22 }, { width: 16 }];
-
-const SUMMARY_HEADING_ROWS = 3;
-
-const SUMMARY_DAY_COLUMNS = [
-  { width: 6 },
-  { width: 10 },
-  { width: 10 },
-  { width: 10 },
-];
-const COUNT_DIGITS = 1;
+import {
+  baselineGapLabel,
+  cultureEventLabel,
+  exclusionNote,
+  summaryMeasureLabel,
+} from "./labels";
 
 export function experimentWorkbookFilename(experiment: Experiment): string {
   return workbookFilename(experiment.name, m.experiments_label());
@@ -74,170 +52,232 @@ export function experimentWorkbook(
   source: ExperimentRecords,
   exportedOn: CalendarDay,
 ): Workbook {
+  const units = sheetRows(source);
+  const summary = recordsSummary(source, units);
+  const preamble = [
+    [textCell(source.experiment.name, { strong: true })],
+    ...provenance(source, exportedOn),
+    [],
+  ];
+  const unitSheet = (measure: SummaryMeasure) =>
+    unitWorkbookSheet(source, units, measure, preamble);
   return {
     sheets: [
-      recordsSheet(source, exportedOn),
-      summarySheet(source, exportedOn),
+      unitSheet("count"),
+      unitSheet("rate"),
+      summaryWorkbookSheet(source, summary, preamble),
     ],
   };
 }
 
-export function recordsSheet(
+function unitWorkbookSheet(
   source: ExperimentRecords,
-  exportedOn: CalendarDay,
+  units: SheetRow[],
+  measure: SummaryMeasure,
+  preamble: WorkbookCell[][],
 ): WorkbookSheet {
-  const { experiment, treatments, observations, model } = source;
-
-  const rows: WorkbookCell[][] = [
-    [textCell(experiment.name, { strong: true })],
-    ...provenance(source, exportedOn),
-    [],
+  const { observations, treatments, model } = source;
+  const byTreatment = new Map(
+    treatments.map((treatment) => [treatment.id, treatment]),
+  );
+  const ordinals = observationOrdinals(observations);
+  const byDay = new Map(observations.map((day) => [day.id, day]));
+  const design = [
+    m.treatment_label(),
+    m.treatment_factor_label(),
+    m.workbook_treatment_note(),
+    m.experiment_column_unit(),
+    m.unit_culture_status(),
+    m.workbook_custom_baseline(),
+    m.unit_baseline(),
   ];
-  const stickyRows = rows.length + HEADING_ROWS;
-  rows.push(...heading(observations, model));
-  const units = sheetRows(source);
-  for (const treatment of treatments) {
-    for (const row of units.filter(
-      ({ unit }) => unit.treatment === treatment.id,
-    )) {
-      rows.push(unitRow(treatment, row));
+  const rows = [
+    ...preamble,
+    [
+      ...design.map(headingCell),
+      ...observations.flatMap((day) => [
+        calendarCell(day.observedOn, { strong: true }),
+        headingCell(m.status_label()),
+      ]),
+    ],
+    [
+      ...design.map(() => blankCell),
+      ...observations.flatMap((day) => [
+        textCell(countedClassesLabel(day.countedClasses, model.id)),
+        fieldCell(day.note),
+      ]),
+    ],
+  ];
+  const stickyRows = rows.length;
+  for (const { unit, baseline, cells } of units) {
+    const treatment = byTreatment.get(unit.treatment)!;
+    const status = latestCultureEvent(unit.events, ordinals);
+    rows.push([
+      textCell(treatment.name),
+      fieldCell(formatFactor(treatment.factor)),
+      fieldCell(treatment.note),
+      textCell(unit.code),
+      textCell(status ? cultureEventLabel(status.type) : m.active_label()),
+      unit.baseline
+        ? calendarCell(byDay.get(unit.baseline)!.observedOn)
+        : blankCell,
+      baseline?.count == null ? blankCell : countCell(baseline.count),
+      ...cells.flatMap((cell) => {
+        const status = readingStatus(cell, model.id);
+        if (measure === "rate" && cell.rate !== null && cell.rate > 1)
+          status.push(m.rate_anomaly());
+        if (
+          measure === "rate" &&
+          baseline?.gap &&
+          byDay.get(cell.observation)!.ordinal >
+            byDay.get(baseline.observation)!.ordinal
+        )
+          status.push(baselineGapLabel(baseline.gap));
+        const value =
+          measure === "count"
+            ? cell.reading && !cell.exclusion
+              ? countCell(cell.reading.count)
+              : blankCell
+            : cell.rate === null
+              ? blankCell
+              : ratioCell(cell.rate);
+        const note = status.join(" · ");
+        return [
+          value,
+          note
+            ? textCell(note, cell.unfoundClasses.length ? { note } : {})
+            : blankCell,
+        ];
+      }),
+    ]);
+  }
+  return {
+    name: measure === "count" ? m.workbook_records() : m.workbook_rates(),
+    columns: [
+      22,
+      16,
+      32,
+      16,
+      18,
+      20,
+      14,
+      ...observations.flatMap(() => [22, 42]),
+    ].map((width) => ({ width })),
+    rows,
+    stickyRows,
+    stickyColumns: 4,
+  };
+}
+
+function summaryWorkbookSheet(
+  source: ExperimentRecords,
+  summary: ExperimentSummary,
+  preamble: WorkbookCell[][],
+): WorkbookSheet {
+  const { observations, model } = source;
+  const treatments = new Map(
+    source.treatments.map((treatment) => [treatment.id, treatment]),
+  );
+  const days = new Map(observations.map((day) => [day.id, day]));
+  const headings = [
+    m.treatment_label(),
+    m.observation_date_label(),
+    m.observation_counted_classes_label(),
+    m.note_label(),
+    m.version_dialog_metric(),
+    m.summary_column_n(),
+    m.summary_column_mean(),
+    m.summary_column_sd(),
+    m.summary_column_se(),
+  ];
+  const rows = [...preamble, headings.map(headingCell)];
+  const stickyRows = rows.length;
+  for (const stats of summary.cells) {
+    const treatment = treatments.get(stats.treatment)!;
+    const day = days.get(stats.observation)!;
+    for (const measure of ["count", "rate"] as const) {
+      rows.push([
+        textCell(treatment.name),
+        calendarCell(day.observedOn),
+        textCell(countedClassesLabel(day.countedClasses, model.id)),
+        fieldCell(day.note),
+        textCell(summaryMeasureLabel(measure)),
+        ...statisticCells(stats[measure], measure),
+      ]);
     }
   }
-
-  return {
-    name: sheetName(experiment.name, m.experiments_label()),
-    columns: [
-      ...DESIGN_COLUMNS,
-      ...observations.map(() => ({ width: DAY_WIDTH })),
-    ],
-    rows,
-    stickyRows,
-    stickyColumns: DESIGN_COLUMNS.length,
-  };
-}
-
-export function summarySheet(
-  source: ExperimentRecords,
-  exportedOn: CalendarDay,
-): WorkbookSheet {
-  const { experiment, treatments, units, observations } = source;
-  const summary = recordsSummary(source);
-  const first = observations.find(
-    (observation) => observation.id === summary.first,
-  );
-  const measures = observations.map((observation) =>
-    summaryMeasure(summary, observation.id),
-  );
-  const rows: WorkbookCell[][] = [
-    [textCell(experiment.name, { strong: true })],
-    ...provenance(source, exportedOn),
-    [],
-  ];
-  const stickyRows = rows.length + SUMMARY_HEADING_ROWS;
-  rows.push(...summaryHeading(observations, measures));
-  for (const treatment of treatments) {
-    rows.push(summaryRow(treatment, observations, summary));
-  }
   rows.push([], [textCell(m.summary_note_statistics())]);
-  if (first) {
-    rows.push([
-      textCell(m.summary_note_rate({ day: formatDay(first.observedOn) })),
-    ]);
-  }
-  for (const observation of observations) {
-    const named = units.filter((unit) => unit.baseline === observation.id);
-    if (named.length === 0) continue;
+  if (observations[0])
     rows.push([
       textCell(
-        m.summary_note_baseline({
-          units: formatList(named.map((unit) => unit.code)),
-          day: formatDay(observation.observedOn),
-        }),
+        m.summary_note_rate({ day: formatDay(observations[0].observedOn) }),
       ),
     ]);
-  }
-
+  for (const unit of summary.unrated)
+    rows.push([
+      textCell(m.summary_unrated_title()),
+      textCell(unit.code),
+      textCell(baselineGapLabel(unit.gap)),
+    ]);
   return {
-    name: sheetName(m.experiment_summary(), m.experiment_summary()),
-    columns: [
-      ...SUMMARY_DESIGN_COLUMNS,
-      ...observations.flatMap(() => SUMMARY_DAY_COLUMNS),
-    ],
+    name: m.experiment_summary(),
+    columns: [22, 18, 36, 32, 16, 8, 14, 14, 14].map((width) => ({ width })),
     rows,
     stickyRows,
-    stickyColumns: SUMMARY_DESIGN_COLUMNS.length,
+    stickyColumns: 1,
   };
 }
 
-function summaryHeading(
-  observations: readonly ExperimentObservation[],
-  measures: readonly SummaryMeasure[],
-): WorkbookCell[][] {
-  const covering = { strong: true, rows: SUMMARY_HEADING_ROWS };
-  const spanning = { strong: true, columns: SUMMARY_DAY_COLUMNS.length };
-  const design = SUMMARY_DESIGN_COLUMNS.map(() => blankCell);
-  const perDay = (cells: WorkbookCell[]) => observations.flatMap(() => cells);
-  return [
-    [
-      textCell(m.treatment_label(), covering),
-      textCell(m.treatment_factor_label(), covering),
-      ...observations.flatMap((observation) => [
-        calendarCell(observation.observedOn, spanning),
-        ...SUMMARY_DAY_COLUMNS.slice(1).map(() => blankCell),
-      ]),
-    ],
-    [
-      ...design,
-      ...measures.flatMap((measure) => [
-        textCell(summaryMeasureLabel(measure), spanning),
-        ...SUMMARY_DAY_COLUMNS.slice(1).map(() => blankCell),
-      ]),
-    ],
-    [
-      ...design,
-      ...perDay([
-        textCell(m.summary_column_n(), { strong: true }),
-        textCell(m.summary_column_mean(), { strong: true }),
-        textCell(m.summary_column_sd(), { strong: true }),
-        textCell(m.summary_column_se(), { strong: true }),
-      ]),
-    ],
-  ];
+function headingCell(name: string) {
+  return textCell(name, { strong: true });
 }
 
-function summaryRow(
-  treatment: Treatment,
-  observations: readonly ExperimentObservation[],
-  summary: ExperimentSummary,
-): WorkbookCell[] {
-  return [
-    textCell(treatment.name),
-    factorCell(treatment),
-    ...observations.flatMap((observation) => {
-      const cell = summaryCell(summary, treatment.id, observation.id);
-      const measure = summaryMeasure(summary, observation.id);
-      const statistic = measure === "rate" ? cell?.rate : cell?.count;
-      return statisticCells(statistic ?? null, measure);
-    }),
-  ];
+function readingStatus(cell: SheetCell, modelId: string): string[] {
+  const notes: string[] = [];
+  if (cell.exclusion) notes.push(exclusionNote(cell.exclusion));
+  if (cell.image?.unclear && cell.exclusion?.reason !== "unclear")
+    notes.push(m.unclear_label());
+  if (cell.manual && cell.reading?.source !== "manual")
+    notes.push(m.experiment_cell_manual_unanswered());
+  if (cell.unfoundClasses.length)
+    notes.push(
+      `⚠ ${m.experiment_cell_unfound({ classes: countedClassesLabel(cell.unfoundClasses, modelId) })}`,
+    );
+  if (cell.reading)
+    notes.push(
+      cell.reading.source === "manual"
+        ? m.experiment_cell_manual()
+        : cell.reading.source === "review"
+          ? m.reviewed_label()
+          : m.workbook_detection(),
+    );
+  else if (cell.image && !cell.unfoundClasses.length)
+    notes.push(
+      cell.image.state === "failed"
+        ? m.failed_label()
+        : cell.image.state === "pending"
+          ? m.experiment_cell_waiting()
+          : m.unit_baseline_gap_unread(),
+    );
+  return notes;
 }
 
 function statisticCells(
   statistic: Statistic | null,
   measure: SummaryMeasure,
 ): WorkbookCell[] {
-  if (!statistic) return SUMMARY_DAY_COLUMNS.map(() => blankCell);
-  const value = (figure: number | null) =>
-    figure === null
+  if (!statistic) return [countCell(0), blankCell, blankCell, blankCell];
+  const numeric = (n: number | null) =>
+    n === null
       ? blankCell
       : measure === "rate"
-        ? ratioCell(figure)
-        : decimalCell(figure, COUNT_DIGITS);
+        ? ratioCell(n)
+        : decimalCell(n, 1);
   return [
     countCell(statistic.n),
-    value(statistic.mean),
-    value(statistic.sd),
-    value(statistic.se),
+    numeric(statistic.mean),
+    numeric(statistic.sd),
+    numeric(statistic.se),
   ];
 }
 
@@ -264,53 +304,26 @@ function provenance(
     [m.explant_type_label(), fieldCell(experiment.explantType)],
     [m.base_medium_label(), fieldCell(experiment.baseMedium)],
     [m.inoculated_label(), calendarCell(experiment.inoculatedOn)],
+    [
+      m.experiment_field_counts_unclear(),
+      textCell(
+        experiment.countsUnclear
+          ? m.workbook_included()
+          : m.workbook_excluded(),
+      ),
+    ],
+    [
+      m.status_label(),
+      textCell(
+        experiment.archivedAt
+          ? `${m.exp_archived()} (${formatDay(experiment.archivedAt.slice(0, 10))})`
+          : m.exp_active(),
+      ),
+    ],
+    [m.note_label(), fieldCell(experiment.notes)],
     [m.workbook_exported(), calendarCell(exportedOn)],
   ];
   return fields
     .filter(([, value]) => value.kind !== "blank")
     .map(([label, value]) => [textCell(label, { strong: true }), value]);
-}
-
-function heading(
-  days: readonly ExperimentObservation[],
-  model: Model,
-): WorkbookCell[][] {
-  const covering = { strong: true, rows: HEADING_ROWS };
-  return [
-    [
-      textCell(m.treatment_label(), covering),
-      textCell(m.treatment_factor_label(), covering),
-      textCell(m.experiment_column_unit(), covering),
-      textCell(m.unit_baseline(), covering),
-      ...days.map((day) => calendarCell(day.observedOn, { strong: true })),
-    ],
-    [
-      ...DESIGN_COLUMNS.map(() => blankCell),
-      ...days.map((day) => fieldCell(observationQuestion(day, model))),
-    ],
-  ];
-}
-
-function factorCell(treatment: Treatment): WorkbookCell {
-  return treatment.factor
-    ? textCell(formatFactor(treatment.factor))
-    : blankCell;
-}
-
-function unitRow(
-  treatment: Treatment,
-  { unit, cells, baseline }: SheetRow,
-): WorkbookCell[] {
-  return [
-    textCell(treatment.name),
-    factorCell(treatment),
-    textCell(unit.code),
-    baseline?.count == null ? blankCell : countCell(baseline.count),
-    ...cells.map(unitCell),
-  ];
-}
-
-function unitCell({ reading, exclusion }: SheetCell): WorkbookCell {
-  if (exclusion) return textCell(exclusionLabel(exclusion));
-  return reading ? countCell(reading.count) : blankCell;
 }

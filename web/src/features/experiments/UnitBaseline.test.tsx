@@ -85,3 +85,10 @@ test("the dialog offers each observation with what it would give", () => {
   expect(optionLabel(rooted, sown, undefined)).toBe("Sep 3, 2026");
   expect(optionLabel(grown, sown, undefined)).toBe("Sep 2, 2026");
 });
+
+test("a zero baseline keeps its measured count and explains the denominator", () => {
+  const html = shown(baseline({ count: 0, wanted: true, gap: "zero" }));
+  expect(html).toContain(">0<");
+  expect(html).toContain("Zero baseline");
+  expect(html).not.toContain("Not set");
+});

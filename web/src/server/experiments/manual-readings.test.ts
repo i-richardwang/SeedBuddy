@@ -90,17 +90,14 @@ test("a unit counted by hand has a number with no photograph, and the count outr
   expect(unitReading(cells, units.get("A-1")!, day14)).toEqual({
     count: 17,
     source: "manual",
-    unfound: [],
   });
   expect(unitReading(cells, units.get("A-2")!, day14)).toEqual({
     count: 12,
     source: "manual",
-    unfound: [],
   });
   expect(unitReading(cells, units.get("A-1")!, day0)).toEqual({
     count: 3,
     source: "detection",
-    unfound: [],
   });
 
   await recordManualReadings({
@@ -120,7 +117,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
       units.get("A-1")!,
       day0,
     ),
-  ).toEqual({ count: 4, source: "manual", unfound: [] });
+  ).toEqual({ count: 4, source: "manual" });
   expect(recounted.images).toHaveLength(1);
 
   const series = (await unitSeries(

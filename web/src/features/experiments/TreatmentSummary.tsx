@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import type {
@@ -21,6 +22,7 @@ import { Alert } from "../../ui/kit/Alert";
 import { BarChart, type BarChartItem } from "../../ui/kit/BarChart";
 import { Card } from "../../ui/kit/Card";
 import { chartColor } from "../../ui/kit/Legend";
+import { LineChart } from "../../ui/kit/LineChart";
 import { Select } from "../../ui/kit/Select";
 import {
   Table,
@@ -31,29 +33,42 @@ import {
   TableRow,
 } from "../../ui/kit/Table";
 import { Text } from "../../ui/kit/Text";
+import { TextLink } from "../../ui/kit/TextLink";
+import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { Tooltip } from "../../ui/kit/Tooltip";
-import { formatList } from "../../ui/lists";
+import { countedClassesLabel } from "../../ui/model-names";
 import {
   formatCount,
   formatDecimal,
   formatPercent,
   formatRate,
 } from "../../ui/numbers";
-import { observationLabel, summaryMeasureLabel } from "./labels";
+import {
+  baselineGapLabel,
+  observationLabel,
+  summaryMeasureLabel,
+} from "./labels";
 import { TreatmentName } from "./TreatmentName";
 
 export function TreatmentSummary({
+  experiment,
+  modelId,
   treatments,
   observations,
   summary,
   empty,
 }: {
+  experiment: string;
+  modelId: string;
   treatments: readonly Treatment[];
   observations: readonly ExperimentObservation[];
   summary: ExperimentSummary;
   empty: ReactNode;
 }) {
   const last = observations.at(-1);
+  const [measure, setMeasure] = useState<SummaryMeasure>(() =>
+    last ? summaryMeasure(summary, last.id) : "count",
+  );
   const [chosen, setChosen] = useState(last?.id ?? null);
   const inView =
     observations.find((observation) => observation.id === chosen) ?? last;
@@ -66,25 +81,57 @@ export function TreatmentSummary({
   }
   const cellOf = (treatment: Treatment, observation: ExperimentObservation) =>
     summaryCell(summary, treatment.id, observation.id);
-  const measureOf = (observation: ExperimentObservation) =>
-    summaryMeasure(summary, observation.id);
-
   return (
     <div className="flex flex-col gap-6">
       {summary.unrated.length > 0 ? (
         <Alert
           type="warning"
           title={m.summary_unrated_title()}
-          description={m.summary_unrated_description({
-            units: formatList(summary.unrated.map((unit) => unit.code)),
-          })}
+          description={
+            <div className="flex flex-wrap gap-2">
+              {summary.unrated.map((unit) => (
+                <TextLink
+                  key={unit.id}
+                  render={
+                    <Link
+                      to="/experiments/$experiment/$unit"
+                      params={{ experiment, unit: unit.id }}
+                    />
+                  }
+                >
+                  {unit.code} · {baselineGapLabel(unit.gap)}
+                </TextLink>
+              ))}
+            </div>
+          }
         />
       ) : null}
+      <ToggleGroup
+        aria-label={m.experiment_summary()}
+        options={(["rate", "count"] as const).map((value) => ({
+          value,
+          label: summaryMeasureLabel(value),
+        }))}
+        value={measure}
+        onChange={setMeasure}
+      />
+      {observations.length >= 2 &&
+        summary.cells.some((cell) => cell[measure] !== null) && (
+          <Card>
+            <LongitudinalChart
+              treatments={treatments}
+              observations={observations}
+              summary={summary}
+              measure={measure}
+            />
+          </Card>
+        )}
       <Card>
         <SummaryChart
           treatments={treatments}
           observations={observations}
           inView={inView}
+          measure={measure}
           summary={summary}
           onChange={setChosen}
         />
@@ -98,6 +145,9 @@ export function TreatmentSummary({
             {observations.map((observation) => (
               <TableHead key={observation.id} colSpan={2}>
                 {observationLabel(observation)}
+                <Text size="xs" type="secondary">
+                  {countedClassesLabel(observation.countedClasses, modelId)}
+                </Text>
               </TableHead>
             ))}
           </tr>
@@ -105,7 +155,7 @@ export function TreatmentSummary({
             {observations.map((observation) => (
               <MeasureHeads
                 key={observation.id}
-                measure={measureOf(observation)}
+                measure={measure}
                 first={first}
               />
             ))}
@@ -122,9 +172,9 @@ export function TreatmentSummary({
                   key={observation.id}
                   statistic={statisticOf(
                     cellOf(treatment, observation),
-                    measureOf(observation),
+                    measure,
                   )}
-                  measure={measureOf(observation)}
+                  measure={measure}
                 />
               ))}
             </TableRow>
@@ -208,16 +258,17 @@ function SummaryChart({
   treatments,
   observations,
   inView,
+  measure,
   summary,
   onChange,
 }: {
   treatments: readonly Treatment[];
   observations: readonly ExperimentObservation[];
   inView: ExperimentObservation;
+  measure: SummaryMeasure;
   summary: ExperimentSummary;
   onChange: (observation: string) => void;
 }) {
-  const measure = summaryMeasure(summary, inView.id);
   const statistics = new Map(
     treatments.map((treatment) => [
       treatment.id,
@@ -242,10 +293,7 @@ function SummaryChart({
   const rateTop = Math.max(1, Math.ceil(reach / RATE_TICK) * RATE_TICK);
   const ticks =
     measure === "rate"
-      ? Array.from(
-          { length: Math.round(rateTop / RATE_TICK) + 1 },
-          (_, index) => index * RATE_TICK,
-        )
+      ? Array.from({ length: 5 }, (_, index) => (index * rateTop) / 4)
       : undefined;
 
   return (
@@ -267,7 +315,7 @@ function SummaryChart({
       height={CHART_HEIGHT}
       items={items}
       valueFormatter={(value) =>
-        measure === "rate" ? formatPercent(value) : formatCount(value)
+        measure === "rate" ? formatPercent(value) : formatDecimal(value, 1)
       }
       valueTicks={ticks}
       yAxisDomain={[0, measure === "rate" ? rateTop : "auto"]}
@@ -292,6 +340,53 @@ function SummaryChart({
           ],
         };
       }}
+    />
+  );
+}
+
+function LongitudinalChart({
+  treatments,
+  observations,
+  summary,
+  measure,
+}: Pick<
+  Parameters<typeof TreatmentSummary>[0],
+  "treatments" | "observations" | "summary"
+> & { measure: SummaryMeasure }) {
+  const labels = new Map(
+    observations.map((day) => [
+      Date.parse(day.observedOn),
+      observationLabel(day),
+    ]),
+  );
+  const data = observations.map((day) => {
+    const point: Record<string, number> = { day: Date.parse(day.observedOn) };
+    for (const treatment of treatments) {
+      const statistic = summaryCell(summary, treatment.id, day.id)?.[measure];
+      if (!statistic) continue;
+      point[treatment.id] = statistic.mean;
+      if (statistic.sd !== null) point[`${treatment.id}-sd`] = statistic.sd;
+    }
+    return point;
+  });
+  const format = (value: number) => formatMeasure(value, measure);
+  const dayLabel = (time: number) => labels.get(time) ?? "";
+  return (
+    <LineChart
+      categories={treatments.map((t) => t.id)}
+      labels={Object.fromEntries(treatments.map((t) => [t.id, t.name]))}
+      errorKey={(key) => `${key}-sd`}
+      title={m.summary_longitudinal({ measure: summaryMeasureLabel(measure) })}
+      data={data}
+      height={CHART_HEIGHT}
+      index="day"
+      indexTicks={[...labels.keys()]}
+      indexFormatter={dayLabel}
+      xAxisDomain={["dataMin", "dataMax"]}
+      yAxisDomain={["auto", "auto"]}
+      tooltipLabelFormatter={dayLabel}
+      tooltipValueFormatter={format}
+      valueFormatter={format}
     />
   );
 }

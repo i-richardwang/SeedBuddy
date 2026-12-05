@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   CartesianGrid,
   Dot,
+  ErrorBar,
   Line,
   LineChart as RechartsLineChart,
   ResponsiveContainer,
@@ -17,6 +18,7 @@ import { chartColor, Legend } from "./Legend";
 
 interface LineChartProps {
   categories: string[];
+  errorKey?: (category: string) => string;
   /** Recharts elements rendered inside the plot after the lines (e.g. ReferenceLine). */
   children?: ReactNode;
   data: Partial<Record<string, number>>[];
@@ -38,6 +40,7 @@ const DOT_RADIUS = 5;
 
 export function LineChart({
   categories,
+  errorKey,
   children,
   data,
   height,
@@ -175,7 +178,16 @@ export function LineChart({
                   strokeLinejoin="round"
                   strokeWidth={2}
                   style={{ stroke: color }}
-                />
+                >
+                  {errorKey && (
+                    <ErrorBar
+                      dataKey={errorKey(category)}
+                      direction="y"
+                      stroke={color}
+                      strokeWidth={1}
+                    />
+                  )}
+                </Line>
               );
             })}
             {children}

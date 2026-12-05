@@ -5,6 +5,12 @@ import { expect, test } from "bun:test";
 import { SEED_DETECTOR } from "../../domain/models/builtins";
 import { createObservation } from "../experiments/observations";
 import {
+  recordCultureEvents,
+  recordManualReadings,
+  updateExperiment,
+} from "../experiments/public";
+import { markImageUnclear } from "../images/public";
+import {
   assignImages,
   createExperiment,
   INOCULATED,
@@ -138,6 +144,37 @@ test("the next unit to review is the first after this one, then around again", a
   });
   expect(await queue("Q-3")).toMatchObject({
     toReview: 3,
+    nextToReview: { code: "Q-4" },
+  });
+  const ref = { experiment: experiment.id, observation: day.id };
+  await recordCultureEvents({
+    ...ref,
+    units: [units.get("Q-1")!],
+    type: "contaminated",
+  });
+  await recordManualReadings({
+    ...ref,
+    readings: [
+      {
+        unit: units.get("Q-2")!,
+        tally: Object.fromEntries(day.countedClasses.map((name) => [name, 0])),
+      },
+    ],
+  });
+  await markImageUnclear({ digest: await imageDigest("queue-q4") });
+  expect(await queue("Q-3")).toMatchObject({ toReview: 0, nextToReview: null });
+  await updateExperiment({
+    experiment: experiment.id,
+    name: experiment.name,
+    inoculatedOn: experiment.inoculatedOn,
+    notes: "",
+    baseMedium: "",
+    explantType: "",
+    plantMaterial: "",
+    countsUnclear: true,
+  });
+  expect(await queue("Q-3")).toMatchObject({
+    toReview: 1,
     nextToReview: { code: "Q-4" },
   });
 });

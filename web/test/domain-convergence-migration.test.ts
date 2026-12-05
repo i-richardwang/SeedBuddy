@@ -507,7 +507,7 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
           count: 1,
         });
         const sheet = reading.workbook.sheets[0]!;
-        expect(sheet.rows[sheet.stickyRows]!.at(-1)).toEqual({
+        expect(sheet.rows[sheet.stickyRows]!.at(-2)).toEqual({
           kind: "count",
           count: 1,
         });

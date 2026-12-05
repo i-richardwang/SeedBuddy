@@ -5,24 +5,24 @@ Rules for per-unit counts, exclusions, germination rates, treatment summaries, a
 ## Classes and observations
 
 - Built-in `seed-detector` classifies each visible seed into one of four states: `germinated` (radicle/shoot broke coat; stays germinated), `empty` (no embryo), `dead` (dead embryo), `ungerminated` (intact). Seeds occluded by grown seedlings are left unboxed.
-- A model version may detect an ordered subset of its model's classes; unfound classes read as `0` and are flagged as `unfound` / `detectionUnfound` on detection-sourced readings.
+- A detection supplies a reading only when its version supports every class requested for that count. A supported class with no boxes contributes zero. If coverage is incomplete, the sheet reports a null reading and lists the missing counted classes in `unfoundClasses`.
 - Experiments select the recognition model. Each observation selects `countedClasses` (≥1 class) from that model. Changing `countedClasses` recounts existing stored tallies without re-running inference. Typical germination design: Day 0 counts `["ungerminated", "germinated", "dead"]` (excluding `empty`); later days count `["germinated"]`.
 
 ## Precedence
 
 Each `(unit, observation)` cell holds at most one photo and one manual tally:
-1. **Manual tally** (highest precedence when complete): must supply every class in `countedClasses`. Unlike photo tallies (omitted = `0`), an omitted manual class is unanswered—if `countedClasses` later expands beyond the manual tally, the cell falls back to its photo or becomes empty.
+1. **Manual tally** (highest precedence when complete): must supply every class in `countedClasses`. An omitted manual class is unanswered. When the question expands beyond the manual tally, the cell falls back to an eligible photo reading or becomes empty.
 2. **Confirmed canonical annotation** (`review`), including a confirmed image with zero boxes.
 3. **Detection from the pinned experiment version or, for a following experiment, the model default** (`detection`).
 
-An archived experiment without a version pin has no detection source. Draft annotations and pending AI suggestions remain available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
+An archived experiment without a version pin has no detection source. Reopen the experiment to edit its records. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
 
 ## Baselines and rates
 
 - **Baseline**: Denominator for a unit's rates—defaults to the unit's count on the experiment's first observation.
 - **Custom baseline**: A user may assign a later observation as a unit's baseline (evaluated over the **first observation's** `countedClasses`; never inferred automatically). Deleting that observation reverts the unit to the first observation.
-- **Nullability**: A baseline is missing (`gap`: `unread` | `unclear` | `event`) if that observation has no valid count over those classes or is excluded.
-- **Rate**: `cellCount / baselineCount` on included observations (`null` on the first observation itself, excluded days, or zero/missing baseline).
+- **Nullability**: A baseline is missing (`gap`: `unread` | `unclear` | `event`) if that observation has no valid count over those classes or is excluded. A valid count of zero retains its source and count and has gap `zero`.
+- **Rate**: `cellCount / baselineCount` requires an included reading strictly after the effective baseline and a positive denominator. Rates above 100% retain their measured value and carry a warning in the workbench and export.
 
 ## Exclusions
 
@@ -32,9 +32,9 @@ Excluded cells are omitted from summaries and day comparisons without deleting d
    - `harvested`: keeps the recorded observation included; excludes subsequent observations.
    - `nonviable`: does not exclude.
 2. **Unclear photos**: Unless the experiment enables `countsUnclear`, an unclear image excludes **only** the cell whose reading comes from that photo (a valid manual count overrides it; other days of the unit stay included).
-3. Missing data (neither photo nor manual count) is absent, not an exclusion.
+3. Event exclusions also apply to empty days. The earliest applicable event determines the reason. Ties prefer a terminal event, then the latest recording time, then the greatest event ID.
 
 ## Summaries and export
 
 - **Treatment summary (`domain/experiments/summary.ts`)**: Always aggregates across **all units** (never paginated subsets), treating each **unit** as one replicate (`n = included units`, never seed count). Treatment rate is the mean of per-unit rates (not pooled totals). `sd` and `se` are `null` when `n < 2`. Reports `unrated` units missing a usable baseline. Hypothesis testing is left to downstream tools.
-- **Excel export (`.xlsx`)**: Two sheets—**Records** (numeric counts, date cells, blank pending/missing cells, exclusion reason text for excluded cells, repeated design columns for pivoting) and **Summary** (`n`, `mean`, `SD`, `SE` per treatment/day, plus footnotes for custom baselines).
+- **Excel export (`.xlsx`)**: **Records** and **Rates** have a numeric value and a status column for each observation. The status identifies the reading source, class coverage, unclear photos and exclusions. Missing or excluded values are blank. Both sheets give the unit’s latest culture status, its baseline count and any custom baseline date. **Summary** reports count and rate separately for every treatment and day, with n, mean, sample SD, SE and the reasons units lack rates. The workbook includes the effective version, archive status, unclear-photo policy, counted classes and experiment, treatment and observation notes.

@@ -24,19 +24,21 @@ export function CountsSection({
   classes,
   counted,
   counts,
+  title,
   children,
 }: {
   modelId: string;
   classes: string[];
   counted: readonly string[];
   counts: Tally;
+  title?: string;
   children?: ReactNode;
 }) {
   return (
     <WorkbenchSection>
       <StatisticHero
         size="compact"
-        title={m.counts_label()}
+        title={title ?? m.counts_label()}
         value={formatCount(countClasses(counts, counted))}
         facts={
           countsEveryClass(counted, classes)

@@ -44,11 +44,15 @@ function summaryKey(treatment: string, observation: string): string {
   return `${treatment}:${observation}`;
 }
 
-export function recordsSummary(records: ExperimentRecords): ExperimentSummary {
+export function recordsSummary(
+  records: ExperimentRecords,
+  rows = sheetRows(records),
+): ExperimentSummary {
   const numbers = new Map<string, { count: number; rate: number | null }[]>();
   const unrated: ExperimentSummary["unrated"] = [];
-  for (const { unit, cells, baseline } of sheetRows(records)) {
-    if (baseline?.wanted) unrated.push({ id: unit.id, code: unit.code });
+  for (const { unit, cells, baseline } of rows) {
+    if (baseline?.wanted && baseline.gap)
+      unrated.push({ id: unit.id, code: unit.code, gap: baseline.gap });
     for (const cell of cells) {
       if (cell.exclusion || !cell.reading) continue;
       const key = summaryKey(unit.treatment, cell.observation);

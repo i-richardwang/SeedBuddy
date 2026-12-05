@@ -11,6 +11,7 @@ import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Button } from "../../ui/kit/Button";
 import { Text } from "../../ui/kit/Text";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "../../ui/kit/Toolbar";
+import { Tooltip } from "../../ui/kit/Tooltip";
 import { MoveUnitsDialog } from "./MoveUnitsDialog";
 import { RecordCultureEventDialog } from "./RecordCultureEventDialog";
 import { UnitBaselineDialog } from "./UnitBaselineDialog";
@@ -86,23 +87,27 @@ export function UnitSelectionBar({
             </Button>
           }
         />
-        <ToolbarButton
-          disabled={treatments.length < 2 || !("units" in choice)}
-          render={
-            <Button
-              type="text"
-              icon={ArrowRightLeft}
-              aria-label={m.experiment_move_units()}
-              onClick={() => {
-                if ("units" in choice) dialog.show("move", choice.units);
-              }}
-            >
-              <span className="max-mobile:hidden">
-                {m.experiment_move_units()}
-              </span>
-            </Button>
-          }
-        />
+        <Tooltip
+          title={"units" in choice ? undefined : m.unit_move_page_only()}
+        >
+          <ToolbarButton
+            disabled={treatments.length < 2 || !("units" in choice)}
+            render={
+              <Button
+                type="text"
+                icon={ArrowRightLeft}
+                aria-label={m.experiment_move_units()}
+                onClick={() => {
+                  if ("units" in choice) dialog.show("move", choice.units);
+                }}
+              >
+                <span className="max-mobile:hidden">
+                  {m.experiment_move_units()}
+                </span>
+              </Button>
+            }
+          />
+        </Tooltip>
         <ToolbarSeparator />
         <ToolbarButton
           render={

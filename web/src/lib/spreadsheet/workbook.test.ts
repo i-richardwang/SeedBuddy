@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { dateCell, sheetName, workbookFilename } from "./workbook";
+import { dateCell, workbookFilename } from "./workbook";
 
 describe("a day in a cell", () => {
   test("is the day itself, at the hour no timezone can move it from", () => {
@@ -20,35 +20,6 @@ describe("a day in a cell", () => {
       date: new Date(Date.UTC(2026, 8, 1)),
       columns: 3,
     });
-  });
-});
-
-describe("naming a sheet", () => {
-  test("keeps a name a spreadsheet can hold", () => {
-    expect(sheetName("Germination trial", "Experiments")).toBe(
-      "Germination trial",
-    );
-  });
-
-  test("spells out the punctuation a range reference is written with", () => {
-    expect(sheetName("MS/B5:2026 [rep*1]", "Experiments")).toBe(
-      "MS B5 2026 rep 1",
-    );
-  });
-
-  test("stops at thirty-one characters, and not on a space", () => {
-    expect(sheetName(`${"A".repeat(30)} trial`, "Experiments")).toBe(
-      "A".repeat(30),
-    );
-  });
-
-  test("does not open or close on the quote that would make it a reference", () => {
-    expect(sheetName("'Jinba'", "Experiments")).toBe("Jinba");
-  });
-
-  test("falls back when nothing writable is left", () => {
-    expect(sheetName("///", "Experiments")).toBe("Experiments");
-    expect(sheetName("   ", "Experiments")).toBe("Experiments");
   });
 });
 
