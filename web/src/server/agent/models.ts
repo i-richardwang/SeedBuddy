@@ -30,7 +30,7 @@ import { command, query } from "./definition";
 
 export const modelOperations = [
   query({
-    scopes: ["models"],
+    scopes: ["models", "annotation"],
     name: "list-models",
     description: "List all models and their declared classes.",
     input: z.strictObject({}),
@@ -84,7 +84,7 @@ export const modelOperations = [
     transaction: "service",
     name: "prepare-model-upload",
     description:
-      "Validate a model bundle and reserve an idempotent upload. Send weight bytes to uploadPath with a models-scoped API key, then call register-model-upload. Does not activate the model.",
+      "Validate a model bundle and reserve an idempotent upload. Send weight bytes to uploadPath with a models-scoped API key or OAuth bearer token, then call register-model-upload. Does not activate the model.",
     destructive: false,
     input: modelImportSchema,
     output: modelUploadSchema,

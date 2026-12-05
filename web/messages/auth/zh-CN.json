@@ -12,6 +12,7 @@
   "consent_deny": "拒绝",
   "consent_description": "{client} 想访问你的 {product} 账户",
   "consent_expired": "授权请求已过期",
+  "consent_no_permissions": "此应用未请求任何受支持的权限。请拒绝本次请求，选择所需权限后重新连接。",
   "consent_not_granted": "授权未授予",
   "consent_servers": "请求访问",
   "consent_title": "授权 {client}",

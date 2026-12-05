@@ -3,6 +3,7 @@ import { ImageSourceInvalidError } from "../../../domain/images/errors";
 import { imageDigestSchema } from "../../../domain/images/schema";
 import { storeCanonicalImage, storeImage } from "../../images/public";
 import { httpFailure } from "./failure";
+import { scopedRequest } from "./scoped-request";
 import { exactLengthBody } from "./upload-body";
 
 async function storing(
@@ -15,6 +16,12 @@ async function storing(
   } catch (error) {
     return refuse(error);
   }
+}
+
+export function serveImageUpload(request: Request) {
+  return scopedRequest(request, ["experiments", "models"], () =>
+    handleImageUpload(request),
+  );
 }
 
 export async function handleImageUpload(request: Request): Promise<Response> {

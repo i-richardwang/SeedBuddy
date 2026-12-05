@@ -186,7 +186,10 @@ function RunControl({
     training.active && training.active.id !== run.id
       ? training.active.id
       : null;
-  const control = useTrainingRunControl({ run, senderId, blockedByRunId });
+  const control = useTrainingRunControl(
+    { run, senderId, blockedByRunId },
+    { poll: false },
+  );
   return (
     <>
       <TrainingRunMenu run={run} control={control} blocked={!!blockedByRunId} />

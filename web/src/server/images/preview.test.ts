@@ -11,14 +11,14 @@ async function bytesOf(blob: { stream: ReadableStream<Uint8Array> }) {
   return new Uint8Array(await new Response(blob.stream).arrayBuffer());
 }
 
-test("an image is stored with a preview that holds its whole frame within the preview edge", async () => {
+test("a first preview request holds its whole frame within the preview edge", async () => {
   const source = await sharp({
     create: { width: 3000, height: 1500, channels: 3, background: "#789" },
   })
     .png()
     .toBuffer();
   const { digest } = await storeImage(source);
-  expect(await blobExists(imagePreviewKey(digest))).toBe(true);
+  expect(await blobExists(imagePreviewKey(digest))).toBe(false);
   const preview = await openImagePreview(digest);
   const metadata = await sharp(await bytesOf(preview!)).metadata();
   expect(metadata.format).toBe("heif");

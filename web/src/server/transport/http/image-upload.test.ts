@@ -3,8 +3,17 @@ import { expect, test } from "bun:test";
 import { imageRefSchema } from "../../../domain/images/schema";
 import { parseHttpJson } from "../../../lib/http/json";
 import { issueApiKey } from "../../auth/api-keys";
-import { apiKeyHeaders, signInAs } from "../../testing/auth";
-import { handleCanonicalImageUpload, handleImageUpload } from "./image-upload";
+import {
+  apiKeyHeaders,
+  authorizeMcpClient,
+  signInAs,
+} from "../../testing/auth";
+import { imageBytes } from "../../testing/images";
+import {
+  handleCanonicalImageUpload,
+  handleImageUpload,
+  serveImageUpload,
+} from "./image-upload";
 
 test("agent image uploads use structured errors while transfer uploads return the same envelope", async () => {
   const { user } = await signInAs("member");
@@ -58,4 +67,27 @@ test("browser upload displays the actual refusal through its JSON parser", async
   expect(() => parseHttpJson(text, response.status, imageRefSchema)).toThrow(
     "The file must contain a JPEG, PNG, or TIFF image",
   );
+});
+
+test("image uploads accept an experiments OAuth bearer and refuse an annotation-only bearer", async () => {
+  const { headers } = await signInAs("member");
+  const bytes = await imageBytes("oauth-upload");
+  for (const scope of ["experiments", "annotation"] as const) {
+    const { accessToken } = await authorizeMcpClient(headers, { scope });
+    const response = await serveImageUpload(
+      new Request(`${process.env.BETTER_AUTH_URL}/api/images`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-length": String(bytes.length),
+        },
+        body: bytes,
+      }),
+    );
+    expect(response.status).toBe(scope === "annotation" ? 403 : 200);
+    if (response.ok)
+      expect(await response.json()).toMatchObject({
+        digest: expect.any(String),
+      });
+  }
 });

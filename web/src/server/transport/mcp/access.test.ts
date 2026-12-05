@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { issueApiKey, revokeApiKey } from "../../auth/api-keys";
 import { disconnectMcpClient, listMcpClients } from "../../auth/mcp-clients";
+import { auth } from "../../auth/public";
 import { setUserStatus } from "../../auth/users";
+import { database } from "../../infra/db/client";
+import { oauthClients } from "../../infra/db/schema";
 import { authorizeMcpClient, signInAs } from "../../testing/auth";
 import { createDpopKey } from "../../testing/dpop";
 import { modernRequest, requestEras } from "../../testing/mcp";
@@ -109,6 +113,59 @@ describe("MCP OAuth request lifecycle", () => {
       },
     );
   }
+
+  test("OAuth access survives browser sign-out and ends on client disable, suspension, or disconnect", async () => {
+    const admin = await signInAs("admin");
+    const { user, headers } = await signInAs("member");
+    const { clientId, accessToken, refreshToken } =
+      await authorizeMcpClient(headers);
+    const request = (token = accessToken) =>
+      serveMcp(
+        modernRequest(
+          `${process.env.BETTER_AUTH_URL}/api/mcp`,
+          "tools/list",
+          undefined,
+          token,
+        ),
+      );
+    await (await auth()).api.signOut({ headers });
+    expect(await (await auth()).api.getSession({ headers })).toBeNull();
+    expect((await request()).status).toBe(200);
+    const refreshed = await fetch(
+      `${process.env.BETTER_AUTH_URL}/api/auth/oauth2/token`,
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: refreshToken!,
+          resource: `${process.env.BETTER_AUTH_URL}/api/mcp`,
+        }),
+      },
+    );
+    expect(refreshed.status).toBe(200);
+    const renewed = (await refreshed.json()).access_token;
+    expect(typeof renewed).toBe("string");
+    expect((await request(renewed)).status).toBe(200);
+    const db = await database();
+    await db
+      .update(oauthClients)
+      .set({ disabled: true })
+      .where(eq(oauthClients.clientId, clientId));
+    expect((await request()).status).toBe(401);
+    await db
+      .update(oauthClients)
+      .set({ disabled: false })
+      .where(eq(oauthClients.clientId, clientId));
+    await setUserStatus(admin.user, { user: user.id, suspended: true });
+    expect((await request()).status).toBe(401);
+    await setUserStatus(admin.user, { user: user.id, suspended: false });
+    expect((await request()).status).toBe(200);
+    const [client] = await listMcpClients(user.id);
+    await disconnectMcpClient(user.id, client!.id);
+    expect((await request(renewed)).status).toBe(401);
+    expect((await request()).status).toBe(401);
+  });
 
   test("each accepted request uses the handler supplied by its caller", async () => {
     const { headers } = await signInAs("member");

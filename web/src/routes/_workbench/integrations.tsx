@@ -5,10 +5,12 @@ import { ApiKeysGroup } from "../../features/integrations/ApiKeysGroup";
 import { McpClientsGroup } from "../../features/integrations/McpClientsGroup";
 import { getIntegrations } from "../../functions/integrations";
 import { m } from "../../paraglide/messages";
+import { CopyableCode } from "../../ui/CopyableCode";
 import { documentTitle } from "../../ui/documentTitle";
 import { Button } from "../../ui/kit/Button";
 import { CopyButton } from "../../ui/kit/CopyButton";
 import { Empty } from "../../ui/kit/Empty";
+import { Flexbox } from "../../ui/kit/Flex";
 import { TableSkeleton } from "../../ui/kit/PageSkeleton";
 import {
   SettingsGroup,
@@ -66,6 +68,16 @@ function IntegrationsPage() {
             {mcpUrl}
           </Text>
         </SettingsValueRow>
+        <Flexbox className="p-4" gap={12}>
+          <CopyableCode
+            label="Claude Code"
+            value={`claude mcp add --transport http seedbuddy ${mcpUrl}`}
+          />
+          <CopyableCode
+            label="Codex"
+            value={`codex mcp add seedbuddy --url ${mcpUrl}`}
+          />
+        </Flexbox>
       </SettingsGroup>
       <McpClientsGroup
         mcpClients={mcpClients}

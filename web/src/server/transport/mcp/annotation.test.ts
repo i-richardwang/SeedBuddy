@@ -31,6 +31,10 @@ const ANNOTATION_TOOLS = [
   "annotation-view",
   "changeset-append",
   "changeset-create",
+  "changeset-cancel",
+  "list-models",
+  "list-model-samples",
+  "list-model-tags",
   "changeset-list",
   "changeset-read",
   "changeset-submit",
@@ -67,7 +71,9 @@ describe("annotation MCP authorization", () => {
     });
     expect(tool("annotation-pending").annotations.readOnlyHint).toBe(true);
     expect(tool("annotation-read").annotations.readOnlyHint).toBe(true);
-    expect(tool("annotation-next").annotations.readOnlyHint).toBe(true);
+    expect(tool("annotation-next").annotations.readOnlyHint).toBe(false);
+    for (const name of ANNOTATION_TOOLS)
+      expect(tool(name).outputSchema).toBeDefined();
     expect(tool("annotation-context").annotations.readOnlyHint).toBe(true);
     expect(tool("annotation-view").annotations.readOnlyHint).toBe(true);
     const invalid = await annotation(accessToken, "tools/call", {
@@ -196,7 +202,12 @@ describe("annotation MCP authorization", () => {
         arguments: args,
       });
       expect(response.status).toBe(200);
-      return (await rpcMessage(response)).result;
+      const result = (await rpcMessage(response)).result;
+      if (!result.isError)
+        expect(result.structuredContent).toEqual(
+          JSON.parse(result.content[0].text),
+        );
+      return result;
     };
     const pending = async () =>
       JSON.parse(
@@ -231,9 +242,23 @@ describe("annotation MCP authorization", () => {
       model: model.id,
       title: "Local doubt",
     });
-    const { id } = JSON.parse(created.content[0].text);
+    const { changesetId } = created.structuredContent;
+    expect((await call("changeset-submit", { changesetId })).isError).toBe(
+      true,
+    );
+    const discarded = (
+      await call("changeset-create", { model: model.id, title: "Discard" })
+    ).structuredContent;
+    expect(
+      (await call("changeset-cancel", { changesetId: discarded.changesetId }))
+        .structuredContent.cancelled,
+    ).toBe(true);
+    expect(
+      (await call("changeset-read", { changesetId: discarded.changesetId }))
+        .isError,
+    ).toBe(true);
     const append = {
-      id,
+      changesetId,
       digest: ref.digest,
       baseRevisionId: null,
       ops: [
@@ -244,7 +269,10 @@ describe("annotation MCP authorization", () => {
     expect((await call("changeset-append", append)).content).toEqual(
       first.content,
     );
-    const submitted = await call("changeset-submit", { id });
+    const submitted = await call("changeset-submit", { changesetId });
+    expect((await call("changeset-cancel", { changesetId })).isError).toBe(
+      true,
+    );
     expect(JSON.parse(submitted.content[0].text)).toMatchObject({
       batch: { frozen: true },
       ops: [{ status: "pending" }],
@@ -302,11 +330,12 @@ describe("annotation MCP authorization", () => {
     const read = JSON.parse(
       (await call("annotation-read", { ref })).content[0].text,
     );
+    expect(read.ref).toEqual(ref);
     expect(read.reading).toBeNull();
     expect(read.pendingScan).toMatchObject({ initial: true });
     expect(read.pendingAi).toHaveLength(1);
     expect(read.pendingAi).toMatchObject([
-      { changesetId: id, op: { type: "flag" } },
+      { changesetId, op: { type: "flag" } },
     ]);
     expect(read.review).toBeNull();
     const partial = {

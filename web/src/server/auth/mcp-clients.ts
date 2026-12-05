@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 
 import { McpClientNotFoundError } from "../../domain/auth/errors";
 import {
@@ -14,6 +14,17 @@ import {
 } from "../infra/db/schema";
 
 /** Combines latest consent scopes with active refresh-token grants, since consent only stores the most recent approval. */
+export function consentGrantScopes(at: Date) {
+  return sql<string[]>`${oauthConsents.scopes} || array(
+    select distinct unnest(${oauthRefreshTokens.scopes})
+    from ${oauthRefreshTokens} where ${and(
+      eq(oauthRefreshTokens.clientId, oauthConsents.clientId),
+      eq(oauthRefreshTokens.userId, oauthConsents.userId),
+      isNull(oauthRefreshTokens.revoked),
+      gt(oauthRefreshTokens.expiresAt, at),
+    )})`.mapWith(oauthConsents.scopes);
+}
+
 export async function listMcpClients(user: string): Promise<McpClient[]> {
   const db = await database();
   const rows = await db
@@ -21,7 +32,7 @@ export async function listMcpClients(user: string): Promise<McpClient[]> {
       id: oauthConsents.id,
       clientId: oauthConsents.clientId,
       name: oauthClients.name,
-      scopes: oauthConsents.scopes,
+      scopes: consentGrantScopes(await operationTime(db)),
       createdAt: oauthConsents.createdAt,
       updatedAt: oauthConsents.updatedAt,
     })
@@ -29,34 +40,12 @@ export async function listMcpClients(user: string): Promise<McpClient[]> {
     .innerJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
     .where(eq(oauthConsents.userId, user))
     .orderBy(desc(oauthConsents.updatedAt));
-  const grants = await db
-    .select({
-      clientId: oauthRefreshTokens.clientId,
-      scopes: oauthRefreshTokens.scopes,
-    })
-    .from(oauthRefreshTokens)
-    .where(
-      and(
-        eq(oauthRefreshTokens.userId, user),
-        isNull(oauthRefreshTokens.revoked),
-        gt(oauthRefreshTokens.expiresAt, await operationTime(db)),
-      ),
-    );
-  const scopes = (clientId: string, consented: string[] | null) => {
-    const granted = new Set([
-      ...(consented ?? []),
-      ...grants
-        .filter((grant) => grant.clientId === clientId)
-        .flatMap((grant) => grant.scopes ?? []),
-    ]);
-    return API_SCOPES.filter((name) => granted.has(name));
-  };
   return rows.map((row) =>
     mcpClientSchema.parse({
       id: row.id,
       clientId: row.clientId,
       name: row.name ?? row.clientId,
-      scopes: scopes(row.clientId, row.scopes),
+      scopes: API_SCOPES.filter((scope) => row.scopes.includes(scope)),
       grantedAt: row.createdAt.toISOString(),
       lastGrantedAt: row.updatedAt.toISOString(),
     }),
@@ -75,6 +64,15 @@ export async function disconnectMcpClient(
     if (!consent) {
       throw new McpClientNotFoundError(`Unknown MCP client: ${id}`);
     }
+    // Disconnect all grants even if the provider recorded multiple consents for this client.
+    await db
+      .delete(oauthConsents)
+      .where(
+        and(
+          eq(oauthConsents.userId, user),
+          eq(oauthConsents.clientId, consent.clientId),
+        ),
+      );
     const now = await operationTime(db);
     await db
       .update(oauthRefreshTokens)

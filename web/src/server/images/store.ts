@@ -1,20 +1,10 @@
-import { eq } from "drizzle-orm";
-
 import { MAX_IMAGE_BYTES } from "../../domain/images/canonical";
-import type { DishAnalysis } from "../../domain/images/coverage";
 import { ImageSourceInvalidError } from "../../domain/images/errors";
 import { createSingleFlight } from "../../lib/async/work";
-import { putImmutableBlob } from "../infra/blobs/store";
-import {
-  database,
-  type Executor,
-  operationTime,
-  transaction,
-} from "../infra/db/client";
+import { blobExists, putImmutableBlob } from "../infra/blobs/store";
+import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
-import { analyzeImage } from "./analysis";
-import { DISH_RECIPE_ID } from "./dish-recipe";
 import {
   type CanonicalImage,
   canonicalImageSize,
@@ -22,7 +12,6 @@ import {
 } from "./ingest";
 import { imageBlobKey } from "./keys";
 import { lockImage } from "./lock";
-import { prepareImagePreview } from "./preview";
 
 interface StoredImage {
   digest: string;
@@ -44,14 +33,11 @@ function assertStorable(bytes: Uint8Array): void {
 // Coordinated with GC via lockImage: immutable blobs must be written before the DB row roots them.
 async function recordImage(
   image: CanonicalImage,
-  analysis: DishAnalysis | null,
-  attempted: boolean,
   db: Executor,
 ): Promise<StoredImage> {
   const { digest, bytes, width, height } = image;
   await lockImage(digest, db);
   const receivedAt = await operationTime(db);
-  const attemptedAt = attempted ? receivedAt : null;
   await db
     .insert(images)
     .values({
@@ -59,19 +45,14 @@ async function recordImage(
       width,
       height,
       bytes: bytes.byteLength,
-      dishAnalysis: analysis,
-      dishAnalysisAttemptedAt: attemptedAt,
+      dishAnalysis: null,
+      dishAnalysisAttemptedAt: null,
       receivedAt,
     })
     .onConflictDoUpdate({
       target: images.id,
-      set: {
-        receivedAt,
-        ...(analysis ? { dishAnalysis: analysis } : {}),
-        ...(attemptedAt ? { dishAnalysisAttemptedAt: attemptedAt } : {}),
-      },
+      set: { receivedAt },
     });
-  await putImmutableBlob(imageBlobKey(digest), bytes);
   return { digest, width, height, bytes: bytes.byteLength };
 }
 
@@ -97,21 +78,13 @@ export async function storeCanonicalImage(
 
 const storing = createSingleFlight<StoredImage>();
 
-// Reuse completed dish analysis on duplicate uploads, including negative (no-candidate) results.
 function store(image: CanonicalImage): Promise<StoredImage> {
   return storing(image.digest, async () => {
-    const [existing] = await (
-      await database()
-    )
-      .select({ analysis: images.dishAnalysis })
-      .from(images)
-      .where(eq(images.id, image.digest));
-    const current = existing?.analysis?.recipe === DISH_RECIPE_ID;
-    const analysis = current ? existing.analysis : await analyzeImage(image);
-    const stored = await transaction((db) =>
-      recordImage(image, analysis, !current, db),
-    );
-    await prepareImagePreview(image.digest);
+    const key = imageBlobKey(image.digest);
+    await putImmutableBlob(key, image.bytes);
+    const stored = await transaction((db) => recordImage(image, db));
+    // An older, identical orphan may have been swept while we waited for the lock.
+    if (!(await blobExists(key))) await putImmutableBlob(key, image.bytes);
     return stored;
   });
 }

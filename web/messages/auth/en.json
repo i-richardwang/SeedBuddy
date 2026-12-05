@@ -12,6 +12,7 @@
   "consent_deny": "Deny",
   "consent_description": "{client} wants to access your {product} account",
   "consent_expired": "The authorization request has expired",
+  "consent_no_permissions": "This application requested no supported permissions. Deny this request and reconnect with the permissions you need.",
   "consent_not_granted": "Authorization not granted",
   "consent_servers": "Requests access to",
   "consent_title": "Authorize {client}",

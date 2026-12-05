@@ -106,7 +106,7 @@ describe("agent HTTP surface", () => {
     });
   });
 
-  test("an unknown operation answers 404 naming the known ones", async () => {
+  test("an unknown operation answers 404", async () => {
     const response = await serveAgentOperationCall(
       "open-portal",
       await post("{}"),
@@ -116,7 +116,7 @@ describe("agent HTTP surface", () => {
       error: { code: string; message: string };
     };
     expect(error.code).toBe("not_found");
-    expect(error.message).toContain("list-experiments");
+    expect(error.message).toBe("Unknown operation");
   });
 
   test("invalid input answers 400 naming the offending field", async () => {

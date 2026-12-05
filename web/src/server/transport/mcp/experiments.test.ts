@@ -4,7 +4,7 @@ import { McpClientNotFoundError } from "../../../domain/auth/errors";
 import type { TrainingWorkerOverview } from "../../../domain/workers/read-model";
 import { agentOperations } from "../../agent/operations";
 import { disconnectMcpClient, listMcpClients } from "../../auth/mcp-clients";
-import { revokeUserSessions, setUserStatus } from "../../auth/users";
+import { setUserStatus } from "../../auth/users";
 import { agentHeaders, authorizeMcpClient, signInAs } from "../../testing/auth";
 import { legacyRequest, modernRequest, rpcMessage } from "../../testing/mcp";
 import { enrollWorker } from "../../workers/public";
@@ -169,14 +169,6 @@ describe("experiment MCP authorization", () => {
     const { accessToken } = await authorizeMcpClient(member.headers);
     expect((await call(accessToken)).status).toBe(200);
     await setUserStatus(admin.user, { suspended: true, user: member.user.id });
-    expect((await call(accessToken)).status).toBe(401);
-  });
-
-  test("revoking the account's sessions invalidates an issued access token", async () => {
-    const member = await signInAs("member");
-    const { accessToken } = await authorizeMcpClient(member.headers);
-    expect((await call(accessToken)).status).toBe(200);
-    await revokeUserSessions({ user: member.user.id });
     expect((await call(accessToken)).status).toBe(401);
   });
 

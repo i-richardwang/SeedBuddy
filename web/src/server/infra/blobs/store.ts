@@ -8,11 +8,17 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 
+export interface BlobEntry {
+  key: string;
+  lastModified?: Date;
+}
+
 export interface BlobStore {
   read(key: string): Promise<Uint8Array | null>;
   open(key: string): Promise<OpenBlob | null>;
   putImmutable(key: string, contents: Uint8Array | string): Promise<void>;
   exists(key: string): Promise<boolean>;
+  listEntries(prefix: string): Promise<BlobEntry[]>;
   list(prefix: string): Promise<string[]>;
   remove(key: string): Promise<void>;
   reach(): Promise<void>;
@@ -78,6 +84,7 @@ function conflict(key: string): ImmutableBlobConflictError {
 
 export function createMemoryBlobStore(): BlobStore {
   const objects = new Map<string, Uint8Array>();
+  const modified = new Map<string, Date>();
   return {
     async read(key) {
       const stored = objects.get(assertKey(key));
@@ -99,15 +106,23 @@ export function createMemoryBlobStore(): BlobStore {
         return;
       }
       objects.set(validKey, content);
+      modified.set(validKey, new Date());
     },
     async exists(key) {
       return objects.has(assertKey(key));
+    },
+    async listEntries(prefix) {
+      return (await this.list(prefix)).map((key) => ({
+        key,
+        lastModified: modified.get(key)!,
+      }));
     },
     async list(prefix) {
       return [...objects.keys()].filter((key) => key.startsWith(prefix)).sort();
     },
     async remove(key) {
       objects.delete(assertKey(key));
+      modified.delete(key);
     },
     async reach() {},
   };
@@ -225,7 +240,10 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       }
     },
     async list(prefix) {
-      const keys: string[] = [];
+      return (await this.listEntries(prefix)).map((entry) => entry.key).sort();
+    },
+    async listEntries(prefix) {
+      const entries: BlobEntry[] = [];
       const pages = paginateListObjectsV2(
         { client, pageSize: LIST_PAGE_KEYS },
         { Bucket: bucket, Prefix: prefix },
@@ -233,10 +251,10 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       for await (const page of pages) {
         for (const object of page.Contents ?? []) {
           if (!object.Key) throw new Error("Listed blob has no key");
-          keys.push(object.Key);
+          entries.push({ key: object.Key, lastModified: object.LastModified });
         }
       }
-      return keys.sort();
+      return entries;
     },
     async remove(key) {
       await client.send(
@@ -313,6 +331,10 @@ export function putImmutableBlob(
   contents: Uint8Array | string,
 ): Promise<void> {
   return blobs().putImmutable(key, contents);
+}
+
+export function listBlobEntries(prefix: string): Promise<BlobEntry[]> {
+  return blobs().listEntries(prefix);
 }
 
 export function listBlobs(prefix: string): Promise<string[]> {

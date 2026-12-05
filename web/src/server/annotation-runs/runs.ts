@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, lte } from "drizzle-orm";
 
 import {
   type ImageReadings,
@@ -33,13 +33,8 @@ import {
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import { readReadings } from "../readings/public";
-
-export const inProgress = (ref: AnnotationRef) =>
-  and(
-    eq(annotationRuns.imageId, ref.digest),
-    eq(annotationRuns.modelId, ref.modelId),
-    eq(annotationRuns.status, "running"),
-  );
+import { inProgress } from "./access";
+import { clearRunLeases } from "./tasks";
 
 export async function createAnnotationRun(
   request: StartAnnotationRun,
@@ -165,12 +160,17 @@ async function freezeDefinition(request: StartAnnotationRun, db: Executor) {
   return { definition, fallback: dish?.fallback ?? null };
 }
 
-export async function cancelAnnotationRun(ref: AnnotationRef): Promise<void> {
-  return transaction(async (db) => {
+export async function cancelAnnotationRun(
+  ref: AnnotationRef,
+  runId?: string,
+): Promise<void> {
+  const id = await transaction(async (db) => {
     const [cancelled] = await db
       .update(annotationRuns)
       .set({ status: "cancelled", updatedAt: await operationTime(db) })
-      .where(inProgress(ref))
+      .where(
+        and(inProgress(ref), runId ? eq(annotationRuns.id, runId) : undefined),
+      )
       .returning({ id: annotationRuns.id });
     if (!cancelled)
       throw new AnnotationRunConflictError(
@@ -179,5 +179,36 @@ export async function cancelAnnotationRun(ref: AnnotationRef): Promise<void> {
     await db
       .delete(annotationPreviews)
       .where(eq(annotationPreviews.runId, cancelled.id));
+    return cancelled.id;
   });
+  clearRunLeases(id);
+}
+
+export async function expireStaleAnnotationRuns(
+  maxIdleMs = 2 * 60 * 60_000,
+  suppliedAt?: Date,
+) {
+  if (!Number.isFinite(maxIdleMs) || maxIdleMs <= 0)
+    throw new Error("Idle timeout must be positive");
+  const expired = await transaction(async (db) => {
+    const now = await operationTime(db, suppliedAt);
+    const rows = await db
+      .update(annotationRuns)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(
+        and(
+          eq(annotationRuns.status, "running"),
+          lte(annotationRuns.updatedAt, new Date(now.getTime() - maxIdleMs)),
+        ),
+      )
+      .returning({ id: annotationRuns.id });
+    const ids = rows.map((row) => row.id);
+    if (ids.length)
+      await db
+        .delete(annotationPreviews)
+        .where(inArray(annotationPreviews.runId, ids));
+    return ids;
+  });
+  for (const id of expired) clearRunLeases(id);
+  return expired.length;
 }

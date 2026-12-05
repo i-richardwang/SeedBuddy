@@ -8,6 +8,7 @@ import type {
   VersionOverview,
 } from "../../domain/models/read-model";
 import {
+  activeAnnotationRuns,
   changesetSummaries,
   changesetTask,
   pendingImageCount,
@@ -43,6 +44,7 @@ import { listTrainingRunOverviews } from "./list-training-run-overviews";
 import { reviewedSinceLastRun, trainingReadiness } from "./training-readiness";
 
 type LoadedModel = ModelDetail<{
+  activeRuns: Awaited<ReturnType<typeof activeAnnotationRuns>>;
   tasks: Awaited<ReturnType<typeof changesetSummaries>>;
   images: Awaited<ReturnType<typeof pendingImageQueue>>;
   task: Awaited<ReturnType<typeof changesetTask>>;
@@ -87,12 +89,13 @@ export async function modelDetail(
       },
     };
     if (tab === "review") {
-      const [tasks, images, task] = await Promise.all([
+      const [activeRuns, tasks, images, task] = await Promise.all([
+        activeAnnotationRuns(modelId, db),
         changesetSummaries(modelId, db),
         pendingImageQueue(modelId, db),
         taskId ? changesetTask(modelId, taskId, db) : null,
       ]);
-      return { ...header, tab, tasks, images, task };
+      return { ...header, tab, activeRuns, tasks, images, task };
     }
     const experimentScope = eq(experiments.modelId, modelId);
     if (tab === "experiments") {

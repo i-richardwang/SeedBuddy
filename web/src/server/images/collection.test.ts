@@ -66,7 +66,10 @@ describe("collection", () => {
       null,
       null,
     );
+    const obsolete = `${imageRegionsPrefix(frame.digest)}old/tile.png`;
+    await putImmutableBlob(obsolete, "obsolete");
     expect(await collectImages(later())).not.toContain(digests[0]);
+    expect(await blobExists(obsolete)).toBe(false);
     expect(await blobExists(imageBlobKey(digests[0]!))).toBe(true);
     expect(await blobExists(evidence.key)).toBe(true);
   });
@@ -82,7 +85,9 @@ describe("collection", () => {
       null,
     );
 
-    expect(await collectImages()).toContain(orphan.digest);
+    expect(await collectImages()).not.toContain(orphan.digest);
+    expect(await blobExists(imageBlobKey(orphan.digest))).toBe(true);
+    expect(await collectImages(later())).toContain(orphan.digest);
     expect(await blobExists(imageBlobKey(orphan.digest))).toBe(false);
     expect(await blobExists(evidence.key)).toBe(false);
   });

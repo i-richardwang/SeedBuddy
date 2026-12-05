@@ -3,6 +3,7 @@ export { lockOfflineRecord } from "./offline-record";
 export {
   artifactDigest,
   collectUnreferencedModelWeights,
+  legacyUploadDigest,
   openModelWeights,
   prepareModelUpload,
   registerUploadedModel,

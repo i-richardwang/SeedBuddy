@@ -6,6 +6,7 @@ import { m } from "../../paraglide/messages";
 import { AuthPage } from "../../ui/AuthPage";
 import { BrandLogo } from "../../ui/BrandLogo";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { AuthConnection } from "../../ui/kit/AuthLayout";
 import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
@@ -13,7 +14,7 @@ import { Flexbox } from "../../ui/kit/Flex";
 import { PageSkeleton } from "../../ui/kit/PageSkeleton";
 import { Skeleton } from "../../ui/kit/Skeleton";
 import { Text } from "../../ui/kit/Text";
-import { apiScopeLabel } from "../integrations/labels";
+import { apiScopeDescription, apiScopeLabel } from "../integrations/labels";
 import { authClient, continuation } from "./client";
 
 const connection = (
@@ -34,6 +35,7 @@ export function ConsentDecision({
   const pending = busy || decided;
 
   const decide = (accept: boolean) => {
+    if (accept && !client.scopes.length) return;
     setChoice(accept);
     void run(
       async () => {
@@ -79,7 +81,11 @@ export function ConsentDecision({
         </Flexbox>
       }
       actions={
-        <ConsentDecisions choice={pending ? choice : null} onDecide={decide} />
+        <ConsentDecisions
+          canAllow={client.scopes.length > 0}
+          choice={pending ? choice : null}
+          onDecide={decide}
+        />
       }
     >
       {client.scopes.length > 0 ? (
@@ -90,12 +96,19 @@ export function ConsentDecision({
           <Flexbox gap={4}>
             {client.scopes.map((server) => (
               <Block key={server} padding={16} variant="filled">
-                {apiScopeLabel(server)}
+                <Flexbox gap={4}>
+                  <Text weight="medium">{apiScopeLabel(server)}</Text>
+                  <Text size="sm" type="secondary">
+                    {apiScopeDescription(server)}
+                  </Text>
+                </Flexbox>
               </Block>
             ))}
           </Flexbox>
         </Flexbox>
-      ) : null}
+      ) : (
+        <Alert type="warning" title={m.consent_no_permissions()} />
+      )}
     </AuthPage>
   );
 }
@@ -124,9 +137,11 @@ export function ConsentDecisionSkeleton() {
 }
 
 function ConsentDecisions({
+  canAllow,
   choice,
   onDecide,
 }: {
+  canAllow: boolean;
   choice: boolean | null;
   onDecide: (accept: boolean) => void;
 }) {
@@ -136,7 +151,7 @@ function ConsentDecisions({
         block
         size="large"
         type="primary"
-        disabled={choice === false}
+        disabled={!canAllow || choice === false}
         loading={choice === true}
         onClick={() => onDecide(true)}
       >

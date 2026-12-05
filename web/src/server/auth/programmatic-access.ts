@@ -1,14 +1,10 @@
 import type { JWTPayload } from "better-auth";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { API_SCOPES, type Principal } from "../../domain/auth/integrations";
 import { database, operationTime } from "../infra/db/client";
-import {
-  oauthClients,
-  oauthConsents,
-  sessions,
-  users,
-} from "../infra/db/schema";
+import { oauthClients, oauthConsents, users } from "../infra/db/schema";
+import { consentGrantScopes } from "./mcp-clients";
 
 function stringClaim(claims: JWTPayload, name: string): string | null {
   const value = claims[name];
@@ -19,7 +15,7 @@ function mcpClientId(claims: JWTPayload): string | null {
   return stringClaim(claims, "client_id") ?? stringClaim(claims, "azp");
 }
 
-/** Verifies that the JWT's user, OAuth client, consent, and backing browser session are all still active. */
+/** Verifies that the JWT's user, OAuth client, and consent are all still active. */
 export async function mcpClientPrincipal(
   claims: JWTPayload,
 ): Promise<Principal | null> {
@@ -28,9 +24,10 @@ export async function mcpClientPrincipal(
   if (!userId || !clientId) return null;
 
   const db = await database();
-  const [authorization] = await db
+  const authorizations = await db
     .select({
       banned: users.banned,
+      scopes: consentGrantScopes(await operationTime(db)),
       clientDisabled: oauthClients.disabled,
     })
     .from(oauthConsents)
@@ -42,25 +39,15 @@ export async function mcpClientPrincipal(
         eq(oauthConsents.clientId, clientId),
       ),
     );
-  if (!authorization || authorization.banned || authorization.clientDisabled) {
+  if (
+    !authorizations.length ||
+    authorizations.some((row) => row.banned || row.clientDisabled)
+  )
     return null;
-  }
-
-  const sessionId = stringClaim(claims, "sid");
-  if (!sessionId) return null;
-  const [session] = await db
-    .select({ id: sessions.id })
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.userId, userId),
-        gt(sessions.expiresAt, await operationTime(db)),
-      ),
-    );
-  const granted = stringClaim(claims, "scope")?.split(" ") ?? [];
-  const scopes = API_SCOPES.filter((scope) => granted.includes(scope));
-  return session && scopes.length
-    ? { user: userId, client: clientId, scopes }
-    : null;
+  const granted = new Set(authorizations.flatMap((row) => row.scopes));
+  const claimed = stringClaim(claims, "scope")?.split(/\s+/) ?? [];
+  const scopes = API_SCOPES.filter(
+    (scope) => claimed.includes(scope) && granted.has(scope),
+  );
+  return scopes.length ? { user: userId, client: clientId, scopes } : null;
 }

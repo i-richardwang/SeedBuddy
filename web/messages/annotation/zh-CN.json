@@ -7,10 +7,12 @@
   "ai_accept_image": "采纳本图全部建议",
   "ai_accept_none_toast": "暂无可直接采纳的建议，请逐项处理冲突或疑点",
   "ai_accept_partial_toast": "已采纳 {applied} 项建议，跳过 {skipped} 项冲突或待确认项",
+  "ai_active_runs": "进行中的标注任务",
   "ai_adopt_confirm": "采纳并确认整图",
   "ai_bulk_result": "已采纳 {accepted} 项，跳过 {skipped} 项。",
   "ai_close_focus": "退出聚焦",
   "ai_confirm_next": "确认本图并下一张",
+  "ai_connect_agent": "连接标注助手",
   "ai_decision_failed": "未能保存 AI 建议的处理结果",
   "ai_dismiss_flag": "忽略疑点",
   "ai_empty_description": "AI 完成初标或局部校准后，待审图片会出现在这里。",
@@ -37,6 +39,12 @@
   "ai_revert_skipped_all": "未撤回任何图像（采纳后均已人工修改）",
   "ai_revert_task": "撤回已采纳的建议",
   "ai_revert_task_description": "撤回此任务已采纳的建议，并保留采纳后修改过的框。",
+  "ai_run_cancel": "取消任务",
+  "ai_run_cancel_detail": "本次任务已提交的区域结果将被丢弃。",
+  "ai_run_cancel_failed": "无法取消标注任务",
+  "ai_run_cancel_title": "取消对 {filename} 的标注？",
+  "ai_run_progress": "已完成区域",
+  "ai_run_updated": "最近活动",
   "ai_save_edits_first": "请先保存或放弃画布上的修改。",
   "ai_scan_conflict": "扫描与当前标注冲突。请先拒绝本次扫描，再重新扫描。",
   "ai_scan_draft_conversion": "保存草稿将结束本次 AI 扫描，并将画布上的标注保存为手动草稿。",
@@ -168,7 +176,7 @@
     {
       "declarations": ["input count", "local formattedCount = count: number"],
       "match": {
-        "count=*": "{formattedCount} 张在验证子集"
+        "count=*": "{formattedCount} 张在验证集"
       }
     }
   ],

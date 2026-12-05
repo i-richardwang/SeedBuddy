@@ -20,6 +20,7 @@ import {
 } from "../infra/db/pending-annotations";
 import {
   annotationRevisions,
+  annotationRuns,
   annotations,
   annotationChangesets as batches,
   changesetImages,
@@ -45,6 +46,32 @@ function imageFilename(imageId: SQLWrapper, modelId: string) {
       inner join ${experiments} on ${experiments.id} = ${cell.experimentId}
       where ${cell.imageId} = ${imageId} and ${experiments.modelId} = ${modelId}
       order by ${cell.filename} limit 1))`;
+}
+
+export async function activeAnnotationRuns(modelId: string, db: Executor) {
+  const rows = await db
+    .select({
+      id: annotationRuns.id,
+      digest: annotationRuns.imageId,
+      filename: imageFilename(annotationRuns.imageId, modelId),
+      completed: annotationRuns.completed,
+      total: annotationRuns.total,
+      updatedAt: annotationRuns.updatedAt,
+    })
+    .from(annotationRuns)
+    .innerJoin(images, eq(images.id, annotationRuns.imageId))
+    .where(
+      and(
+        eq(annotationRuns.modelId, modelId),
+        eq(annotationRuns.status, "running"),
+      ),
+    )
+    .orderBy(desc(annotationRuns.updatedAt), annotationRuns.id);
+  return rows.map((row) => ({
+    ...row,
+    filename: row.filename ?? identifierLabel(row.digest),
+    updatedAt: row.updatedAt.toISOString(),
+  }));
 }
 
 export async function annotationImageName(

@@ -4,11 +4,11 @@ The `annotation` scope on [the MCP endpoint](agent-api.md) enables visual box an
 
 ## Authorization
 
-Authenticate via OAuth 2.1 (audience `<BETTER_AUTH_URL>/api/mcp`, metadata at `/.well-known/oauth-protected-resource/api/mcp`) or an `Image annotation` API key. Request the `annotation` scope.
+Authenticate via OAuth 2.1 (audience `<BETTER_AUTH_URL>/api/mcp`, metadata at `/.well-known/oauth-protected-resource/api/mcp`) or an `Image annotation` API key. Request the `annotation` scope. Integrations provides copyable commands and describes the permissions before approval. OAuth access survives browser sign-out. Disconnecting the client revokes its grant.
 
 ```bash
-claude mcp add --transport http seedbuddy-annotation 'https://<workbench>/api/mcp'
-codex mcp add seedbuddy-annotation --url 'https://<workbench>/api/mcp'
+claude mcp add --transport http seedbuddy 'https://<workbench>/api/mcp'
+codex mcp add seedbuddy --url 'https://<workbench>/api/mcp'
 ```
 
 ## Workflows
@@ -22,13 +22,19 @@ The image workbench has three annotation layers.
 [Experiment readings](readings.md#precedence) use manual tallies, confirmed annotations, and current-version detections in that order. New training snapshots include confirmed annotations.
 
 1. **Tiled sweep** (initial full-area coverage or explicit redraws): `annotation-start` → loop `annotation-next` / `annotation-context` / `annotation-view` / `annotation-preview` / `annotation-submit`.
-   - At most one active run per `(digest, model)`; settings and coverage freeze at run start. Accepted regions persist durably across conversations; completing the final region submits a changeset anchored to the starting revision.
+   - At most one active run per `(digest, model)`; settings and coverage freeze at run start. Accepted regions persist durably across conversations; completing the final region submits reviewable changes against the starting revision. Whole-image scans carry a coverage decision even when they contain zero boxes. A scoped redraw with no edits can finish without a changeset.
+   - `annotation-next` leases a pending region for five minutes in the serving process. Concurrent agents receive distinct available regions. If all pending regions are leased, a retry receives the oldest claim. Keep the returned task ID when retrying a preview or submission.
    - Coordinates in `annotation-preview` are `[ymin, xmin, ymax, xmax]` normalized `0–1000` relative to `CLEAN`.
 2. **Local calibration** (targeted fixes): `annotation-inspect` + `changeset-create` / `changeset-append` / `changeset-submit`.
    - Uses native-resolution crops and original-image pixel coordinates `{ x, y, width, height }`.
+   - Pass the `changesetId` from creation to append, read, submit, or cancel. Append returns `opIds`, and list returns a `changesets` array. The author can discard an open batch with `changeset-cancel`. Submission requires at least one image and operation in a calibration batch.
    - `changeset-submit` freezes the batch and evaluates conflicts across pending suggestions. Later edits, decisions, and restores update those conflicts.
 3. **Human review**: Edit and confirm a scan as a whole, or reject that scan from the image queue. A pending scan preserves unrelated edits on the current annotation. If a referenced box changed, the workbench shows the conflict and offers rejection before another scan. Confirming a scan makes the image eligible for training and experiment readings. Mod+S converts a scan into a manual draft and records the scan as superseded. Only an explicit rejection records it as rejected. The Checks layer includes uncertain removals and flagged locations, with the reason in the inspector. Calibration decisions preserve whether the image was already confirmed. Direct canvas edits settle affected calibration suggestions.
 4. **Accept clear and revert**: Accept clear confirms a pending scan only if the whole scan is clear and the image has no existing boxes or confirmation. Sibling operations in one scan may describe touching seeds. An unresolved full-image scan keeps all calibration suggestions on that image pending. After scan review, clear calibration suggestions can be applied together per image. Batch revert restores an as-is scan only while its confirmation remains the current revision. For calibrations it reverts eligible operations together and skips boxes touched by later revisions.
+
+The model Review tab lists running images with their filename, completed regions, last activity, and a cancellation action. Cancellation discards the run and its previews. Maintenance checks every five minutes for runs idle for two hours. Claims, previews, and accepted regions record activity.
+
+Read `structuredContent` for typed results, including the same `ref: {model, digest}` in `annotation-read` and `annotation-pending`. Visual tools retain their labeled PNG panels.
 
 Built-in MCP prompts (`annotate-initial`, `calibrate-annotations`) and live tool schemas are served by the MCP endpoint. Multi-agent prompt templates live in [`docs/ai-annotation-prompts/`](ai-annotation-prompts/coordinator.md).
 

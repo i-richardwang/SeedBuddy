@@ -28,8 +28,15 @@ The corpus module owns sample membership, tags and archive transfer. Training fr
 
 Each experiment uses its pinned version when present. An active experiment without a pin follows the model default. Archiving preserves the effective version, including the absence of a version. An archived experiment without a pin therefore stays versionless when a default is later selected. Reopening preserves a pin by default. Reopening with `followDefault` clears the pin and resumes following the model default. Archive and model changes serialize with observation creation on the experiment row.
 
+## Compute and storage
+
+Worker setup offers platform-specific commands for macOS, Linux with CUDA, and Windows. macOS can run a launchd service. Linux and Windows use foreground profiles. Desktop probes workbench availability, bounds package downloads, verifies the advertised host protocol and package digest, and reports personal Worker status and logs in the tray. An offline launch offers retry or a change of workbench. Desktop remembers the enrolled account, checks ownership when the workbench session changes, and asks before switching the personal Worker to another account.
+
+Image uploads commit canonical AVIF metadata before returning. Maintenance analyzes pending images and the first preview request generates the display image. Image and weight uploads write immutable objects outside their metadata transactions. [Image storage](images.md)
+
 ## Annotation lifetime
 
+- A connected MCP agent uses a revocable OAuth grant independent of its browser session. Review lists active runs, their progress, and the last activity. A reviewer can cancel a run. Maintenance cancels idle runs after two hours. [Agent API](agent-api.md)
 - `ImageWorkbench` keeps one `ImageViewport` mounted across edits, saves, and conflicts (preserving layers, zoom, pan, and preview-to-full layering).
 - An image initially opens locked when it has a canonical annotation and no pending review work. Other images open unlocked. A lock choice on an annotated image without pending suggestions persists across similar images. A lock on a pending or unannotated image applies to that view alone.
 - Drafts track the loaded base revision (`null` if unreviewed). Unedited drafts track live refreshes; once edited, saves send the base revision so external edits fail with a conflict without closing the draft.

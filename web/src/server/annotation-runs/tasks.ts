@@ -5,20 +5,14 @@ import { AnnotationRunConflictError } from "../../domain/annotation-runs/errors"
 import { collectRegions } from "../../domain/annotation-runs/results";
 import { prepareProposal } from "../../domain/annotation-runs/tasks";
 import { recordSweep, submitChangeset } from "../annotations/public";
-import {
-  database,
-  operationTime,
-  single,
-  transaction,
-} from "../infra/db/client";
+import { operationTime, single, transaction } from "../infra/db/client";
 import {
   annotationPreviews,
   annotationRuns,
   annotationTasks,
 } from "../infra/db/schema";
 import { documentDigest } from "../infra/digest";
-import { lockAnnotationTask } from "./access";
-import { inProgress } from "./runs";
+import { inProgress, lockAnnotationTask } from "./access";
 
 const conflict = (message: string): never => {
   throw new AnnotationRunConflictError(message);
@@ -35,27 +29,57 @@ const acceptance = (
   total: run.total,
 });
 
-export async function nextAnnotationTask(ref: AnnotationRef) {
-  const [next] = await (
-    await database()
-  )
-    .select({
-      taskId: annotationTasks.taskId,
-      completed: annotationRuns.completed,
-      total: annotationRuns.total,
-    })
-    .from(annotationRuns)
-    .innerJoin(
-      annotationTasks,
-      and(
-        eq(annotationTasks.runId, annotationRuns.id),
-        isNull(annotationTasks.response),
-      ),
-    )
-    .where(inProgress(ref))
-    .orderBy(asc(annotationTasks.taskId))
-    .limit(1);
-  return next ?? conflict("No AI annotation run is in progress for this image");
+const LEASE_MS = 5 * 60_000;
+const leases = new Map<string, { runId: string; expires: number }>();
+
+export function clearRunLeases(runId: string) {
+  for (const [id, lease] of leases)
+    if (lease.runId === runId) leases.delete(id);
+}
+
+export async function nextAnnotationTask(
+  ref: AnnotationRef,
+  suppliedAt?: Date,
+) {
+  return transaction(async (db) => {
+    const at = await operationTime(db, suppliedAt);
+    const [run] = await db
+      .update(annotationRuns)
+      .set({ updatedAt: at })
+      .where(inProgress(ref))
+      .returning({
+        id: annotationRuns.id,
+        completed: annotationRuns.completed,
+        total: annotationRuns.total,
+      });
+    if (!run)
+      return conflict("No AI annotation run is in progress for this image");
+    const pending = await db
+      .select({ taskId: annotationTasks.taskId })
+      .from(annotationTasks)
+      .where(
+        and(
+          eq(annotationTasks.runId, run.id),
+          isNull(annotationTasks.response),
+        ),
+      )
+      .orderBy(asc(annotationTasks.taskId));
+    const now = at.getTime();
+    for (const [id, lease] of leases)
+      if (lease.expires <= now) leases.delete(id);
+    let next = pending[0];
+    if (!next) return conflict("No pending region remains");
+    for (const candidate of pending) {
+      const lease = leases.get(candidate.taskId);
+      if (!lease) {
+        next = candidate;
+        break;
+      }
+      if (lease.expires < leases.get(next.taskId)!.expires) next = candidate;
+    }
+    leases.set(next.taskId, { runId: run.id, expires: now + LEASE_MS });
+    return { taskId: next.taskId, completed: run.completed, total: run.total };
+  });
 }
 
 export async function savePreview(taskId: string, value: unknown) {
@@ -74,6 +98,10 @@ export async function savePreview(taskId: string, value: unknown) {
       .insert(annotationPreviews)
       .values({ runId: run.id, taskId, proposalId, response })
       .onConflictDoNothing();
+    await db
+      .update(annotationRuns)
+      .set({ updatedAt: await operationTime(db) })
+      .where(eq(annotationRuns.id, run.id));
     return { run, task, content, proposalId };
   });
 }
@@ -83,7 +111,7 @@ export async function submitProposal(
   proposalId: string,
   actor = "sweep",
 ) {
-  return transaction(async (db) => {
+  const receipt = await transaction(async (db) => {
     const { run, task } = await lockAnnotationTask(taskId, db);
     const runId = run.id;
     if (task.response) {
@@ -123,8 +151,9 @@ export async function submitProposal(
         )
       : [];
     const content = succeeded ? collectRegions(run.definition, answered) : null;
+    let changesetId: string | null = null;
     if (content) {
-      await recordSweep(
+      const reviewable = await recordSweep(
         run.id,
         run.modelId,
         actor,
@@ -132,7 +161,10 @@ export async function submitProposal(
         content,
         db,
       );
-      await submitChangeset(run.id, actor, db);
+      if (reviewable) {
+        await submitChangeset(run.id, actor, db);
+        changesetId = run.id;
+      }
       await db
         .delete(annotationPreviews)
         .where(eq(annotationPreviews.runId, runId));
@@ -143,7 +175,7 @@ export async function submitProposal(
         .set({
           completed,
           status: succeeded ? "succeeded" : "running",
-          changesetId: succeeded ? run.id : null,
+          changesetId,
           updatedAt: await operationTime(db),
         })
         .where(eq(annotationRuns.id, runId))
@@ -152,4 +184,6 @@ export async function submitProposal(
     );
     return acceptance(taskId, updated);
   });
+  leases.delete(taskId);
+  return receipt;
 }

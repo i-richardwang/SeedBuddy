@@ -31,28 +31,28 @@ Enforced by `web/scripts/architecture.ts` (`bun run architecture:check`):
 - `transaction: "operation"` — `agent/execution.ts` wraps the handler in one transaction and validates output before commit.
 - `transaction: "service"` — the service manages its own transactions (uploads, multi-stage flows).
 - Queries never open write transactions.
-- Transport adapters authenticate and pass the acting user; the operation catalog makes no authorization decisions.
+- Transport adapters authenticate and pass the acting user; the operation catalog makes no authorization decisions. Unknown HTTP operations receive a concise 404. Annotation MCP tools expose output schemas and return structured metadata alongside the human-readable result.
 
 ## Worker control planes
 
-- **Identity & sessions**: Workers authenticate via bearer token (stored hashed; Worker ID is never read from payloads). `workers.owner_id` is `null` for shared Workers and set for personal Workers. Protocol 4 carries the session in `SeedBuddy-Worker-Session` and the leased attempt in `SeedBuddy-Attempt`. Each running process gets a fresh session ID in `worker_sessions`, immediately fencing prior incarnations without waiting for lease expiry.
+- **Identity & sessions**: Workers authenticate via bearer token (stored hashed; Worker ID is never read from payloads). `workers.owner_id` is `null` for shared Workers and set for personal Workers. Protocol 4 carries the session in `SeedBuddy-Worker-Session` and the leased attempt in `SeedBuddy-Attempt`. Each running process gets a fresh session ID in `worker_sessions`, immediately fencing prior incarnations without waiting for lease expiry. Lease renewal retries transient network and server failures with bounded backoff. A lost lease or permanent authorization refusal ends the attempt.
 - **Version lifecycle**. Activation and retirement serialize on the model row. A new experiment pin checks version availability under the same model lock. Demand, claims and validation select versions with an artifact and a null retirement timestamp. Existing pins retain access to stored outcomes.
 - **Inference**: Separates durable tasks (`inference_tasks`), attempts (`inference_attempts`), and immutable results (`inference_outcomes`, including zero-box outcomes).
   - **Lock order**: `worker_sessions` → `inference_tasks` → detection/outcome storage. Claims refuse allocation if training holds the Worker.
   - **Reclamation & idempotency**: Expiry sweeps use `FOR UPDATE SKIP LOCKED`, re-read after locking, and commit before slot allocation. Identical result re-submissions replay the receipt; terminal failures are never fabricated as zero-box detections.
 - **Training**:
-  - **Target auth**: Shared Workers accept runs from any user; personal Workers only from their owner (`takesTrainingFrom`, enforced at both submission and claim so runs never follow a reused Worker name across owners). Unpinned runs claim only on shared Workers.
+  - **Target auth**: Shared Workers accept runs from any user; personal Workers only from their owner (`takesTrainingFrom`, enforced at both submission and claim so runs never follow a reused Worker name across owners). Unpinned runs claim only on shared Workers. The sender or an administrator may pause or cancel a run attributed to a sender.
   - **Fencing**: Phase updates, epoch reports, lease renewals, and artifact publication use `fencedUpdate` checking Worker, active session, attempt, and unexpired lease in SQL.
   - **Snapshots**: Freeze confirmed model samples in the selected tag scope, model-level splits, classes, model area, and per-image dish coverage via canonical JSON digest; managed publication requires the worker's `inference.area` to match the frozen snapshot area.
 
 ## Annotation and batch locking
 
-- **Annotation runs**: Starting a run locks the image row to freeze inputs and tasks (`annotation_runs_active_idx` allows ≤1 active run per `(image, model)`). Region acceptance locks only that region and run; PNG rendering runs outside DB transactions.
+- **Annotation runs**: Starting a run takes the image advisory lock to freeze inputs and tasks (`annotation_runs_active_idx` allows ≤1 active run per `(image, model)`). Each claim selects an unleased task before reusing the oldest lease. Five-minute leases are process-local. PostgreSQL serializes acceptance of each preview, including retries. Cancelling a run or expiring it after two idle hours clears its stored previews. PNG rendering runs outside DB transactions.
 - **Combined layers (`readings/`)**: `imageReadings` and `imageDetection` join DB-generated `tally` columns (`document_tally`) so counts are read without parsing full annotation documents.
-- **Revisions & changesets (`annotations/`)**. Canonical writes and suggestion decisions share the image lock. Each image commit appends one immutable revision. Applied operations link to that revision and store their effective box delta. Restores verify the observed head and replay prior state into a revision. Batch revert locks the batch, then images in ascending digest order.
+- **Revisions & changesets (`annotations/`)**. Canonical writes and suggestion decisions share the image lock. Each image commit appends one immutable revision. Applied operations link to that revision and store their individual effective box deltas in chunked updates. Snapshot creation likewise inserts image membership in batches. Restores verify the observed head and replay prior state into a revision. Batch revert locks the batch, then images in ascending digest order.
 - **Whole-image scans**. Each scan member records a `scan_status` of `pending`, `confirmed`, `rejected`, `superseded`, or `reverted`. As-is confirmation records `confirmed_revision_id`, which must still be the head for batch revert to restore the prior image. Canvas-edited confirmation records the final boxes in each surviving operation’s effective delta and rejects deleted suggestions as superseded. The revision belongs to the reviewer and the scan has no whole-image revert receipt. Image writes refresh conflicts throughout the frozen pending queue under the same lock.
 - **Annotation history**. Applied operations link to their revisions. Full-area suggestions carry a scan status and scoped suggestions can be reviewed individually. Completed sweeps link to their changesets. Only active runs retain region previews.
-- **Photo inbox (`photos/`)** stores one row per owner and digest. Placement releases the acting user’s entry in the same transaction.
+- **Photo inbox (`photos/`)** stores one row per owner and digest. Placement releases the acting user’s entry in the same transaction. Other owners’ entries for the same digest remain available.
 
 ## Wire contracts
 
@@ -61,14 +61,14 @@ Enforced by `web/scripts/architecture.ts` (`bun run architecture:check`):
 ## Persistence and startup
 
 - **Bootstrap**: Entry points call synchronous `bootstrap()` to register lazy `prepareDatabase` (migrations + built-in model seeding) on first DB use. Importing domain/server/schema modules never opens a connection.
-- **Blob immutability & GC**: Blobs are immutable by digest; Postgres is authoritative for references. Image writes and GC synchronize on per-digest locks (`images/lock.ts`), expiring unreferenced DB rows before deleting objects. Model upload reservations and training artifact parts sweep under their respective locks. All collectors run outside request and upload transactions.
+- **Blob immutability & GC**: Blobs are immutable by digest; Postgres is authoritative for references. Uploads write canonical bytes before the metadata transaction. GC filters live images in batches, observes an orphan grace period, and rechecks absent roots under a per-digest lock. Preview encoding runs on first view and dish analysis runs in maintenance. Model weights are validated and written before locking the reservation to record the artifact digest. A new reservation gets its own immutable weights key. Repeating preparation renews that key. After reservation expiry, collection also reclaims late writes that have neither a reservation nor a published version. Training artifact parts sweep under their respective locks. All collectors run outside request and upload transactions.
 
 ## Security boundary
 
 Four isolated principal types authenticate at the transport adapter layer:
-1. **Browser sessions** (Better Auth) — UI and `POST /api/personal-workers` (JSON-only CSRF gate).
+1. **Browser sessions** (Better Auth) — UI, personal Worker ownership lookup, and enrollment. The enrollment POST requires JSON and rejects a mismatched expected owner with HTTP 412.
 2. **Personal API keys** (`vf_…`) — scoped (`Experiment records`, `Image annotation`, `Models & training`).
-3. **MCP OAuth 2.1 tokens** (Bearer/DPoP) — bound to the `/api/mcp` audience. Each request receives only the tools authorized by its scopes.
+3. **MCP OAuth 2.1 tokens** (Bearer/DPoP) — bound to the `/api/mcp` audience. Each request checks the account, client, active consent, and the intersection of token scopes with consent or active refresh grants. Browser sessions have an independent lifetime. Scoped image and model transfers use the same verifier. Disconnecting the client removes consent and revokes refresh grants.
 4. **Worker tokens** — checked after verifying `SeedBuddy-Worker-Protocol` (`426` on mismatch, `401` unknown, `403` suspended owner).
 
 Unauthenticated endpoints are limited to auth/OAuth metadata, `/healthz`, `/worker-package.json`, and `/worker-package/<file>`.

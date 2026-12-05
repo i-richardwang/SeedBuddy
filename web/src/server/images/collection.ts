@@ -1,7 +1,7 @@
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import { imageDigestSchema } from "../../domain/images/schema";
-import { listBlobs, removeBlob } from "../infra/blobs/store";
+import { listBlobEntries, removeBlob } from "../infra/blobs/store";
 import { database, operationTime, transaction } from "../infra/db/client";
 import {
   annotationRevisions,
@@ -14,6 +14,7 @@ import {
   photoInbox,
   trainingSnapshotImages,
 } from "../infra/db/schema";
+import { DISH_RECIPE_ID } from "./dish-recipe";
 import { imageBlobKey, imagePreviewKey, imageRegionsPrefix } from "./keys";
 import { lockImage } from "./lock";
 
@@ -63,14 +64,18 @@ async function forgetExpiredImages(now: Date): Promise<void> {
   }
 }
 
-async function sweepImageBlobs(): Promise<string[]> {
+const ORPHAN_GRACE_MS = 5 * 60 * 1000;
+
+async function sweepImageBlobs(now: Date): Promise<string[]> {
   const objects = new Map<string, string[]>();
   const [sources, previews, regions] = await Promise.all([
-    listBlobs("images/"),
-    listBlobs("image-previews/"),
-    listBlobs("image-regions/"),
+    listBlobEntries("images/"),
+    listBlobEntries("image-previews/"),
+    listBlobEntries("image-regions/"),
   ]);
-  for (const key of [...sources, ...previews, ...regions]) {
+  const cutoff = now.getTime() - ORPHAN_GRACE_MS;
+  for (const { key, lastModified } of [...sources, ...previews, ...regions]) {
+    if (!lastModified || lastModified.getTime() > cutoff) continue;
     const candidate = key.startsWith("image-regions/")
       ? key.split("/")[1]
       : key.split("/").at(-1);
@@ -83,28 +88,48 @@ async function sweepImageBlobs(): Promise<string[]> {
       !key.startsWith(imageRegionsPrefix(digest))
     )
       continue;
+    if (
+      key.startsWith(imageRegionsPrefix(digest)) &&
+      !key.startsWith(`${imageRegionsPrefix(digest)}${DISH_RECIPE_ID}/`)
+    ) {
+      await removeBlob(key);
+      continue;
+    }
     const keys = objects.get(digest) ?? [];
     keys.push(key);
     objects.set(digest, keys);
   }
   const collected: string[] = [];
-  for (const [digest, keys] of objects) {
-    const removed = await transaction(async (db) => {
-      await lockImage(digest, db);
-      const [row] = await db
-        .select({ id: images.id })
-        .from(images)
-        .where(eq(images.id, digest));
-      if (row) return false;
-      for (const key of keys) await removeBlob(key);
-      return true;
-    });
-    if (removed) collected.push(digest);
+  const db = await database();
+  const digests = [...objects.keys()];
+  for (let offset = 0; offset < digests.length; offset += 500) {
+    const chunk = digests.slice(offset, offset + 500);
+    const rows = await db
+      .select({ id: images.id })
+      .from(images)
+      .where(inArray(images.id, chunk));
+    const live = new Set(rows.map((row) => row.id));
+    for (const digest of chunk) {
+      if (live.has(digest)) continue;
+      const keys = objects.get(digest)!;
+      const removed = await transaction(async (db) => {
+        await lockImage(digest, db);
+        const [row] = await db
+          .select({ id: images.id })
+          .from(images)
+          .where(eq(images.id, digest));
+        if (row) return false;
+        for (const key of keys) await removeBlob(key);
+        return true;
+      });
+      if (removed) collected.push(digest);
+    }
   }
   return collected;
 }
 
 export async function collectImages(suppliedAt?: Date): Promise<string[]> {
-  await forgetExpiredImages(await operationTime(await database(), suppliedAt));
-  return sweepImageBlobs();
+  const now = await operationTime(await database(), suppliedAt);
+  await forgetExpiredImages(now);
+  return sweepImageBlobs(now);
 }

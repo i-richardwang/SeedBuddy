@@ -64,9 +64,9 @@ export async function serveAgentOperationCall(
 ): Promise<Response> {
   const op = agentOperations.get(operation);
   const key = await apiKeyPrincipal(request, ...(op?.scopes ?? []));
-  return key
-    ? handleAgentOperationCall(operation, request, key.user)
-    : agentKeyRefusal();
+  if (!key) return agentKeyRefusal();
+  if (!op) return agentFailureResponse("not_found", "Unknown operation");
+  return handleAgentOperationCall(operation, request, key.user);
 }
 
 export async function serveAgentInterface(request: Request): Promise<Response> {

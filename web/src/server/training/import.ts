@@ -11,6 +11,7 @@ import type {
 import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { modelVersions } from "../infra/db/schema";
 import {
+  legacyUploadDigest,
   lockCorpus,
   lockOfflineRecord,
   registerUploadedModel,
@@ -19,13 +20,15 @@ import { saveTrainingEpochs } from "./epochs";
 
 type VersionTarget = Extract<RecordImport["target"], { kind: "version" }>;
 
-export function importModelUpload(
+export async function importModelUpload(
   uploadId: string,
   history?: TrainingHistoryBatch,
 ) {
+  const legacy = await legacyUploadDigest(uploadId);
   return transaction(async (db) => {
     const version = await registerUploadedModel(
       uploadId,
+      legacy,
       history?.runId,
       await operationTime(db),
       db,

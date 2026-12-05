@@ -118,9 +118,9 @@ function calibratePrompt(args: {
     ].join("\n"),
     [
       "5. Manage the changeset:",
-      "   - If no `changesetId` was supplied, open one batch per logical goal with `changeset-create` and a clear title.",
+      "   - If no `changesetId` was supplied, open one batch per logical goal with `changeset-create` and a clear title. Pass the returned `changesetId` to subsequent batch tools.",
       "   - Call `changeset-append` per image with the exact `baseRevisionId` observed from `annotation-inspect` or `annotation-read` (`null` only when no canonical revision exists yet). Keep `baseRevisionId` consistent across appends for the same image in one batch; replaying an identical append is idempotent.",
-      "   - When coordinating the whole batch yourself, freeze it once with `changeset-submit` after all images are appended.",
+      "   - When coordinating the whole batch yourself, freeze it once with `changeset-submit` after all images are appended. Discard an unused draft with `changeset-cancel({ changesetId })`.",
     ].join("\n"),
     [
       "6. Handle conflicts and reporting:",

@@ -95,7 +95,7 @@ test("a run stays open between conversations, and any agent continues it by its 
   expect(await shown()).toEqual({ completed: 0, total: run.progress.total });
   const next = await nextAnnotationTask(request.ref);
   expect(next.taskId).toStartWith(`${run.id}/`);
-  expect(await nextAnnotationTask(request.ref)).toEqual(next);
+  expect((await nextAnnotationTask(request.ref)).taskId).not.toBe(next.taskId);
   await expect(createAnnotationRun(request)).rejects.toThrow("in progress");
   const preview = await savePreview(next.taskId, { instances: [] });
   await submitProposal(next.taskId, preview.proposalId);
@@ -140,6 +140,9 @@ test("dish runs freeze coverage and actual task totals while later model edits l
     },
   });
   const ref = { modelId: model.id, digest: (await storeImage(pixels)).digest };
+  await (
+    await import("../testing/images")
+  ).analyzedWithDish(ref.digest, { x: 500, y: 500, radius: 350 });
   const run = await createAnnotationRun({ ...request, ref });
   const before = await stored(run.id);
   expect(before.definition.coverage).not.toBeNull();

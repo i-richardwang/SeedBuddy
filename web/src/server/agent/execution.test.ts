@@ -38,10 +38,10 @@ function registryOf(
 }
 
 describe("agent execution", () => {
-  test("an unknown operation names the known ones", async () => {
+  test("an unknown operation reports a concise error", async () => {
     const result = await executeAgentOperation("open-portal", {}, account);
     expect(failure(result).code).toBe("not_found");
-    expect(failure(result).message).toContain("list-experiments");
+    expect(failure(result).message).toBe("Unknown operation");
   });
 
   test("prototype members are not operations", async () => {

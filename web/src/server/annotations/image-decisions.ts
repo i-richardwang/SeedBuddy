@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   applyDelta,
@@ -50,7 +50,11 @@ async function markApplied(
   actor: string,
   db: Executor,
 ) {
-  for (const { id, delta } of applied)
+  for (let offset = 0; offset < applied.length; offset += 500) {
+    const chunk = applied.slice(offset, offset + 500);
+    const deltas = Object.fromEntries(
+      chunk.map(({ id, delta }) => [id, delta]),
+    );
     await db
       .update(changesetOps)
       .set({
@@ -58,9 +62,15 @@ async function markApplied(
         decidedBy: actor,
         conflict: null,
         appliedRevisionId: revisionId,
-        appliedDelta: delta,
+        appliedDelta: sql`${JSON.stringify(deltas)}::jsonb -> ${changesetOps.id}::text`,
       })
-      .where(eq(changesetOps.id, id));
+      .where(
+        inArray(
+          changesetOps.id,
+          chunk.map(({ id }) => id),
+        ),
+      );
+  }
 }
 
 async function applyPatches(

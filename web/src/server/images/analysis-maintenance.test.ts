@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { putImmutableBlob, removeBlob } from "../infra/blobs/store";
@@ -7,9 +7,15 @@ import { images } from "../infra/db/schema";
 import {
   createImageAnalysisRefresher,
   IMAGE_ANALYSIS_RETRY_MS,
+  refreshImageAnalysis,
 } from "./analysis-maintenance";
 import { DISH_RECIPE_ID } from "./dish-recipe";
 import { imageBlobKey } from "./keys";
+
+// The scheduler sees the entire database, including uploads from earlier tests.
+beforeAll(async () => {
+  while ((await refreshImageAnalysis({ limit: 100 })).examined === 100) {}
+});
 
 const inserted: string[] = [];
 let sequence = 0;

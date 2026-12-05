@@ -31,10 +31,7 @@ function prepareOperation(
 ): PreparedOperation | AgentCallResult {
   const operation = registry.get(name);
   if (!operation) {
-    return failure(
-      "not_found",
-      `Unknown operation: ${name}. Known operations: ${[...registry.keys()].join(", ")}`,
-    );
+    return failure("not_found", "Unknown operation");
   }
   const parsed = operation.input.safeParse(input);
   return parsed.success

@@ -5,7 +5,6 @@ import {
   inspectionTargetSchema,
   semanticOpSchema,
 } from "../../../domain/annotation/changesets";
-import { annotationRefSchema } from "../../../domain/annotation/schema";
 import { annotationRunRequestSchema } from "../../../domain/annotation-runs/schema";
 import {
   annotationPreviewSchema,
@@ -28,6 +27,7 @@ import {
 } from "../../annotation-runs/public";
 import {
   appendChanges,
+  cancelChangeset,
   changesetDetail,
   createChangeset,
   listChangesets,
@@ -36,12 +36,10 @@ import {
 import { snapshot } from "../../infra/db/client";
 import { pendingAnnotationsDetail } from "../../queries/public";
 import { readAnnotationReading } from "../../readings/public";
+import { annotationOutputs, toolRefSchema } from "./annotation-output";
 import { registerAnnotationPrompts } from "./annotation-prompts";
 import { mcpErrorContent } from "./errors";
 
-const toolRefSchema = annotationRefSchema
-  .omit({ modelId: true })
-  .extend({ model: resourceIdSchema });
 const domainRef = ({ model, digest }: z.infer<typeof toolRefSchema>) => ({
   modelId: model,
   digest,
@@ -62,14 +60,51 @@ const content = (panels: AnnotationPanel[]) =>
       : textContent(panel.value),
   );
 
+function json(value: Record<string, unknown>) {
+  return { structuredContent: value, content: [textContent(value)] };
+}
+function withPanels(panels: AnnotationPanel[], extra?: { proposalId: string }) {
+  const first = panels[0];
+  if (
+    first?.kind !== "description" ||
+    !first.value ||
+    typeof first.value !== "object"
+  )
+    throw new Error("Missing annotation panel metadata");
+  const structuredContent = { ...first.value, ...extra };
+  return {
+    structuredContent,
+    content: [textContent(structuredContent), ...content(panels.slice(1))],
+  };
+}
+
+function toolBatch({
+  id,
+  createdAt,
+  ...batch
+}: Awaited<ReturnType<typeof createChangeset>>) {
+  return { changesetId: id, ...batch, createdAt: createdAt.toISOString() };
+}
+async function readBatch(changesetId: string) {
+  const { batch, receipts, ...rest } = await snapshot((db) =>
+    changesetDetail(changesetId, db),
+  );
+  return json({
+    ...rest,
+    batch: toolBatch(batch),
+    receipts: receipts.map((r) => ({ ...r, at: r.at.toISOString() })),
+  });
+}
+
 export function registerAnnotationTools(server: McpServer, actor: string) {
   registerAnnotationPrompts(server);
   function register<S extends z.ZodObject>(
-    name: string,
+    name: keyof typeof annotationOutputs,
     description: string,
     inputSchema: S,
     annotations: ToolAnnotations,
     call: (args: z.infer<S>) => Promise<{
+      structuredContent: Record<string, unknown>;
       content: (
         | ReturnType<typeof textContent>
         | { type: "image"; data: string; mimeType: string }
@@ -82,6 +117,7 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
       {
         description,
         inputSchema: schema,
+        outputSchema: annotationOutputs[name] as z.ZodType,
         annotations: {
           destructiveHint: false,
           openWorldHint: false,
@@ -104,11 +140,10 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     "Inspect a local ROI, points or canonical box IDs with native-resolution CLEAN and numbered CANONICAL overlays, current revisionId and model instructions. All returned crop/box coordinates and subsequent changeset-append operations use original image pixels { x, y, width, height }.",
     inspectionTargetSchema.safeExtend({ ref: toolRefSchema }),
     { readOnlyHint: true },
-    async ({ ref, ...target }) => ({
-      content: content(await inspectAnnotationRegion(domainRef(ref), target)),
-    }),
+    async ({ ref, ...target }) =>
+      withPanels(await inspectAnnotationRegion(domainRef(ref), target)),
   );
-  const identifier = z.strictObject({ id: z.uuid() });
+  const identifier = z.strictObject({ changesetId: z.uuid() });
   register(
     "changeset-create",
     "Open an independent multi-image calibration batch.",
@@ -117,9 +152,8 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
       title: z.string().trim().min(1).max(160),
     }),
     { readOnlyHint: false },
-    async (a) => ({
-      content: [textContent(await createChangeset(a.model, a.title, actor))],
-    }),
+    async (a) =>
+      json(toolBatch(await createChangeset(a.model, a.title, actor))),
   );
   register(
     "changeset-append",
@@ -130,29 +164,32 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
       ops: z.array(semanticOpSchema).min(1).max(1000),
     }),
     { readOnlyHint: false },
-    async (a) => ({
-      content: [
-        textContent(
-          await appendChanges(a.id, a.digest, a.baseRevisionId, a.ops, actor),
+    async (a) =>
+      json({
+        changesetId: a.changesetId,
+        opIds: await appendChanges(
+          a.changesetId,
+          a.digest,
+          a.baseRevisionId,
+          a.ops,
+          actor,
         ),
-      ],
-    }),
+      }),
   );
   register(
     "changeset-list",
     "List independent batches for a model.",
     z.strictObject({ model: resourceIdSchema }),
     { readOnlyHint: true },
-    async (a) => ({ content: [textContent(await listChangesets(a.model))] }),
+    async (a) =>
+      json({ changesets: (await listChangesets(a.model)).map(toolBatch) }),
   );
   register(
     "changeset-read",
     "Read a batch, per-op receipts (applied, pending, rejected, reverted, conflicts) and affected corpus/experiment memberships.",
     identifier,
     { readOnlyHint: true },
-    async (a) => ({
-      content: [textContent(await snapshot((db) => changesetDetail(a.id, db)))],
-    }),
+    async (a) => readBatch(a.changesetId),
   );
   register(
     "changeset-submit",
@@ -160,12 +197,18 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     identifier,
     { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     async (a) => {
-      await submitChangeset(a.id, actor);
-      return {
-        content: [
-          textContent(await snapshot((db) => changesetDetail(a.id, db))),
-        ],
-      };
+      await submitChangeset(a.changesetId, actor);
+      return readBatch(a.changesetId);
+    },
+  );
+  register(
+    "changeset-cancel",
+    "Discard an open calibration batch and its operations. Submitted batches are frozen.",
+    identifier,
+    { readOnlyHint: false, destructiveHint: true },
+    async ({ changesetId }) => {
+      await cancelChangeset(changesetId, actor);
+      return json({ changesetId, cancelled: true });
     },
   );
   register(
@@ -175,17 +218,13 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     { readOnlyHint: true },
     async (args) => {
       const queue = await pendingAnnotationsDetail(args.model);
-      return {
-        content: [
-          textContent({
-            ...queue,
-            images: queue.images.map((image) => ({
-              ...image,
-              ref: { model: image.ref.modelId, digest: image.ref.digest },
-            })),
-          }),
-        ],
-      };
+      return json({
+        ...queue,
+        images: queue.images.map((image) => ({
+          ...image,
+          ref: { model: image.ref.modelId, digest: image.ref.digest },
+        })),
+      });
     },
   );
   register(
@@ -193,9 +232,8 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     "Read current annotation layers for `(digest, model)`: canonical annotation (`revisionId`, `complete`), current model detection, per-image pending AI changes and active run progress. Only confirmed annotations and detection contribute photographic experiment readings.",
     z.strictObject({ ref: toolRefSchema }),
     { readOnlyHint: true },
-    async (args) => ({
-      content: [textContent(await readAnnotationReading(domainRef(args.ref)))],
-    }),
+    async ({ ref }) =>
+      json({ ...(await readAnnotationReading(domainRef(ref))), ref }),
   );
   register(
     "annotation-start",
@@ -207,17 +245,15 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
         ...args,
         ref: domainRef(args.ref),
       });
-      return { content: [textContent({ progress: run.progress })] };
+      return json({ progress: run.progress });
     },
   );
   register(
     "annotation-next",
-    "Return the next pending region `taskId` and progress for an active run. Returns the same region until accepted via `annotation-submit`.",
+    "Return the next pending region `taskId` and progress for an active run. Claims an available region for five minutes. When all pending regions are leased, returns the oldest claim.",
     z.strictObject({ ref: toolRefSchema }),
-    { readOnlyHint: true },
-    async (args) => ({
-      content: [textContent(await nextAnnotationTask(domainRef(args.ref)))],
-    }),
+    { readOnlyHint: false },
+    async (args) => json(await nextAnnotationTask(domainRef(args.ref))),
   );
   register(
     "annotation-cancel",
@@ -226,7 +262,7 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     { readOnlyHint: false, destructiveHint: true },
     async (args) => {
       await cancelAnnotationRun(domainRef(args.ref));
-      return { content: [textContent({ cancelled: true })] };
+      return json({ cancelled: true });
     },
   );
   register(
@@ -234,20 +270,14 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     "Load the run's shared image overview, classes and instructions. Reuse them for regions with the same contextId. Call at conversation start, when contextId changes, or after context loss.",
     annotationTaskSchema,
     { readOnlyHint: true },
-    async (args) => ({
-      content: content(await readAnnotationContext(args.taskId)),
-    }),
+    async (args) => withPanels(await readAnnotationContext(args.taskId)),
   );
   register(
     "annotation-view",
     "View one region: CLEAN, optional INITIAL reference boxes, source geometry and contextId. Load annotation-context if its context is not already available. Follow that context's classes and instructions.",
     annotationTaskSchema,
     { readOnlyHint: true },
-    async (args) => {
-      return {
-        content: content(await viewAnnotationTask(args.taskId)),
-      };
-    },
+    async (args) => withPanels(await viewAnnotationTask(args.taskId)),
   );
   register(
     "annotation-preview",
@@ -258,9 +288,7 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
       const { panels, proposalId } = await previewAnnotationTask(args.taskId, {
         instances: args.instances,
       });
-      return {
-        content: [textContent({ proposalId }), ...content(panels)],
-      };
+      return withPanels(panels, { proposalId });
     },
   );
   register(
@@ -268,10 +296,7 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     "Accept exactly the previewed proposal. Idempotent for the same proposalId. Accepting the last region completes the run.",
     annotationSubmitSchema,
     { readOnlyHint: false, idempotentHint: true },
-    async (args) => ({
-      content: [
-        textContent(await submitProposal(args.taskId, args.proposalId, actor)),
-      ],
-    }),
+    async (args) =>
+      json(await submitProposal(args.taskId, args.proposalId, actor)),
   );
 }

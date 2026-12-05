@@ -15,6 +15,7 @@ import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 const workbench = getRouteApi("/_workbench");
 export function useTrainingRunControl(
   detail: Pick<ManagedTrainingDetail, "run" | "blockedByRunId" | "senderId">,
+  { poll = true }: { poll?: boolean } = {},
 ) {
   const confirmDestructive = useConfirmDestructive();
   const { run, senderId } = detail;
@@ -22,7 +23,7 @@ export function useTrainingRunControl(
   // Poll while blocked so the view updates when the blocking run finishes.
   useRouteRefresh(
     10_000,
-    isTrainingRunActive(run) || detail.blockedByRunId !== null,
+    poll && (isTrainingRunActive(run) || detail.blockedByRunId !== null),
   );
   const action = useAsyncAction();
   const [resuming, setResuming] = useState(false);

@@ -105,16 +105,19 @@ export async function createTrainingSnapshot(
     area,
     createdAt: at,
   });
-  await db.insert(trainingSnapshotImages).values(
-    members.map(({ digest, split, coverage, annotation }) => ({
-      snapshotId,
-      modelId,
-      imageId: digest,
-      split,
-      coverage,
-      annotation,
-    })),
-  );
+  for (let offset = 0; offset < members.length; offset += 500)
+    await db.insert(trainingSnapshotImages).values(
+      members
+        .slice(offset, offset + 500)
+        .map(({ digest, split, coverage, annotation }) => ({
+          snapshotId,
+          modelId,
+          imageId: digest,
+          split,
+          coverage,
+          annotation,
+        })),
+    );
   const fallbacks =
     area === "dish"
       ? reviewed.flatMap(({ digest, dish }) =>

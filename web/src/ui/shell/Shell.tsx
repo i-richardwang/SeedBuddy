@@ -61,6 +61,12 @@ function places(status: ShellStatus): AppNavItem[] {
       icon: Network,
       label: m.models_label(),
     },
+    {
+      href: "/photos",
+      icon: Camera,
+      label: m.photo_inbox(),
+      count: status.unplacedPhotos,
+    },
   ];
 }
 
@@ -241,18 +247,6 @@ export function Shell({
           navigation={
             <AppNav
               items={inSettings ? settings : places(status)}
-              secondary={
-                inSettings
-                  ? []
-                  : [
-                      {
-                        href: "/photos",
-                        icon: Camera,
-                        label: m.photo_inbox(),
-                        count: status.unplacedPhotos,
-                      },
-                    ]
-              }
               groups={inSettings ? [] : [experimentGroup(experiments)]}
               pathname={pathname}
               renderLink={routerLink}

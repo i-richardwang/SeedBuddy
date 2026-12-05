@@ -5,7 +5,7 @@ Exposes workbench operations for experiments, model corpora, models, training, a
 ## Authentication
 
 - **API keys**: Personal key (`vf_…`, scopes `experiments`, `models`, and `annotation`) via `Authorization: Bearer vf_…`.
-- **MCP OAuth 2.1**: Supported on `/api/mcp` (see [MCP surface](#mcp-surface)).
+- MCP OAuth 2.1 grants work on `/api/mcp` and the scoped HTTP transfers below. Browser sign-out, password changes, and browser session expiry leave the grant active. Disconnect the client in Integrations to revoke its access and refresh tokens. Each request checks the token scopes against current grants, account status, and client status.
 - Account/credential state is re-checked on every request (revoking, disconnecting, suspending, or deleting takes effect immediately).
 
 ## HTTP surface
@@ -16,11 +16,11 @@ Exposes workbench operations for experiments, model corpora, models, training, a
 | `POST /api/agent/<name>` | Execute an operation with JSON input (`{"result": ...}`) |
 | `POST /api/images` | Idempotently upload raw image bytes (exact `Content-Length`, ≤64 MiB) → `{"digest":"…"}` |
 
-Error body: `{"error":{"code":"…","message":"…"}}`. Status mapping: `400` (`invalid_request`), `401` (`unauthorized`), `404` (`not_found`), `409` (`conflict`), `411` (missing/invalid `Content-Length`), `413` (payload too large), `500` (`internal_error`, no details leaked).
+Error body: `{"error":{"code":"…","message":"…"}}`. Status mapping: `400` (`invalid_request`), `401` (`unauthorized`), `403` (`forbidden`), `404` (`not_found`), `409` (`conflict`), `411` (missing/invalid `Content-Length`), `413` (payload too large), `500` (`internal_error`, no details leaked).
 
 ## MCP surface
 
-`POST /api/mcp` serves stateless Streamable HTTP MCP (`2026-07-28` and `2025-06-18`; `GET`/`DELETE` return `405 Allow: POST` after auth). The server registers experiment, model, and [annotation tools](ai-annotation.md) according to the caller’s scopes. Both `models` and `annotation` expose `find-images`.
+`POST /api/mcp` serves stateless Streamable HTTP MCP (`2026-07-28` and `2025-06-18`; `GET`/`DELETE` return `405 Allow: POST` after auth). The server registers experiment, model, and [annotation tools](ai-annotation.md) according to the caller’s scopes. Either `models` or `annotation` grants access to `find-images`, `list-models`, `list-model-samples`, and `list-model-tags`. Corpus and model mutations require `models`. Integrations provides these commands with your deployment URL.
 
 ```bash
 claude mcp add --transport http seedbuddy 'https://<workbench>/api/mcp'
@@ -31,6 +31,8 @@ codex mcp add seedbuddy --url 'https://<workbench>/api/mcp'
 - **Isolation**: Tokens are audience-bound to `<BETTER_AUTH_URL>/api/mcp`. `Host` and browser `Origin` must match `localhost` or `BETTER_AUTH_URL`.
 - **Binary transfers**: Image bytes (`POST /api/images`) and model weights (`prepare-model-upload` → HTTP `PUT` → `register-model-upload`) always transfer over HTTP, never base64 over MCP.
 
+Annotation tools publish output schemas and return machine-readable `structuredContent` alongside text or image panels. Use `{model, digest}` for image references. `changeset-create` returns `changesetId`. Pass that field to `changeset-append`, `changeset-read`, `changeset-submit`, or `changeset-cancel`. Only the author can cancel an open batch. See [AI annotation](ai-annotation.md) for the review workflow.
+
 ## Error and upload contracts
 
 - Domain errors (`ValidationError`, `ConflictError`, `NotFoundError`) project to coarse transport codes (`invalid_request`, `conflict`, `not_found`, `unauthorized`, `internal_error`); MCP returns `isError: true` with JSON text content.
@@ -39,7 +41,7 @@ codex mcp add seedbuddy --url 'https://<workbench>/api/mcp'
 
 ## Transfer surface
 
-Use a browser session or a `models` API key for model manifests and canonical images. `POST /api/images` also accepts `experiments` keys. Upload image blobs before sending a manifest.
+Use a browser session, a scoped API key, or an MCP OAuth bearer for model manifests and canonical image transfer. These transfers require `models` for programmatic credentials. The raw image upload accepts either `experiments` or `models`. The JSON operation catalog and JSON operation calls require an API key. Upload image blobs before sending a manifest.
 
 | Endpoint | Result |
 | --- | --- |
@@ -56,7 +58,7 @@ See [Corpus transfer](domain.md#corpus-transfer) for scope names, limits and arc
 
 ## Model corpus operations
 
-With the models scope, `retire-model-version` and `restore-model-version` accept a model and version ID. Retire a non-current version to stop inference and benchmarking. Restore requires retained weights. `use-model-version` selects an available version as current. The weights upload PUT accepts a models-scoped API key or an authenticated workbench session.
+With the models scope, `retire-model-version` and `restore-model-version` accept a model and version ID. Retire a non-current version to stop inference and benchmarking. Restore requires retained weights. `use-model-version` selects an available version as current. The weights upload PUT accepts a workbench session or a `models` API key or OAuth bearer. A valid OAuth token with insufficient scope receives HTTP 403.
 
 Use `list-model-samples`, `add-model-samples`, `remove-model-samples` and `set-sample-split` with a model ID. Add stored digests and filenames, or select photographs from a linked experiment. `find-images` accepts a filename or workbench link and optional model and tag filters. Each result identifies a model and digest and lists all experiment and corpus placements for that pair. A model image link can also resolve an unplaced stored image. A tag filter requires corpus membership with that tag for every input type.
 
@@ -66,7 +68,7 @@ Use `list-model-tags`, `create-model-tag`, `rename-model-tag` and `delete-model-
 
 `start-training-run` takes `model`, optional `tagIds`, `recipe` and a nullable `targetWorkerId`. `control-training-run` takes the model, run ID, expected attempt and control action.
 
-Training and model operations execute under the authenticated account (`list-training-workers` returns shared Workers + caller's personal Workers; targeting another user's personal Worker returns `conflict`). `import-training-record` accepts up to 300 epoch observations per batch and rejects conflicting duplicate metrics.
+Pause and cancel check the recorded sender, when present, and allow an administrator to intervene. Training and model operations execute under the authenticated account (`list-training-workers` returns shared Workers + caller's personal Workers; targeting another user's personal Worker returns `conflict`). `import-training-record` accepts up to 300 epoch observations per batch and rejects conflicting duplicate metrics.
 
 `list-training-runs` and `get-training-run` return a `kind` of `managed` or `offline`. Managed runs include execution state and a snapshot ID. Offline records include their declared external corpus. The detail response includes measured epochs and output versions.
 

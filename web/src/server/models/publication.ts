@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { eq, lt } from "drizzle-orm";
+import { eq, inArray, lt } from "drizzle-orm";
 
 import type { ModelBundle } from "../../domain/models/bundle";
 import { classesAmong } from "../../domain/models/classes";
@@ -15,6 +15,7 @@ import {
 } from "../../domain/models/schema";
 import { canonicalJson } from "../../lib/json/canonical";
 import {
+  listBlobs,
   openBlob,
   putImmutableBlob,
   readBlob,
@@ -84,7 +85,9 @@ export async function prepareModelUpload(modelId: string, bundle: ModelBundle) {
       id: uploadId,
       modelId,
       bundle,
-      weightsKey: `model-artifacts/${uploadId}/${bundle.weights.digest}`,
+      // Renewals keep the existing key. Recreating a collected reservation gets a
+      // new key so a late PUT cannot overwrite or complete its successor.
+      weightsKey: `model-artifacts/${uploadId}/${crypto.randomUUID()}/${bundle.weights.digest}`,
       expiresAt,
     })
     .onConflictDoUpdate({ target: modelUploads.id, set: { expiresAt } });
@@ -100,30 +103,33 @@ export async function uploadModelWeights(
   uploadId: string,
   weights: Uint8Array,
 ): Promise<void> {
+  const db = await database();
+  const row = await requireUpload(uploadId, await operationTime(db), db, false);
+  if (
+    weights.byteLength !== row.bundle.weights.bytes ||
+    contentDigest(weights) !== row.bundle.weights.digest
+  )
+    throw new ModelPublicationInvalidError(
+      "Weights differ from the bundle digest or size",
+    );
+  const digest = artifactDigest(weights, row.bundle.inference);
+  await putImmutableBlob(row.weightsKey, weights);
   await transaction(async (db) => {
-    const at = await operationTime(db);
-    const row = await requireUpload(uploadId, at, db);
-    if (
-      weights.byteLength !== row.bundle.weights.bytes ||
-      contentDigest(weights) !== row.bundle.weights.digest
-    )
+    const current = await requireUpload(uploadId, await operationTime(db), db);
+    if (current.weightsKey !== row.weightsKey)
       throw new ModelPublicationInvalidError(
-        "Weights differ from the bundle digest or size",
+        "Upload reservation changed; retry the weights upload",
       );
-    await putImmutableBlob(row.weightsKey, weights);
     await db
       .update(modelUploads)
-      .set({ artifactDigest: artifactDigest(weights, row.bundle.inference) })
+      .set({ artifactDigest: digest })
       .where(eq(modelUploads.id, uploadId));
   });
 }
 
-async function requireUpload(id: string, at: Date, db: Executor) {
-  const [row] = await db
-    .select()
-    .from(modelUploads)
-    .where(eq(modelUploads.id, id))
-    .for("update");
+async function requireUpload(id: string, at: Date, db: Executor, lock = true) {
+  const query = db.select().from(modelUploads).where(eq(modelUploads.id, id));
+  const [row] = await (lock ? query.for("update") : query);
   if (!row) throw new ModelUploadNotFoundError(`Unknown model upload: ${id}`);
   if (!row.versionId && row.expiresAt <= at)
     throw new ModelPublicationInvalidError(
@@ -132,9 +138,33 @@ async function requireUpload(id: string, at: Date, db: Executor) {
   return row;
 }
 
+/** Older reservations may have staged bytes but no recorded artifact digest. */
+export async function legacyUploadDigest(id: string) {
+  const db = await database();
+  const row = await requireUpload(id, await operationTime(db), db, false);
+  if (
+    row.artifactDigest ||
+    row.versionId ||
+    row.weightsKey.split("/").length !== 3
+  )
+    return null;
+  const bytes = await readBlob(row.weightsKey);
+  if (
+    !bytes ||
+    bytes.byteLength !== row.bundle.weights.bytes ||
+    contentDigest(bytes) !== row.bundle.weights.digest
+  )
+    return null;
+  return {
+    key: row.weightsKey,
+    digest: artifactDigest(bytes, row.bundle.inference),
+  };
+}
+
 /** Register the uploaded weights and their offline training record in the same transaction. */
 export async function registerUploadedModel(
   uploadId: string,
+  legacy: { key: string; digest: string } | null,
   runId: string | undefined,
   at: Date,
   db: Executor,
@@ -158,19 +188,13 @@ export async function registerUploadedModel(
       .where(eq(modelUploads.id, uploadId));
     return existing;
   }
-  let digest = row.artifactDigest;
-  if (!digest) {
-    const weights = await readBlob(row.weightsKey);
-    if (
-      !weights ||
-      weights.byteLength !== row.bundle.weights.bytes ||
-      contentDigest(weights) !== row.bundle.weights.digest
-    )
-      throw new ModelPublicationInvalidError(
-        "Upload weights before registering the version",
-      );
-    digest = artifactDigest(weights, row.bundle.inference);
-  }
+  const digest =
+    row.artifactDigest ??
+    (legacy?.key === row.weightsKey ? legacy.digest : null);
+  if (!digest)
+    throw new ModelPublicationInvalidError(
+      "Upload weights before registering the version",
+    );
   const record = await lockOfflineRecord(
     row.modelId,
     runId ?? `train-${contentDigest(id)}`,
@@ -226,34 +250,31 @@ export async function openModelWeights(versionId: string) {
   return blob;
 }
 
-/** Reservation locks serialize GC with upload/registration; registered weights stay rooted by model_versions. */
+/** New reservations never reuse a collected key. A reservation or published version roots its bytes. */
 export async function collectUnreferencedModelWeights(): Promise<string[]> {
   const db = await database();
   const at = await operationTime(db);
-  const expired = await db
-    .select({ id: modelUploads.id })
-    .from(modelUploads)
-    .where(lt(modelUploads.expiresAt, at));
+  await db.delete(modelUploads).where(lt(modelUploads.expiresAt, at));
   const removed: string[] = [];
-  for (const { id } of expired)
-    await transaction(async (db) => {
-      const at = await operationTime(db);
-      const [row] = await db
-        .select()
-        .from(modelUploads)
-        .where(eq(modelUploads.id, id))
-        .for("update");
-      if (!row || row.expiresAt > at) return;
-      const [root] = await db
-        .select({ id: modelVersions.id })
-        .from(modelVersions)
-        .where(eq(modelVersions.weightsKey, row.weightsKey))
-        .limit(1);
-      if (!root) {
-        await removeBlob(row.weightsKey);
-        removed.push(row.weightsKey);
-      }
-      await db.delete(modelUploads).where(eq(modelUploads.id, id));
-    });
+  const keys = await listBlobs("model-artifacts/");
+  for (let offset = 0; offset < keys.length; offset += 500) {
+    const chunk = keys.slice(offset, offset + 500);
+    const rooted = await db
+      .select({ key: modelVersions.weightsKey })
+      .from(modelVersions)
+      .where(inArray(modelVersions.weightsKey, chunk))
+      .union(
+        db
+          .select({ key: modelUploads.weightsKey })
+          .from(modelUploads)
+          .where(inArray(modelUploads.weightsKey, chunk)),
+      );
+    const live = new Set(rooted.map((row) => row.key));
+    for (const key of chunk) {
+      if (live.has(key)) continue;
+      await removeBlob(key);
+      removed.push(key);
+    }
+  }
   return removed;
 }

@@ -43,6 +43,15 @@ export async function submitChangeset(
     if (batch.actor !== actor) refuse("Only the author can submit");
     if (batch.frozen) return;
     const members = await lockBatchImages(id, db);
+    // A verified full scan with zero boxes still supplies a reviewable coverage decision.
+    if (
+      !members.length ||
+      (!members.some((member) => member.scanStatus === "pending") &&
+        !(await db.$count(changesetOps, eq(changesetOps.changesetId, id))))
+    )
+      refuse(
+        "Append at least one image and operation before submitting the changeset",
+      );
     await db.update(batches).set({ frozen: true }).where(eq(batches.id, id));
     for (const { imageId, scanStatus } of members) {
       const ref = { digest: imageId, modelId: batch.modelId };
