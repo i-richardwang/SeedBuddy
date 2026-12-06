@@ -26,6 +26,10 @@ from seedctl.detectors.ultralytics.runtime import (
 from seedctl.image_geometry.tiles import Tiling
 from seedctl.io.files import file_digest, write_text_atomically
 
+_TRAINER_ONLY_PARAMETERS = frozenset(
+    {"tile", "patches_per_image", "foreground_sampling", "rot90", "val_interval"}
+)
+
 
 class BoxValidationMetrics(Protocol):
     mp: float
@@ -245,6 +249,16 @@ def _completed_epochs(output: Path, epochs: int) -> tuple[EpochReport, ...]:
     return reports
 
 
+def _trainer_adapter_kwargs(
+    tiling: Tiling, parameters: Mapping[str, Any]
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"tiling": tiling}
+    for key in ("patches_per_image", "foreground_sampling", "rot90", "val_interval"):
+        if key in parameters:
+            kwargs[key] = parameters[key]
+    return kwargs
+
+
 def train_yolo_detector(
     dataset: str | Path,
     output_dir: str | Path,
@@ -302,7 +316,7 @@ def train_yolo_detector(
             **{
                 name: value
                 for name, value in fixed_parameters.items()
-                if name != "tile"
+                if name not in _TRAINER_ONLY_PARAMETERS
             },
             "imgsz": tiling.tile,
             "data": str(data_path),
@@ -320,13 +334,16 @@ def train_yolo_detector(
     def record_execution(trainer: Any) -> None:
         nonlocal last_execution
         # Record effective runtime settings separately from requested recipe parameters.
-        execution = {
+        execution: dict[str, Any] = {
             "parameters": dict(vars(trainer.args)),
             "batch": trainer.batch_size,
             "trainBatchPerDevice": trainer.train_loader.batch_size,
             "validationBatch": trainer.test_loader.batch_size,
             "accumulate": trainer.accumulate,
         }
+        hardware = getattr(trainer, "hardware", None)
+        if hardware is not None:
+            execution["hardware"] = hardware.to_dict()
         if execution == last_execution:
             return
         last_execution = execution
@@ -345,7 +362,7 @@ def train_yolo_detector(
 
     def record_epoch(trainer: Any) -> None:
         nonlocal selected_epoch
-        if trainer.fitness == trainer.best_fitness:
+        if trainer.fitness is not None and trainer.fitness == trainer.best_fitness:
             selected_epoch = int(trainer.epoch) + 1
         report = epoch_report(trainer)
         with journal.open("a", encoding="utf-8") as stream:
@@ -361,8 +378,9 @@ def train_yolo_detector(
     if on_epoch:
         for report in completed:
             on_epoch(report)
+    trainer_kwargs = _trainer_adapter_kwargs(tiling, fixed_parameters)
     trainer_model.train(
-        trainer=partial(load_training_trainer(), tiling=tiling), **train_options
+        trainer=partial(load_training_trainer(), **trainer_kwargs), **train_options
     )
     trainer = trainer_model.trainer
     save_dir = Path(trainer.save_dir)
@@ -384,22 +402,26 @@ def train_yolo_detector(
     validator_model = yolo(str(best_weights))
     if on_validation_start:
         on_validation_start()
-    metrics = validator_model.val(
-        validator=partial(load_training_validator(), tiling=tiling),
-        data=str(data_path),
-        batch=trainer.test_loader.batch_size,
-        imgsz=trained_args.imgsz,
-        max_det=trained_args.max_det,
-        end2end=False,
-        device=trained_args.device,
-        project=str(save_dir),
-        name="validation-one-to-many",
-        exist_ok=False,
-    )
+    agnostic_nms = bool(fixed_parameters.get("agnostic_nms", False))
+    val_options: dict[str, object] = {
+        "validator": partial(load_training_validator(), tiling=tiling),
+        "data": str(data_path),
+        "batch": trainer.test_loader.batch_size,
+        "imgsz": trained_args.imgsz,
+        "max_det": trained_args.max_det,
+        "end2end": False,
+        "device": trained_args.device,
+        "project": str(save_dir),
+        "name": "validation-one-to-many",
+        "exist_ok": False,
+    }
+    if agnostic_nms:
+        val_options["agnostic_nms"] = True
+    metrics = validator_model.val(**val_options)
     confidence = best_f1_confidence(metrics)
     metric_values = _validation_summary(metrics)
 
-    inference = {
+    inference: dict[str, Any] = {
         "ready": confidence is not None,
         "confidence": confidence,
         "imageSize": tiling.resolution,
@@ -408,6 +430,8 @@ def train_yolo_detector(
     }
     if "tile" in fixed_parameters:
         inference["tileSize"] = tiling.tile
+    if agnostic_nms:
+        inference["agnosticNms"] = True
     summary_path = save_dir / "inference.json"
     summary = {
         "inference": inference,

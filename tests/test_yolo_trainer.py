@@ -26,7 +26,10 @@ from seedctl.detectors.ultralytics.dataset import (
     export_dataset_images,
     prepare_yolo_dataset,
 )
-from seedctl.detectors.ultralytics.image_loading import StoredImageDataset
+from seedctl.detectors.ultralytics.image_loading import (
+    StoredImageDataset,
+    rot90_boxes_xywh,
+)
 from seedctl.detectors.ultralytics.trainer import (
     StoredImageDetectionTrainer,
     StoredImageValidator,
@@ -434,3 +437,168 @@ def test_real_checkpoint_resumes_in_a_relocated_run_with_its_frozen_export(
     assert execution["parameters"]["data"] == str(dataset)
     assert execution["parameters"]["save_dir"] == str(relocated)
     assert result.summary.is_file()
+
+
+def test_rot90_boxes_xywh_matches_numpy_rot90_for_all_quarter_turns() -> None:
+    box = np.array([[0.7, 0.25, 0.2, 0.1]], dtype=np.float32)
+    assert np.array_equal(rot90_boxes_xywh(box, 0), box)
+    for k in (1, 2, 3):
+        canvas = np.zeros((100, 100), dtype=np.uint8)
+        canvas[20:30, 60:80] = 255
+        rotated = np.rot90(canvas, k)
+        ys, xs = np.nonzero(rotated)
+        expected = [
+            (xs.min() + xs.max() + 1) / 200.0,
+            (ys.min() + ys.max() + 1) / 200.0,
+            (xs.max() - xs.min() + 1) / 100.0,
+            (ys.max() - ys.min() + 1) / 100.0,
+        ]
+        assert rot90_boxes_xywh(box, k)[0].tolist() == pytest.approx(
+            expected, abs=0.015
+        )
+
+
+def test_foreground_guided_sampling_and_patches_per_image_focus_on_seeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(image_loading, "read_image", _coordinates)
+    data_root = tmp_path / "data"
+    # Place a single object near the bottom-right corner of a 200x200 frame.
+    box = AnnotationInstance("seed", SEED_CLASSES[0], BoundingBox(160, 160, 10, 10))
+    images = []
+    for variant, split in enumerate(("train", "train", "val")):
+        digest = write_blob(data_root, encoded_image(200, 200, variant))
+        images.append(
+            DatasetImage(
+                digest, 200, 200, (box,), blob_path(data_root, digest), split, None
+            )
+        )
+    output = tmp_path / "dataset"
+    export_dataset_images(images, SEED_CLASSES, output, area="image")
+    dataset = StoredImageDataset(
+        img_path=str(output / "images/train"),
+        imgsz=64,
+        batch_size=2,
+        augment=True,
+        hyp=get_cfg(overrides={"imgsz": 64}),
+        data={"names": dict(enumerate(SEED_CLASSES)), "channels": 3},
+        tiling=Tiling(200, 64),
+        patches_per_image=3,
+        foreground_sampling=1.0,
+        rot90=True,
+    )
+    # 2 train images x 3 patches_per_image instead of 2 x (4x4=16) blind grid passes.
+    assert len(dataset) == 6
+    for idx in range(len(dataset)):
+        sample = dataset.get_image_and_label(idx)
+        assert sample["img"].shape == (64, 64, 3)
+        assert len(sample["cls"]) == 1
+
+
+def test_validated_mmap_frame_cache_writes_once_and_reuses_memmap(
+    tmp_path: Path,
+) -> None:
+    data_root = tmp_path / "data"
+    box = AnnotationInstance("seed", SEED_CLASSES[0], BoundingBox(20, 20, 10, 10))
+    images = [
+        DatasetImage(
+            digest := write_blob(data_root, encoded_image(100, 80, idx)),
+            100,
+            80,
+            (box,),
+            blob_path(data_root, digest),
+            split,
+            None,
+        )
+        for idx, split in enumerate(("train", "val"))
+    ]
+    output = tmp_path / "dataset"
+    export_dataset_images(images, SEED_CLASSES, output, area="image")
+    cache_dir = output / ".seedctl-frame-cache"
+    dataset = StoredImageDataset(
+        img_path=str(output / "images/val"),
+        imgsz=64,
+        batch_size=1,
+        augment=False,
+        hyp=get_cfg(overrides={"imgsz": 64}),
+        data={"names": dict(enumerate(SEED_CLASSES)), "channels": 3},
+        tiling=Tiling(100, 64),
+        frame_cache_dir=cache_dir,
+    )
+    first = dataset.get_image_and_label(0)["img"]
+    cached_files = list(cache_dir.glob("*.npy"))
+    assert len(cached_files) == 1
+    assert dataset._frame_cache is not None
+    assert isinstance(dataset._frame_cache._mmaps[dataset.im_files[0]], np.memmap)
+    # Pickling drops live mmap handles cleanly for CUDA multi-worker DataLoaders.
+    restored = pickle.loads(pickle.dumps(dataset))
+    assert restored._frame_cache is not None
+    assert restored._frame_cache._mmaps == {}
+    second = restored.get_image_and_label(0)["img"]
+    assert np.array_equal(first, second)
+
+
+def test_trainer_hardware_configuration_and_val_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from seedctl.detectors.ultralytics import hardware
+
+    # Pure Mac (MPS) enables bf16 autocast and threaded prefetch.
+    mac_trainer: Any = object.__new__(StoredImageDetectionTrainer)
+    mac_trainer.tiling = Tiling(4608, 640)
+    mac_trainer.device = SimpleNamespace(type="mps")
+    mac_trainer.args = get_cfg(overrides={"amp": True, "workers": 0})
+    mac_trainer._configure_hardware()
+    assert mac_trainer.args.amp == "bf16"
+    assert mac_trainer._use_mps_bf16() is True
+    assert mac_trainer.hardware.threaded_prefetch is True
+
+    # Pure NVIDIA (CUDA) enables Tensor Core bf16/fp16, channels_last, and multi-workers.
+    monkeypatch.setattr(
+        hardware, "_cuda_capabilities", lambda _dev: (True, 24 * 1024**3)
+    )
+    cuda_trainer: Any = object.__new__(StoredImageDetectionTrainer)
+    cuda_trainer.tiling = Tiling(4608, 640)
+    cuda_trainer.device = SimpleNamespace(type="cuda")
+    cuda_trainer.args = get_cfg(overrides={"amp": True, "workers": 8})
+    cuda_trainer._configure_hardware()
+    assert cuda_trainer.args.amp == "bf16"
+    assert cuda_trainer.args.channels_last is True
+    assert cuda_trainer._use_mps_bf16() is False
+    assert cuda_trainer.hardware.threaded_prefetch is False
+
+    # val_interval skips intermediate epochs returning fitness=None so best.pt is never overwritten.
+    calls: list[int] = []
+    monkeypatch.setattr(
+        DetectionTrainer,
+        "validate",
+        lambda self: (calls.append(self.epoch + 1), ({"val/box_loss": 1.0}, 0.5))[1],
+    )
+    val_trainer: Any = object.__new__(StoredImageDetectionTrainer)
+    val_trainer._val_interval = 3
+    val_trainer.args = SimpleNamespace(epochs=10)
+    val_trainer.metrics = {"val/box_loss": 1.0}
+    val_trainer.stopper = SimpleNamespace(possible_stop=False)
+    fitnesses: list[float | None] = []
+    for ep in range(10):
+        val_trainer.epoch = ep
+        _, fitness = val_trainer.validate()
+        fitnesses.append(fitness)
+    # Epochs 1 (first), 3 (interval), 6..10 (tail max(5, 3) = last 5 epochs)
+    assert calls == [1, 3, 6, 7, 8, 9, 10]
+    assert fitnesses[1] is None and fitnesses[3] is None and fitnesses[4] is None
+    assert fitnesses[0] == 0.5 and fitnesses[2] == 0.5
+
+    # Early-stopping boundary forces validation even on an off-interval epoch.
+    val_trainer.epoch = 3  # epoch 4 (normally skipped)
+    val_trainer.stopper = SimpleNamespace(possible_stop=True)
+    _, forced_fitness = val_trainer.validate()
+    assert forced_fitness == 0.5 and calls[-1] == 4
+
+    # Resumed trainer validates immediately on its first resumed epoch regardless of interval.
+    resumed: Any = object.__new__(StoredImageDetectionTrainer)
+    resumed._val_interval = 3
+    resumed.args = SimpleNamespace(epochs=10)
+    resumed.epoch = 1  # epoch 2 (normally skipped, but first epoch after resume)
+    _, resumed_fitness = resumed.validate()
+    assert resumed_fitness == 0.5 and calls[-1] == 2

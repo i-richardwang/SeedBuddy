@@ -24,8 +24,11 @@ export const PARAMETER_GROUPS: ParameterGroup[] = [
       "batch",
       "imgsz",
       "tile",
+      "patches_per_image",
+      "foreground_sampling",
       "optimizer",
       "lr0",
+      "cos_lr",
       "warmup_epochs",
       "nbs",
     ],
@@ -35,10 +38,12 @@ export const PARAMETER_GROUPS: ParameterGroup[] = [
     title: m.parameter_group_augmentation,
     parameters: [
       "mosaic",
+      "close_mosaic",
       "mixup",
       "copy_paste",
       "scale",
       "degrees",
+      "rot90",
       "flipud",
       "fliplr",
       "translate",
@@ -50,7 +55,13 @@ export const PARAMETER_GROUPS: ParameterGroup[] = [
   {
     key: "validation",
     title: m.parameter_group_validation,
-    parameters: ["max_det", "seed", "deterministic"],
+    parameters: [
+      "max_det",
+      "agnostic_nms",
+      "val_interval",
+      "seed",
+      "deterministic",
+    ],
   },
 ];
 

@@ -11,5 +11,7 @@ export const inferenceSettingsSchema = z.strictObject({
   /** Per-frame detection cap (applied per tile when `tileSize` is set). */
   maxDetections: z.number().int().positive(),
   endToEnd: z.boolean(),
+  /** Class-agnostic NMS across overlapping predictions on the same seed. */
+  agnosticNms: z.boolean().optional(),
   area: modelAreaSchema,
 });
