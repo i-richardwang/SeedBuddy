@@ -1,4 +1,4 @@
-Windows now verifies the training device once per Worker launch, streamlining GPU runtime selection and reporting clearer diagnostics if the CUDA check fails. Install this version over 0.1.3, open SeedBuddy and let the Worker finish preparing. The tray shows the training device. If you are currently training, finish or pause the run before closing the old app to upgrade.
+SeedBuddy Desktop 0.1.5 upgrades the hosted Worker runtime to host protocol 2 with structured live status streaming, hardened account-switching and reconnection resilience, and full compatibility with the new accelerated YOLO26 native-patch training and batched dish inference engine on Apple Silicon (MPS `bf16`) and NVIDIA GPUs (CUDA Tensor Core AMP + `channels_last`). Install this version over 0.1.4, open SeedBuddy, and let the Worker finish preparing. If you are currently training, finish or pause the run before closing the old app to upgrade.
 
 Choose the SeedBuddy installer for your computer.
 
@@ -9,7 +9,7 @@ Enter your workbench address and sign in. See [Desktop app](https://github.com/i
 
 ---
 
-Windows 现已优化为每次启动计算节点时统一验证一次训练设备，简化了 GPU 环境选择并在验证失败时给出更清晰的排查提示。已安装 0.1.3 的用户可以直接运行新版安装包进行升级。打开后等待计算节点就绪，再从系统托盘查看实际训练设备。如果正在训练，请先等本次任务结束或在工作台暂停，再退出旧版进行升级。
+SeedBuddy 桌面端 0.1.5 升级托管计算节点至主机协议 2，带来结构化实时状态流、更稳健的账号切换与断线恢复机制，并完整支持新版高速 YOLO26 原生切片训练与批量培养皿推理引擎（原生兼容 Apple Silicon MPS `bf16` 与 NVIDIA CUDA Tensor Core 混合精度加速）。已安装 0.1.4 的用户可直接运行新版安装包覆盖升级，打开后等待计算节点就绪即可。如果正在训练，请先等本次任务结束或在工作台暂停，再退出旧版进行升级。
 
 根据电脑选择 SeedBuddy 安装包。
 

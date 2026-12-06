@@ -1,7 +1,7 @@
 {
   "name": "seedbuddy-desktop",
   "productName": "SeedBuddy",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The SeedBuddy workbench for macOS and Windows with a personal Worker",
   "license": "AGPL-3.0-or-later",
   "private": true,
