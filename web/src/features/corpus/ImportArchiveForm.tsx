@@ -66,7 +66,7 @@ function ImportProgressPanel({
       aria-live="polite"
       className="flex min-h-40 flex-col justify-center gap-3"
     >
-      <Text size="sm" className="flex items-center justify-between gap-3">
+      <Text size="base" className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2">
           <Text as="span" type="tertiary" className="flex">
             <Icon icon={LoaderCircle} size={14} spin />

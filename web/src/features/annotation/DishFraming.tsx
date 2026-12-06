@@ -15,10 +15,10 @@ import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Button } from "../../ui/kit/Button";
 import { Flexbox } from "../../ui/kit/Flex";
-import { Text } from "../../ui/kit/Text";
+import { Form } from "../../ui/kit/Form";
 import { WorkbenchSection } from "../../ui/shell/Workbench";
 import { useViewport } from "../../ui/viewport/ImageViewport";
-import { dishStatusLabel } from "../images/dish-status";
+import { DishStatusTag } from "../images/dish-status";
 
 export function DishControls({
   image,
@@ -45,62 +45,73 @@ export function DishControls({
       m.dish_failed(),
       { onSuccess: () => onCircle(null) },
     );
+  const autoOpen = dish.status === "absent" || circle !== null;
   return (
-    <WorkbenchSection title={m.dish_framing()}>
-      <Text size="sm">{dishStatusLabel(dish.status)}</Text>
-      <Flexbox horizontal wrap="wrap" gap={6}>
-        {circle ? (
-          <>
-            <Button
-              size="small"
-              type="primary"
-              disabled={disabled || action.busy}
-              onClick={() => save({ kind: "dish", circle })}
-            >
-              {m.save_action()}
-            </Button>
-            <Button
-              size="small"
-              disabled={action.busy}
-              onClick={() => onCircle(null)}
-            >
-              {m.ui_cancel()}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              size="small"
-              disabled={disabled || action.busy}
-              onClick={() =>
-                onCircle(
-                  dish.circle ?? {
-                    x: image.width / 2,
-                    y: image.height / 2,
-                    radius: Math.min(image.width, image.height) * 0.45,
-                  },
-                )
-              }
-            >
-              {m.dish_adjust()}
-            </Button>
-            <Button
-              size="small"
-              disabled={disabled || action.busy || dish.status === "disabled"}
-              onClick={() => save({ kind: "full" })}
-            >
-              {m.dish_full()}
-            </Button>
-            <Button
-              size="small"
-              disabled={disabled || action.busy}
-              onClick={() => save(null)}
-            >
-              {m.dish_reset()}
-            </Button>
-          </>
-        )}
-      </Flexbox>
+    <WorkbenchSection>
+      <Form.Group
+        collapsible
+        defaultOpen={autoOpen}
+        title={
+          <Flexbox horizontal align="center" gap={8} wrap="wrap">
+            <span>{m.dish_framing()}</span>
+            <DishStatusTag status={dish.status} />
+          </Flexbox>
+        }
+      >
+        <Flexbox horizontal wrap="wrap" gap={8}>
+          {circle ? (
+            <>
+              <Button
+                size="small"
+                type="primary"
+                disabled={disabled || action.busy}
+                onClick={() => save({ kind: "dish", circle })}
+              >
+                {m.save_action()}
+              </Button>
+              <Button
+                size="small"
+                disabled={action.busy}
+                onClick={() => onCircle(null)}
+              >
+                {m.ui_cancel()}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                size="small"
+                disabled={disabled || action.busy}
+                onClick={() =>
+                  onCircle(
+                    dish.circle ?? {
+                      x: image.width / 2,
+                      y: image.height / 2,
+                      radius: Math.min(image.width, image.height) * 0.45,
+                    },
+                  )
+                }
+              >
+                {m.dish_adjust()}
+              </Button>
+              <Button
+                size="small"
+                disabled={disabled || action.busy || dish.status === "disabled"}
+                onClick={() => save({ kind: "full" })}
+              >
+                {m.dish_full()}
+              </Button>
+              <Button
+                size="small"
+                disabled={disabled || action.busy || dish.source === "auto"}
+                onClick={() => save(null)}
+              >
+                {m.dish_reset()}
+              </Button>
+            </>
+          )}
+        </Flexbox>
+      </Form.Group>
     </WorkbenchSection>
   );
 }

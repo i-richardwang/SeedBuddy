@@ -20,6 +20,7 @@ import { Checkbox } from "../../ui/kit/Checkbox";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
+import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
 import { trainingPresetDescription, trainingPresetLabel } from "./labels";
 import { TrainingParametersForm } from "./TrainingParametersForm";
@@ -82,7 +83,7 @@ function TrainSession({
   onClose: () => void;
   afterClose: () => void;
 }) {
-  const action = useAsyncAction();
+  const action = useAsyncAction({ report: "inline" });
   const [presetId, setPresetId] = useState(defaultTrainingPresetId);
   const [overrides, setOverrides] = useState<TrainingOverrides>({});
   const presetOf = (id: TrainingPresetId) =>
@@ -119,11 +120,9 @@ function TrainSession({
     : scoped?.scope === scope
       ? scoped.counts
       : null;
+  const countsReady = Boolean(counts?.confirmedTrain && counts.validation);
   const valid =
-    !!counts &&
-    counts.confirmedTrain > 0 &&
-    counts.validation > 0 &&
-    trainingOverridesSchema.safeParse(overrides).success;
+    countsReady && trainingOverridesSchema.safeParse(overrides).success;
   // Automatic assignment only schedules onto shared (non-personal) workers.
   const awaitsSharedWorker =
     targetWorkerId === null &&
@@ -156,6 +155,7 @@ function TrainSession({
       formId={FORM_ID}
       busy={action.busy}
       okDisabled={!valid}
+      width="wide"
     >
       <Form
         id={FORM_ID}
@@ -164,8 +164,9 @@ function TrainSession({
           submit();
         }}
       >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
         {awaitsSharedWorker ? (
-          <Alert type="warning" title={m.training_worker_unavailable()} />
+          <Alert type="info" title={m.training_worker_unavailable()} />
         ) : null}
         {tags.length > 0 && (
           <Form.Field
@@ -191,26 +192,33 @@ function TrainSession({
             </Flexbox>
           </Form.Field>
         )}
-        <Alert
-          type={
-            counts?.confirmedTrain && counts.validation ? "info" : "warning"
-          }
-          title={
-            counts
-              ? m.training_scope_counts({
-                  train: counts.confirmedTrain,
-                  val: counts.validation,
-                })
-              : scoped?.scope === scope
-                ? m.training_counts_failed()
-                : m.training_counts_loading()
-          }
-          description={
-            counts && (!counts.confirmedTrain || !counts.validation)
-              ? m.training_scope_required()
-              : undefined
-          }
-        />
+        {countsReady && counts ? (
+          <Text size="xs" type="secondary">
+            {m.training_scope_counts({
+              train: counts.confirmedTrain,
+              val: counts.validation,
+            })}
+          </Text>
+        ) : (
+          <Alert
+            type="warning"
+            title={
+              counts
+                ? m.training_scope_counts({
+                    train: counts.confirmedTrain,
+                    val: counts.validation,
+                  })
+                : scoped?.scope === scope
+                  ? m.training_counts_failed()
+                  : m.training_counts_loading()
+            }
+            description={
+              counts && (!counts.confirmedTrain || !counts.validation)
+                ? m.training_scope_required()
+                : undefined
+            }
+          />
+        )}
         <Form.Field
           label={m.training_preset()}
           desc={trainingPresetDescription(presetId)}

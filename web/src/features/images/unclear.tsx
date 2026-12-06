@@ -1,7 +1,6 @@
 import { createUnclearMark, removeUnclearMark } from "../../functions/images";
 import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { Switch } from "../../ui/kit/Switch";
 import { Tag } from "../../ui/kit/Tag";
@@ -39,10 +38,6 @@ export function UnclearSection({
       </Form.Field>
     </WorkbenchSection>
   );
-}
-
-export function UnclearAlert() {
-  return <Alert type="warning" title={m.unclear_photo()} />;
 }
 
 export function UnclearTag() {

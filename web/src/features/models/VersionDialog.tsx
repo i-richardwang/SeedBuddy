@@ -21,11 +21,12 @@ import type {
 import type { Model, ModelVersion } from "../../domain/models/schema";
 import { updateCurrentVersion } from "../../functions/models";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
-import { CopyButton } from "../../ui/kit/CopyButton";
+import { Button } from "../../ui/kit/Button";
+import { Drawer } from "../../ui/kit/Drawer";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Form } from "../../ui/kit/Form";
 import {
@@ -36,8 +37,10 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
+import { OverflowTooltip, Tooltip } from "../../ui/kit/Tooltip";
 import { formatList } from "../../ui/lists";
 import { classLabel } from "../../ui/model-names";
 import { formatCount, formatCountChange } from "../../ui/numbers";
@@ -65,7 +68,7 @@ export function VersionDialog({
   onClose: () => void;
 }) {
   const open = version !== null;
-  // Keep the last non-null version rendered during the dialog close transition.
+  // Keep the last non-null version rendered during the drawer close transition.
   const [shown, setShown] = useState({ version, comparison, trainingRunId });
   if (
     open &&
@@ -105,17 +108,18 @@ function VersionSession({
   const { busy, run } = useAsyncAction();
   const label = identifierLabel(version.id);
   const unfound = unfoundClasses(model.classes, version.classes);
+  useRouteRefresh(5_000, open && comparison !== null && isReading(comparison));
 
   if (!version.artifact || version.retiredAt)
     return (
-      <FormDialog
+      <Drawer
         open={open}
-        onClose={onClose}
+        width={520}
         title={m.version_dialog_title({ version: label })}
-        busy={false}
+        onClose={onClose}
       >
         <Text>{m.version_source_retired()}</Text>
-      </FormDialog>
+      </Drawer>
     );
 
   const submit = () => {
@@ -132,14 +136,13 @@ function VersionSession({
   };
 
   return (
-    <FormDialog
+    <Drawer
       open={open}
-      onClose={onClose}
+      width={720}
       title={m.version_dialog_title({ version: label })}
-      okText={m.version_dialog_confirm()}
-      formId={FORM_ID}
-      busy={busy}
-      width="wide"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
     >
       <Form
         id={FORM_ID}
@@ -149,39 +152,35 @@ function VersionSession({
         }}
       >
         <Flexbox gap={16}>
-          <Text size="sm">
-            {version.artifact.inference.area === "dish"
-              ? m.version_area_dish()
-              : m.version_area_image()}
-          </Text>
-          {version.source.kind === "import" ? (
-            <Text type="secondary">
-              {m.version_imported_provenance({
-                description: version.source.provenance.corpus.description,
-              })}
-            </Text>
-          ) : null}
-          {trainingRunId && (
-            <TextLink
-              render={
-                <Link
-                  to="/models/$model/runs/$runId"
-                  params={{ model: model.id, runId: trainingRunId }}
-                  search={{ version: version.id }}
-                />
-              }
-            >
-              {m.training_view_record()}
-            </TextLink>
-          )}
+          <Flexbox horizontal align="center" gap={8} wrap="wrap">
+            <Tag size="small">
+              {version.artifact.inference.area === "dish"
+                ? m.version_area_dish()
+                : m.version_area_image()}
+            </Tag>
+            {trainingRunId ? (
+              <TextLink
+                render={
+                  <Link
+                    to="/models/$model/runs/$runId"
+                    params={{ model: model.id, runId: trainingRunId }}
+                    search={{ version: version.id }}
+                  />
+                }
+              >
+                {m.training_view_record()}
+              </TextLink>
+            ) : null}
+          </Flexbox>
           {unfound.length > 0 ? (
-            <Text type="secondary">
-              {m.version_dialog_unfound_classes({
+            <Alert
+              type="warning"
+              title={m.version_dialog_unfound_classes({
                 classes: formatList(
                   unfound.map((name) => classLabel(name, model.id)),
                 ),
               })}
-            </Text>
+            />
           ) : null}
           {comparison &&
           (comparison.impact.followingExperiments.length > 0 ||
@@ -195,7 +194,7 @@ function VersionSession({
               {comparison.impact.followingExperiments.length > 0 ? (
                 <Flexbox gap={4}>
                   {comparison.impact.followingExperiments.map((experiment) => (
-                    <Text key={experiment.id} size="sm" type="secondary">
+                    <Text key={experiment.id} size="xs" type="secondary">
                       {m.version_impact_photos({
                         name: experiment.name,
                         count: experiment.unconfirmedPhotos,
@@ -205,7 +204,7 @@ function VersionSession({
                 </Flexbox>
               ) : null}
               {comparison.impact.unaffectedExperimentsCount > 0 ? (
-                <Text size="sm" type="tertiary">
+                <Text size="xs" type="tertiary">
                   {m.version_impact_unaffected({
                     count: comparison.impact.unaffectedExperimentsCount,
                   })}
@@ -230,10 +229,38 @@ function VersionSession({
           ) : (
             <Text type="secondary">{m.version_dialog_no_comparison()}</Text>
           )}
-          <Text type="tertiary">{m.version_dialog_effect()}</Text>
+          {version.source.kind === "import" ? (
+            <Form.Group
+              collapsible
+              defaultOpen={false}
+              title={m.details_label()}
+            >
+              <Text size="xs" type="secondary">
+                {m.version_imported_provenance({
+                  description: version.source.provenance.corpus.description,
+                })}
+              </Text>
+            </Form.Group>
+          ) : null}
+          <Text size="xs" type="tertiary">
+            {m.version_dialog_effect()}
+          </Text>
+          <div className="flex items-center justify-end gap-2 border-t pt-4">
+            <Button disabled={busy} onClick={onClose}>
+              {m.ui_cancel()}
+            </Button>
+            <Button
+              type="primary"
+              form={FORM_ID}
+              htmlType="submit"
+              loading={busy}
+            >
+              {m.version_dialog_confirm()}
+            </Button>
+          </div>
         </Flexbox>
       </Form>
-    </FormDialog>
+    </Drawer>
   );
 }
 
@@ -260,16 +287,14 @@ function Comparison({
         });
   return (
     <Flexbox gap={12}>
-      <Flexbox gap={4}>
-        <Text type="secondary">
-          {m.version_dialog_validation_images({
-            count: heldOut,
-            hasCurrent: currentVersionId === null ? "no" : "yes",
-          })}
-        </Text>
-      </Flexbox>
+      <Text type="secondary">
+        {m.version_dialog_validation_images({
+          count: heldOut,
+          hasCurrent: currentVersionId === null ? "no" : "yes",
+        })}
+      </Text>
       {isReading(comparison) ? (
-        <Text type="tertiary">
+        <Text size="xs" type="tertiary">
           {current
             ? m.version_dialog_reading({
                 candidate: candidate.read,
@@ -283,7 +308,9 @@ function Comparison({
         </Text>
       ) : null}
       {failed > 0 ? (
-        <Text type="warning">{m.version_dialog_failed({ count: failed })}</Text>
+        <Text size="xs" type="warning">
+          {m.version_dialog_failed({ count: failed })}
+        </Text>
       ) : null}
       {accuracy ? (
         <AccuracyTable
@@ -326,16 +353,18 @@ function AccuracyTable({
   current: { label: string; accuracy: CountAccuracy } | null;
 }) {
   const rows = [
-    ...classes.map((name) => ({
-      key: name,
-      label: m.version_dialog_mean_error({ class: classLabel(name, model) }),
-      error: (accuracy: CountAccuracy) => accuracy.meanError[name] ?? 0,
-    })),
     {
       key: "total",
+      headline: true,
       label: m.version_dialog_total_error(),
       error: totalError,
     },
+    ...classes.map((name) => ({
+      key: name,
+      headline: false,
+      label: m.version_dialog_mean_error({ class: classLabel(name, model) }),
+      error: (accuracy: CountAccuracy) => accuracy.meanError[name] ?? 0,
+    })),
   ];
   return (
     <Table aria-label={m.version_dialog_metric()} size="small">
@@ -350,13 +379,23 @@ function AccuracyTable({
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.key}>
-            <TableCell className="whitespace-nowrap">{row.label}</TableCell>
+            <TableCell className="whitespace-nowrap">
+              <Text as="span" weight={row.headline ? "semibold" : undefined}>
+                {row.label}
+              </Text>
+            </TableCell>
             {current ? (
               <TableCell numeric>
-                {formatError(row.error(current.accuracy))}
+                <Text as="span" weight={row.headline ? "semibold" : undefined}>
+                  {formatError(row.error(current.accuracy))}
+                </Text>
               </TableCell>
             ) : null}
-            <TableCell numeric>{formatError(row.error(candidate))}</TableCell>
+            <TableCell numeric>
+              <Text as="span" weight={row.headline ? "semibold" : undefined}>
+                {formatError(row.error(candidate))}
+              </Text>
+            </TableCell>
             {current ? (
               <TableCell numeric>
                 <ErrorChange
@@ -389,6 +428,10 @@ function errorOf(
   return isCounted(reading) ? countError(classes, image.reviewed, reading) : -1;
 }
 
+function totalCount(classes: readonly string[], tally: Tally): number {
+  return classes.reduce((sum, name) => sum + classCount(tally, name), 0);
+}
+
 function ImageTable({
   version,
   model,
@@ -415,74 +458,66 @@ function ImageTable({
   );
   const reviewedLabel = m.reviewed_label();
   const candidateLabel = m.version_dialog_column_candidate();
-  const groups = currentLabel
-    ? [reviewedLabel, currentLabel, candidateLabel]
-    : [reviewedLabel, candidateLabel];
+
   return (
-    <Form.Group title={m.version_dialog_images()}>
-      <Text type="tertiary">{m.version_dialog_images_description()}</Text>
+    <Form.Group
+      collapsible
+      defaultOpen={false}
+      title={m.version_dialog_images()}
+      description={m.version_dialog_images_description()}
+    >
       <Table aria-label={m.version_dialog_images()} size="small" narrow="cards">
         <TableHeader>
           <tr>
-            <TableHead rowSpan={2}>{m.image_label()}</TableHead>
-            {groups.map((group) => (
-              <TableHead key={group} colSpan={classes.length}>
-                {group}
-              </TableHead>
-            ))}
-            <TableHead rowSpan={2} className="w-12">
-              <span className="sr-only">{m.column_actions()}</span>
-            </TableHead>
-          </tr>
-          <tr>
-            {groups.flatMap((group) =>
-              classes.map((name) => (
-                <TableHead key={`${group}:${name}`} numeric>
-                  {classLabel(name, model)}
-                </TableHead>
-              )),
-            )}
+            <TableHead>{m.image_label()}</TableHead>
+            <TableHead numeric>{reviewedLabel}</TableHead>
+            {currentLabel ? (
+              <TableHead numeric>{currentLabel}</TableHead>
+            ) : null}
+            <TableHead numeric>{candidateLabel}</TableHead>
           </tr>
         </TableHeader>
         <TableBody>
-          {sorted.map((image) => (
-            <TableRow key={image.digest}>
-              <TableCell cellSlot="title">
-                <ImageName version={version} model={model} image={image} />
-              </TableCell>
-              {classes.map((name) => (
-                <TableCell
-                  key={name}
-                  cellLabel={m.version_dialog_cell_label({
-                    column: reviewedLabel,
-                    class: classLabel(name, model),
-                  })}
-                  numeric
-                >
-                  {formatCount(classCount(image.reviewed, name))}
+          {sorted.map((image) => {
+            const reviewedTotal = totalCount(classes, image.reviewed);
+            const reviewedDetail =
+              classes.length > 1
+                ? classes
+                    .map(
+                      (name) =>
+                        `${classLabel(name, model)}: ${formatCount(classCount(image.reviewed, name))}`,
+                    )
+                    .join(" · ")
+                : undefined;
+            return (
+              <TableRow key={image.digest}>
+                <TableCell cellSlot="title">
+                  <ImageName version={version} model={model} image={image} />
                 </TableCell>
-              ))}
-              {currentLabel ? (
-                <ReadingCells
+                <TableCell cellLabel={reviewedLabel} numeric>
+                  <Tooltip title={reviewedDetail}>
+                    <span>{formatCount(reviewedTotal)}</span>
+                  </Tooltip>
+                </TableCell>
+                {currentLabel ? (
+                  <ReadingSummaryCell
+                    model={model}
+                    classes={classes}
+                    column={currentLabel}
+                    reviewed={image.reviewed}
+                    reading={image.current}
+                  />
+                ) : null}
+                <ReadingSummaryCell
                   model={model}
                   classes={classes}
-                  column={currentLabel}
+                  column={candidateLabel}
                   reviewed={image.reviewed}
-                  reading={image.current}
+                  reading={image.candidate}
                 />
-              ) : null}
-              <ReadingCells
-                model={model}
-                classes={classes}
-                column={candidateLabel}
-                reviewed={image.reviewed}
-                reading={image.candidate}
-              />
-              <TableCell cellSlot="actions" className="text-end">
-                <CopyButton content={image.digest} title={m.image_copy_id()} />
-              </TableCell>
-            </TableRow>
-          ))}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </Form.Group>
@@ -499,21 +534,24 @@ function ImageName({
   image: ComparedImage;
 }) {
   return (
-    <TextLink
-      render={
-        <Link
-          to="/models/$model/images/$digest"
-          params={{ model, digest: image.digest }}
-          search={{ show: "detection", version }}
-        />
-      }
-    >
-      {image.filename}
-    </TextLink>
+    <OverflowTooltip title={image.filename}>
+      <TextLink
+        className="block max-w-44 truncate"
+        render={
+          <Link
+            to="/models/$model/images/$digest"
+            params={{ model, digest: image.digest }}
+            search={{ show: "detection", version }}
+          />
+        }
+      >
+        {image.filename}
+      </TextLink>
+    </OverflowTooltip>
   );
 }
 
-function ReadingCells({
+function ReadingSummaryCell({
   model,
   classes,
   column,
@@ -528,7 +566,7 @@ function ReadingCells({
 }) {
   if (reading === null || reading === "failed") {
     return (
-      <TableCell cellLabel={column} colSpan={classes.length} numeric>
+      <TableCell cellLabel={column} numeric className="whitespace-nowrap">
         {reading === null ? (
           <Text as="span" type="quaternary">
             {m.version_dialog_pending()}
@@ -541,21 +579,28 @@ function ReadingCells({
       </TableCell>
     );
   }
-  return classes.map((name) => {
-    const off = classCount(reading, name) - classCount(reviewed, name);
-    return (
-      <TableCell
-        key={name}
-        cellLabel={m.version_dialog_cell_label({
-          column,
-          class: classLabel(name, model),
-        })}
-        numeric
-      >
-        <Text as="span" type={off === 0 ? "quaternary" : undefined}>
-          {formatCountChange(off)}
+  const absError = countError(classes, reviewed, reading);
+  const netOff = totalCount(classes, reading) - totalCount(classes, reviewed);
+  const detail =
+    classes.length > 1
+      ? classes
+          .map((name) => {
+            const off = classCount(reading, name) - classCount(reviewed, name);
+            return `${classLabel(name, model)}: ${formatCountChange(off)}`;
+          })
+          .join(" · ")
+      : undefined;
+  return (
+    <TableCell cellLabel={column} numeric className="whitespace-nowrap">
+      <Tooltip title={detail}>
+        <Text as="span" type={absError === 0 ? "quaternary" : undefined}>
+          {classes.length > 1
+            ? absError === 0
+              ? "0"
+              : formatCount(absError)
+            : formatCountChange(netOff)}
         </Text>
-      </TableCell>
-    );
-  });
+      </Tooltip>
+    </TableCell>
+  );
 }

@@ -3,6 +3,7 @@ import {
   Ban,
   Check,
   CheckCheck,
+  ChevronDown,
   Flag,
   GitMerge,
   Pencil,
@@ -27,10 +28,10 @@ import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
+import { DropdownMenu } from "../../ui/kit/DropdownMenu";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Hotkey } from "../../ui/kit/Hotkey";
 import { Icon } from "../../ui/kit/Icon";
-import { ScrollShadow } from "../../ui/kit/ScrollShadow";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
@@ -247,7 +248,7 @@ export function SuggestionReview({
         {dirty ? (
           <Alert type="warning" title={m.ai_save_edits_first()} />
         ) : null}
-        <Flexbox horizontal gap={6} wrap="wrap">
+        <Flexbox horizontal gap={8} wrap="wrap">
           <Button
             size="small"
             icon={CheckCheck}
@@ -259,6 +260,7 @@ export function SuggestionReview({
           <Button
             size="small"
             type="text"
+            danger
             icon={Ban}
             disabled={!canBulk}
             onClick={() => decideAll("reject")}
@@ -267,71 +269,69 @@ export function SuggestionReview({
           </Button>
         </Flexbox>
         {rows.length > 0 ? (
-          <ScrollShadow size={14} className="max-h-80">
-            <ol ref={listRef} className="flex flex-col gap-2">
-              {rows.map((row) => {
-                const selected = row.id === focused?.id;
-                const { icon, tone } = OP_ICONS[row.op.type];
-                return (
-                  <li key={row.id}>
-                    <Block
-                      variant={selected ? "outlined" : "filled"}
-                      padding={8}
-                      gap={6}
-                      className={
-                        selected ? "border-primary-border" : "transition-colors"
-                      }
-                    >
-                      <Flexbox horizontal align="center" gap={6}>
-                        <Button
-                          type="text"
-                          size="small"
-                          block
-                          disabled={!ready}
-                          data-ai-suggestion=""
-                          data-ai-suggestion-id={row.id}
-                          aria-pressed={selected}
-                          className="justify-start px-1"
-                          onClick={() => onFocus(row)}
+          <ol ref={listRef} className="flex flex-col gap-2">
+            {rows.map((row) => {
+              const selected = row.id === focused?.id;
+              const { icon, tone } = OP_ICONS[row.op.type];
+              return (
+                <li key={row.id}>
+                  <Block
+                    variant={selected ? "outlined" : "filled"}
+                    padding={8}
+                    gap={8}
+                    className={
+                      selected ? "border-primary-border" : "transition-colors"
+                    }
+                  >
+                    <Flexbox horizontal align="center" gap={8}>
+                      <Button
+                        type="text"
+                        size="small"
+                        block
+                        disabled={!ready}
+                        data-ai-suggestion=""
+                        data-ai-suggestion-id={row.id}
+                        aria-pressed={selected}
+                        className="justify-start px-1"
+                        onClick={() => onFocus(row)}
+                      >
+                        <Text
+                          as="span"
+                          type={tone}
+                          className="inline-flex items-center"
                         >
-                          <Text
-                            as="span"
-                            type={tone}
-                            className="inline-flex items-center"
-                          >
-                            <Icon icon={icon} size={14} />
-                          </Text>
-                          <Text as="span" weight="medium" ellipsis>
-                            {changeLabel(row)}
-                          </Text>
-                        </Button>
-                        {row.op.uncertain ? (
-                          <Tag size="small" color="warning">
-                            {m.ai_uncertain_tag()}
-                          </Tag>
-                        ) : null}
-                      </Flexbox>
-                      <ChangeSummary
-                        modelId={review.ref.modelId}
-                        row={row}
-                        classes={classes}
-                      />
-                      {row.op.reason ? (
-                        <Text size="sm" type="secondary">
-                          {row.op.reason}
+                          <Icon icon={icon} size={14} />
                         </Text>
-                      ) : null}
-                      {row.conflict ? (
-                        <Text size="sm" type="warning">
-                          {conflictLabel(row.conflict)}
+                        <Text as="span" weight="medium" ellipsis>
+                          {changeLabel(row)}
                         </Text>
+                      </Button>
+                      {row.op.uncertain ? (
+                        <Tag size="small" color="warning">
+                          {m.ai_uncertain_tag()}
+                        </Tag>
                       ) : null}
-                    </Block>
-                  </li>
-                );
-              })}
-            </ol>
-          </ScrollShadow>
+                    </Flexbox>
+                    <ChangeSummary
+                      modelId={review.ref.modelId}
+                      row={row}
+                      classes={classes}
+                    />
+                    {row.op.reason ? (
+                      <Text size="xs" type="secondary">
+                        {row.op.reason}
+                      </Text>
+                    ) : null}
+                    {row.conflict ? (
+                      <Text size="xs" type="warning">
+                        {conflictLabel(row.conflict)}
+                      </Text>
+                    ) : null}
+                  </Block>
+                </li>
+              );
+            })}
+          </ol>
         ) : null}
       </WorkbenchSection>
       {focused && ready ? (
@@ -345,7 +345,10 @@ export function SuggestionReview({
           >
             {m.ui_step_position({ index: index + 1, total: rows.length })}
           </Stepper>
-          <span aria-hidden className="h-4 w-px flex-none bg-divider" />
+          <span
+            aria-hidden
+            className="h-4 w-px flex-none bg-border-secondary"
+          />
           {!isFlagOnly ? (
             <Button
               size="small"
@@ -358,40 +361,70 @@ export function SuggestionReview({
               <Hotkey compact keys="enter" />
             </Button>
           ) : null}
-          {
-            <Button size="small" icon={X} disabled={!reject} onClick={reject}>
-              {isFlagOnly ? m.ai_dismiss_flag() : m.ai_reject_change()}
-              <Hotkey compact keys="backspace" />
-            </Button>
-          }
+          <Button size="small" icon={X} disabled={!reject} onClick={reject}>
+            {isFlagOnly ? m.ai_dismiss_flag() : m.ai_reject_change()}
+            <Hotkey compact keys="backspace" />
+          </Button>
           <HoldBeforeButton before={before} onBefore={onBefore} />
           {reclassify ? (
             <>
-              <span aria-hidden className="h-4 w-px flex-none bg-divider" />
-              <Flexbox horizontal align="center" gap={4} wrap="wrap">
-                {classes.map((name, at) => (
-                  <Tooltip
-                    key={name}
-                    title={m.ai_accept_as({
+              <span
+                aria-hidden
+                className="h-4 w-px flex-none bg-border-secondary"
+              />
+              {classes.length > 2 ? (
+                <DropdownMenu
+                  items={classes.map((name, at) => ({
+                    key: name,
+                    label: `${at + 1} · ${m.ai_accept_as({
                       name: classLabel(name, review.ref.modelId),
-                    })}
+                    })}`,
+                    onClick: () => reclassify(at),
+                  }))}
+                >
+                  <Button
+                    size="small"
+                    icon={ChevronDown}
+                    iconPosition="end"
+                    aria-label={m.annotation_box_class()}
                   >
-                    <Button
-                      size="small"
-                      type={name === proposedClass ? "default" : "text"}
-                      aria-pressed={name === proposedClass}
-                      onClick={() => reclassify(at)}
-                    >
+                    {proposedClass ? (
                       <ClassLabel
                         modelId={review.ref.modelId}
                         classes={classes}
-                        name={name}
+                        name={proposedClass}
                       />
-                      <Hotkey compact keys={String(at + 1)} />
-                    </Button>
-                  </Tooltip>
-                ))}
-              </Flexbox>
+                    ) : (
+                      m.annotation_box_class()
+                    )}
+                  </Button>
+                </DropdownMenu>
+              ) : (
+                <Flexbox horizontal align="center" gap={4} wrap="wrap">
+                  {classes.map((name, at) => (
+                    <Tooltip
+                      key={name}
+                      title={m.ai_accept_as({
+                        name: classLabel(name, review.ref.modelId),
+                      })}
+                    >
+                      <Button
+                        size="small"
+                        type={name === proposedClass ? "default" : "text"}
+                        aria-pressed={name === proposedClass}
+                        onClick={() => reclassify(at)}
+                      >
+                        <ClassLabel
+                          modelId={review.ref.modelId}
+                          classes={classes}
+                          name={name}
+                        />
+                        <Hotkey compact keys={String(at + 1)} />
+                      </Button>
+                    </Tooltip>
+                  ))}
+                </Flexbox>
+              )}
             </>
           ) : null}
           <span className="flex-1" />
@@ -428,7 +461,7 @@ function ChangeSummary({
     </Text>
   );
   const line = (children: ReactNode) => (
-    <Flexbox horizontal align="center" gap={6} wrap="wrap">
+    <Flexbox horizontal align="center" gap={8} wrap="wrap">
       {children}
     </Flexbox>
   );
@@ -454,7 +487,7 @@ function ChangeSummary({
     case "merge":
       return line(
         <>
-          <Text as="span" size="sm">
+          <Text as="span" size="base">
             {m.ai_merge_count({ count: op.sourceBoxIds.length })}
           </Text>
           {arrow}
@@ -466,7 +499,7 @@ function ChangeSummary({
         <>
           {before ? label(before) : null}
           {arrow}
-          <Text as="span" size="sm">
+          <Text as="span" size="base">
             {m.ai_split_count({ count: op.boxes.length })}
           </Text>
           {[...new Set(op.boxes.map((box) => box.class))].map(label)}

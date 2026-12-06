@@ -7,20 +7,19 @@ import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Button } from "../../ui/kit/Button";
 import { DropdownMenu } from "../../ui/kit/DropdownMenu";
+import { Flexbox } from "../../ui/kit/Flex";
 import { Icon } from "../../ui/kit/Icon";
 import { Select } from "../../ui/kit/Select";
 import { Tag } from "../../ui/kit/Tag";
+import { Text } from "../../ui/kit/Text";
 import { Tooltip } from "../../ui/kit/Tooltip";
 import { splitLabel } from "./labels";
 
-export function SplitControl({
-  model,
+export function SplitBadge({
   sample,
 }: {
-  model: string;
-  sample: Pick<SampleOverview, "digest" | "split" | "splitLocked">;
+  sample: Pick<SampleOverview, "split" | "splitLocked">;
 }) {
-  const { busy, run } = useAsyncAction();
   if (sample.splitLocked) {
     return (
       <Tooltip title={m.corpus_split_locked()}>
@@ -31,10 +30,24 @@ export function SplitControl({
       </Tooltip>
     );
   }
+  return <Tag size="small">{splitLabel(sample.split)}</Tag>;
+}
+
+export function SplitControl({
+  model,
+  sample,
+}: {
+  model: string;
+  sample: Pick<SampleOverview, "digest" | "split" | "splitLocked">;
+}) {
+  const { busy, run } = useAsyncAction();
+  if (sample.splitLocked) return <SplitBadge sample={sample} />;
   return (
     <Select
       aria-label={m.image_split()}
       size="small"
+      variant="borderless"
+      block={false}
       popupWidth="content"
       disabled={busy}
       value={sample.split}
@@ -70,6 +83,7 @@ export function SampleTags({
   const { busy, run } = useAsyncAction();
   const active = tags.filter((t) => sample.tags.includes(t.id));
   if (!tags.length) return null;
+  const full = active.map((tag) => tag.name).join(", ");
   return (
     <DropdownMenu
       items={tags.map((tag) => ({
@@ -91,9 +105,25 @@ export function SampleTags({
       <Button
         size="small"
         type="text"
+        title={active.length > 0 ? full : undefined}
         aria-label={m.item_actions({ name: m.corpus_tags() })}
       >
-        {active.map((tag) => tag.name).join(", ") || m.corpus_no_tag()}
+        {active.length === 0 ? (
+          <Text as="span" size="xs" type="tertiary">
+            {m.corpus_no_tag()}
+          </Text>
+        ) : active.length === 1 ? (
+          <Text as="span" size="xs" ellipsis className="max-w-36">
+            {active[0]!.name}
+          </Text>
+        ) : (
+          <Flexbox horizontal align="center" gap={4}>
+            <Text as="span" size="xs" ellipsis className="max-w-28">
+              {active[0]!.name}
+            </Text>
+            <Tag size="small">+{active.length - 1}</Tag>
+          </Flexbox>
+        )}
       </Button>
     </DropdownMenu>
   );

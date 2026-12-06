@@ -1,6 +1,6 @@
 import { errorMessage } from "../../ui/errors";
 
-export interface StoredPhoto {
+interface StoredPhoto {
   digest: string;
   filename: string;
   bytes: number;
@@ -34,6 +34,7 @@ export interface PhotosOnHand {
   upload: (files: readonly File[]) => void;
   take: (stored: readonly StoredPhoto[]) => void;
   remove: (id: number) => void;
+  retry: (id: number) => void;
   stop: () => void;
 }
 
@@ -49,6 +50,7 @@ export function createPhotosOnHand({
   let queue: { id: number; file: File }[] = [];
   let lanes = 0;
   const travelling = new Map<number, AbortController>();
+  const failedFiles = new Map<number, File>();
   const listeners = new Set<() => void>();
 
   const set = (next: readonly PhotoOnHand[]) => {
@@ -58,6 +60,12 @@ export function createPhotosOnHand({
   const update = (id: number, state: PhotoOnHand["state"]) => {
     if (!photos.some((photo) => photo.id === id)) return;
     set(photos.map((photo) => (photo.id === id ? { ...photo, state } : photo)));
+  };
+  const pump = () => {
+    while (lanes < UPLOAD_LANES && queue.length > 0) {
+      lanes += 1;
+      void travel();
+    }
   };
 
   async function travel() {
@@ -73,10 +81,12 @@ export function createPhotosOnHand({
           signal,
         );
         if (signal.aborted) continue;
+        failedFiles.delete(id);
         update(id, { status: "stored", digest });
         onStored?.([digest]);
       } catch (cause) {
         if (signal.aborted) continue;
+        failedFiles.set(id, file);
         update(id, { status: "failed", reason: errorMessage(cause) });
       } finally {
         travelling.delete(id);
@@ -103,10 +113,7 @@ export function createPhotosOnHand({
         })),
       ]);
       queue.push(...added);
-      while (lanes < UPLOAD_LANES && queue.length > 0) {
-        lanes += 1;
-        void travel();
-      }
+      pump();
     },
     take: (stored) => {
       const held = new Set(
@@ -133,8 +140,17 @@ export function createPhotosOnHand({
     },
     remove: (id) => {
       queue = queue.filter((waiting) => waiting.id !== id);
+      failedFiles.delete(id);
       travelling.get(id)?.abort();
       set(photos.filter((photo) => photo.id !== id));
+    },
+    retry: (id) => {
+      const file = failedFiles.get(id);
+      if (!file) return;
+      failedFiles.delete(id);
+      update(id, { status: "storing", progress: 0 });
+      queue.push({ id, file });
+      pump();
     },
     stop: () => {
       queue = [];

@@ -1,5 +1,5 @@
-import { ImageUp } from "lucide-react";
-import type { ReactNode } from "react";
+import { ImageUp, RotateCw, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import {
   MAX_IMAGE_BYTES,
@@ -8,7 +8,8 @@ import {
   sourceImageFileError,
 } from "../../domain/images/canonical";
 import { m } from "../../paraglide/messages";
-import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
+import { Alert } from "../../ui/kit/Alert";
 import {
   DropZone,
   DropZoneFile,
@@ -26,10 +27,17 @@ const FILE_STATUS = {
   failed: "error",
 } as const satisfies Record<PhotoOnHand["state"]["status"], DropZoneFileStatus>;
 
+function storingStatusText(progress: number): string {
+  if (progress <= 0) return m.upload_preparing();
+  if (progress >= 1) return m.upload_saving();
+  return formatPercent(progress);
+}
+
 export function ImageDropZone({
   photos,
   onUpload,
   onRemove,
+  onRetry,
   disabled,
   annotate,
   multiple = true,
@@ -37,11 +45,16 @@ export function ImageDropZone({
   photos: readonly PhotoOnHand[];
   onUpload: (files: File[]) => void;
   onRemove: (id: number) => void;
+  onRetry: (id: number) => void;
   disabled: boolean;
   annotate?: (photo: PhotoOnHand) => ReactNode;
   multiple?: boolean;
 }) {
-  const { run } = useAsyncAction();
+  const [rejectedNotice, setRejectedNotice] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
+
   const addFiles = (incoming: File[]) => {
     const rejected = incoming.flatMap((file) => {
       const error = sourceImageFileError(file);
@@ -51,21 +64,16 @@ export function ImageDropZone({
       (file) => !rejected.some((item) => item.file === file),
     );
     if (rejected.length > 0) {
-      void run(
-        () => {
-          throw new Error(
-            formatList([
-              ...new Set(
-                rejected.map(({ error }) => imageFileErrorLabel(error)),
-              ),
-            ]),
-          );
-        },
-        m.photos_not_added({
+      setRejectedNotice({
+        title: m.photos_not_added({
           files: formatList(rejected.map(({ file }) => file.name)),
         }),
-        { invalidate: false },
-      );
+        description: formatList([
+          ...new Set(rejected.map(({ error }) => imageFileErrorLabel(error))),
+        ]),
+      });
+    } else if (accepted.length > 0) {
+      setRejectedNotice(null);
     }
     if (accepted.length === 0) return;
     if (multiple) {
@@ -90,10 +98,27 @@ export function ImageDropZone({
       selectText={m.dropzone_select()}
       onFiles={addFiles}
     >
+      {rejectedNotice ? (
+        <Alert
+          type="warning"
+          title={rejectedNotice.title}
+          description={rejectedNotice.description}
+          action={
+            <ActionIcon
+              aria-label={m.ui_close()}
+              icon={X}
+              size="small"
+              onClick={() => setRejectedNotice(null)}
+            />
+          }
+        />
+      ) : null}
       {photos.length > 0 && (
         <DropZoneFileList>
           {photos.map((photo) => {
             const { id, filename, bytes, state } = photo;
+            const canRetry = state.status === "failed" && !disabled;
+            const extraActions = annotate?.(photo);
             return (
               <DropZoneFile
                 key={id}
@@ -108,9 +133,24 @@ export function ImageDropZone({
                     ? m.dropzone_ready()
                     : state.status === "failed"
                       ? state.reason
-                      : formatPercent(state.progress)
+                      : storingStatusText(state.progress)
                 }
-                actions={annotate?.(photo)}
+                actions={
+                  extraActions || canRetry ? (
+                    <>
+                      {extraActions}
+                      {canRetry ? (
+                        <ActionIcon
+                          aria-label={m.dropzone_retry({ file: filename })}
+                          icon={RotateCw}
+                          size="small"
+                          title={m.retry_action()}
+                          onClick={() => onRetry(id)}
+                        />
+                      ) : null}
+                    </>
+                  ) : undefined
+                }
                 onRemove={disabled ? undefined : () => onRemove(id)}
               />
             );

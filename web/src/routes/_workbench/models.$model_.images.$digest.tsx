@@ -4,7 +4,7 @@ import {
   linkOptions,
   notFound,
 } from "@tanstack/react-router";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Copy, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 
@@ -22,7 +22,6 @@ import { useWorkbenchKeys } from "../../features/annotation/keys";
 import { imageReturnTarget } from "../../features/annotation/return-to-review";
 import { useRemoveSample } from "../../features/corpus/RemoveImageButton";
 import { SampleTags, SplitControl } from "../../features/corpus/SampleControls";
-import { dishStatusLabel } from "../../features/images/dish-status";
 import { modelCrumbs } from "../../features/models/crumbs";
 import {
   getAnnotationImage,
@@ -38,11 +37,11 @@ import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { useStep } from "../../ui/hooks/useStep";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
-import { DescriptionsItem } from "../../ui/kit/Descriptions";
-import { Flexbox } from "../../ui/kit/Flex";
+import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { TextLink } from "../../ui/kit/TextLink";
+import { toast } from "../../ui/kit/Toast";
 import { Stepper } from "../../ui/Stepper";
-import { WorkbenchFooter } from "../../ui/shell/Workbench";
+import { WorkbenchFooter, WorkbenchSection } from "../../ui/shell/Workbench";
 
 type ImageView = NonNullable<Awaited<ReturnType<typeof getAnnotationImage>>>;
 const shownPictures = (data: unknown) => {
@@ -135,24 +134,92 @@ function AnnotationImage() {
   useWorkbenchKeys({ ArrowLeft: previous, ArrowRight: next });
 
   const sample = view.corpus?.sample;
-  const removeMenu = sample ? (
+  const copyImageId = async () => {
+    try {
+      await navigator.clipboard.writeText(view.review.ref.digest);
+      toast.success(m.ui_copy_button_copy());
+    } catch {
+      toast.error(m.ui_text_not_copied());
+    }
+  };
+  const imageMenu = (
     <PageMenu
-      label={m.item_actions({ name: sample.filename })}
+      label={m.item_actions({ name: view.review.filename })}
       items={[
         {
-          key: "remove",
-          icon: Trash2,
-          danger: true,
-          label: m.remove_action(),
-          onClick: () =>
-            remove(sample, () => {
-              void navigateAfterWrite(
-                targetOf(navigation?.next ?? navigation?.previous) ??
-                  returnTarget,
-              );
-            }),
+          key: "copy-id",
+          icon: Copy,
+          label: m.image_copy_id(),
+          onClick: () => void copyImageId(),
         },
+        ...(sample
+          ? [
+              { type: "divider" as const },
+              {
+                key: "remove",
+                icon: Trash2,
+                danger: true,
+                label: m.remove_action(),
+                onClick: () =>
+                  remove(sample, () => {
+                    void navigateAfterWrite(
+                      targetOf(navigation?.next ?? navigation?.previous) ??
+                        returnTarget,
+                    );
+                  }),
+              },
+            ]
+          : []),
       ]}
+    />
+  );
+
+  const contextAlert = failure ? (
+    <Alert
+      type="error"
+      title={m.sample_inference_failed()}
+      detail={failure.error ?? undefined}
+      action={
+        <Button
+          size="small"
+          loading={retry.busy}
+          onClick={() =>
+            void retry.run(
+              () =>
+                retrySampleInference({
+                  data: {
+                    digest: view.review.ref.digest,
+                    versionId: failure.versionId,
+                  },
+                }),
+              m.sample_retry_failed(),
+            )
+          }
+        >
+          {m.retry_action()}
+        </Button>
+      }
+    />
+  ) : view.selectedVersionId ? (
+    <Alert
+      type="info"
+      title={m.version_image_inspecting({
+        version: identifierLabel(view.selectedVersionId),
+      })}
+      action={
+        <Button
+          size="small"
+          render={
+            <Link
+              to="/models/$model"
+              params={{ model: view.model.id }}
+              search={{ version: view.selectedVersionId }}
+            />
+          }
+        >
+          {m.version_image_return()}
+        </Button>
+      }
     />
   ) : undefined;
 
@@ -164,62 +231,45 @@ function AnnotationImage() {
       stepping={pending}
       onNext={go(navigation?.nextPending)}
       context={{
-        alert:
-          failure || view.selectedVersionId ? (
-            <Flexbox gap={8}>
-              {failure && (
-                <Alert
-                  type="error"
-                  title={m.sample_inference_failed()}
-                  detail={failure.error ?? undefined}
-                  action={
-                    <Button
-                      size="small"
-                      loading={retry.busy}
-                      onClick={() =>
-                        void retry.run(
-                          () =>
-                            retrySampleInference({
-                              data: {
-                                digest: view.review.ref.digest,
-                                versionId: failure.versionId,
-                              },
-                            }),
-                          m.sample_retry_failed(),
-                        )
-                      }
-                    >
-                      {m.retry_action()}
-                    </Button>
-                  }
-                />
-              )}
-              {view.selectedVersionId && (
-                <Alert
-                  type="info"
-                  title={m.version_image_inspecting({
-                    version: identifierLabel(view.selectedVersionId),
-                  })}
-                  action={
-                    <Button
-                      size="small"
-                      render={
-                        <Link
-                          to="/models/$model"
-                          params={{ model: view.model.id }}
-                          search={{ version: view.selectedVersionId }}
-                        />
-                      }
-                    >
-                      {m.version_image_return()}
-                    </Button>
-                  }
-                />
-              )}
-            </Flexbox>
-          ) : undefined,
+        back: (
+          <Button
+            size="small"
+            type="text"
+            icon={ArrowLeft}
+            render={<Link {...returnTarget} />}
+          >
+            {search.task
+              ? m.batch_return_review()
+              : view.queue
+                ? m.ai_pending_images_tab()
+                : m.corpus_samples_tab()}
+          </Button>
+        ),
+        alert: contextAlert,
         queue: !!view.queue,
-        menu: removeMenu,
+        menu: imageMenu,
+        sections: view.corpus ? (
+          <WorkbenchSection title={m.corpus_samples_tab()}>
+            <Descriptions>
+              <DescriptionsItem label={m.image_split()}>
+                <SplitControl
+                  model={view.model.id}
+                  sample={view.corpus.sample}
+                />
+              </DescriptionsItem>
+              {view.corpus.tags.length > 0 ? (
+                <DescriptionsItem label={m.corpus_tags()}>
+                  <SampleTags
+                    model={view.model.id}
+                    tags={view.corpus.tags}
+                    sample={view.corpus.sample}
+                  />
+                </DescriptionsItem>
+              ) : null}
+            </Descriptions>
+          </WorkbenchSection>
+        ) : undefined,
+        detailsCollapsible: true,
         facts: (
           <>
             <DescriptionsItem label={m.image_dimensions_label()}>
@@ -228,30 +278,6 @@ function AnnotationImage() {
                 height: view.review.height,
               })}
             </DescriptionsItem>
-            {view.corpus && (
-              <>
-                {view.model.area === "dish" && (
-                  <DescriptionsItem label={m.corpus_dish_label()}>
-                    {dishStatusLabel(view.dish.status)}
-                  </DescriptionsItem>
-                )}
-                <DescriptionsItem label={m.image_split()}>
-                  <SplitControl
-                    model={view.model.id}
-                    sample={view.corpus.sample}
-                  />
-                </DescriptionsItem>
-                {view.corpus.tags.length > 0 ? (
-                  <DescriptionsItem label={m.corpus_tags()}>
-                    <SampleTags
-                      model={view.model.id}
-                      tags={view.corpus.tags}
-                      sample={view.corpus.sample}
-                    />
-                  </DescriptionsItem>
-                ) : null}
-              </>
-            )}
             {view.provenance.map((origin) => (
               <DescriptionsItem
                 key={`${origin.experiment}:${origin.unit}:${origin.observation}`}
@@ -278,19 +304,6 @@ function AnnotationImage() {
               </DescriptionsItem>
             ))}
           </>
-        ),
-        actions: (
-          <Button
-            type="text"
-            icon={ArrowLeft}
-            render={<Link {...returnTarget} />}
-          >
-            {search.task
-              ? m.batch_return_review()
-              : view.queue
-                ? m.ai_pending_images_tab()
-                : m.corpus_samples()}
-          </Button>
         ),
         steps: navigation && (
           <WorkbenchFooter

@@ -29,12 +29,15 @@ export function TrainingParametersForm(props: TrainingParametersFormProps) {
         {...props}
         title={m.training_parameters_group()}
         fields={BASIC_FIELDS}
+        collapsible
+        defaultOpen
       />
       <ParametersGroup
         {...props}
         title={m.training_advanced_parameters()}
         fields={ADVANCED_FIELDS}
         collapsible
+        defaultOpen={false}
       />
     </>
   );
@@ -47,10 +50,12 @@ function ParametersGroup({
   disabled,
   title,
   collapsible,
+  defaultOpen,
   fields,
 }: TrainingParametersFormProps & {
   title: string;
   collapsible?: boolean;
+  defaultOpen?: boolean;
   fields: ParameterField[];
 }) {
   const errors = trainingOverridesSchema.safeParse(overrides).error?.issues;
@@ -59,6 +64,7 @@ function ParametersGroup({
     <Form.Group
       title={title}
       collapsible={collapsible}
+      defaultOpen={defaultOpen}
       extra={
         adjusted ? (
           <Button
@@ -110,7 +116,7 @@ function ParametersGroup({
               }}
             />
             {errors?.some((issue) => issue.path[0] === field.key) && (
-              <Text type="error" size="sm">
+              <Text type="error" size="xs">
                 {field.key === "imgsz" || field.key === "tile"
                   ? m.training_size_step()
                   : m.training_value_invalid()}

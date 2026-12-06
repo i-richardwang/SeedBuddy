@@ -19,6 +19,7 @@ import { Input } from "../../ui/kit/Input";
 import { Modal } from "../../ui/kit/Modal";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
+import { formatCount } from "../../ui/numbers";
 
 export function ManageTagsDialog({
   model,
@@ -33,6 +34,11 @@ export function ManageTagsDialog({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const { busy, run } = useAsyncAction();
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditingName("");
+  };
 
   const create = () => {
     const trimmed = creating.trim();
@@ -53,10 +59,7 @@ export function ManageTagsDialog({
       () => renameModelTag({ data: { model, tag, name: trimmed } }),
       m.corpus_update_failed(),
       {
-        onSuccess: () => {
-          setEditingId(null);
-          setEditingName("");
-        },
+        onSuccess: cancelEdit,
       },
     );
   };
@@ -72,7 +75,7 @@ export function ManageTagsDialog({
         await deleteModelTag({ data: { model, tag: item.id } });
       },
       onSuccess: () => {
-        setEditingId(null);
+        cancelEdit();
         toast.success(m.corpus_tag_deleted());
       },
     });
@@ -118,81 +121,109 @@ export function ManageTagsDialog({
         {tags.length === 0 ? (
           <Empty icon={TagIcon} title={m.corpus_tag_empty()} />
         ) : (
-          <Flexbox gap={6}>
-            {tags.map((item) => {
-              const editing = editingId === item.id;
-              return (
-                <Block key={item.id} variant="outlined" padding={10}>
-                  {editing ? (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        rename(item.id);
-                      }}
-                    >
-                      <Flexbox horizontal gap={6} align="center">
-                        <Input
-                          aria-label={m.corpus_tag_rename()}
-                          size="small"
-                          value={editingName}
-                          onValueChange={setEditingName}
-                          maxLength={80}
-                          disabled={busy}
-                        />
-                        <ActionIcon
-                          icon={Check}
-                          size="small"
-                          title={m.save_action()}
-                          disabled={busy || !editingName.trim()}
-                          onClick={() => rename(item.id)}
-                        />
-                        <ActionIcon
-                          icon={X}
-                          size="small"
-                          title={m.ui_cancel()}
-                          disabled={busy}
-                          onClick={() => {
-                            setEditingId(null);
-                            setEditingName("");
-                          }}
-                        />
+          <Block variant="outlined" padding={0}>
+            <ul className="divide-y divide-border-secondary">
+              {tags.map((item) => {
+                const editing = editingId === item.id;
+                return (
+                  <li key={item.id} className="px-3 py-2">
+                    {editing ? (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          rename(item.id);
+                        }}
+                      >
+                        <Flexbox horizontal gap={8} align="center">
+                          <Input
+                            aria-label={m.corpus_tag_rename()}
+                            size="small"
+                            value={editingName}
+                            onValueChange={setEditingName}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                event.stopPropagation();
+                                event.preventDefault();
+                                cancelEdit();
+                              }
+                            }}
+                            maxLength={80}
+                            disabled={busy}
+                            autoFocus
+                          />
+                          <ActionIcon
+                            icon={Check}
+                            size="small"
+                            title={m.save_action()}
+                            disabled={busy || !editingName.trim()}
+                            onClick={() => rename(item.id)}
+                          />
+                          <ActionIcon
+                            icon={X}
+                            size="small"
+                            title={m.ui_cancel()}
+                            disabled={busy}
+                            onClick={cancelEdit}
+                          />
+                        </Flexbox>
+                      </form>
+                    ) : (
+                      <Flexbox
+                        horizontal
+                        align="center"
+                        justify="space-between"
+                        gap={8}
+                      >
+                        <Flexbox
+                          horizontal
+                          align="center"
+                          gap={8}
+                          className="min-w-0 flex-1"
+                        >
+                          <Text ellipsis>{item.name}</Text>
+                          <Text
+                            as="span"
+                            size="xs"
+                            type="tertiary"
+                            className="shrink-0 tabular-nums"
+                          >
+                            {formatCount(item.count)}
+                          </Text>
+                        </Flexbox>
+                        <Flexbox
+                          horizontal
+                          gap={4}
+                          align="center"
+                          className="shrink-0"
+                        >
+                          <ActionIcon
+                            icon={Pencil}
+                            size="small"
+                            title={m.corpus_tag_rename()}
+                            disabled={busy}
+                            onClick={() => {
+                              setEditingId(item.id);
+                              setEditingName(item.name);
+                            }}
+                          />
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={Trash2}
+                            aria-label={m.delete_action()}
+                            title={m.delete_action()}
+                            disabled={busy}
+                            onClick={() => remove(item)}
+                          />
+                        </Flexbox>
                       </Flexbox>
-                    </form>
-                  ) : (
-                    <Flexbox
-                      horizontal
-                      align="center"
-                      justify="space-between"
-                      gap={8}
-                    >
-                      <Text ellipsis>
-                        {item.name} ({item.count})
-                      </Text>
-                      <Flexbox horizontal gap={4} align="center">
-                        <ActionIcon
-                          icon={Pencil}
-                          size="small"
-                          title={m.corpus_tag_rename()}
-                          disabled={busy}
-                          onClick={() => {
-                            setEditingId(item.id);
-                            setEditingName(item.name);
-                          }}
-                        />
-                        <ActionIcon
-                          icon={Trash2}
-                          size="small"
-                          title={m.delete_action()}
-                          disabled={busy}
-                          onClick={() => remove(item)}
-                        />
-                      </Flexbox>
-                    </Flexbox>
-                  )}
-                </Block>
-              );
-            })}
-          </Flexbox>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Block>
         )}
       </Flexbox>
     </Modal>

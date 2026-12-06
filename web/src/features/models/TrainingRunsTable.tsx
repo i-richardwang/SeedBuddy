@@ -20,11 +20,14 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { Timestamp } from "../../ui/Timestamp";
 import { ResumeTrainingDialog } from "../training/ResumeTrainingDialog";
 import { useTrainingRunControl } from "../training/run-control";
 import { TrainingRunMenu } from "../training/TrainingRunMenu";
+import { TrainingRunState } from "../training/TrainingRunState";
 
 export function TrainingRunsTable({
   runs,
@@ -57,23 +60,27 @@ export function TrainingRunsTable({
       <TableHeader>
         <tr>
           <TableHead>{m.run_column_run()}</TableHead>
-          <TableHead>{m.exp_sort_created()}</TableHead>
-          <TableHead>{m.training_sender()}</TableHead>
-          <TableHead>{m.training_run_kind()}</TableHead>
           <TableHead>{m.status_label()}</TableHead>
           <TableHead>{m.corpus_training_scope()}</TableHead>
           <TableHead numeric>{m.parameter_epochs()}</TableHead>
           <TableHead>{m.training_outputs()}</TableHead>
+          <TableHead className="w-12">
+            <span className="sr-only">{m.column_actions()}</span>
+          </TableHead>
         </tr>
       </TableHeader>
       <TableBody>
-        {runs.map((entry) => (
-          <TableRow key={entry.run.id}>
-            <TableCell cellSlot="title">
-              <IdentifierName
-                id={entry.run.id}
-                render={
+        {runs.map((entry) => {
+          const scopeText =
+            entry.kind === "managed"
+              ? entry.scopeLabel || m.corpus_all()
+              : entry.run.externalCorpus.description;
+          return (
+            <TableRow key={entry.run.id} clickable>
+              <TableCell cellSlot="title" className="whitespace-nowrap">
+                <Flexbox horizontal align="center" gap={8}>
                   <TextLink
+                    className="whitespace-nowrap"
                     render={
                       <Link
                         to="/models/$model/runs/$runId"
@@ -83,96 +90,94 @@ export function TrainingRunsTable({
                         }}
                       />
                     }
+                  >
+                    <Timestamp value={entry.run.createdAt} />
+                  </TextLink>
+                  <Text
+                    as="span"
+                    size="xs"
+                    type="tertiary"
+                    className="whitespace-nowrap"
+                  >
+                    <IdentifierName id={entry.run.id} />
+                  </Text>
+                </Flexbox>
+              </TableCell>
+              <TableCell
+                cellLabel={m.status_label()}
+                className="whitespace-nowrap"
+              >
+                {entry.kind === "managed" ? (
+                  <TrainingRunState run={entry.run} />
+                ) : (
+                  <Status tone="success">{m.batch_state_done()}</Status>
+                )}
+              </TableCell>
+              <TableCell cellLabel={m.corpus_training_scope()}>
+                <OverflowTooltip title={scopeText}>
+                  <Text as="span" ellipsis className="block max-w-56">
+                    {scopeText}
+                  </Text>
+                </OverflowTooltip>
+              </TableCell>
+              <TableCell
+                cellLabel={m.parameter_epochs()}
+                numeric
+                className="whitespace-nowrap"
+              >
+                {m.progress_count({
+                  completed: entry.completed,
+                  total: entry.run.recipe.parameters.epochs,
+                })}
+              </TableCell>
+              <TableCell
+                cellLabel={m.training_outputs()}
+                className="whitespace-nowrap"
+              >
+                <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                  {outputs.get(entry.run.id)?.map(({ version, current }) =>
+                    !current && version.artifact && !version.retiredAt ? (
+                      <IdentifierName
+                        key={version.id}
+                        id={version.id}
+                        render={
+                          <TextLink
+                            render={
+                              <Link
+                                to="/models/$model"
+                                params={{ model: version.modelId }}
+                                search={{
+                                  tab: "versions",
+                                  version: version.id,
+                                }}
+                              />
+                            }
+                          />
+                        }
+                      />
+                    ) : (
+                      <IdentifierName key={version.id} id={version.id} />
+                    ),
+                  ) ?? <Absent />}
+                </Flexbox>
+              </TableCell>
+              <TableCell cellSlot="actions" className="text-end">
+                {entry.kind === "managed" ? (
+                  <RunControl
+                    senderId={entry.senderId}
+                    run={entry.run}
+                    training={training}
                   />
-                }
-              />
-            </TableCell>
-            <TableCell cellLabel={m.exp_sort_created()}>
-              <Timestamp value={entry.run.createdAt} />
-            </TableCell>
-            <TableCell cellLabel={m.training_sender()}>
-              {entry.kind === "managed" ? (
-                (entry.senderName ?? m.deleted_user())
-              ) : (
-                <Absent />
-              )}
-            </TableCell>
-            <TableCell cellLabel={m.training_run_kind()}>
-              {entry.kind === "managed"
-                ? m.training_managed()
-                : m.training_offline()}
-            </TableCell>
-            <TableCell cellLabel={m.status_label()}>
-              {entry.kind === "managed" ? (
-                <RunControl
-                  senderId={entry.senderId}
-                  run={entry.run}
-                  training={training}
-                />
-              ) : (
-                <Status tone="success">{m.batch_state_done()}</Status>
-              )}
-            </TableCell>
-            <TableCell cellLabel={m.corpus_training_scope()}>
-              {entry.kind === "managed"
-                ? entry.scopeLabel || m.corpus_all()
-                : entry.run.externalCorpus.description}
-              {Array.from(
-                new Set(
-                  entry.snapshotArea
-                    ? [entry.snapshotArea]
-                    : (outputs.get(entry.run.id) ?? []).flatMap(
-                        (row) => row.version.artifact?.inference.area ?? [],
-                      ),
-                ),
-              ).map((area) => (
-                <div key={area}>
-                  {area === "dish"
-                    ? m.version_area_dish()
-                    : m.version_area_image()}
-                </div>
-              ))}
-            </TableCell>
-            <TableCell cellLabel={m.parameter_epochs()} numeric>
-              {m.progress_count({
-                completed: entry.completed,
-                total: entry.run.recipe.parameters.epochs,
-              })}
-            </TableCell>
-            <TableCell cellLabel={m.training_outputs()}>
-              <Flexbox gap={4}>
-                {outputs.get(entry.run.id)?.map(({ version, current }) =>
-                  !current && version.artifact && !version.retiredAt ? (
-                    <IdentifierName
-                      key={version.id}
-                      id={version.id}
-                      render={
-                        <TextLink
-                          render={
-                            <Link
-                              to="/models/$model"
-                              params={{ model: version.modelId }}
-                              search={{
-                                tab: "versions",
-                                version: version.id,
-                              }}
-                            />
-                          }
-                        />
-                      }
-                    />
-                  ) : (
-                    <IdentifierName key={version.id} id={version.id} />
-                  ),
-                ) ?? <Absent />}
-              </Flexbox>
-            </TableCell>
-          </TableRow>
-        ))}
+                ) : null}
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );
 }
+
 function RunControl({
   senderId,
   run,
@@ -192,7 +197,12 @@ function RunControl({
   );
   return (
     <>
-      <TrainingRunMenu run={run} control={control} blocked={!!blockedByRunId} />
+      <TrainingRunMenu
+        run={run}
+        control={control}
+        blocked={!!blockedByRunId}
+        trigger="row"
+      />
       {control.resuming && (
         <ResumeTrainingDialog
           detail={{ run, workers: training.workers }}

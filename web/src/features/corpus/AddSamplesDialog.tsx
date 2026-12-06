@@ -3,10 +3,12 @@ import { useState } from "react";
 import type { AddSamples, ModelTag } from "../../domain/corpus/schema";
 import { addModelSamples } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
-import { DialogSession, FormDialog } from "../../ui/FormDialog";
+import { DialogSession } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Button } from "../../ui/kit/Button";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
+import { Modal } from "../../ui/kit/Modal";
 import { Select } from "../../ui/kit/Select";
 import { Tabs } from "../../ui/kit/Tabs";
 import { toast } from "../../ui/kit/Toast";
@@ -63,14 +65,20 @@ function AddSamplesSession({
     (sourceTab !== "upload" || (!photos.storing && !photos.failed)) &&
     (tag !== "new" || !!name.trim());
   return (
-    <FormDialog
+    <Modal
       open={open}
       onClose={onClose}
       afterClose={afterClose}
       title={images ? m.corpus_add_menu() : m.corpus_add_samples()}
       busy={action.busy}
       {...(sourceTab === "archive"
-        ? { formId: undefined }
+        ? {
+            footer: (
+              <Button disabled={action.busy} onClick={onClose}>
+                {m.ui_close()}
+              </Button>
+            ),
+          }
         : {
             formId: "add-samples",
             okText: m.add_action(),
@@ -145,6 +153,7 @@ function AddSamplesSession({
               photos={photos.photos}
               onUpload={photos.upload}
               onRemove={photos.remove}
+              onRetry={photos.retry}
               disabled={action.busy}
             />
           )}
@@ -181,6 +190,6 @@ function AddSamplesSession({
           )}
         </Form>
       )}
-    </FormDialog>
+    </Modal>
   );
 }

@@ -8,11 +8,7 @@ import {
   Undo2,
 } from "lucide-react";
 
-import {
-  classColor,
-  classCount,
-  type Tally,
-} from "../../domain/models/classes";
+import { classColor, type Tally } from "../../domain/models/classes";
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { ColorSwatch } from "../../ui/kit/ColorSwatch";
@@ -27,7 +23,6 @@ import type { LayerKey } from "./layers";
 export function EditTools({
   modelId,
   classes,
-  tally,
   boxClass,
   onClassChange,
   history,
@@ -38,7 +33,7 @@ export function EditTools({
 }: {
   modelId: string;
   classes: string[];
-  tally: Tally;
+  tally?: Tally;
   boxClass: string;
   onClassChange: (name: string) => void;
   history: { canUndo: boolean; canRedo: boolean };
@@ -57,10 +52,7 @@ export function EditTools({
             value={boxClass}
             options={classes.map((name) => ({
               value: name,
-              label: m.annotation_named_count({
-                name: classLabel(name, modelId),
-                count: classCount(tally, name),
-              }),
+              label: classLabel(name, modelId),
               mark: <ColorSwatch color={classColor(classes, name).hex} />,
               hotkey: classShortcut(classes, name) ?? undefined,
             }))}

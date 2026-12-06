@@ -26,6 +26,7 @@ import { Status } from "../../ui/kit/Status";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
+import { formatCount } from "../../ui/numbers";
 import { Timestamp } from "../../ui/Timestamp";
 
 const SOURCE = {
@@ -127,8 +128,8 @@ export function RevisionHistory({
                   <Skeleton.Text width="7em" />
                   <Skeleton.Text size="xs" width="5em" />
                 </Flexbox>
-                <Skeleton.Text size="sm" width="12em" />
-                <Skeleton.Text size="sm" width="16em" />
+                <Skeleton.Text size="xs" width="12em" />
+                <Skeleton.Text size="base" width="16em" />
               </Block>
             ))}
           </Flexbox>
@@ -151,14 +152,10 @@ export function RevisionHistory({
               return (
                 <li key={row.id}>
                   <Block
-                    variant={current || previewing ? "outlined" : "filled"}
+                    variant={previewing ? "outlined" : "filled"}
                     padding={12}
                     gap={8}
-                    className={
-                      current || previewing
-                        ? "border-primary-border"
-                        : undefined
-                    }
+                    className={previewing ? "border-primary-border" : undefined}
                   >
                     <Flexbox
                       horizontal
@@ -166,7 +163,7 @@ export function RevisionHistory({
                       justify="space-between"
                       gap={8}
                     >
-                      <Flexbox horizontal align="center" gap={6} wrap="wrap">
+                      <Flexbox horizontal align="center" gap={8} wrap="wrap">
                         <Text
                           as="span"
                           type={fromAi ? "warning" : "secondary"}
@@ -187,25 +184,57 @@ export function RevisionHistory({
                           </Tag>
                         )}
                       </Flexbox>
-                      <Text as="span" size="sm" type="tertiary">
+                      <Text as="span" size="xs" type="tertiary">
                         <Timestamp value={row.createdAt} />
                       </Text>
                     </Flexbox>
                     {(actor || row.changesetTitle) && (
-                      <Text size="sm" type="secondary">
+                      <Text size="xs" type="secondary">
                         {[actor, row.changesetTitle]
                           .filter(Boolean)
                           .join(" · ")}
                       </Text>
                     )}
-                    <Text size="sm">
-                      {m.annotation_history_delta({
-                        added: row.addedCount,
-                        updated: row.updatedCount,
-                        removed: row.removedCount,
-                        boxes: row.boxCount,
-                      })}
-                    </Text>
+                    <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                      <Text
+                        as="span"
+                        size="xs"
+                        type="secondary"
+                        className="tabular-nums"
+                      >
+                        {m.boxes_label()}: {formatCount(row.boxCount)}
+                      </Text>
+                      {row.addedCount > 0 ? (
+                        <Text
+                          as="span"
+                          size="xs"
+                          type="success"
+                          className="tabular-nums"
+                        >
+                          +{formatCount(row.addedCount)}
+                        </Text>
+                      ) : null}
+                      {row.updatedCount > 0 ? (
+                        <Text
+                          as="span"
+                          size="xs"
+                          type="warning"
+                          className="tabular-nums"
+                        >
+                          ~{formatCount(row.updatedCount)}
+                        </Text>
+                      ) : null}
+                      {row.removedCount > 0 ? (
+                        <Text
+                          as="span"
+                          size="xs"
+                          type="error"
+                          className="tabular-nums"
+                        >
+                          −{formatCount(row.removedCount)}
+                        </Text>
+                      ) : null}
+                    </Flexbox>
                     {!current ? (
                       <Flexbox horizontal align="center" gap={8} wrap="wrap">
                         <Button
@@ -221,6 +250,7 @@ export function RevisionHistory({
                         </Button>
                         <Button
                           size="small"
+                          type="text"
                           icon={RotateCcw}
                           disabled={dirty || previewAction.busy}
                           onClick={() =>

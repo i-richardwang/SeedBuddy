@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
   type BatchState,
@@ -8,6 +9,7 @@ import {
 } from "../../domain/annotation/changesets";
 import { m } from "../../paraglide/messages";
 import { Flexbox } from "../../ui/kit/Flex";
+import { Icon } from "../../ui/kit/Icon";
 import { Status, type StatusTone } from "../../ui/kit/Status";
 import {
   Table,
@@ -20,6 +22,7 @@ import {
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { formatCount } from "../../ui/numbers";
 import { Timestamp } from "../../ui/Timestamp";
 import {
@@ -41,13 +44,11 @@ export function ReviewTaskList({
   modelId,
   tasks,
   selectedTask,
-  detail,
   empty,
 }: {
   modelId: string;
   tasks: readonly ReviewTaskSummary[];
   selectedTask?: string;
-  detail: ReactNode;
   empty: ReactNode;
 }) {
   return (
@@ -63,67 +64,89 @@ export function ReviewTaskList({
           <TableHead numeric>{m.corpus_images()}</TableHead>
           <TableHead>{m.batch_column_created()}</TableHead>
           <TableHead>{m.status_label()}</TableHead>
+          <TableHead className="w-10" />
         </tr>
       </TableHeader>
       <TableBody>
         {sortBatches(tasks).map((task) => {
           const state = STATES[batchState(task)];
+          const title = reviewTaskTitle(task);
+          const selected = selectedTask === task.id;
           return (
-            <Fragment key={task.id}>
-              <TableRow clickable>
-                <TableCell cellSlot="title">
-                  <Flexbox horizontal align="center" gap={8} wrap="wrap">
+            <TableRow
+              key={task.id}
+              clickable
+              data-state={selected ? "selected" : undefined}
+            >
+              <TableCell cellSlot="title">
+                <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                  <OverflowTooltip title={title}>
                     <TextLink
                       className="block max-w-80 truncate"
                       render={
                         <Link
                           to="/models/$model"
                           params={{ model: modelId }}
-                          aria-expanded={selectedTask === task.id}
+                          aria-expanded={selected}
                           search={{
                             tab: "review",
-                            task:
-                              selectedTask === task.id ? undefined : task.id,
+                            task: selected ? undefined : task.id,
                           }}
                         />
                       }
                     >
-                      {reviewTaskTitle(task)}
+                      {title}
                     </TextLink>
+                  </OverflowTooltip>
+                  {task.title ? (
                     <Tag size="small">{reviewTaskKindLabel(task)}</Tag>
-                  </Flexbox>
-                </TableCell>
-                <TableCell cellLabel={m.batch_column_progress()}>
+                  ) : null}
+                </Flexbox>
+              </TableCell>
+              <TableCell cellLabel={m.batch_column_progress()}>
+                <Flexbox horizontal align="center" gap={8} wrap="wrap">
                   <Progress task={task} />
-                </TableCell>
-                <TableCell cellLabel={m.corpus_images()} numeric>
-                  <Flexbox horizontal align="center" gap={8} justify="flex-end">
-                    {task.valImages > 0 ? (
-                      <Tag size="small" color="warning">
-                        {m.batch_validation_images({ count: task.valImages })}
-                      </Tag>
-                    ) : null}
-                    {formatCount(task.images)}
-                  </Flexbox>
-                </TableCell>
-                <TableCell cellLabel={m.batch_column_created()}>
-                  <Flexbox gap={2}>
-                    <Timestamp value={task.createdAt} />
-                    <Text size="sm" type="secondary">
-                      {task.actorName ?? m.deleted_user()}
-                    </Text>
-                  </Flexbox>
-                </TableCell>
-                <TableCell cellLabel={m.status_label()}>
-                  <Status tone={state.tone}>{state.label()}</Status>
-                </TableCell>
-              </TableRow>
-              {selectedTask === task.id && (
-                <TableRow>
-                  <TableCell colSpan={5}>{detail}</TableCell>
-                </TableRow>
-              )}
-            </Fragment>
+                  {task.valImages > 0 ? (
+                    <Tag size="small" color="warning">
+                      {m.batch_validation_images({ count: task.valImages })}
+                    </Tag>
+                  ) : null}
+                </Flexbox>
+              </TableCell>
+              <TableCell
+                cellLabel={m.corpus_images()}
+                numeric
+                className="whitespace-nowrap"
+              >
+                {formatCount(task.images)}
+              </TableCell>
+              <TableCell
+                cellLabel={m.batch_column_created()}
+                className="whitespace-nowrap"
+              >
+                <Flexbox gap={4}>
+                  <Timestamp value={task.createdAt} />
+                  <Text size="xs" type="secondary">
+                    {task.actorName ?? m.deleted_user()}
+                  </Text>
+                </Flexbox>
+              </TableCell>
+              <TableCell
+                cellLabel={m.status_label()}
+                className="whitespace-nowrap"
+              >
+                <Status tone={state.tone}>{state.label()}</Status>
+              </TableCell>
+              <TableCell className="text-end">
+                <Text
+                  as="span"
+                  type="tertiary"
+                  className="inline-flex items-center"
+                >
+                  <Icon icon={ChevronRight} size={14} />
+                </Text>
+              </TableCell>
+            </TableRow>
           );
         })}
       </TableBody>

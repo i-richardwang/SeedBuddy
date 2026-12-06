@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Network } from "lucide-react";
 
-import { identifierLabel } from "../../domain/identifiers/schema";
 import type { ModelOverview } from "../../domain/models/read-model";
 import { m } from "../../paraglide/messages";
 import { Flexbox } from "../../ui/kit/Flex";
@@ -14,7 +13,6 @@ import { formatCount } from "../../ui/numbers";
 export function ModelCard({
   model,
   confirmed,
-  validation,
   activeTraining,
   records,
   currentVersionId,
@@ -24,59 +22,57 @@ export function ModelCard({
     <SummaryCard
       icon={Network}
       title={modelName(model)}
-      description={
-        <Flexbox horizontal align="center" gap={6} wrap="wrap">
-          <span>
-            {formatList(
-              model.classes.map((name) => classLabel(name, model.id)),
-            )}{" "}
-            ·{" "}
-            {currentVersionId
-              ? identifierLabel(currentVersionId)
-              : m.exp_no_version()}
-          </span>
-          {activeTraining && (
-            <Tag size="small">
-              {activeTraining === "queued"
-                ? m.run_state_queued()
-                : m.run_state_training()}
-            </Tag>
-          )}
-          {pendingAiImages > 0 ? (
-            <Tag size="small" color="warning">
-              {m.model_pending_images({ count: pendingAiImages })}
-            </Tag>
-          ) : null}
-        </Flexbox>
-      }
-      render={
-        <Link
-          to="/models/$model"
-          params={{ model: model.id }}
-          search={pendingAiImages ? { tab: "review" } : {}}
-        />
-      }
+      description={formatList(
+        model.classes.map((name) => classLabel(name, model.id)),
+      )}
+      render={<Link to="/models/$model" params={{ model: model.id }} />}
       footer={
-        <SummaryCardStats
-          items={[
-            {
-              label: m.exp_linked(),
-              value: formatCount(records.experiments),
-            },
-            {
-              label: m.model_versions(),
-              value: formatCount(records.versions),
-            },
-            {
-              label: m.corpus_samples(),
-              value: `${formatCount(confirmed)} / ${formatCount(records.samples)}`,
-            },
-            {
-              label: m.corpus_validation(),
-              value: formatCount(validation),
-            },
-          ]}
-        />
+        <>
+          <Flexbox horizontal align="center" gap={8} wrap="wrap">
+            {currentVersionId ? (
+              <Tag size="small" color="success">
+                {m.active_label()}
+              </Tag>
+            ) : (
+              <Tag size="small">{m.model_not_trained()}</Tag>
+            )}
+            {activeTraining ? (
+              <Tag size="small" color="info">
+                {activeTraining === "queued"
+                  ? m.run_state_queued()
+                  : m.run_state_training()}
+              </Tag>
+            ) : null}
+            {pendingAiImages > 0 ? (
+              <Link
+                to="/models/$model"
+                params={{ model: model.id }}
+                search={{ tab: "review" }}
+                className="inline-flex no-underline"
+              >
+                <Tag size="small" color="warning">
+                  {m.model_pending_images({ count: pendingAiImages })}
+                </Tag>
+              </Link>
+            ) : null}
+          </Flexbox>
+          <SummaryCardStats
+            items={[
+              {
+                label: m.corpus_samples_tab(),
+                value: `${formatCount(confirmed)} / ${formatCount(records.samples)}`,
+              },
+              {
+                label: m.corpus_versions_tab(),
+                value: formatCount(records.versions),
+              },
+              {
+                label: m.experiments_label(),
+                value: formatCount(records.experiments),
+              },
+            ]}
+          />
+        </>
       }
     />
   );

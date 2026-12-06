@@ -5,6 +5,7 @@ import { Flexbox } from "../../ui/kit/Flex";
 import { Status } from "../../ui/kit/Status";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
+import { Tooltip } from "../../ui/kit/Tooltip";
 import { formatCount } from "../../ui/numbers";
 import { UnclearTag } from "../images/unclear";
 import { sampleStateLabel, sampleStateTone } from "./labels";
@@ -12,7 +13,7 @@ import { sampleStateLabel, sampleStateTone } from "./labels";
 export function ImageStatus({ image }: { image: SampleOverview }) {
   const { state } = image;
   return (
-    <Flexbox horizontal align="center" gap={6} wrap="wrap">
+    <Flexbox horizontal align="center" gap={8} wrap="wrap">
       <Status tone={sampleStateTone(state)}>{sampleStateLabel(state)}</Status>
       {image.inferenceStatus === "failed" && (
         <Tag size="small" color="warning">
@@ -44,11 +45,16 @@ export function BoxCount({ image }: { image: SampleOverview }) {
   if (image.state === "reviewed" && image.reviewCount !== null)
     return <>{formatCount(image.reviewCount)}</>;
   const unreviewed = image.draftCount ?? image.detectionCount;
-  return unreviewed === null ? (
-    <Absent />
-  ) : (
-    <Text as="span" type="tertiary">
-      {formatCount(unreviewed)}
-    </Text>
+  if (unreviewed === null) return <Absent />;
+  const tip =
+    image.draftCount !== null
+      ? m.annotation_draft_label()
+      : m.annotation_standing_detection();
+  return (
+    <Tooltip title={tip}>
+      <Text as="span" type="tertiary">
+        {formatCount(unreviewed)}
+      </Text>
+    </Tooltip>
   );
 }
