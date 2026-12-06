@@ -79,7 +79,9 @@ mock.module("../src/features/annotation/ImageWorkbench", () => ({
     context: { alert: ReactNode; facts: ReactNode };
   }) => (
     <>
-      {context.alert}
+      {context.alert !== undefined && (
+        <div data-image-alerts>{context.alert}</div>
+      )}
       <dl>{context.facts}</dl>
     </>
   ),
@@ -182,6 +184,11 @@ const show = (value: UnitDetail) =>
       onCompareChange={() => {}}
     />,
   );
+await show({
+  ...series,
+  observations: series.observations.map((day) => ({ ...day, manual: null })),
+});
+assert.equal(body.querySelector("[data-image-alerts]"), null);
 await show(series);
 assert.equal(polling, true);
 assert.ok(body.textContent.includes(m.unit_manual_override({ count: 7 })));

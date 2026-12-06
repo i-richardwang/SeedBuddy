@@ -26,14 +26,10 @@ export function scanRows(
 }
 
 /** Apply outstanding scan operations to the observed head, preserving independent edits. */
-export async function scanProposal(
-  ref: AnnotationRef,
-  changesetId: string,
+export function scanProposal(
   instances: AnnotationInstance[],
-  db: Executor,
-  rows?: (typeof changesetOps.$inferSelect)[],
+  operations: (typeof changesetOps.$inferSelect)[],
 ) {
-  const operations = rows ?? (await scanRows(ref, changesetId, db));
   return projectScan(
     instances,
     operations

@@ -103,7 +103,7 @@ export async function enroll(
   server: string,
   workerName: string,
   signal: AbortSignal,
-  expectedOwnerId?: string | null,
+  expectedOwnerId?: string,
 ): Promise<Enrollment> {
   const response = await fetch(`${server}/api/personal-workers`, {
     method: "POST",

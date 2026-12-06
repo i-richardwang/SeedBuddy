@@ -37,7 +37,7 @@ export interface Ports {
   enroll(
     workerName: string,
     signal: AbortSignal,
-    expectedOwnerId?: string | null,
+    expectedOwnerId?: string,
   ): Promise<Enrollment>;
   configure(
     workerName: string,
@@ -70,7 +70,7 @@ export class Supervisor {
   #running: { runtimeId: string; draining: boolean; stopping: boolean } | null =
     null;
   // Ephemeral expected owner for an in-flight account switch; never persisted until enrollment succeeds.
-  #pendingOwnerId: string | null = null;
+  #pendingOwnerId?: string;
   // Token identifying the active enrollment so a retired process cannot revoke newer credentials.
   #enrollment = {};
   // Fencing counter incremented only by external control commands (setServing, switchAccount, close).
@@ -105,12 +105,7 @@ export class Supervisor {
 
   async setServing(serving: boolean): Promise<void> {
     if (this.#closed) return;
-    this.#intent++;
-    this.#revision++;
-    this.#pendingOwnerId = null;
-    this.#cancelRetry?.();
-    this.#cancelRetry = null;
-    this.#abort.abort();
+    this.#supersede();
     await Promise.all([this.#save({ serving }), this.reconcile()]);
   }
 
@@ -127,16 +122,11 @@ export class Supervisor {
 
   async switchAccount(ownerId: string): Promise<void> {
     if (this.#closed) return;
-    const intent = ++this.#intent;
-    this.#revision++;
-    this.#pendingOwnerId = null;
-    this.#cancelRetry?.();
-    this.#cancelRetry = null;
-    this.#abort.abort();
+    const intent = this.#supersede();
     await this.#passes.run(async () => {
-      if (this.#closed || intent !== this.#intent) return;
+      if (intent !== this.#intent) return;
       await this.#stop();
-      if (this.#closed || intent !== this.#intent) return;
+      if (intent !== this.#intent) return;
       this.#enrollment = {};
       this.#pendingOwnerId = ownerId;
       await this.#save({
@@ -145,10 +135,7 @@ export class Supervisor {
         workerName: this.#ports.newWorkerName(),
         serving: true,
       });
-      if (this.#closed || intent !== this.#intent) {
-        if (this.#pendingOwnerId === ownerId) this.#pendingOwnerId = null;
-        return;
-      }
+      if (intent !== this.#intent) return;
       await this.#reconcile();
     });
   }
@@ -160,14 +147,19 @@ export class Supervisor {
 
   async close(): Promise<void> {
     this.#closed = true;
-    this.#intent++;
+    this.#supersede();
+    await this.#stop();
+    await this.#passes.run(async () => {});
+  }
+
+  #supersede(): number {
+    const intent = ++this.#intent;
     this.#revision++;
-    this.#pendingOwnerId = null;
+    this.#pendingOwnerId = undefined;
     this.#cancelRetry?.();
     this.#cancelRetry = null;
     this.#abort.abort();
-    await this.#stop();
-    await this.#passes.run(async () => {});
+    return intent;
   }
 
   #begin(): AbortSignal {
@@ -216,6 +208,7 @@ export class Supervisor {
       if (this.#running !== null) return;
       this.#show({ kind: "starting" });
       const shipped = await this.#ports.describe(signal);
+      signal.throwIfAborted();
       if (shipped === null) {
         this.#show({ kind: "unavailable" });
         this.#retry(SLOW_RETRY_MS);
@@ -291,7 +284,7 @@ export class Supervisor {
     device: WindowsTrainingDevice | null,
     signal: AbortSignal,
   ): Promise<boolean> {
-    const expectedOwnerId = this.#pendingOwnerId ?? undefined;
+    const expectedOwnerId = this.#pendingOwnerId;
     let enrollment = await this.#ports.enroll(
       this.#settings.workerName,
       signal,
@@ -312,7 +305,7 @@ export class Supervisor {
       enrollment.kind === "signed-out" ||
       enrollment.kind === "owner-changed"
     ) {
-      if (this.#pendingOwnerId === expectedOwnerId) this.#pendingOwnerId = null;
+      this.#pendingOwnerId = undefined;
       this.#show({ kind: "signed-out" });
       return false;
     }
@@ -328,7 +321,7 @@ export class Supervisor {
     );
     signal.throwIfAborted();
     this.#enrollment = {};
-    if (this.#pendingOwnerId === expectedOwnerId) this.#pendingOwnerId = null;
+    this.#pendingOwnerId = undefined;
     await this.#save({
       enrolled: true,
       ownerId: enrollment.ownerId ?? expectedOwnerId ?? null,

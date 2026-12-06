@@ -112,12 +112,13 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
     }>,
   ) {
     const schema: z.ZodType = inputSchema;
+    const outputSchema: z.ZodType = annotationOutputs[name];
     server.registerTool(
       name,
       {
         description,
         inputSchema: schema,
-        outputSchema: annotationOutputs[name] as z.ZodType,
+        outputSchema,
         annotations: {
           destructiveHint: false,
           openWorldHint: false,

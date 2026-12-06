@@ -71,11 +71,7 @@ async function versionRecord(
     throw new TrainingArtifactInvalidError(
       "Choose an imported version of this model",
     );
-  if (
-    target.runId &&
-    version.trainingRecordId &&
-    target.runId !== version.trainingRecordId
-  )
+  if (target.runId && target.runId !== version.trainingRecordId)
     throw new TrainingRunConflictError(
       "Version already belongs to another run",
     );

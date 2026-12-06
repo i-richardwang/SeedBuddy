@@ -46,10 +46,6 @@ function modelBundleVersionId(
 
 const UPLOAD_LIFETIME = 24 * 60 * 60 * 1000;
 
-function bundleDigest(bundle: ModelBundle): string {
-  return documentDigest(bundle);
-}
-
 export function artifactDigest(
   weights: Uint8Array,
   inference: ModelBundle["inference"],
@@ -145,7 +141,7 @@ export async function legacyUploadDigest(id: string) {
   if (
     row.artifactDigest ||
     row.versionId ||
-    row.weightsKey.split("/").length !== 3
+    row.weightsKey !== `model-artifacts/${id}/${row.bundle.weights.digest}`
   )
     return null;
   const bytes = await readBlob(row.weightsKey);
@@ -176,7 +172,7 @@ export async function registerUploadedModel(
   }
   const origin: ModelVersion["source"] = {
     kind: "import",
-    bundleDigest: bundleDigest(row.bundle),
+    bundleDigest: documentDigest(row.bundle),
     provenance: row.bundle.provenance,
   };
   const id = modelBundleVersionId(row.modelId, row.bundle, origin);

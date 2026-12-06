@@ -20,10 +20,8 @@ export async function scopedRequest(
   handle: (actor: string) => Promise<Response>,
 ): Promise<Response> {
   return apiResponse(async () => {
-    if (
-      request.headers.has("authorization") &&
-      !bearerToken(request)?.startsWith(API_KEY_PREFIX)
-    ) {
+    const hasAuthorization = request.headers.has("authorization");
+    if (hasAuthorization && !bearerToken(request)?.startsWith(API_KEY_PREFIX)) {
       const verified = requireMcpAuth(
         await auth(),
         async (_, claims) => {
@@ -37,14 +35,15 @@ export async function scopedRequest(
         { resource: deploymentEndpoint().mcpResource },
       );
       const response = await verified(request);
-      if (response.status === 401 && response.headers.has("www-authenticate")) {
+      const challenge = response.headers.get("www-authenticate");
+      if (response.status === 401 && challenge) {
         return httpFailure("A valid OAuth access token is required", 401, {
-          "WWW-Authenticate": response.headers.get("www-authenticate")!,
+          "WWW-Authenticate": challenge,
         });
       }
       return response;
     }
-    const actor = request.headers.has("authorization")
+    const actor = hasAuthorization
       ? (await apiKeyPrincipal(request, ...scopes))?.user
       : (await readSession(request.headers))?.id;
     if (!actor)

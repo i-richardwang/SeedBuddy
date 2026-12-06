@@ -1,13 +1,4 @@
-import {
-  and,
-  count,
-  eq,
-  isNotNull,
-  isNull,
-  not,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, count, eq, isNull, not, type SQL, sql } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 
 import type {
@@ -27,7 +18,10 @@ import {
   type UnitScope,
   type UnitWindow,
 } from "../experiments/public";
-import { effectiveExperimentVersion } from "../inference/public";
+import {
+  effectiveExperimentVersion,
+  versionCanInfer,
+} from "../inference/public";
 import type { Executor } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -85,7 +79,7 @@ function atReadingTask() {
   );
 }
 
-const canInfer = sql<boolean>`${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null`;
+const canInfer = versionCanInfer();
 const taskFailed = sql<boolean>`${canInfer} and ${inferenceTasks.status} = 'failed'`;
 
 interface ReadingFacts {
@@ -114,8 +108,7 @@ function pending({ reviewed, detected }: ReadingFacts) {
   return and(
     isNull(experiments.archivedAt),
     not(reviewed),
-    isNotNull(modelVersions.artifact),
-    isNull(modelVersions.retiredAt),
+    canInfer,
     sql`${inferenceTasks.status} is distinct from 'failed'`,
     not(detected),
   );

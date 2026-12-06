@@ -30,7 +30,7 @@ Each experiment uses its pinned version when present. An active experiment witho
 
 ## Compute and storage
 
-Worker setup offers platform-specific commands for macOS, Linux with CUDA, and Windows. macOS can run a launchd service. Linux and Windows use foreground profiles. Desktop probes workbench availability, bounds package downloads, verifies the advertised host protocol and package digest, and reports personal Worker status and logs in the tray. An offline launch offers retry or a change of workbench. Desktop remembers the enrolled account, checks ownership when the workbench session changes, and asks before switching the personal Worker to another account.
+Worker setup offers platform-specific commands for macOS, Linux with CUDA, and Windows. macOS can run a launchd service. Linux and Windows use foreground profiles. Desktop probes the workbench with a timeout, enforces a package download deadline, and verifies the advertised host protocol and package digest. The tray shows personal Worker status and provides access to logs. An offline launch offers retry or a change of workbench. Desktop remembers the enrolled account, checks ownership when the workbench session changes, and asks before switching the personal Worker to another account.
 
 Image uploads commit canonical AVIF metadata before returning. Maintenance analyzes pending images and the first preview request generates the display image. Image and weight uploads write immutable objects outside their metadata transactions. [Image storage](images.md)
 

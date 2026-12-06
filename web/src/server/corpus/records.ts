@@ -7,7 +7,11 @@ import {
   imageDishState,
   resolveDishCoverage,
 } from "../images/public";
-import { currentVersion, runnableVersion } from "../inference/public";
+import {
+  currentVersion,
+  runnableVersion,
+  taskIsScheduled,
+} from "../inference/public";
 import { database, type Executor } from "../infra/db/client";
 import {
   annotations,
@@ -135,6 +139,7 @@ export async function listSampleOverviews(
           .leftJoin(
             inferenceTasks,
             and(
+              taskIsScheduled,
               eq(inferenceTasks.imageId, modelSamples.imageId),
               eq(
                 inferenceTasks.modelVersionId,

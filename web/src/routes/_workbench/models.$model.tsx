@@ -125,10 +125,11 @@ function ModelPage() {
     filter,
     q,
   } = Route.useSearch();
-  const tag =
+  const selectedTag =
     detail.tab === "samples" || detail.tab === "versions"
-      ? detail.tags.find((t) => t.id === requestedTag)?.id
+      ? detail.tags.find((t) => t.id === requestedTag)
       : undefined;
+  const tag = selectedTag?.id;
   const navigate = Route.useNavigate();
   const [dialog, setDialog] = useState<
     "import" | "train" | "samples" | "tags" | null
@@ -274,12 +275,8 @@ function ModelPage() {
                     {
                       key: "archive",
                       icon: Download,
-                      label: tag
-                        ? m.corpus_export_tag({
-                            tag:
-                              detail.tags.find((item) => item.id === tag)
-                                ?.name ?? tag,
-                          })
+                      label: selectedTag
+                        ? m.corpus_export_tag({ tag: selectedTag.name })
                         : m.corpus_export(),
                       href: `/models/${encodeURIComponent(model.id)}/archive${tag ? `?tag=${encodeURIComponent(tag)}` : ""}`,
                     },

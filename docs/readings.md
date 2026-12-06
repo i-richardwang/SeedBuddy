@@ -15,7 +15,7 @@ Each `(unit, observation)` cell holds at most one photo and one manual tally:
 2. **Confirmed canonical annotation** (`review`), including a confirmed image with zero boxes.
 3. **Detection from the pinned experiment version or, for a following experiment, the model default** (`detection`).
 
-An archived experiment is frozen and generates no new inference demand; without a version pin it has no detection source. Reopen the experiment to edit its records. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
+Archiving freezes the experiment’s records and version binding and stops new inference demand from its observations. An archived experiment without a pin has no detection source. Reopen the experiment to edit its records. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
 
 ## Baselines and rates
 

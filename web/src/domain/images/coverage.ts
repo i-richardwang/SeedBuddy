@@ -48,21 +48,6 @@ export const dishStateSchema = z.strictObject({
 });
 export type DishState = z.infer<typeof dishStateSchema>;
 
-export function effectiveDishCoverage(
-  frame: Pick<ImageFrame, "width" | "height">,
-  analysis: DishAnalysis | null,
-  override: DishOverride | null,
-): ImageCoverage | null {
-  if (override?.kind === "full") return null;
-  if (override?.kind === "dish")
-    return {
-      kind: "dish",
-      circle: override.circle,
-      margin: DISH_GEOMETRY.coverageMargin,
-    };
-  return dishCoverage(frame, analysis?.circle);
-}
-
 // Dish circle with fractional radius margin; frozen per run, snapshot, or task.
 export const imageCoverageSchema = z.strictObject({
   kind: z.literal("dish"),

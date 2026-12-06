@@ -97,7 +97,7 @@ function WorkersPage() {
       />
       {installing.last ? (
         <InstallWorkerDialog
-          command={installing.last.value}
+          packageUrl={installing.last.value}
           open={installing.open}
           onClose={installing.close}
         />

@@ -75,14 +75,16 @@ export async function unitDetail(
     images.map((image) => image.digest),
     db,
   );
+  const imageByDay = new Map(images.map((image) => [image.observation, image]));
+  const manualByDay = new Map(
+    manualReadings.map((reading) => [reading.observation, reading]),
+  );
   const series = design.observations.map((observation) => {
-    const image = images.find((item) => item.observation === observation.id);
+    const image = imageByDay.get(observation.id);
     return {
       observation,
       image: image ? { ...image, ...sizes.get(image.digest)! } : null,
-      manual:
-        manualReadings.find((item) => item.observation === observation.id) ??
-        null,
+      manual: manualByDay.get(observation.id) ?? null,
     };
   });
   const latest = [...series].reverse();

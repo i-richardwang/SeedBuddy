@@ -15,11 +15,11 @@ codex mcp add seedbuddy --url 'https://<workbench>/api/mcp'
 
 The image workbench has three annotation layers.
 
-- **Model detection** is a read-only reference from the current model version. Compare it on the canvas or explicitly load its boxes into an editable draft.
+- **Model detection** is a read-only reference from the selected model version. Compare it on the canvas or explicitly load its boxes into an editable draft.
 - **Canonical annotation** contains the user's draft or confirmed boxes. Each commit adds one revision per image, including a scan or a group of calibration changes. Revision history restores an earlier draft or confirmation by appending a revision.
 - **AI suggestions** are pending changes from completed sweeps and calibrations. Review them on the image or start with the deduplicated model queue at `/models/$model?tab=review`. An empty pending scan still appears in the queue with zero suggestions. Expand an AI task to inspect its images, step through that task, or revert its applied changes. The experiment review banner steps through pending photos across observation dates.
 
-[Experiment readings](readings.md#precedence) use manual tallies, confirmed annotations, and current-version detections in that order. New training snapshots include confirmed annotations.
+[Experiment readings](readings.md#precedence) use manual tallies, confirmed annotations, and detections from the experiment’s effective version in that order. New training snapshots include confirmed annotations.
 
 1. **Tiled sweep** (initial full-area coverage or explicit redraws): `annotation-start` → loop `annotation-next` / `annotation-context` / `annotation-view` / `annotation-preview` / `annotation-submit`.
    - At most one active run per `(digest, model)`; settings and coverage freeze at run start. Accepted regions persist durably across conversations; completing the final region submits reviewable changes against the starting revision. Whole-image scans carry a coverage decision even when they contain zero boxes. A scoped redraw with no edits can finish without a changeset.

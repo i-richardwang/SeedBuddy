@@ -50,7 +50,7 @@
   "corpus_detach_tag": "移除标签",
   "corpus_dish_label": "培养皿识别",
   "corpus_empty_images": "还没有图片",
-  "corpus_experiment_eligible": "将跳过不清晰的照片，以及来自已排除或已移出单元的照片。",
+  "corpus_experiment_eligible": "将跳过不清晰的照片，以及在拍摄当天因培养事件而不计入统计的照片。",
   "corpus_export": "导出全部样本",
   "corpus_export_tag": "导出标签“{tag}”",
   "corpus_from_experiment": "来自实验",

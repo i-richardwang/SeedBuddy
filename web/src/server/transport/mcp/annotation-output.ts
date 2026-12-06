@@ -10,10 +10,11 @@ import {
   annotationInstanceSchema,
   annotationRefSchema,
 } from "../../../domain/annotation/schema";
-import { annotationProgressSchema } from "../../../domain/annotation-runs/schema";
+import { annotationProgressSchema as progress } from "../../../domain/annotation-runs/schema";
 import { resourceIdSchema } from "../../../domain/identifiers/schema";
 import { imageRectangleSchema } from "../../../domain/images/geometry";
 import { imageDigestSchema } from "../../../domain/images/schema";
+import { IMAGE_SPLITS } from "../../../domain/training/schema";
 
 export const toolRefSchema = annotationRefSchema
   .omit({ modelId: true })
@@ -58,7 +59,7 @@ const detail = z.strictObject({
   memberships: z.array(
     z.object({
       imageId: imageDigestSchema,
-      split: z.enum(["train", "val"]),
+      split: z.enum(IMAGE_SPLITS),
       filename: z.string(),
     }),
   ),
@@ -81,7 +82,6 @@ const detail = z.strictObject({
     }),
   ),
 });
-const progress = annotationProgressSchema;
 const task = z.object({ taskId: z.string(), ...progress.shape });
 const cancelled = z.strictObject({ cancelled: z.literal(true) });
 const view = z.looseObject({

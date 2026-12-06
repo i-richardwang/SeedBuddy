@@ -27,7 +27,7 @@ import { requireModel } from "../models/public";
 import { settleFullScans } from "./changesets";
 import { refreshImagePendingConflicts } from "./conflicts";
 import { canonical, revisionAt, writeRevision } from "./revisions";
-import { scanProposal } from "./scan-proposal";
+import { scanProposal, scanRows } from "./scan-proposal";
 
 export async function annotationDocument(
   ref: AnnotationRef,
@@ -65,12 +65,10 @@ export async function storeAnnotation(
       if (!scan)
         throw new AnnotationConflictError("The AI scan is no longer pending");
       if (
-        !(await scanProposal(
-          ref,
-          settleScanId,
+        !scanProposal(
           current?.document.instances ?? [],
-          db,
-        ))
+          await scanRows(ref, settleScanId, db),
+        )
       )
         throw new AnnotationConflictError(
           "The scan conflicts with the current annotation",

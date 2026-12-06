@@ -9,6 +9,8 @@ export {
   currentVersion,
   effectiveExperimentVersion,
   runnableVersion,
+  taskIsScheduled,
+  versionCanInfer,
 } from "./reading-sql";
 export {
   attemptIsActive,

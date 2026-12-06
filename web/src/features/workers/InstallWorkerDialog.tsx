@@ -13,11 +13,11 @@ import {
 } from "./commands";
 
 export function InstallWorkerDialog({
-  command,
+  packageUrl,
   open,
   onClose,
 }: {
-  command: string | null;
+  packageUrl: string | null;
   open: boolean;
   onClose: () => void;
 }) {
@@ -28,7 +28,7 @@ export function InstallWorkerDialog({
       title={m.worker_install_title()}
       footer={null}
     >
-      <WorkerCommands url={command} />
+      <WorkerCommands url={packageUrl} />
     </Modal>
   );
 }

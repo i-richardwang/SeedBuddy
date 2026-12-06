@@ -25,7 +25,7 @@ import type {
 import {
   CULTURE_EVENT_TYPES,
   cultureEventExcludesFromAnalysis,
-  cultureEventIsTerminal,
+  TERMINAL_CULTURE_EVENT_TYPES,
 } from "../../domain/experiments/culture-events";
 import { ExperimentObservationImageNotFoundError } from "../../domain/experiments/errors";
 import type {
@@ -95,15 +95,15 @@ interface ObservedImage {
   modelId: string;
 }
 
+const excludingTypes = CULTURE_EVENT_TYPES.filter(
+  cultureEventExcludesFromAnalysis,
+);
+
 // Whole-experiment imports omit unclear images and observations excluded by culture events.
 export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
   const cell = experimentObservationImages;
   const photoObs = alias(experimentObservations, "photo_obs");
   const eventObs = alias(experimentObservations, "event_obs");
-  const excludingTypes = CULTURE_EVENT_TYPES.filter(
-    cultureEventExcludesFromAnalysis,
-  );
-  const terminalTypes = CULTURE_EVENT_TYPES.filter(cultureEventIsTerminal);
   return observedImages(db)
     .innerJoin(images, eq(images.id, cell.imageId))
     .innerJoin(
@@ -138,7 +138,10 @@ export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
                     lte(eventObs.observedOn, photoObs.observedOn),
                   ),
                   and(
-                    inArray(experimentCultureEvents.type, terminalTypes),
+                    inArray(
+                      experimentCultureEvents.type,
+                      TERMINAL_CULTURE_EVENT_TYPES,
+                    ),
                     lt(eventObs.observedOn, photoObs.observedOn),
                   ),
                 ),
@@ -213,6 +216,12 @@ async function resolveObservedImages(
 }
 
 type Photo = { digest: string; filename: string; split?: ImageSplit };
+function isPhotoList(
+  source: AddSamples["images"],
+): source is Extract<AddSamples["images"], { digest: string }[]> {
+  return Array.isArray(source) && source.every((photo) => "digest" in photo);
+}
+
 // Callers hold the model lock and have validated the tags and locked image digests.
 export async function insertLockedSamples(
   model: string,
@@ -299,13 +308,12 @@ export function addModelSamples(
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
     let photos: Photo[];
-    if (Array.isArray(source) && source.every((p): p is Photo => "digest" in p))
-      photos = source;
+    if (isPhotoList(source)) photos = source;
     else {
       const observed =
         !Array.isArray(source) && !("observation" in source)
           ? await eligibleExperimentPhotos(db, source.experiment)
-          : await resolveObservedImages(source as ObservationPhotographs, db);
+          : await resolveObservedImages(source, db);
       if (!observed.length)
         throw new ExperimentObservationImageNotFoundError(
           "The experiment holds no photographs",
@@ -368,35 +376,37 @@ export function setSampleSplit(
   db?: Executor,
 ) {
   return inTransaction(db, async (db) => {
-    await lockCorpus(model, db);
-    const condition = and(
-      eq(modelSamples.modelId, model),
-      eq(modelSamples.imageId, digest),
+    const { skipped } = await setSamplesSplit(
+      { model, digests: [digest], split },
+      db,
     );
-    const [sample] = await db
-      .select({ locked: trainedWith(model, digest) })
-      .from(modelSamples)
-      .where(condition);
-    if (!sample) throw new CorpusNotFoundError("Unknown sample");
-    if (split === "val" && sample.locked)
+    if (skipped) {
+      const exists = await db.$count(
+        modelSamples,
+        and(eq(modelSamples.modelId, model), eq(modelSamples.imageId, digest)),
+      );
+      if (!exists) throw new CorpusNotFoundError("Unknown sample");
       throw new SplitLockedError(
         "This image has already been used for training",
       );
-    await db.update(modelSamples).set({ split }).where(condition);
+    }
     return null;
   });
 }
 
-export function setSamplesSplit({
-  model,
-  digests,
-  split,
-}: {
-  model: string;
-  digests: string[];
-  split: ImageSplit;
-}) {
-  return inTransaction(undefined, async (db) => {
+export function setSamplesSplit(
+  {
+    model,
+    digests,
+    split,
+  }: {
+    model: string;
+    digests: string[];
+    split: ImageSplit;
+  },
+  executor?: Executor,
+) {
+  return inTransaction(executor, async (db) => {
     await lockCorpus(model, db);
     const updated = await db
       .update(modelSamples)

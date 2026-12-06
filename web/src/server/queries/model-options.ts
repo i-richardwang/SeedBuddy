@@ -1,5 +1,6 @@
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
+import { versionCanInfer } from "../inference/public";
 import { database, type Executor } from "../infra/db/client";
 import { models, modelVersions } from "../infra/db/schema";
 export async function modelOptions(db?: Executor) {
@@ -17,12 +18,6 @@ export async function versionOptions(modelId: string, db: Executor) {
   return db
     .select({ id: modelVersions.id })
     .from(modelVersions)
-    .where(
-      and(
-        eq(modelVersions.modelId, modelId),
-        isNotNull(modelVersions.artifact),
-        isNull(modelVersions.retiredAt),
-      ),
-    )
+    .where(and(eq(modelVersions.modelId, modelId), versionCanInfer()))
     .orderBy(desc(modelVersions.createdAt), desc(modelVersions.id));
 }

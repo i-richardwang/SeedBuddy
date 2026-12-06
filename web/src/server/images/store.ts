@@ -2,11 +2,16 @@ import { MAX_IMAGE_BYTES } from "../../domain/images/canonical";
 import { ImageSourceInvalidError } from "../../domain/images/errors";
 import { createSingleFlight } from "../../lib/async/work";
 import { blobExists, putImmutableBlob } from "../infra/blobs/store";
-import { type Executor, operationTime, transaction } from "../infra/db/client";
+import {
+  type Executor,
+  operationTime,
+  single,
+  transaction,
+} from "../infra/db/client";
 import { images } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
+import { dishFramingReadySql } from "./analysis";
 import { kickImageAnalysis } from "./analysis-maintenance";
-import { DISH_RECIPE_ID } from "./dish-recipe";
 import {
   type CanonicalImage,
   canonicalImageSize,
@@ -40,32 +45,26 @@ async function recordImage(
   const { digest, bytes, width, height } = image;
   await lockImage(digest, db);
   const receivedAt = await operationTime(db);
-  const [row] = await db
+  const rows = await db
     .insert(images)
     .values({
       id: digest,
       width,
       height,
       bytes: bytes.byteLength,
-      dishAnalysis: null,
-      dishAnalysisAttemptedAt: null,
       receivedAt,
     })
     .onConflictDoUpdate({
       target: images.id,
       set: { receivedAt },
     })
-    .returning({
-      dishOverride: images.dishOverride,
-      dishAnalysis: images.dishAnalysis,
-    });
+    .returning({ ready: dishFramingReadySql() });
   return {
     digest,
     width,
     height,
     bytes: bytes.byteLength,
-    needsAnalysis:
-      row?.dishOverride == null && row?.dishAnalysis?.recipe !== DISH_RECIPE_ID,
+    needsAnalysis: !single(rows, "images").ready,
   };
 }
 

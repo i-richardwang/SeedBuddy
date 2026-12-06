@@ -1,11 +1,11 @@
-import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, not, or, sql } from "drizzle-orm";
 
+import type { DishAnalysis } from "../../domain/images/coverage";
 import { createSingleFlight } from "../../lib/async/work";
 import { readBlob } from "../infra/blobs/store";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
-import { analyzeImage } from "./analysis";
-import { DISH_RECIPE_ID } from "./dish-recipe";
+import { analyzeImage, dishFramingReadySql } from "./analysis";
 import { imageBlobKey } from "./keys";
 
 export const IMAGE_ANALYSIS_RETRY_MS = 15 * 60 * 1000;
@@ -16,26 +16,23 @@ interface RefreshOptions {
   signal?: AbortSignal;
 }
 
-function needsAnalysis() {
-  return or(
-    isNull(images.dishAnalysis),
-    sql`${images.dishAnalysis}->>'recipe' <> ${DISH_RECIPE_ID}`,
-  );
-}
-
 // Claim in a short transaction so image decoding never holds DB locks.
-async function claimImage(attemptedBefore: Date) {
+async function claimImage(
+  target: { digest: string } | { attemptedBefore: Date },
+) {
   return transaction(async (db) => {
     const [image] = await db
       .select({ id: images.id, width: images.width, height: images.height })
       .from(images)
       .where(
         and(
-          needsAnalysis(),
-          or(
-            isNull(images.dishAnalysisAttemptedAt),
-            lt(images.dishAnalysisAttemptedAt, attemptedBefore),
-          ),
+          not(dishFramingReadySql()),
+          "digest" in target
+            ? eq(images.id, target.digest)
+            : or(
+                isNull(images.dishAnalysisAttemptedAt),
+                lt(images.dishAnalysisAttemptedAt, target.attemptedBefore),
+              ),
         ),
       )
       .orderBy(
@@ -43,7 +40,7 @@ async function claimImage(attemptedBefore: Date) {
         asc(images.id),
       )
       .limit(1)
-      .for("update", { skipLocked: true });
+      .for("update", "attemptedBefore" in target ? { skipLocked: true } : {});
     if (!image) return null;
     const attemptedAt = await operationTime(db);
     await db
@@ -52,6 +49,42 @@ async function claimImage(attemptedBefore: Date) {
       .where(eq(images.id, image.id));
     return { ...image, attemptedAt };
   });
+}
+
+async function analyzeClaim(
+  image: NonNullable<Awaited<ReturnType<typeof claimImage>>>,
+  analyze: typeof analyzeImage,
+): Promise<"failed" | "completed" | "skipped"> {
+  // Storage transport errors trigger scheduler backoff. Bad pixels fail only this image.
+  const bytes = await readBlob(imageBlobKey(image.id));
+  let analysis: DishAnalysis | null;
+  try {
+    if (!bytes) throw new Error("Canonical image is missing");
+    analysis = await analyze({
+      digest: image.id,
+      width: image.width,
+      height: image.height,
+      bytes,
+    });
+  } catch (error) {
+    console.error("Image analysis failed", { imageId: image.id }, error);
+    return "failed";
+  }
+  if (!analysis) return "failed";
+  const updated = await (
+    await database()
+  )
+    .update(images)
+    .set({ dishAnalysis: analysis })
+    .where(
+      and(
+        eq(images.id, image.id),
+        eq(images.dishAnalysisAttemptedAt, image.attemptedAt),
+        not(dishFramingReadySql()),
+      ),
+    )
+    .returning({ id: images.id });
+  return updated.length ? "completed" : "skipped";
 }
 
 // Preserve attempt timestamps on failure so retries stay fair across restarts.
@@ -72,43 +105,10 @@ export function createImageAnalysisRefresher(analyze = analyzeImage) {
       throw new Error("Analysis cutoff must respect the retry interval");
     const result = { examined: 0, completed: 0, failed: 0, skipped: 0 };
     while (result.examined < limit && !signal?.aborted) {
-      const image = await claimImage(attemptedBefore);
+      const image = await claimImage({ attemptedBefore });
       if (!image) break;
       result.examined++;
-      // Let blob store transport errors propagate to trigger scheduler backoff.
-      const bytes = await readBlob(imageBlobKey(image.id));
-      let analysis = null;
-      try {
-        if (!bytes) throw new Error("Canonical image is missing");
-        analysis = await analyze({
-          digest: image.id,
-          width: image.width,
-          height: image.height,
-          bytes,
-        });
-      } catch (error) {
-        console.error("Image analysis failed", { imageId: image.id }, error);
-      }
-      if (!analysis) {
-        result.failed++;
-        continue;
-      }
-      // Guard against overwriting results from a newer ingestion or retry.
-      const updated = await (
-        await database()
-      )
-        .update(images)
-        .set({ dishAnalysis: analysis })
-        .where(
-          and(
-            eq(images.id, image.id),
-            eq(images.dishAnalysisAttemptedAt, image.attemptedAt),
-            needsAnalysis(),
-          ),
-        )
-        .returning({ id: images.id });
-      result.completed += updated.length;
-      result.skipped += 1 - updated.length;
+      result[await analyzeClaim(image, analyze)]++;
     }
     return { ...result, attemptedBefore };
   };
@@ -120,87 +120,36 @@ const ensuringDish = createSingleFlight<void>();
 
 export function ensureImageDishAnalyzed(digest: string): Promise<void> {
   return ensuringDish(digest, async () => {
-    const db = await database();
-    const [image] = await db
-      .select({
-        id: images.id,
-        width: images.width,
-        height: images.height,
-        dishOverride: images.dishOverride,
-        dishAnalysis: images.dishAnalysis,
-      })
-      .from(images)
-      .where(eq(images.id, digest));
-    if (
-      !image ||
-      image.dishOverride !== null ||
-      image.dishAnalysis?.recipe === DISH_RECIPE_ID
-    ) {
-      return;
-    }
-    const bytes = await readBlob(imageBlobKey(image.id));
-    let analysis = null;
-    try {
-      if (!bytes) throw new Error("Canonical image is missing");
-      analysis = await analyzeImage({
-        digest: image.id,
-        width: image.width,
-        height: image.height,
-        bytes,
-      });
-    } catch (error) {
-      console.error("Image analysis failed", { imageId: image.id }, error);
-    }
-    const attemptedAt = await operationTime(db);
-    if (!analysis) {
-      await db
-        .update(images)
-        .set({ dishAnalysisAttemptedAt: attemptedAt })
-        .where(and(eq(images.id, image.id), needsAnalysis()));
-      return;
-    }
-    await db
-      .update(images)
-      .set({ dishAnalysis: analysis, dishAnalysisAttemptedAt: attemptedAt })
-      .where(and(eq(images.id, image.id), needsAnalysis()));
+    const image = await claimImage({ digest });
+    if (image) await analyzeClaim(image, analyzeImage);
   });
 }
 
-let backgroundAnalysisEnabled = false;
-let backgroundAnalysisDraining = false;
-let backgroundAnalysisPending = false;
+let backgroundEnabled = false;
+let draining = false;
+let requested = false;
 
 export function enableBackgroundImageAnalysis(): void {
-  backgroundAnalysisEnabled = true;
+  backgroundEnabled = true;
 }
 
 export function kickImageAnalysis(): void {
-  if (!backgroundAnalysisEnabled) return;
-  if (backgroundAnalysisDraining) {
-    backgroundAnalysisPending = true;
-    return;
-  }
-  backgroundAnalysisDraining = true;
-  void drainBackgroundImageAnalysis();
+  if (!backgroundEnabled) return;
+  requested = true;
+  if (!draining) void drainBackgroundImageAnalysis();
 }
 
 async function drainBackgroundImageAnalysis(): Promise<void> {
-  let failed = false;
+  draining = true;
   try {
     do {
-      backgroundAnalysisPending = false;
-      let examined = 0;
-      do {
-        const result = await refreshImageAnalysis({ limit: 20 });
-        examined = result.examined;
-      } while (examined > 0);
-    } while (backgroundAnalysisPending);
+      requested = false;
+      const { examined } = await refreshImageAnalysis({ limit: 20 });
+      if (examined === 20) requested = true;
+    } while (requested);
   } catch (error) {
-    failed = true;
-    backgroundAnalysisPending = false;
     console.error("Background image analysis failed", error);
   } finally {
-    backgroundAnalysisDraining = false;
-    if (!failed && backgroundAnalysisPending) kickImageAnalysis();
+    draining = false;
   }
 }

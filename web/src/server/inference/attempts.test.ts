@@ -21,6 +21,11 @@ import {
   setCurrentVersion,
 } from "../models/registry";
 import { workerPresenceDetail } from "../queries/public";
+import {
+  contendedTest,
+  testDatabaseUrl,
+  waitForLockContention,
+} from "../testing/contention";
 import { snapshotImages } from "../testing/corpus";
 import { observeImages } from "../testing/experiments";
 import {
@@ -42,6 +47,7 @@ import {
   failInferenceTask,
   renewInferenceTask,
 } from "./attempts";
+import { lockDetection } from "./lock";
 import { INFERENCE_LEASE_SECONDS } from "./policy";
 import {
   invalidateActiveDishInference,
@@ -400,7 +406,7 @@ test("renewal racing reclamation cannot both succeed and lose its lease", async 
 
 type InferenceAssignment = z.infer<typeof inferenceAssignmentSchema>;
 
-test("a dish version is handed the image's dish at claim; whole-image and traditional versions read it whole", async () => {
+test("each claim uses the model version’s inference area", async () => {
   const baseline = await singleClassVersion("dish-claim-detector", "dish-v0");
   const { digests } = await observeImages(
     "dish-claim",
@@ -420,12 +426,12 @@ test("a dish version is handed the image's dish at claim; whole-image and tradit
     }
     throw new Error("Could not reach the version's task");
   };
-  const traditional = await claimVersion(baseline.id);
-  expect(traditional.coverage).toBeNull();
+  const initial = await claimVersion(baseline.id);
+  expect(initial.coverage).toBeNull();
   await completeInferenceTask(
-    target(traditional),
-    result(traditional, w),
-    owner(traditional, w),
+    target(initial),
+    result(initial, w),
+    owner(initial, w),
     start,
   );
 
@@ -436,10 +442,7 @@ test("a dish version is handed the image's dish at claim; whole-image and tradit
   );
   await setCurrentVersion({ model: baseline.modelId, version: framed.id });
   const dish = await claimVersion(framed.id);
-  expect(
-    dish.manifest.artifact.kind === "ultralytics" &&
-      dish.manifest.artifact.inference.area,
-  ).toBe("dish");
+  expect(dish.manifest.artifact.inference.area).toBe("dish");
   expect(dish.coverage).toEqual(FIXTURE_COVERAGE);
   await completeInferenceTask(
     target(dish),
@@ -540,21 +543,17 @@ test("dish-area inference waits for framing readiness and archived experiments g
     }),
   ).toBeNull();
 
-  // Traditional (non-ultralytics) versions have no `artifact.inference.area` (SQL NULL) and must not wait for dish analysis.
-  const traditional = await singleClassVersion(
-    "traditional-no-area",
-    "trad-v0",
-  );
-  const tradExp = await observeImages(
-    "traditional-no-wait",
-    ["traditional-pending-dish"],
-    traditional,
+  const wholeImage = await singleClassVersion("whole-image-demand", "whole-v0");
+  const wholeImageExperiment = await observeImages(
+    "whole-image-no-wait",
+    ["unframed-photo"],
+    wholeImage,
   );
   await maintainInferenceTasks();
   expect(
     await readInferenceTask({
-      versionId: traditional.id,
-      digest: tradExp.digests[0]!,
+      versionId: wholeImage.id,
+      digest: wholeImageExperiment.digests[0]!,
     }),
   ).toMatchObject({ status: "queued" });
 });
@@ -643,6 +642,104 @@ test("framing invalidation clears active dish inference while preserving archive
     await readInferenceTask({ versionId: wholeImage.id, digest }),
   ).not.toBeNull();
 });
+
+async function claimDishPhoto(name: string) {
+  const { id: model } = await createModel({
+    id: name,
+    name,
+    classes: ["seed"],
+    area: "dish",
+  });
+  const version = await registerTrainedVersion(model, "dish", "dish");
+  await setCurrentVersion({ model, version: version.id });
+  const {
+    digests: [digest],
+  } = await observeImages(name, [name], version);
+  if (!digest) throw new Error("Expected a photograph");
+  await analyzedWithDish(digest);
+  const w = await worker(name);
+  const claim = await claimImage(w, digest);
+  const selectFullImage = () =>
+    transaction(async (db) => {
+      await setImageDishOverride({ digest, override: { kind: "full" } }, db);
+      await invalidateActiveDishInference(digest, db);
+    });
+  return { w, digest, version, claim, selectFullImage };
+}
+
+test("a fresh framing claim by the same worker fences the previous result", async () => {
+  const {
+    w,
+    digest,
+    claim: previous,
+    selectFullImage,
+  } = await claimDishPhoto("reframed-claim");
+  expect(previous.coverage).not.toBeNull();
+  await selectFullImage();
+  expect(await readInferenceTask(target(previous))).toBeNull();
+  const next = await claimImage(w, digest, later(1));
+  expect(next.attempt).toBeGreaterThan(previous.attempt);
+  expect(next.coverage).toBeNull();
+  await expect(
+    completeInferenceTask(
+      target(previous),
+      result(previous, w),
+      owner(previous, w),
+      later(2),
+    ),
+  ).rejects.toBeInstanceOf(InferenceAttemptConflictError);
+  await completeInferenceTask(
+    target(next),
+    result(next, w),
+    owner(next, w),
+    later(2),
+  );
+});
+
+contendedTest(
+  "framing invalidates the result of a worker already publishing",
+  async () => {
+    const { w, digest, version, claim, selectFullImage } =
+      await claimDishPhoto("publishing-framing");
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const lock = transaction(async (db) => {
+      await lockDetection(digest, version.id, db);
+      held.resolve();
+      await release.promise;
+    });
+    const work: Promise<void>[] = [lock];
+    try {
+      await Promise.race([held.promise, lock]);
+      work.push(
+        completeInferenceTask(
+          target(claim),
+          result(claim, w),
+          owner(claim, w),
+          start,
+        ),
+      );
+      await waitForLockContention(testDatabaseUrl!);
+      work.push(selectFullImage());
+      await waitForLockContention(testDatabaseUrl!, 2);
+    } finally {
+      release.resolve();
+      await Promise.all(work);
+    }
+    expect(
+      await (
+        await database()
+      ).$count(
+        inferenceOutcomes,
+        and(
+          eq(inferenceOutcomes.imageId, digest),
+          eq(inferenceOutcomes.modelVersionId, version.id),
+        ),
+      ),
+    ).toBe(0);
+    expect(await readInferenceTask(target(claim))).toBeNull();
+  },
+);
 
 test("retrying a failed task on a retired version fails explicitly instead of silently succeeding", async () => {
   const { id: model } = await createModel({

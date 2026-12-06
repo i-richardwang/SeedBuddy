@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { AnnotationRef } from "../../domain/annotation/schema";
 import type { SampleFilters } from "../../domain/corpus/filters";
@@ -11,7 +11,7 @@ import {
 import { corpusNavigation } from "../corpus/public";
 import { atImageObservation, atImageUnit } from "../experiments/public";
 import { imageDishState } from "../images/public";
-import { runnableVersion } from "../inference/public";
+import { runnableVersion, taskIsScheduled } from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -93,8 +93,9 @@ export function annotationImage({
         dishAnalysis: images.dishAnalysis,
         dishOverride: images.dishOverride,
         version: modelVersions.id,
-        runnableCurrent: runnableVersion(models.currentVersionId),
-        runnableSelected: runnableVersion(modelVersions.id),
+        runnable: runnableVersion(
+          sql`coalesce(${modelVersions.id}, ${models.currentVersionId})`,
+        ),
       })
       .from(models)
       .innerJoin(images, eq(images.id, ref.digest))
@@ -116,9 +117,7 @@ export function annotationImage({
       selectedVersionId ?? current,
     );
     if (!review) return null;
-    const runnable = selectedVersionId
-      ? binding.runnableSelected
-      : binding.runnableCurrent;
+    const { runnable } = binding;
     const [inference] = runnable
       ? await db
           .select({
@@ -128,6 +127,7 @@ export function annotationImage({
           .from(inferenceTasks)
           .where(
             and(
+              taskIsScheduled,
               eq(inferenceTasks.imageId, digest),
               eq(inferenceTasks.modelVersionId, runnable),
             ),
@@ -145,9 +145,6 @@ export function annotationImage({
     return {
       review,
       waiting,
-      versionRetired:
-        (selectedVersionId ?? current) !== null && runnable === null,
-      hasCurrentVersion: binding.runnableCurrent !== null,
       failure:
         runnable && inference?.status === "failed"
           ? { versionId: runnable, error: inference.error }

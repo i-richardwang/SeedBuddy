@@ -43,7 +43,7 @@ class World implements Ports {
   leaves = "stopped";
   settings: ServingSettings;
   saves: ServingSettings[] = [];
-  expectedOwners: (string | null | undefined)[] = [];
+  expectedOwners: (string | undefined)[] = [];
   did: string[] = [];
   phases: string[] = [];
   retries: { ms: number; task: () => void }[] = [];
@@ -94,7 +94,7 @@ class World implements Ports {
   async enroll(
     workerName: string,
     signal: AbortSignal,
-    expectedOwnerId?: string | null,
+    expectedOwnerId?: string,
   ) {
     signal.throwIfAborted();
     this.did.push(`enroll ${workerName}`);

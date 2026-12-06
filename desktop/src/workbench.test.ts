@@ -250,7 +250,7 @@ test("enrolling forwards X-Expected-Owner only when supplied and returns ownerId
     ),
   );
   expect(
-    await enroll(withoutOwner.fetch, SERVER, "lab-mac-1a2b", signal, null),
+    await enroll(withoutOwner.fetch, SERVER, "lab-mac-1a2b", signal),
   ).toEqual({
     kind: "enrolled",
     token: "token",

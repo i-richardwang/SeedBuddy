@@ -3,7 +3,10 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { compareVersions } from "../../domain/models/comparison";
 import type { VersionComparisonDetail } from "../../domain/models/read-model";
-import { unknownTrainingMembership } from "../inference/public";
+import {
+  unknownTrainingMembership,
+  versionCanInfer,
+} from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -33,8 +36,7 @@ export async function versionComparisonDetail(
         and(
           eq(modelVersions.modelId, modelId),
           eq(modelVersions.id, versionId),
-          isNotNull(modelVersions.artifact),
-          isNull(modelVersions.retiredAt),
+          versionCanInfer(),
         ),
       );
     if (!version || version.current === versionId) return null;

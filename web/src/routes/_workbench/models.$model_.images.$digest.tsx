@@ -105,7 +105,7 @@ function AnnotationImage() {
   const { pending, step, warm } = useStep(shownPictures);
   useRouteRefresh(
     5000,
-    (!failure && !view.versionRetired && view.waiting) ||
+    view.waiting ||
       view.review.progress !== null ||
       (view.model.area === "dish" && view.dish.status === "pending"),
   );

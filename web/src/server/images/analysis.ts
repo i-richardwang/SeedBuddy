@@ -3,13 +3,13 @@ import sharp from "sharp";
 
 import { MAX_SOURCE_IMAGE_PIXELS } from "../../domain/images/canonical";
 import {
+  DISH_GEOMETRY,
   type DishAnalysis,
   type DishCircle,
   type DishOverride,
   type DishState,
   dishCoverage,
   dishThumbnail,
-  effectiveDishCoverage,
   type ImageCoverage,
 } from "../../domain/images/coverage";
 import { images } from "../infra/db/schema";
@@ -75,11 +75,14 @@ export function resolveDishCoverage(image: {
 }): DishCoverageResolution {
   if (image.dishOverride)
     return {
-      coverage: effectiveDishCoverage(
-        image,
-        image.dishAnalysis,
-        image.dishOverride,
-      ),
+      coverage:
+        image.dishOverride.kind === "dish"
+          ? {
+              kind: "dish",
+              circle: image.dishOverride.circle,
+              margin: DISH_GEOMETRY.coverageMargin,
+            }
+          : null,
       fallback: null,
     };
   const analysis = image.dishAnalysis;
@@ -87,12 +90,12 @@ export function resolveDishCoverage(image: {
   if (analysis.recipe !== DISH_RECIPE_ID)
     return { coverage: null, fallback: "obsolete" };
   if (!analysis.circle) return { coverage: null, fallback: "no-candidate" };
-  const coverage = effectiveDishCoverage(image, analysis, null);
+  const coverage = dishCoverage(image, analysis.circle);
   return { coverage, fallback: coverage ? null : "invalid-circle" };
 }
 
 export function dishFramingReadySql() {
-  return sql`(${images.dishOverride} is not null or (${images.dishAnalysis} is not null and ${images.dishAnalysis}->>'recipe' = ${DISH_RECIPE_ID}))`;
+  return sql<boolean>`(${images.dishOverride} is not null or ${images.dishAnalysis}->>'recipe' is not distinct from ${DISH_RECIPE_ID})`;
 }
 
 export function imageDishState(

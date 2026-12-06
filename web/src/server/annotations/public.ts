@@ -30,4 +30,3 @@ export {
   rejectImageScan,
 } from "./image-decisions";
 export { listAnnotationRevisions, revisionAt } from "./revisions";
-export { scanProposal } from "./scan-proposal";

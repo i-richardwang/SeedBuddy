@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { ExperimentObservationImageDetail } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
@@ -7,10 +7,12 @@ import {
   atObservationImage,
   listObservations,
   requireObservation,
-  toExperiment,
 } from "../experiments/public";
 import { imageDishState } from "../images/public";
-import { effectiveExperimentVersion } from "../inference/public";
+import {
+  effectiveExperimentVersion,
+  versionCanInfer,
+} from "../inference/public";
 import { type Executor, inSnapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -38,13 +40,13 @@ async function readObservationImage(
   const [row] = await db
     .select({
       observationImage: experimentObservationImages,
-      experiment: experiments,
+      experimentName: experiments.name,
       unit: experimentUnits,
       model: models,
       taskStatus: inferenceTasks.status,
       taskError: inferenceTasks.error,
       versionId: modelVersions.id,
-      canInfer: sql<boolean>`${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null`,
+      canInfer: versionCanInfer(),
       unclear: images.unclear,
       width: images.width,
       height: images.height,
@@ -69,7 +71,6 @@ async function readObservationImage(
     )
     .where(atObservationImage(ref.experiment, ref.observationImage));
   if (!row) return null;
-  const experiment = toExperiment(row.experiment);
   const [observation, review] = await Promise.all([
     listObservations(ref.experiment, db).then((observations) =>
       requireObservation(observations, row.observationImage.observationId),
@@ -84,7 +85,7 @@ async function readObservationImage(
   if (!review) return null;
   return {
     ref,
-    experimentName: experiment.name,
+    experimentName: row.experimentName,
     unit: {
       id: row.unit.id,
       code: row.unit.code,
@@ -100,7 +101,7 @@ async function readObservationImage(
         ? {
             digest: row.observationImage.imageId,
             versionId: row.versionId,
-            error: row.taskError ?? null,
+            error: row.taskError,
           }
         : null,
     dish: imageDishState(row),

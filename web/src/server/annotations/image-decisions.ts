@@ -283,13 +283,7 @@ export async function confirmImageScan(
       throw new AnnotationConflictError(
         "The AI suggestions changed. Refresh the image and review again.",
       );
-    const proposal = await scanProposal(
-      ref,
-      scan.changesetId,
-      current?.document.instances ?? [],
-      db,
-      rows,
-    );
+    const proposal = scanProposal(current?.document.instances ?? [], rows);
     if (!proposal)
       throw new AnnotationConflictError(
         "The scan conflicts with the current annotation",

@@ -67,18 +67,22 @@ export async function nextAnnotationTask(
     const now = at.getTime();
     for (const [id, lease] of leases)
       if (lease.expires <= now) leases.delete(id);
-    let next = pending[0];
-    if (!next) return conflict("No pending region remains");
+    let next: string | undefined;
+    let earliestExpiry = Infinity;
     for (const candidate of pending) {
       const lease = leases.get(candidate.taskId);
       if (!lease) {
-        next = candidate;
+        next = candidate.taskId;
         break;
       }
-      if (lease.expires < leases.get(next.taskId)!.expires) next = candidate;
+      if (lease.expires < earliestExpiry) {
+        next = candidate.taskId;
+        earliestExpiry = lease.expires;
+      }
     }
-    leases.set(next.taskId, { runId: run.id, expires: now + LEASE_MS });
-    return { taskId: next.taskId, completed: run.completed, total: run.total };
+    if (!next) return conflict("No pending region remains");
+    leases.set(next, { runId: run.id, expires: now + LEASE_MS });
+    return { taskId: next, completed: run.completed, total: run.total };
   });
 }
 

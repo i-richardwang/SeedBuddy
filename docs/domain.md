@@ -28,7 +28,7 @@ Each account has a private inbox keyed by image digest. Placing a photo in an ob
 
 - Model IDs are unique; classes (≤6) are fixed at creation (only built-in releases append classes via migration). Versions, experiments, reviews, samples, and runs block model deletion.
 - Built-in `seed-detector` defaults to `area: "dish"` and `countedClasses: ["ungerminated", "germinated", "dead"]`; new models default to `area: "image"` and all classes.
-- **Freezing rule**: Settings changes apply only to future artifacts—existing observations, AI runs, training snapshots, and trained versions (`inference.area`) keep their frozen settings. Missing dish detection falls back to full-image coverage (logged).
+- **Freezing rule**: Settings changes apply only to future artifacts—existing observations, AI runs, training snapshots, and trained versions (`inference.area`) keep their frozen settings. Dish-area inference waits for a framing override or a completed analysis from the current recipe. A completed analysis with no dish candidate uses the full image.
 - **Version selection**: Training publishes candidates without auto-selecting them; comparison scores held-out validation images read by both versions. Switching versions queues detections and reuses existing ones when switching back; experiments with a pin retain their selected version. Archiving captures the current default if available and preserves existing pins. An experiment archived without a version stays versionless when a default is later activated. Archived experiments allow inspection, export and reopening. Experiment writes lock the experiment row and reject archived records. Reopening retains the pin by default or clears it when the caller requests the model default.
 
 ## Model samples and validation

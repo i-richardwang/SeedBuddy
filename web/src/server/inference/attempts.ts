@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNotNull, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gt, lte } from "drizzle-orm";
 
 import type { DetectionResult } from "../../domain/detection/schema";
 import type { InferenceTarget } from "../../domain/inference/assignments";
@@ -34,6 +34,7 @@ import {
   INFERENCE_WORKER_COOLDOWN_SECONDS,
   inferenceBudgetSeconds,
 } from "./policy";
+import { versionCanInfer } from "./reading-sql";
 import {
   type Attempt,
   attemptIsActive,
@@ -177,8 +178,7 @@ export async function claimInferenceTask(
         and(
           eq(inferenceTasks.status, "queued"),
           lte(inferenceTasks.availableAt, at),
-          isNotNull(modelVersions.artifact),
-          isNull(modelVersions.retiredAt),
+          versionCanInfer(),
         ),
       )
       .orderBy(

@@ -70,7 +70,7 @@ test("a comparison image selects the requested model version and ignores unknown
     );
   expect(await annotationImage({ ...ref, version: next.id })).toMatchObject({
     selectedVersionId: next.id,
-    hasCurrentVersion: true,
+    waiting: false,
     review: { detection: { producer: { modelVersionId: next.id } } },
   });
   for (const version of [undefined, foreign.id, "unknown"])

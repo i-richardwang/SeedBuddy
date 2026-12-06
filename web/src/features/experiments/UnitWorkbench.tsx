@@ -144,46 +144,58 @@ export function UnitWorkbench({
   const manualUnanswered = Boolean(
     inView?.manual && day?.reading?.source !== "manual",
   );
-  const alerts = (
-    <>
-      {active && shown && !shown.canInfer && (
-        <NoVersionAlert model={experiment.modelId} />
-      )}
-      {day?.reading?.source === "manual" && shown && (
-        <Alert
-          type="info"
-          title={m.unit_manual_override({ count: day.reading.count })}
-          action={manualAction}
-        />
-      )}
-      {manualUnanswered && (
-        <Alert
-          type="warning"
-          title={m.experiment_cell_manual_unanswered()}
-          action={manualAction}
-        />
-      )}
-      {!!day?.unfoundClasses.length && (
-        <Alert
-          type="warning"
-          title={m.experiment_cell_unfound({
-            classes: countedClassesLabel(
-              day.unfoundClasses,
-              experiment.modelId,
-            ),
-          })}
-          action={manualAction}
-        />
-      )}
-      {day?.exclusion && (
-        <Alert
-          type="warning"
-          title={exclusionNote(day.exclusion)}
-          action={day.exclusion.reason === "unclear" ? manualAction : undefined}
-        />
-      )}
-    </>
+  const reference = series.observations.find(
+    (item) => item.observation.id === compare,
   );
+  const alerts = [
+    active && shown && !shown.canInfer && (
+      <NoVersionAlert key="no-version" model={experiment.modelId} />
+    ),
+    day?.reading?.source === "manual" && shown && (
+      <Alert
+        key="manual"
+        type="info"
+        title={m.unit_manual_override({ count: day.reading.count })}
+        action={manualAction}
+      />
+    ),
+    manualUnanswered && (
+      <Alert
+        key="unanswered"
+        type="warning"
+        title={m.experiment_cell_manual_unanswered()}
+        action={manualAction}
+      />
+    ),
+    !!day?.unfoundClasses.length && (
+      <Alert
+        key="classes"
+        type="warning"
+        title={m.experiment_cell_unfound({
+          classes: countedClassesLabel(day.unfoundClasses, experiment.modelId),
+        })}
+        action={manualAction}
+      />
+    ),
+    day?.exclusion && (
+      <Alert
+        key="exclusion"
+        type="warning"
+        title={exclusionNote(day.exclusion)}
+        action={day.exclusion.reason === "unclear" ? manualAction : undefined}
+      />
+    ),
+    !reference && active && shown?.canInfer && shown.failure && (
+      <Alert
+        key="failure"
+        type="error"
+        title={m.unit_detection_failed()}
+        detail={shown.failure.error ?? undefined}
+        action={<RetryButton image={shown.ref} />}
+      />
+    ),
+  ].filter(Boolean);
+  const alert = alerts.length ? alerts : undefined;
   const dialogs = editable && (
     <>
       <EnterManualReadingsDialog
@@ -249,10 +261,6 @@ export function UnitWorkbench({
   const days = series.observations.filter(
     (item) => item.observation.id !== compare,
   );
-  const reference = series.observations.find(
-    (item) => item.observation.id === compare,
-  );
-
   const picturesOf = useCallback(
     (loaderData: unknown) => framedPictures(loaderData, compare),
     [compare],
@@ -434,7 +442,7 @@ export function UnitWorkbench({
       <Workbench title={title}>
         {steps}
         {dialogs}
-        <WorkbenchAlert>{alerts}</WorkbenchAlert>
+        {alert && <WorkbenchAlert>{alert}</WorkbenchAlert>}
         <ShellActions>{menu}</ShellActions>
         <WorkbenchInspector>
           <DayCountsSection
@@ -469,7 +477,7 @@ export function UnitWorkbench({
         {steps}
         {dialogs}
         <ShellActions>{menu}</ShellActions>
-        <WorkbenchAlert>{alerts}</WorkbenchAlert>
+        {alert && <WorkbenchAlert>{alert}</WorkbenchAlert>}
         <WorkbenchInspector>
           <WorkbenchSection title={m.details_label()}>
             <Descriptions>{facts}</Descriptions>
@@ -549,19 +557,7 @@ export function UnitWorkbench({
           queue: !!pendingQueue,
           menu,
           counted: shown.observation.countedClasses,
-          alert: (
-            <>
-              {alerts}
-              {shown.canInfer && shown.failure ? (
-                <Alert
-                  type="error"
-                  title={m.unit_detection_failed()}
-                  detail={shown.failure.error ?? undefined}
-                  action={<RetryButton image={shown.ref} />}
-                />
-              ) : null}
-            </>
-          ),
+          alert,
           sections: culture,
           facts,
         }}

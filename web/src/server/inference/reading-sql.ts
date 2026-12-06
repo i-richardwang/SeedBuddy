@@ -1,6 +1,12 @@
 import { type SQLWrapper, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
-import { experiments, models } from "../infra/db/schema";
+import {
+  experiments,
+  inferenceTasks,
+  models,
+  modelVersions,
+} from "../infra/db/schema";
 
 export const effectiveExperimentVersion = sql<
   string | null
@@ -15,9 +21,19 @@ export function currentVersion(modelId: SQLWrapper | string) {
   )`;
 }
 
-/** Only versions with a live artifact can receive inference work. */
-export function runnableVersion(version: SQLWrapper) {
+export function versionCanInfer(
+  version: { artifact: SQLWrapper; retiredAt: SQLWrapper } = modelVersions,
+) {
+  return sql<boolean>`(${version.artifact} is not null and ${version.retiredAt} is null)`;
+}
+
+const candidate = alias(modelVersions, "v");
+
+export function runnableVersion(version: SQLWrapper | string) {
   return sql<
     string | null
-  >`(select v.id from model_versions v where v.id = ${version} and v.artifact is not null and v.retired_at is null)`;
+  >`(select v.id from model_versions v where v.id = ${version} and ${versionCanInfer(candidate)})`;
 }
+
+/** An invalidated target retains its attempt counter until demand schedules it again. */
+export const taskIsScheduled = sql<boolean>`isfinite(${inferenceTasks.availableAt})`;

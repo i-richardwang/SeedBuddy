@@ -223,6 +223,34 @@ test("a late refresh preserves newer ingestion and reports the result as skipped
   expect((await row(id)).dishAnalysis).toEqual(newer);
 });
 
+test("manual framing settles an image even when a refresh is in flight", async () => {
+  const id = await fixture();
+  const refresh = createImageAnalysisRefresher(async () => {
+    await (
+      await database()
+    )
+      .update(images)
+      .set({ dishOverride: { kind: "full" } })
+      .where(eq(images.id, id));
+    return completed;
+  });
+  expect(await refresh({ limit: 1 })).toMatchObject({
+    examined: 1,
+    skipped: 1,
+  });
+  expect(await row(id)).toMatchObject({
+    dishAnalysis: null,
+    dishOverride: { kind: "full" },
+  });
+  await (
+    await database()
+  )
+    .update(images)
+    .set({ dishAnalysisAttemptedAt: null })
+    .where(eq(images.id, id));
+  expect(await refresh({ limit: 1 })).toMatchObject({ examined: 0 });
+});
+
 test("deletion during analysis is skipped while later results are persisted", async () => {
   const deleted = await fixture();
   const valid = await fixture();

@@ -51,7 +51,7 @@
   "corpus_detach_tag": "Detach tag",
   "corpus_dish_label": "Dish detection",
   "corpus_empty_images": "No images yet",
-  "corpus_experiment_eligible": "Unclear photos and photos from excluded or removed units are skipped.",
+  "corpus_experiment_eligible": "Skips unclear photos and photos excluded by a culture event on the observation day.",
   "corpus_export": "Export full corpus",
   "corpus_export_tag": "Export tag “{tag}”",
   "corpus_from_experiment": "From experiment",

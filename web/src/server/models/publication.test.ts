@@ -70,7 +70,7 @@ async function model(name: string) {
   return createModel({ id: name, name, classes: ["seed"] });
 }
 
-test("local artifacts register idempotently with an offline record or changing the current version", async () => {
+test("local artifacts register idempotently with an offline record and preserve the current version", async () => {
   const m = await model("import-independent");
   const manifest = bundle();
   await expect(

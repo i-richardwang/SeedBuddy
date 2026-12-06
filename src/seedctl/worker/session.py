@@ -133,9 +133,9 @@ def keep_lease(
                     and not failure.response.is_server_error
                 ):
                     raise
-                if time.monotonic() + delay >= deadline:
-                    raise
                 until = time.monotonic() + delay
+                if until >= deadline:
+                    raise
                 while (remaining := until - time.monotonic()) > 0:
                     if closed.wait(min(remaining, 0.25)):
                         return
