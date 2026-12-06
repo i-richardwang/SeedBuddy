@@ -8,7 +8,6 @@ import { m } from "../../paraglide/messages";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Select } from "../../ui/kit/Select";
 import { Skeleton } from "../../ui/kit/Skeleton";
-import { Toolbar, ToolbarButton } from "../../ui/kit/Toolbar";
 import { formatCountChange } from "../../ui/numbers";
 import { WorkbenchEmpty, WorkbenchSection } from "../../ui/shell/Workbench";
 import {
@@ -16,7 +15,7 @@ import {
   type ViewportLink,
 } from "../../ui/viewport/ImageViewport";
 import { FILL, type RelativeView } from "../../ui/viewport/viewport";
-import { UnclearAlert } from "../images/unclear";
+import { UnclearTag } from "../images/unclear";
 import { observationLabel } from "./labels";
 import { UnitDayCount } from "./UnitDayCount";
 
@@ -63,8 +62,8 @@ export function DayComparison({
       start={
         <ComparedDay day={reference} link={link} pending={pending}>
           <Select
-            triggerRender={<ToolbarButton />}
             aria-label={m.unit_compare_reference()}
+            block={false}
             size="small"
             variant="borderless"
             popupWidth="content"
@@ -81,8 +80,8 @@ export function DayComparison({
         inView ? (
           <ComparedDay day={inView} link={link} pending={pending}>
             <Select
-              triggerRender={<ToolbarButton />}
               aria-label={m.observation_list_label()}
+              block={false}
               size="small"
               variant="borderless"
               popupWidth="content"
@@ -159,8 +158,10 @@ export function DayComparisonSkeleton() {
 function ComparisonFrame({ start, end }: { start: ReactNode; end: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col mobile:flex-row">
-      <div className="relative flex min-h-0 min-w-0 flex-1">{start}</div>
-      <div className="relative flex min-h-0 min-w-0 flex-1 border-t mobile:border-t-0 mobile:border-l">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {start}
+      </div>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col border-t mobile:border-t-0 mobile:border-l">
         {end}
       </div>
     </div>
@@ -180,27 +181,22 @@ function ComparedDay({
 }) {
   return (
     <>
-      {day.image ? (
-        <ImageViewport
-          image={day.image}
-          filename={day.image.filename}
-          link={link}
-          pending={pending}
-        />
-      ) : (
-        <WorkbenchEmpty icon={ImageOff} title={m.unit_no_image_on_day()} />
-      )}
-      <Toolbar
-        aria-label={observationLabel(day.observation)}
-        className="absolute top-3 left-3"
-      >
+      <div className="flex h-9 flex-none items-center justify-between gap-2 border-b bg-container px-2">
         {children}
-      </Toolbar>
-      {day.image?.unclear ? (
-        <div className="absolute right-3 bottom-3 left-3">
-          <UnclearAlert />
-        </div>
-      ) : null}
+        {day.image?.unclear ? <UnclearTag /> : null}
+      </div>
+      <div className="relative flex min-h-0 flex-1">
+        {day.image ? (
+          <ImageViewport
+            image={day.image}
+            filename={day.image.filename}
+            link={link}
+            pending={pending}
+          />
+        ) : (
+          <WorkbenchEmpty icon={ImageOff} title={m.unit_no_image_on_day()} />
+        )}
+      </div>
     </>
   );
 }

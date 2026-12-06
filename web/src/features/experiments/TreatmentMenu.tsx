@@ -39,33 +39,30 @@ export function TreatmentMenu({
       label: m.treatment_menu_edit(),
       onClick: () => setOpen("edit"),
     },
+    { type: "divider" },
+    {
+      key: "delete",
+      icon: Trash2,
+      danger: true,
+      disabled: !deletable,
+      label: m.treatment_menu_delete(),
+      onClick: () =>
+        confirmDestructive({
+          title: m.item_delete_title({ name: treatment.name }),
+          content: m.treatment_delete_note(),
+          confirmLabel: m.treatment_delete(),
+          failure: m.treatment_not_deleted(),
+          onConfirm: async () => {
+            await removeTreatment({
+              data: { experiment, treatment: treatment.id },
+            });
+          },
+          onSuccess: () => {
+            toast.success(m.item_deleted({ name: treatment.name }));
+          },
+        }),
+    },
   ];
-  if (deletable) {
-    items.push(
-      { type: "divider" },
-      {
-        key: "delete",
-        icon: Trash2,
-        danger: true,
-        label: m.treatment_menu_delete(),
-        onClick: () =>
-          confirmDestructive({
-            title: m.item_delete_title({ name: treatment.name }),
-            content: m.treatment_delete_note(),
-            confirmLabel: m.treatment_delete(),
-            failure: m.treatment_not_deleted(),
-            onConfirm: async () => {
-              await removeTreatment({
-                data: { experiment, treatment: treatment.id },
-              });
-            },
-            onSuccess: () => {
-              toast.success(m.item_deleted({ name: treatment.name }));
-            },
-          }),
-      },
-    );
-  }
 
   return (
     <>

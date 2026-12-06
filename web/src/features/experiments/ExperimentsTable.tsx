@@ -1,17 +1,18 @@
 import { Link } from "@tanstack/react-router";
-import { Search, SearchX } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Pin, Search, SearchX } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { ExperimentOverview } from "../../domain/experiments/read-model";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
 import { Day } from "../../ui/Day";
-import { usePagedSearch } from "../../ui/hooks/usePagedSearch";
+import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
 import { Icon } from "../../ui/kit/Icon";
 import { Input } from "../../ui/kit/Input";
-import { Pagination } from "../../ui/kit/Pagination";
+import { Pagination, paginates } from "../../ui/kit/Pagination";
 import { Select } from "../../ui/kit/Select";
+import { StatusDot } from "../../ui/kit/Status";
 import {
   Table,
   TableBody,
@@ -21,10 +22,23 @@ import {
   TableRow,
 } from "../../ui/kit/Table";
 import { Tag } from "../../ui/kit/Tag";
+import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
+import { OverflowTooltip, Tooltip } from "../../ui/kit/Tooltip";
 import { modelName } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { bindingLabel, joinFacts } from "./copy";
+
+export type ExperimentSort = "created" | "observed";
+
+export interface ExperimentTableSearch {
+  query: string;
+  model: string | null;
+  sort: ExperimentSort;
+  page: number;
+}
+
+const PAGE_SIZE = 20;
 
 export function experimentSearchText({
   experiment,
@@ -43,15 +57,24 @@ export function experimentSearchText({
 
 export function ExperimentsTable({
   experiments,
+  search,
+  onSearchChange,
   empty,
 }: {
   experiments: ExperimentOverview[];
+  search: ExperimentTableSearch;
+  onSearchChange: (
+    patch: Partial<ExperimentTableSearch>,
+    options?: { push?: boolean },
+  ) => void;
   empty: ReactNode;
 }) {
-  const [sort, setSort] = useState<"created" | "observed">("created");
+  const { query, model: modelFilter, sort, page } = search;
   const models = new Map(
     experiments.map((item) => [item.model.id, modelName(item.model)]),
   );
+  const activeModel =
+    modelFilter && models.has(modelFilter) ? modelFilter : null;
   const sorted = [...experiments].sort(
     (a, b) =>
       (sort === "observed"
@@ -60,12 +83,18 @@ export function ExperimentsTable({
       b.experiment.createdAt.localeCompare(a.experiment.createdAt) ||
       a.experiment.id.localeCompare(b.experiment.id),
   );
-  const { query, setQuery, matches, shown, pagination, filter, setFilter } =
-    usePagedSearch<ExperimentOverview, string | null>(sorted, {
-      text: experimentSearchText,
-      initialFilter: null,
-      accepts: (item, model) => !model || item.model.id === model,
-    });
+  const needle = query.trim().toLowerCase();
+  const matches = sorted.filter(
+    (item) =>
+      experimentSearchText(item).toLowerCase().includes(needle) &&
+      (!activeModel || item.model.id === activeModel),
+  );
+  const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const shown = matches.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const hasFilters = query.trim() !== "" || activeModel !== null;
+  const clearFilters = () =>
+    onSearchChange({ query: "", model: null, page: 1 });
 
   return (
     <Table
@@ -73,30 +102,44 @@ export function ExperimentsTable({
       narrow="cards"
       toolbar={
         experiments.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Input
               aria-label={m.experiments_search()}
-              className="w-48"
+              className="min-w-44 flex-1 mobile:max-w-72"
               placeholder={m.experiments_search()}
               prefix={<Icon icon={Search} size={14} />}
               size="small"
               type="search"
               value={query}
               onChange={(event) => {
-                setQuery(event.target.value);
+                onSearchChange({ query: event.target.value, page: 1 });
               }}
             />
-            <Select
-              aria-label={m.model_label()}
-              placeholder={m.exp_all_models()}
-              size="small"
-              allowClear
-              value={filter}
-              options={[...models].map(([value, label]) => ({ value, label }))}
-              onChange={setFilter}
-            />
-            <Select
+            {models.size > 1 || activeModel !== null ? (
+              <Select
+                aria-label={m.model_label()}
+                className="max-w-48"
+                placeholder={m.exp_all_models()}
+                popupWidth="content"
+                size="small"
+                allowClear
+                value={activeModel}
+                options={[...models].map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+                onChange={(next) => onSearchChange({ model: next, page: 1 })}
+              />
+            ) : null}
+            {hasFilters ? (
+              <Button type="text" size="small" onClick={clearFilters}>
+                {m.clear_filters()}
+              </Button>
+            ) : null}
+            <Select<ExperimentSort>
               aria-label={m.exp_sort()}
+              className="mobile:ms-auto"
+              popupWidth="content"
               size="small"
               value={sort}
               options={[
@@ -106,12 +149,21 @@ export function ExperimentsTable({
                   label: m.experiment_column_last_observed(),
                 },
               ]}
-              onChange={setSort}
+              onChange={(next) => onSearchChange({ sort: next, page: 1 })}
             />
           </div>
         ) : undefined
       }
-      footer={pagination ? <Pagination {...pagination} /> : undefined}
+      footer={
+        paginates({ pageSize: PAGE_SIZE, total: matches.length }) ? (
+          <Pagination
+            current={current}
+            pageSize={PAGE_SIZE}
+            total={matches.length}
+            onChange={(next) => onSearchChange({ page: next }, { push: true })}
+          />
+        ) : undefined
+      }
       empty={
         experiments.length === 0 ? (
           empty
@@ -120,27 +172,35 @@ export function ExperimentsTable({
             icon={SearchX}
             title={m.experiments_no_matches()}
             description={m.experiments_no_matches_description()}
+            action={
+              hasFilters ? (
+                <Button size="small" onClick={clearFilters}>
+                  {m.clear_filters()}
+                </Button>
+              ) : undefined
+            }
           />
         ) : undefined
       }
     >
       <TableHeader>
         <tr>
-          <TableHead>{m.experiment_column_experiment()}</TableHead>
-          <TableHead>{m.model_label()}</TableHead>
-          <TableHead>{m.experiment_column_material()}</TableHead>
-          <TableHead>{m.base_medium_label()}</TableHead>
-          <TableHead>{m.inoculated_label()}</TableHead>
-          <TableHead className="w-20" numeric>
-            {m.treatments_label()}
+          <TableHead className="min-w-52">
+            {m.experiment_column_experiment()}
           </TableHead>
+          <TableHead className="min-w-36">{m.model_label()}</TableHead>
           <TableHead className="w-24" numeric>
             {m.units_label()}
           </TableHead>
-          <TableHead className="w-24" numeric>
-            {m.experiment_column_observations()}
+          <TableHead className="w-28" numeric>
+            {m.observation_list_label()}
           </TableHead>
-          <TableHead>{m.experiment_column_last_observed()}</TableHead>
+          <TableHead className="w-36" numeric>
+            {m.experiment_column_last_observed()}
+          </TableHead>
+          <TableHead className="w-36" numeric>
+            {m.inoculated_label()}
+          </TableHead>
         </tr>
       </TableHeader>
       <TableBody>
@@ -149,7 +209,6 @@ export function ExperimentsTable({
             model,
             effectiveVersionId,
             experiment,
-            treatments,
             units,
             observations,
             lastObservedOn,
@@ -160,66 +219,97 @@ export function ExperimentsTable({
                 Boolean,
               ),
             );
+            const label = modelName(model);
+            const isPinned = experiment.pinnedVersionId !== null;
             return (
               <TableRow key={experiment.id} clickable>
                 <TableCell cellSlot="title">
-                  <span className="inline-flex max-w-full items-center gap-2">
-                    <TextLink
-                      className="block max-w-80 truncate"
-                      render={
-                        <Link
-                          to="/experiments/$experiment"
-                          params={{ experiment: experiment.id }}
-                        />
-                      }
-                    >
-                      {experiment.name}
-                    </TextLink>
-                    {experiment.archivedAt === null && pendingAiImages > 0 && (
-                      <Tag size="small" color="warning">
-                        {m.model_pending_images({ count: pendingAiImages })}
-                      </Tag>
-                    )}
-                  </span>
-                </TableCell>
-                <TableCell cellLabel={m.model_label()}>
-                  {joinFacts([
-                    modelName(model),
-                    bindingLabel(
-                      experiment.pinnedVersionId,
-                      effectiveVersionId,
-                    ),
-                  ])}
-                </TableCell>
-                <TableCell cellLabel={m.experiment_column_material()}>
-                  {material || <Absent />}
-                </TableCell>
-                <TableCell cellLabel={m.base_medium_label()}>
-                  {experiment.baseMedium || <Absent />}
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <OverflowTooltip title={experiment.name}>
+                        <TextLink
+                          className="min-w-0 truncate"
+                          render={
+                            <Link
+                              to="/experiments/$experiment"
+                              params={{ experiment: experiment.id }}
+                            />
+                          }
+                        >
+                          {experiment.name}
+                        </TextLink>
+                      </OverflowTooltip>
+                      {experiment.archivedAt === null &&
+                        pendingAiImages > 0 && (
+                          <Tag
+                            size="small"
+                            color="warning"
+                            className="shrink-0"
+                          >
+                            {m.model_pending_images({
+                              count: pendingAiImages,
+                            })}
+                          </Tag>
+                        )}
+                    </div>
+                    {material ? (
+                      <OverflowTooltip title={material}>
+                        <Text
+                          size="xs"
+                          type="tertiary"
+                          weight="regular"
+                          className="max-w-80 truncate"
+                        >
+                          {material}
+                        </Text>
+                      </OverflowTooltip>
+                    ) : null}
+                  </div>
                 </TableCell>
                 <TableCell
-                  cellLabel={m.inoculated_label()}
+                  cellLabel={m.model_label()}
                   className="whitespace-nowrap"
                 >
-                  <Day value={experiment.inoculatedOn} />
-                </TableCell>
-                <TableCell cellLabel={m.treatments_label()} numeric>
-                  {formatCount(treatments)}
+                  <span className="inline-flex max-w-full items-center gap-1.5">
+                    <OverflowTooltip title={label}>
+                      <span className="max-w-44 truncate">{label}</span>
+                    </OverflowTooltip>
+                    {isPinned ? (
+                      <Tooltip
+                        title={bindingLabel(
+                          experiment.pinnedVersionId,
+                          effectiveVersionId,
+                        )}
+                      >
+                        <Tag size="small" className="shrink-0">
+                          <Icon icon={Pin} size={12} />
+                          {m.exp_pinned_short()}
+                        </Tag>
+                      </Tooltip>
+                    ) : effectiveVersionId === null ? (
+                      <StatusDot tone="warning" label={m.exp_no_version()} />
+                    ) : null}
+                  </span>
                 </TableCell>
                 <TableCell cellLabel={m.units_label()} numeric>
                   {formatCount(units)}
                 </TableCell>
-                <TableCell
-                  cellLabel={m.experiment_column_observations()}
-                  numeric
-                >
+                <TableCell cellLabel={m.observation_list_label()} numeric>
                   {formatCount(observations)}
                 </TableCell>
                 <TableCell
                   cellLabel={m.experiment_column_last_observed()}
                   className="whitespace-nowrap"
+                  numeric
                 >
                   {lastObservedOn ? <Day value={lastObservedOn} /> : <Absent />}
+                </TableCell>
+                <TableCell
+                  cellLabel={m.inoculated_label()}
+                  className="whitespace-nowrap"
+                  numeric
+                >
+                  <Day value={experiment.inoculatedOn} />
                 </TableCell>
               </TableRow>
             );

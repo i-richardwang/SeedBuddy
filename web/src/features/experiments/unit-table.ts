@@ -17,6 +17,7 @@ export const unitTableSizeSchema = z
 export function unitTableSearch(units: UnitPageRequest) {
   return {
     treatment: units.treatment ?? undefined,
+    q: units.query || undefined,
     page: units.page,
     size: units.pageSize,
   };

@@ -4,37 +4,55 @@ import type { Unit } from "../../domain/experiments/read-model";
 import type { Treatment } from "../../domain/experiments/schema";
 import { updateUnit } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
 import { TreatmentField } from "./TreatmentField";
 
 const FORM_ID = "edit-unit";
 
-export function UnitDialog({
-  experiment,
-  unit,
-  treatments,
-  open,
-  onClose,
-}: {
+export function UnitDialog(props: {
   experiment: string;
   unit: Unit;
   treatments: Treatment[];
   open: boolean;
   onClose: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => <UnitDialogSession {...props} afterClose={afterClose} />}
+    </DialogSession>
+  );
+}
+
+function UnitDialogSession({
+  experiment,
+  unit,
+  treatments,
+  open,
+  onClose,
+  afterClose,
+}: {
+  experiment: string;
+  unit: Unit;
+  treatments: Treatment[];
+  open: boolean;
+  onClose: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.unit_edit()}
-      okText={m.save_action()}
+      okText={m.experiment_save_changes()}
       formId={FORM_ID}
       busy={action.busy}
     >
@@ -83,7 +101,15 @@ function UnitForm({
         );
       }}
     >
-      <Form.Field label={m.unit_code_label()} required>
+      {action.error ? <Alert type="error" {...action.error} /> : null}
+      <Form.Field
+        name="code"
+        label={m.unit_code_label()}
+        required
+        validate={(value) =>
+          String(value ?? "").trim() === "" ? m.unit_code_required() : null
+        }
+      >
         <Input
           autoFocus
           disabled={action.busy}
@@ -91,12 +117,14 @@ function UnitForm({
           onValueChange={setCode}
         />
       </Form.Field>
-      <TreatmentField
-        disabled={action.busy}
-        treatments={treatments}
-        value={treatment}
-        onChange={setTreatment}
-      />
+      {treatments.length > 1 ? (
+        <TreatmentField
+          disabled={action.busy}
+          treatments={treatments}
+          value={treatment}
+          onChange={setTreatment}
+        />
+      ) : null}
     </Form>
   );
 }

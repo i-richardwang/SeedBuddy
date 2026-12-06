@@ -1,5 +1,5 @@
-import { Plus, X } from "lucide-react";
-import { Fragment, useRef } from "react";
+import { Plus, SlidersHorizontal, X } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { replicateCodes } from "../../domain/experiments/naming";
 import type {
@@ -65,71 +65,129 @@ export function DesignField({
   disabled,
   rows,
   onChange,
+  showValidation = false,
 }: {
   disabled: boolean;
   rows: DesignRow[];
   onChange: (rows: DesignRow[]) => void;
+  showValidation?: boolean;
 }) {
   const nextRowId = useRef(Math.max(...rows.map((row) => row.id)) + 1);
+  const [showFactors, setShowFactors] = useState(() =>
+    rows.some((row) => submittedFactor(row.factor) !== null),
+  );
+  const hasNamed = submittedDesign(rows).length > 0;
   const example =
     submittedDesign(rows)[0]?.name ?? m.treatment_name_placeholder();
   const update = (index: number, row: Partial<DesignRow>) =>
     onChange(
       rows.map((item, at) => (at === index ? { ...item, ...row } : item)),
     );
+  const factorsVisible =
+    showFactors || rows.some((row) => incompleteFactor(row.factor));
+
   return (
     <Form.Group
       title={m.experiment_design_label()}
       description={m.experiment_design_hint({
         example: replicateCodes(example, 1, [])[0]!,
       })}
+      extra={
+        <Button
+          type="text"
+          size="small"
+          icon={SlidersHorizontal}
+          disabled={disabled}
+          onClick={() => setShowFactors((current) => !current)}
+        >
+          {factorsVisible
+            ? m.experiment_design_hide_factors()
+            : m.experiment_design_add_factors()}
+        </Button>
+      }
     >
       <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2">
-          <Text aria-hidden size="xs" type="secondary" className="col-start-2">
-            {m.name_label({ kind: "thing" })}
-          </Text>
-          <Text aria-hidden size="xs" type="secondary" className="col-span-2">
-            {m.treatment_replicates_label()}
-          </Text>
+        <div className="flex flex-col divide-y">
+          <div className="grid grid-cols-[0.625rem_minmax(0,1fr)_7rem_2rem] items-center gap-2 pb-1.5">
+            <Text
+              aria-hidden
+              size="xs"
+              type="secondary"
+              className="col-start-2"
+            >
+              {m.name_label({ kind: "thing" })}
+            </Text>
+            <Text
+              aria-hidden
+              size="xs"
+              type="secondary"
+              className="col-start-3"
+            >
+              {m.treatment_replicates_label()}
+            </Text>
+          </div>
           {rows.map((row, index) => {
             const removeLabel = m.experiment_design_remove_treatment({
               name: row.name || String(index + 1),
             });
+            const missingName =
+              showValidation &&
+              !row.name.trim() &&
+              submittedFactor(row.factor) !== null;
             return (
-              <Fragment key={row.id}>
-                <TreatmentDot position={index + 1} />
-                <Input
-                  aria-label={m.name_label({ kind: "thing" })}
-                  disabled={disabled}
-                  placeholder={m.treatment_name_placeholder()}
-                  value={row.name}
-                  onValueChange={(name) => update(index, { name })}
-                />
-                <ReplicatesInput
-                  className="w-28"
-                  disabled={disabled}
-                  value={row.replicates}
-                  onChange={(replicates) => update(index, { replicates })}
-                />
-                <ActionIcon
-                  title={removeLabel}
-                  icon={X}
-                  size="middle"
-                  disabled={disabled || rows.length === 1}
-                  onClick={() => onChange(rows.filter((_, at) => at !== index))}
-                />
-                <div className="col-span-full grid gap-2 mobile:grid-cols-3">
-                  <FactorField
-                    factor={row.factor}
+              <div
+                key={row.id}
+                className="flex flex-col gap-2 py-2.5 first:pt-2 last:pb-0"
+              >
+                <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2">
+                  <TreatmentDot position={index + 1} />
+                  <Input
+                    aria-invalid={missingName || undefined}
+                    aria-label={m.name_label({ kind: "thing" })}
                     disabled={disabled}
-                    onChange={(factor) => update(index, { factor })}
+                    placeholder={m.treatment_name_placeholder()}
+                    value={row.name}
+                    onValueChange={(name) => update(index, { name })}
+                  />
+                  <ReplicatesInput
+                    className="w-28"
+                    disabled={disabled}
+                    value={row.replicates}
+                    onChange={(replicates) => update(index, { replicates })}
+                  />
+                  <ActionIcon
+                    title={removeLabel}
+                    icon={X}
+                    size="middle"
+                    disabled={disabled || rows.length === 1}
+                    onClick={() =>
+                      onChange(rows.filter((_, at) => at !== index))
+                    }
                   />
                 </div>
-              </Fragment>
+                {missingName ? (
+                  <Text type="error" role="alert" size="xs" className="ps-5">
+                    {m.treatment_name_required()}
+                  </Text>
+                ) : null}
+                {factorsVisible ? (
+                  <div className="grid gap-2 ps-5 mobile:grid-cols-3">
+                    <FactorField
+                      factor={row.factor}
+                      disabled={disabled}
+                      onChange={(factor) => update(index, { factor })}
+                    />
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </div>
+        {showValidation && !hasNamed ? (
+          <Text type="error" role="alert" size="xs">
+            {m.experiment_design_required()}
+          </Text>
+        ) : null}
         <Button
           type="dashed"
           block

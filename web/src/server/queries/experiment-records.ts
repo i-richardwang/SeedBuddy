@@ -204,10 +204,18 @@ export async function experimentRecords(
   db: Executor,
   scope: UnitScope = "all",
   window?: UnitWindow,
+  query?: string,
 ): Promise<ExperimentRecords> {
   const experimentId = design.experiment.id;
-  const units = await listUnits(experimentId, db, scope, window);
-  const records: RecordScope = { units: scopeOfRead(scope, window, units) };
+  const units = await listUnits(experimentId, db, scope, window, query);
+  if (units.length === 0) {
+    return { ...design, units: [], images: [], manualReadings: [] };
+  }
+  const records: RecordScope = {
+    units: query?.trim()
+      ? { units: units.map((unit) => unit.id) }
+      : scopeOfRead(scope, window, units),
+  };
   const [images, manualReadings] = await Promise.all([
     listImageCells(experimentId, db, records),
     listManualReadings(experimentId, db, records),

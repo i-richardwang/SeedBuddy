@@ -6,6 +6,7 @@ import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import {
   DesignField,
@@ -14,8 +15,12 @@ import {
   initialDesign,
   submittedDesign,
 } from "./DesignField";
-import { ExperimentFields, readExperimentFields } from "./ExperimentFields";
-import { ModelField, type ModelOption } from "./ModelField";
+import {
+  type ExperimentDraft,
+  ExperimentFields,
+  initialExperimentDraft,
+} from "./ExperimentFields";
+import type { ModelOption } from "./ModelField";
 
 const FORM_ID = "new-experiment";
 
@@ -42,14 +47,16 @@ function NewExperimentSession({
   afterClose,
 }: NewExperimentDialogProps & { afterClose: () => void }) {
   const navigateAfterWrite = useNavigateAfterWrite();
-  const action = useAsyncAction();
-  const [inoculatedOn, setInoculatedOn] = useState(today);
-  const [countsUnclear, setCountsUnclear] = useState(false);
+  const action = useAsyncAction({ report: "inline" });
+  const [draft, setDraft] = useState<ExperimentDraft>(() =>
+    initialExperimentDraft(today()),
+  );
   const [design, setDesign] = useState<DesignRow[]>(initialDesign);
   const [modelId, setModelId] = useState(
     () =>
       models.find((model) => model.currentVersionId)?.id ?? models[0]?.id ?? "",
   );
+  const [attempted, setAttempted] = useState(false);
   const treatments = submittedDesign(design);
 
   return (
@@ -61,25 +68,26 @@ function NewExperimentSession({
       okText={m.experiment_start()}
       formId={FORM_ID}
       busy={action.busy}
-      okDisabled={
-        !modelId || treatments.length === 0 || incompleteDesign(design)
-      }
+      okDisabled={!modelId}
       width="wide"
     >
       <Form
         id={FORM_ID}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!modelId || treatments.length === 0 || incompleteDesign(design))
+          setAttempted(true);
+          if (
+            !modelId ||
+            !draft.name.trim() ||
+            treatments.length === 0 ||
+            incompleteDesign(design)
+          )
             return;
-          const form = new FormData(event.currentTarget);
           void action.run(
             () =>
               createExperiment({
                 data: {
-                  ...readExperimentFields(form),
-                  inoculatedOn,
-                  countsUnclear,
+                  ...draft,
                   treatments,
                   modelId,
                 },
@@ -98,23 +106,25 @@ function NewExperimentSession({
           );
         }}
       >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
         <ExperimentFields
+          autoFocusName
           disabled={action.busy}
-          inoculatedOn={inoculatedOn}
-          onInoculatedOnChange={setInoculatedOn}
-          countsUnclear={countsUnclear}
-          onCountsUnclearChange={setCountsUnclear}
-        />
-        <ModelField
+          draft={draft}
+          onChange={(patch) =>
+            setDraft((current) => ({ ...current, ...patch }))
+          }
           models={models}
-          value={modelId}
-          onChange={setModelId}
-          disabled={action.busy}
-        />
-        <DesignField
-          disabled={action.busy}
-          rows={design}
-          onChange={setDesign}
+          modelId={modelId}
+          onModelChange={setModelId}
+          designSlot={
+            <DesignField
+              disabled={action.busy}
+              rows={design}
+              showValidation={attempted}
+              onChange={setDesign}
+            />
+          }
         />
       </Form>
     </FormDialog>

@@ -9,11 +9,12 @@ import {
 import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { createCultureEvents } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
@@ -40,15 +41,7 @@ const descriptions = {
 
 const FORM_ID = "record-culture-event";
 
-export function RecordCultureEventDialog({
-  experiment,
-  choice,
-  defaultObservationId,
-  observations,
-  open,
-  onClose,
-  onDone,
-}: {
+export function RecordCultureEventDialog(props: {
   experiment: string;
   choice: UnitChoice;
   defaultObservationId?: string;
@@ -57,11 +50,40 @@ export function RecordCultureEventDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <RecordCultureEventSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function RecordCultureEventSession({
+  experiment,
+  choice,
+  defaultObservationId,
+  observations,
+  open,
+  onClose,
+  onDone,
+  afterClose,
+}: {
+  experiment: string;
+  choice: UnitChoice;
+  defaultObservationId?: string;
+  observations: ExperimentObservation[];
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.culture_event_record_units({ count: choiceSize(choice) })}
       okText={m.culture_event_record_action()}
       formId={FORM_ID}
@@ -134,6 +156,7 @@ function CultureEventForm({
         );
       }}
     >
+      {action.error ? <Alert type="error" {...action.error} /> : null}
       <Form.Field label={m.status_label()} desc={descriptions[type]()}>
         <Select
           disabled={action.busy}

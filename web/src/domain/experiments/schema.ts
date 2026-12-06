@@ -260,6 +260,8 @@ export const DEFAULT_UNIT_PAGE_SIZE =
 
 export const MAX_UNIT_PAGE_SIZE = UNIT_PAGE_SIZES[UNIT_PAGE_SIZES.length - 1];
 
+export const MAX_UNIT_QUERY_LENGTH = 200;
+
 const namedUnitsSchema = z
   .array(unitIdSchema)
   .min(1)

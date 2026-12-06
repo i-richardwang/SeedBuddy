@@ -3,6 +3,7 @@ import { updateObservationImages } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { observationLabel } from "./labels";
 import {
@@ -37,7 +38,7 @@ function AddPhotosSession({
   onClose,
   afterClose,
 }: AddPhotosDialogProps & { afterClose: () => void }) {
-  const action = useAsyncAction();
+  const action = useAsyncAction({ report: "inline" });
   const photos = useObservationPhotos({
     experiment,
     placing,
@@ -84,6 +85,7 @@ function AddPhotosSession({
           );
         }}
       >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
         <ObservationPhotosField
           allowPartial
           photos={photos}

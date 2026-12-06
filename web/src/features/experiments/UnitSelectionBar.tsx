@@ -41,84 +41,83 @@ export function UnitSelectionBar({
     dialog.close();
     onClear();
   };
-  // Keep invisible instead of unmounting to prevent layout shift.
-  const hidden = size === 0;
 
   return (
     <>
-      <Toolbar
-        aria-label={m.experiment_selection()}
-        className={hidden ? "invisible" : undefined}
-      >
-        <Text
-          as="span"
-          size="sm"
-          weight="medium"
-          className="px-3 whitespace-nowrap tabular-nums"
-        >
-          {m.experiment_selection_count({ count: size })}
-        </Text>
-        <ToolbarSeparator />
-        <ToolbarButton
-          disabled={observations.length === 0}
-          render={
-            <Button
-              type="text"
-              icon={ClipboardPen}
-              aria-label={m.culture_event_record()}
-              onClick={() => dialog.show("record", choice)}
+      {size > 0 ? (
+        <div className="pointer-events-none sticky bottom-3 z-raise flex shrink-0 justify-center *:pointer-events-auto">
+          <Toolbar aria-label={m.experiment_selection()}>
+            <Text
+              as="span"
+              size="xs"
+              weight="medium"
+              className="px-3 whitespace-nowrap tabular-nums"
             >
-              <span className="max-mobile:hidden">
-                {m.culture_event_record()}
-              </span>
-            </Button>
-          }
-        />
-        <ToolbarButton
-          disabled={observations.length < 2}
-          render={
-            <Button
-              type="text"
-              icon={Divide}
-              aria-label={m.unit_baseline()}
-              onClick={() => dialog.show("baseline", choice)}
-            >
-              <span className="max-mobile:hidden">{m.unit_baseline()}</span>
-            </Button>
-          }
-        />
-        <Tooltip
-          title={"units" in choice ? undefined : m.unit_move_page_only()}
-        >
-          <ToolbarButton
-            disabled={treatments.length < 2 || !("units" in choice)}
-            render={
-              <Button
-                type="text"
-                icon={ArrowRightLeft}
-                aria-label={m.experiment_move_units()}
-                onClick={() => {
-                  if ("units" in choice) dialog.show("move", choice.units);
-                }}
-              >
-                <span className="max-mobile:hidden">
-                  {m.experiment_move_units()}
-                </span>
-              </Button>
-            }
-          />
-        </Tooltip>
-        <ToolbarSeparator />
-        <ToolbarButton
-          render={
-            <ActionIcon
-              icon={X}
-              title={m.experiment_selection_clear()}
-              onClick={onClear}
+              {m.experiment_selection_count({ count: size })}
+            </Text>
+            <ToolbarSeparator />
+            <ToolbarButton
+              disabled={observations.length === 0}
+              render={
+                <Button
+                  type="text"
+                  icon={ClipboardPen}
+                  aria-label={m.culture_event_record()}
+                  onClick={() => dialog.show("record", choice)}
+                >
+                  <span className="max-mobile:hidden">
+                    {m.culture_event_record()}
+                  </span>
+                </Button>
+              }
             />
-          }
-        />
-      </Toolbar>
+            <ToolbarButton
+              disabled={observations.length < 2}
+              render={
+                <Button
+                  type="text"
+                  icon={Divide}
+                  aria-label={m.unit_baseline()}
+                  onClick={() => dialog.show("baseline", choice)}
+                >
+                  <span className="max-mobile:hidden">{m.unit_baseline()}</span>
+                </Button>
+              }
+            />
+            <Tooltip
+              title={"units" in choice ? undefined : m.unit_move_page_only()}
+            >
+              <ToolbarButton
+                disabled={treatments.length < 2 || !("units" in choice)}
+                render={
+                  <Button
+                    type="text"
+                    icon={ArrowRightLeft}
+                    aria-label={m.experiment_move_units()}
+                    onClick={() => {
+                      if ("units" in choice) dialog.show("move", choice.units);
+                    }}
+                  >
+                    <span className="max-mobile:hidden">
+                      {m.experiment_move_units()}
+                    </span>
+                  </Button>
+                }
+              />
+            </Tooltip>
+            <ToolbarSeparator />
+            <ToolbarButton
+              render={
+                <ActionIcon
+                  icon={X}
+                  title={m.experiment_selection_clear()}
+                  onClick={onClear}
+                />
+              }
+            />
+          </Toolbar>
+        </div>
+      ) : null}
       {dialog.last?.key === "record" ? (
         <RecordCultureEventDialog
           experiment={experiment}

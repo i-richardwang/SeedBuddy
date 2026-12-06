@@ -1,5 +1,11 @@
 import { Link, linkOptions } from "@tanstack/react-router";
-import { Columns2, ImageOff } from "lucide-react";
+import {
+  Columns2,
+  ImageOff,
+  ImageUp,
+  PencilLine,
+  TriangleAlert,
+} from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { sourceInstances } from "../../domain/annotation/readings";
@@ -34,6 +40,7 @@ import {
   DescriptionsItem,
   DescriptionsSkeleton,
 } from "../../ui/kit/Descriptions";
+import { Icon } from "../../ui/kit/Icon";
 import { Skeleton } from "../../ui/kit/Skeleton";
 import { StatusDot } from "../../ui/kit/Status";
 import { Text } from "../../ui/kit/Text";
@@ -80,6 +87,12 @@ import { UnitBaselineValue } from "./UnitBaseline";
 import { UnitDayCount } from "./UnitDayCount";
 import { UnitMenu } from "./UnitMenu";
 import { UnitPhotoDialog } from "./UnitPhotoDialog";
+
+interface DayNotice {
+  type: "info" | "warning";
+  text: string;
+  wantsManualAction: boolean;
+}
 
 export function UnitWorkbench({
   series,
@@ -147,45 +160,11 @@ export function UnitWorkbench({
   const reference = series.observations.find(
     (item) => item.observation.id === compare,
   );
-  const alerts = [
-    active && shown && !shown.canInfer && (
-      <NoVersionAlert key="no-version" model={experiment.modelId} />
-    ),
-    day?.reading?.source === "manual" && shown && (
-      <Alert
-        key="manual"
-        type="info"
-        title={m.unit_manual_override({ count: day.reading.count })}
-        action={manualAction}
-      />
-    ),
-    manualUnanswered && (
-      <Alert
-        key="unanswered"
-        type="warning"
-        title={m.experiment_cell_manual_unanswered()}
-        action={manualAction}
-      />
-    ),
-    !!day?.unfoundClasses.length && (
-      <Alert
-        key="classes"
-        type="warning"
-        title={m.experiment_cell_unfound({
-          classes: countedClassesLabel(day.unfoundClasses, experiment.modelId),
-        })}
-        action={manualAction}
-      />
-    ),
-    day?.exclusion && (
-      <Alert
-        key="exclusion"
-        type="warning"
-        title={exclusionNote(day.exclusion)}
-        action={day.exclusion.reason === "unclear" ? manualAction : undefined}
-      />
-    ),
-    !reference && active && shown?.canInfer && shown.failure && (
+
+  // Consolidate canvas alerts to at most one top banner; unclear exclusion on an
+  // active image stays in the inspector because WorkbenchStatus already tags it.
+  const operationalAlert =
+    !reference && active && shown?.canInfer && shown.failure ? (
       <Alert
         key="failure"
         type="error"
@@ -193,9 +172,77 @@ export function UnitWorkbench({
         detail={shown.failure.error ?? undefined}
         action={<RetryButton image={shown.ref} />}
       />
-    ),
-  ].filter(Boolean);
-  const alert = alerts.length ? alerts : undefined;
+    ) : active && shown && !shown.canInfer ? (
+      <NoVersionAlert key="no-version" model={experiment.modelId} />
+    ) : null;
+
+  const notices: DayNotice[] = [];
+  if (manualUnanswered) {
+    notices.push({
+      type: "warning",
+      text: m.experiment_cell_manual_unanswered(),
+      wantsManualAction: true,
+    });
+  }
+  if (day?.unfoundClasses.length) {
+    notices.push({
+      type: "warning",
+      text: m.experiment_cell_unfound({
+        classes: countedClassesLabel(day.unfoundClasses, experiment.modelId),
+      }),
+      wantsManualAction: true,
+    });
+  }
+  if (day?.exclusion) {
+    notices.push({
+      type: "warning",
+      text: exclusionNote(day.exclusion),
+      wantsManualAction: day.exclusion.reason === "unclear",
+    });
+  }
+  if (day?.reading?.source === "manual" && shown) {
+    notices.push({
+      type: "info",
+      text: m.unit_manual_override({ count: day.reading.count }),
+      wantsManualAction: true,
+    });
+  }
+
+  // Keep unclear exclusion in the inspector when it is the sole notice on an active image.
+  const suppressUnclearOverlay =
+    Boolean(shown && active && !reference && shown.unclear) &&
+    notices.length === 1 &&
+    day?.exclusion?.reason === "unclear";
+
+  const analyticalAlert =
+    !operationalAlert && notices.length > 0 && !suppressUnclearOverlay ? (
+      <Alert
+        key="notice"
+        type={
+          notices.some((item) => item.type === "warning") ? "warning" : "info"
+        }
+        title={notices[0]!.text}
+        description={
+          notices.length > 1 ? (
+            <span className="flex flex-col gap-1">
+              {notices.slice(1).map((item) => (
+                <span key={item.text}>{item.text}</span>
+              ))}
+            </span>
+          ) : undefined
+        }
+        action={
+          notices.some((item) => item.wantsManualAction)
+            ? manualAction
+            : undefined
+        }
+      />
+    ) : null;
+
+  const alert = operationalAlert ?? analyticalAlert ?? undefined;
+  const inspectorNotices =
+    operationalAlert || suppressUnclearOverlay ? notices : [];
+
   const dialogs = editable && (
     <>
       <EnterManualReadingsDialog
@@ -233,18 +280,42 @@ export function UnitWorkbench({
       <DescriptionsItem label={m.treatment_label()}>
         <TreatmentName treatment={treatment} />
       </DescriptionsItem>
-      {day && inView && (
-        <DescriptionsItem label={m.summary_measure_count()}>
-          <UnitDayCount
-            modelId={experiment.modelId}
-            cell={{ ...day, image: inView.image, manual: inView.manual }}
-          />
-        </DescriptionsItem>
-      )}
+      <DescriptionsItem label={m.unit_culture_status()}>
+        <CultureMenu
+          readOnly={!active}
+          defaultObservationId={series.observation ?? undefined}
+          experiment={experiment.id}
+          unit={unit}
+          observations={observations}
+        />
+      </DescriptionsItem>
+      {day &&
+        inView &&
+        (!shown ||
+          !active ||
+          day.reading?.source === "manual" ||
+          day.exclusion !== null) && (
+          <DescriptionsItem label={m.summary_measure_count()}>
+            <UnitDayCount
+              modelId={experiment.modelId}
+              cell={{ ...day, image: inView.image, manual: inView.manual }}
+            />
+          </DescriptionsItem>
+        )}
       {day?.rate != null && (
         <DescriptionsItem label={m.summary_measure_rate()}>
-          <Text as="span" type={day.rate > 1 ? "warning" : undefined}>
-            {formatRate(day.rate)} {day.rate > 1 && m.rate_anomaly()}
+          <Text
+            as="span"
+            type={day.rate > 1 ? "warning" : undefined}
+            className="inline-flex items-center gap-1 tabular-nums"
+          >
+            <span>{formatRate(day.rate)}</span>
+            {day.rate > 1 ? (
+              <>
+                <Icon icon={TriangleAlert} size={13} />
+                <span>{m.rate_anomaly()}</span>
+              </>
+            ) : null}
           </Text>
         </DescriptionsItem>
       )}
@@ -254,6 +325,24 @@ export function UnitWorkbench({
           observations={observations}
         />
       </DescriptionsItem>
+      {inspectorNotices.length > 0 ? (
+        <DescriptionsItem label={m.status_label()}>
+          <div className="flex flex-col items-start gap-1.5">
+            {inspectorNotices.map((item) => (
+              <Text
+                key={item.text}
+                size="xs"
+                type={item.type === "warning" ? "warning" : "secondary"}
+              >
+                {item.text}
+              </Text>
+            ))}
+            {inspectorNotices.some((item) => item.wantsManualAction)
+              ? manualAction
+              : null}
+          </div>
+        </DescriptionsItem>
+      ) : null}
     </>
   );
 
@@ -364,55 +453,64 @@ export function UnitWorkbench({
     <WorkbenchFooter
       label={pendingQueue ? m.ai_pending_images_tab() : m.unit_steps()}
     >
-      <Stepper
-        previous={{
-          label: pendingQueue ? m.image_previous() : m.unit_previous(),
-          onClick: previousUnit,
-        }}
-        next={{
-          label: pendingQueue ? m.image_next() : m.unit_next(),
-          onClick: nextUnit,
-        }}
-      >
-        {m.ui_step_position(
-          pendingQueue?.position ?? {
-            index: navigation.position,
-            total: navigation.total,
-          },
-        )}
-      </Stepper>
-      {!pendingQueue && navigation.toReview > 0 ? (
-        <Text as="span" size="sm" type="tertiary" className="whitespace-nowrap">
-          {m.unit_unreviewed_count({ count: navigation.toReview })}
-        </Text>
-      ) : null}
-      <span className="flex-1" />
-      {reference ? null : days.length === 1 ? (
-        <Text
-          as="span"
-          size="sm"
-          type="secondary"
-          className="whitespace-nowrap"
+      <div className="flex flex-none items-center gap-3">
+        <Stepper
+          previous={{
+            label: pendingQueue ? m.image_previous() : m.unit_previous(),
+            onClick: previousUnit,
+          }}
+          next={{
+            label: pendingQueue ? m.image_next() : m.unit_next(),
+            onClick: nextUnit,
+          }}
         >
-          {observationLabel(days[0].observation)}
-        </Text>
-      ) : days.length > 1 ? (
-        <ToggleGroup
-          aria-label={m.observation_list_label()}
-          value={series.observation ?? undefined}
-          options={days.map(({ observation, image }) => ({
-            value: observation.id,
-            label: observationLabel(observation),
-            // Key by unit ID so stepping across units resets the dot instead of animating transitions.
-            mark: image ? (
-              <ReviewDot key={unit.id} review={imageReview(image)} />
-            ) : undefined,
-          }))}
-          onChange={(observation) => void toDay(observation)?.()}
-        />
-      ) : null}
+          {m.ui_step_position(
+            pendingQueue?.position ?? {
+              index: navigation.position,
+              total: navigation.total,
+            },
+          )}
+        </Stepper>
+        {!pendingQueue && navigation.toReview > 0 ? (
+          <Text
+            as="span"
+            size="xs"
+            type="tertiary"
+            className="whitespace-nowrap"
+          >
+            {m.unit_unreviewed_count({ count: navigation.toReview })}
+          </Text>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-1 items-center justify-end overflow-x-auto">
+        {reference ? null : days.length === 1 ? (
+          <Text
+            as="span"
+            size="xs"
+            type="secondary"
+            className="whitespace-nowrap"
+          >
+            {observationLabel(days[0].observation)}
+          </Text>
+        ) : days.length > 1 ? (
+          <ToggleGroup
+            aria-label={m.observation_list_label()}
+            value={series.observation ?? undefined}
+            options={days.map(({ observation, image }) => ({
+              value: observation.id,
+              label: observationLabel(observation),
+              // Key by unit ID so stepping across units resets the dot instead of animating transitions.
+              mark: image ? (
+                <ReviewDot key={unit.id} review={imageReview(image)} />
+              ) : undefined,
+            }))}
+            onChange={(observation) => void toDay(observation)?.()}
+          />
+        ) : null}
+      </div>
       {toggleCompare ? (
         <ActionIcon
+          className="flex-none"
           icon={Columns2}
           size="small"
           title={m.unit_compare()}
@@ -422,19 +520,6 @@ export function UnitWorkbench({
         />
       ) : null}
     </WorkbenchFooter>
-  );
-  const culture = (
-    <WorkbenchSection title={m.unit_culture_status()}>
-      <div className="flex">
-        <CultureMenu
-          readOnly={!active}
-          defaultObservationId={series.observation ?? undefined}
-          experiment={experiment.id}
-          unit={unit}
-          observations={observations}
-        />
-      </div>
-    </WorkbenchSection>
   );
 
   if (reference) {
@@ -451,7 +536,6 @@ export function UnitWorkbench({
             inView={inView}
             analysis={(day) => analysis.days[series.observations.indexOf(day)]!}
           />
-          {culture}
           <WorkbenchSection title={m.details_label()}>
             <Descriptions>{facts}</Descriptions>
           </WorkbenchSection>
@@ -481,14 +565,8 @@ export function UnitWorkbench({
         <WorkbenchInspector>
           <WorkbenchSection title={m.details_label()}>
             <Descriptions>{facts}</Descriptions>
-            {manualAction}
-            {editable && !image && (
-              <Button size="small" onClick={() => setDialog("photo")}>
-                {m.unit_add_photo()}
-              </Button>
-            )}
+            {editable && image ? manualAction : null}
           </WorkbenchSection>
-          {culture}
         </WorkbenchInspector>
         {shown && image ? (
           <ImageViewport
@@ -511,8 +589,7 @@ export function UnitWorkbench({
           <WorkbenchEmpty
             icon={ImageOff}
             action={
-              !inView &&
-              active && (
+              !inView && active ? (
                 <Button
                   render={
                     <Link
@@ -523,13 +600,34 @@ export function UnitWorkbench({
                 >
                   {m.observation_record()}
                 </Button>
-              )
+              ) : inView && editable ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    type="primary"
+                    icon={ImageUp}
+                    onClick={() => setDialog("photo")}
+                  >
+                    {m.unit_add_photo()}
+                  </Button>
+                  <Button icon={PencilLine} onClick={() => setDialog("manual")}>
+                    {inView.manual
+                      ? m.unit_manual_edit()
+                      : m.observation_menu_manual_readings()}
+                  </Button>
+                </div>
+              ) : undefined
             }
-            title={m.unit_no_image_on_day()}
+            title={
+              !inView ? m.unit_no_observations() : m.unit_no_image_on_day()
+            }
             description={
-              inView?.manual && day?.reading
-                ? m.unit_counted_on_day({ count: day.reading.count })
-                : m.unit_no_image_on_day_description()
+              !inView
+                ? m.unit_no_observations_description()
+                : inView.manual && day?.reading
+                  ? m.unit_counted_on_day({ count: day.reading.count })
+                  : editable
+                    ? m.unit_no_image_on_day_description()
+                    : undefined
             }
           />
         )}
@@ -558,7 +656,6 @@ export function UnitWorkbench({
           menu,
           counted: shown.observation.countedClasses,
           alert,
-          sections: culture,
           facts,
         }}
       />
@@ -581,24 +678,13 @@ export function UnitWorkbenchSkeleton({
           <DescriptionsSkeleton justified rows={3} />
         </WorkbenchSectionSkeleton>
         <WorkbenchSectionSkeleton>
-          <Skeleton.Button size="small" />
-        </WorkbenchSectionSkeleton>
-        <WorkbenchSectionSkeleton>
-          <DescriptionsSkeleton rows={2} />
+          <DescriptionsSkeleton rows={4} />
         </WorkbenchSectionSkeleton>
       </WorkbenchSkeleton>
     );
   }
   return (
-    <ImageWorkbenchSkeleton
-      actions={<Skeleton.Button icon />}
-      facts={2}
-      sections={
-        <WorkbenchSectionSkeleton>
-          <Skeleton.Button size="small" />
-        </WorkbenchSectionSkeleton>
-      }
-    />
+    <ImageWorkbenchSkeleton actions={<Skeleton.Button icon />} facts={4} />
   );
 }
 

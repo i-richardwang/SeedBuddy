@@ -110,3 +110,11 @@ test("workbench overrides, archived controls, reopen choices and summary measure
     "Experiment workflow controls passed",
   );
 });
+
+test("unit table navigation with real router preserves link clicks, in-flight edits, and history", async () => {
+  await expectIsolatedRun(
+    "test/units-table-router.tsx",
+    [],
+    "Units table real router passed",
+  );
+});

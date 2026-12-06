@@ -1,40 +1,48 @@
+import type { ReactNode } from "react";
+
 import type { CalendarDay, Experiment } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Form } from "../../ui/kit/Form";
 import { Input, TextArea } from "../../ui/kit/Input";
 import { Switch } from "../../ui/kit/Switch";
 import { DayField } from "./DayField";
+import { ModelField, type ModelOption } from "./ModelField";
 
-type NotebookPage = Pick<
+export type ExperimentDraft = Pick<
   Experiment,
-  "name" | "plantMaterial" | "explantType" | "baseMedium" | "notes"
+  | "name"
+  | "plantMaterial"
+  | "explantType"
+  | "baseMedium"
+  | "notes"
+  | "inoculatedOn"
+  | "countsUnclear"
 >;
-
-export function readExperimentFields(form: FormData): NotebookPage {
-  const text = (field: string) => String(form.get(field) ?? "");
-  return {
-    name: text("name"),
-    plantMaterial: text("plantMaterial"),
-    explantType: text("explantType"),
-    baseMedium: text("baseMedium"),
-    notes: text("notes"),
-  };
-}
 
 export function ExperimentFields({
   disabled,
-  defaults,
-  inoculatedOn,
-  onInoculatedOnChange,
-  countsUnclear,
-  onCountsUnclearChange,
+  draft,
+  onChange,
+  models,
+  modelId,
+  onModelChange,
+  modelFixed = false,
+  autoFocusName = false,
+  defaultCultureOpen = false,
+  defaultAnalysisOpen = false,
+  designSlot,
 }: {
   disabled: boolean;
-  defaults?: NotebookPage;
-  inoculatedOn: CalendarDay;
-  onInoculatedOnChange: (value: CalendarDay) => void;
-  countsUnclear: boolean;
-  onCountsUnclearChange: (value: boolean) => void;
+  draft: ExperimentDraft;
+  onChange: (patch: Partial<ExperimentDraft>) => void;
+  models: readonly ModelOption[];
+  modelId: string;
+  onModelChange: (modelId: string) => void;
+  modelFixed?: boolean;
+  autoFocusName?: boolean;
+  defaultCultureOpen?: boolean;
+  defaultAnalysisOpen?: boolean;
+  designSlot?: ReactNode;
 }) {
   return (
     <>
@@ -49,51 +57,77 @@ export function ExperimentFields({
         }
       >
         <Input
+          autoFocus={autoFocusName}
           disabled={disabled}
-          defaultValue={defaults?.name}
+          value={draft.name}
           placeholder={m.experiment_field_name_placeholder()}
+          onValueChange={(name) => onChange({ name })}
         />
       </Form.Field>
-      <Form.Field name="notes" label={m.experiment_field_notes()}>
-        <TextArea
-          disabled={disabled}
-          defaultValue={defaults?.notes}
-          autoSize={{ minRows: 3, maxRows: 8 }}
+      <div className="grid gap-4 mobile:grid-cols-2">
+        <ModelField
+          desc={modelFixed ? m.experiment_model_fixed() : undefined}
+          models={models}
+          value={modelId}
+          onChange={onModelChange}
+          disabled={disabled || modelFixed}
         />
-      </Form.Field>
-      <Form.Group title={m.experiment_group_culture()}>
-        <Form.Field
-          name="plantMaterial"
-          label={m.experiment_field_plant_material()}
-        >
-          <Input
-            disabled={disabled}
-            defaultValue={defaults?.plantMaterial}
-            placeholder={m.experiment_field_plant_material_placeholder()}
-          />
-        </Form.Field>
-        <Form.Field name="explantType" label={m.explant_type_label()}>
-          <Input
-            disabled={disabled}
-            defaultValue={defaults?.explantType}
-            placeholder={m.experiment_field_explant_type_placeholder()}
-          />
-        </Form.Field>
-        <Form.Field name="baseMedium" label={m.base_medium_label()}>
-          <Input
-            disabled={disabled}
-            defaultValue={defaults?.baseMedium}
-            placeholder={m.experiment_field_base_medium_placeholder()}
-          />
-        </Form.Field>
         <DayField
           label={m.inoculated_label()}
           disabled={disabled}
-          value={inoculatedOn}
-          onChange={onInoculatedOnChange}
+          value={draft.inoculatedOn}
+          onChange={(inoculatedOn) => onChange({ inoculatedOn })}
         />
+      </div>
+      {designSlot}
+      <Form.Group
+        collapsible
+        defaultOpen={defaultCultureOpen}
+        title={m.experiment_group_culture()}
+      >
+        <div className="grid gap-4 mobile:grid-cols-2">
+          <Form.Field
+            name="plantMaterial"
+            label={m.experiment_field_plant_material()}
+          >
+            <Input
+              disabled={disabled}
+              value={draft.plantMaterial}
+              placeholder={m.experiment_field_plant_material_placeholder()}
+              onValueChange={(plantMaterial) => onChange({ plantMaterial })}
+            />
+          </Form.Field>
+          <Form.Field name="explantType" label={m.explant_type_label()}>
+            <Input
+              disabled={disabled}
+              value={draft.explantType}
+              placeholder={m.experiment_field_explant_type_placeholder()}
+              onValueChange={(explantType) => onChange({ explantType })}
+            />
+          </Form.Field>
+        </div>
+        <Form.Field name="baseMedium" label={m.base_medium_label()}>
+          <Input
+            disabled={disabled}
+            value={draft.baseMedium}
+            placeholder={m.experiment_field_base_medium_placeholder()}
+            onValueChange={(baseMedium) => onChange({ baseMedium })}
+          />
+        </Form.Field>
+        <Form.Field name="notes" label={m.experiment_field_notes()}>
+          <TextArea
+            disabled={disabled}
+            value={draft.notes}
+            autoSize={{ minRows: 2, maxRows: 6 }}
+            onChange={(event) => onChange({ notes: event.target.value })}
+          />
+        </Form.Field>
       </Form.Group>
-      <Form.Group title={m.experiment_group_analysis()}>
+      <Form.Group
+        collapsible
+        defaultOpen={defaultAnalysisOpen}
+        title={m.experiment_group_analysis()}
+      >
         <Form.Field
           layout="horizontal"
           label={m.experiment_field_counts_unclear()}
@@ -101,12 +135,26 @@ export function ExperimentFields({
         >
           <Switch
             size="small"
-            checked={countsUnclear}
+            checked={draft.countsUnclear}
             disabled={disabled}
-            onChange={onCountsUnclearChange}
+            onChange={(countsUnclear) => onChange({ countsUnclear })}
           />
         </Form.Field>
       </Form.Group>
     </>
   );
+}
+
+export function initialExperimentDraft(
+  inoculatedOn: CalendarDay,
+): ExperimentDraft {
+  return {
+    name: "",
+    plantMaterial: "",
+    explantType: "",
+    baseMedium: "",
+    notes: "",
+    inoculatedOn,
+    countsUnclear: false,
+  };
 }

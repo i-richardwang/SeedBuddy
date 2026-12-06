@@ -19,15 +19,35 @@ import {
 import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
+import { errorMessage } from "../../ui/errors";
 import { FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
+import { Alert } from "../../ui/kit/Alert";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
 import { ExperimentDialog } from "./ExperimentDialog";
 import type { ModelOption } from "./ModelField";
+
+function describeVersion(
+  versionId: string,
+  versions: readonly { id: string }[],
+  defaultVersionId: string | null,
+): string {
+  const short = identifierLabel(versionId);
+  const index = versions.findIndex((item) => item.id === versionId);
+  const ordinal = index >= 0 ? versions.length - index : null;
+  const isDefault = defaultVersionId === versionId;
+  if (ordinal !== null && isDefault) {
+    return m.exp_version_option_default({ number: ordinal, version: short });
+  }
+  if (ordinal !== null) {
+    return m.exp_version_option({ number: ordinal, version: short });
+  }
+  return m.exp_version_option_retired({ version: short });
+}
 
 export function ExperimentMenu({
   experiment,
@@ -54,20 +74,27 @@ export function ExperimentMenu({
   const archived = experiment.archivedAt !== null;
   const [reopening, setReopening] = useState(false);
   const [follow, setFollow] = useState(defaultVersionId !== null);
-  const reopen = (followDefault: boolean) =>
-    action.run(
-      () =>
-        unarchiveExperiment({
-          data: { experiment: experiment.id, followDefault },
-        }),
-      m.experiment_not_saved(),
-      {
-        onSuccess: () => {
-          setReopening(false);
-          toast.success(m.exp_reopened_toast());
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const reopen = (followDefault: boolean) => {
+    setDialogError(null);
+    return action
+      .run(
+        () =>
+          unarchiveExperiment({
+            data: { experiment: experiment.id, followDefault },
+          }),
+        m.experiment_not_saved(),
+        {
+          onSuccess: () => {
+            setReopening(false);
+            toast.success(m.exp_reopened_toast());
+          },
         },
-      },
-    );
+      )
+      .then((result) => {
+        if (!result.ok) setDialogError(errorMessage(result.error));
+      });
+  };
   const items: DropdownItem[] = [
     {
       key: "export",
@@ -83,6 +110,7 @@ export function ExperimentMenu({
       onClick: () => {
         if (archived) {
           if (experiment.pinnedVersionId) {
+            setDialogError(null);
             setFollow(defaultVersionId !== null);
             setReopening(true);
           } else void reopen(false);
@@ -106,13 +134,14 @@ export function ExperimentMenu({
       },
     },
   ];
-  if (!archived)
+  if (!archived) {
     items.push(
       {
         key: "version",
         icon: Pin,
         label: m.exp_version_settings(),
         onClick: () => {
+          setDialogError(null);
           setPin(experiment.pinnedVersionId);
           setSetting(true);
         },
@@ -124,28 +153,28 @@ export function ExperimentMenu({
         label: m.experiment_menu_edit(),
         onClick: () => setEditing(true),
       },
+      {
+        key: "delete",
+        icon: Trash2,
+        danger: true,
+        disabled: hasRecords,
+        label: m.experiment_menu_delete(),
+        onClick: () =>
+          confirmDestructive({
+            title: m.item_delete_title({ name: experiment.name }),
+            confirmLabel: m.experiment_delete(),
+            failure: m.experiment_not_deleted(),
+            onConfirm: async () => {
+              await removeExperiment({ data: { experiment: experiment.id } });
+            },
+            onSuccess: async () => {
+              toast.success(m.item_deleted({ name: experiment.name }));
+              await navigateAfterWrite({ to: "/experiments" });
+            },
+            invalidate: false,
+          }),
+      },
     );
-  if (!archived && !hasRecords) {
-    items.push({
-      key: "delete",
-      icon: Trash2,
-      danger: true,
-      label: m.experiment_menu_delete(),
-      onClick: () =>
-        confirmDestructive({
-          title: m.item_delete_title({ name: experiment.name }),
-          confirmLabel: m.experiment_delete(),
-          failure: m.experiment_not_deleted(),
-          onConfirm: async () => {
-            await removeExperiment({ data: { experiment: experiment.id } });
-          },
-          onSuccess: async () => {
-            toast.success(m.item_deleted({ name: experiment.name }));
-            await navigateAfterWrite({ to: "/experiments" });
-          },
-          invalidate: false,
-        }),
-    });
   }
 
   return (
@@ -169,6 +198,13 @@ export function ExperimentMenu({
             void reopen(follow);
           }}
         >
+          {dialogError ? (
+            <Alert
+              type="error"
+              title={m.experiment_not_saved()}
+              description={dialogError}
+            />
+          ) : null}
           <Form.Field label={m.exp_lock()}>
             <Select
               disabled={action.busy}
@@ -184,7 +220,11 @@ export function ExperimentMenu({
                 {
                   value: "pin",
                   label: m.exp_keep_pin({
-                    version: identifierLabel(experiment.pinnedVersionId ?? ""),
+                    version: describeVersion(
+                      experiment.pinnedVersionId ?? "",
+                      versions,
+                      defaultVersionId,
+                    ),
                   }),
                 },
               ]}
@@ -197,7 +237,7 @@ export function ExperimentMenu({
         open={setting && !archived}
         onClose={() => setSetting(false)}
         title={m.exp_version_settings()}
-        okText={m.save_action()}
+        okText={m.experiment_save_changes()}
         formId="experiment-version"
         busy={action.busy}
       >
@@ -205,16 +245,28 @@ export function ExperimentMenu({
           id="experiment-version"
           onSubmit={(e) => {
             e.preventDefault();
-            void action.run(
-              () =>
-                setExperimentVersionPin({
-                  data: { experiment: experiment.id, versionId: pin },
-                }),
-              m.experiment_not_saved(),
-              { onSuccess: () => setSetting(false) },
-            );
+            setDialogError(null);
+            void action
+              .run(
+                () =>
+                  setExperimentVersionPin({
+                    data: { experiment: experiment.id, versionId: pin },
+                  }),
+                m.experiment_not_saved(),
+                { onSuccess: () => setSetting(false) },
+              )
+              .then((result) => {
+                if (!result.ok) setDialogError(errorMessage(result.error));
+              });
           }}
         >
+          {dialogError ? (
+            <Alert
+              type="error"
+              title={m.experiment_not_saved()}
+              description={dialogError}
+            />
+          ) : null}
           <Form.Field label={m.exp_lock()}>
             <Select
               disabled={action.busy}
@@ -225,7 +277,11 @@ export function ExperimentMenu({
                   value: "",
                   label: defaultVersionId
                     ? m.exp_follow_version({
-                        version: identifierLabel(defaultVersionId),
+                        version: describeVersion(
+                          defaultVersionId,
+                          versions,
+                          defaultVersionId,
+                        ),
                       })
                     : m.exp_follow(),
                 },
@@ -235,17 +291,17 @@ export function ExperimentMenu({
                       {
                         value: experiment.pinnedVersionId,
                         disabled: true,
-                        label: m.exp_pinned_version({
-                          version: identifierLabel(experiment.pinnedVersionId),
-                        }),
+                        label: describeVersion(
+                          experiment.pinnedVersionId,
+                          versions,
+                          defaultVersionId,
+                        ),
                       },
                     ]
                   : []),
                 ...versions.map((v) => ({
                   value: v.id,
-                  label: m.exp_pinned_version({
-                    version: identifierLabel(v.id),
-                  }),
+                  label: describeVersion(v.id, versions, defaultVersionId),
                 })),
               ]}
             />

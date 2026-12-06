@@ -69,7 +69,7 @@ function RecordObservationSession({
 }: Parameters<typeof RecordObservationDialog>[0] & {
   afterClose: () => void;
 }) {
-  const action = useAsyncAction();
+  const action = useAsyncAction({ report: "inline" });
   const previous = observations.at(-1);
   const [initialDay] = useState(() =>
     unusedObservationDate(inoculatedOn, observations, today()),
@@ -125,21 +125,31 @@ function RecordObservationSession({
           );
         }}
       >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
         <ObservationFields
+          collapsibleOptions
           value={value}
           onChange={setValue}
           inoculatedOn={inoculatedOn}
           taken={observations.map((observation) => observation.observedOn)}
           model={model}
           disabled={action.busy}
+          afterDate={
+            <>
+              {observations[0] &&
+                value.observedOn < observations[0].observedOn && (
+                  <Alert type="warning" title={m.observation_new_baseline()} />
+                )}
+              {initialDay === null && (
+                <Alert
+                  type="warning"
+                  title={m.observation_no_available_date()}
+                />
+              )}
+              <ObservationPhotosField photos={photos} disabled={action.busy} />
+            </>
+          }
         />
-        {observations[0] && value.observedOn < observations[0].observedOn && (
-          <Alert type="warning" title={m.observation_new_baseline()} />
-        )}
-        {initialDay === null && (
-          <Alert type="warning" title={m.observation_no_available_date()} />
-        )}
-        <ObservationPhotosField photos={photos} disabled={action.busy} />
       </Form>
     </FormDialog>
   );

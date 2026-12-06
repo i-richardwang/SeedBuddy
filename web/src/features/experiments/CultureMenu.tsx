@@ -9,11 +9,13 @@ import type { Unit } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { removeCultureEvent } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
+import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { type DropdownItem, DropdownMenu } from "../../ui/kit/DropdownMenu";
 import { Form } from "../../ui/kit/Form";
@@ -24,6 +26,21 @@ import { cultureEventLabel, observationLabel } from "./labels";
 import { RecordCultureEventDialog } from "./RecordCultureEventDialog";
 
 const FORM_ID = "remove-culture-event";
+
+function describeCultureEvent(
+  item: Unit["events"][number],
+  observations: readonly ExperimentObservation[],
+): string {
+  const observation = observations.find(
+    (entry) => entry.id === item.observation,
+  );
+  return observation
+    ? m.culture_event_at({
+        event: cultureEventLabel(item.type),
+        observation: observationLabel(observation),
+      })
+    : cultureEventLabel(item.type);
+}
 
 export function CultureMenu({
   experiment,
@@ -38,11 +55,14 @@ export function CultureMenu({
   unit: Unit;
   observations: ExperimentObservation[];
 }) {
+  const confirmDestructive = useConfirmDestructive();
   const latest = latestCultureEvent(
     unit.events,
     observationOrdinals(observations),
   );
-  const status = latest ? cultureEventLabel(latest.type) : m.active_label();
+  const status = latest
+    ? describeCultureEvent(latest, observations)
+    : m.active_label();
   const [open, setOpen] = useState<"record" | "remove" | null>(null);
   const close = () => setOpen(null);
   const items: DropdownItem[] = [];
@@ -54,24 +74,54 @@ export function CultureMenu({
       onClick: () => setOpen("record"),
     });
   }
-  if (unit.events.length > 0) {
+  if (unit.events.length === 1) {
+    const sole = unit.events[0]!;
+    const label = describeCultureEvent(sole, observations);
     items.push({
       key: "remove",
       icon: CircleMinus,
+      danger: true,
+      label: m.culture_event_menu_remove(),
+      onClick: () =>
+        confirmDestructive({
+          title: m.item_delete_title({ name: label }),
+          confirmLabel: m.culture_event_remove(),
+          failure: m.culture_event_not_removed(),
+          onConfirm: async () => {
+            await removeCultureEvent({
+              data: { experiment, event: sole.id },
+            });
+          },
+          onSuccess: () => {
+            toast.success(m.culture_event_removed({ event: label }));
+          },
+        }),
+    });
+  } else if (unit.events.length > 1) {
+    items.push({
+      key: "remove",
+      icon: CircleMinus,
+      danger: true,
       label: m.culture_event_menu_remove(),
       onClick: () => setOpen("remove"),
     });
   }
   if (readOnly || items.length === 0)
     return (
-      <Text as="span" size="sm">
+      <Text as="span" size="base">
         {status}
       </Text>
     );
   return (
     <>
-      <DropdownMenu items={items} align="end">
-        <Button size="small" type="text" icon={ChevronDown} iconPosition="end">
+      <DropdownMenu items={items} align="start">
+        <Button
+          flush="start"
+          size="small"
+          type="text"
+          icon={ChevronDown}
+          iconPosition="end"
+        >
           {status}
         </Button>
       </DropdownMenu>
@@ -108,13 +158,13 @@ function RemoveCultureEventDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const action = useAsyncAction();
+  const action = useAsyncAction({ report: "inline" });
   return (
     <FormDialog
       open={open}
       onClose={onClose}
       title={m.culture_event_remove()}
-      okText={m.remove_action()}
+      okText={m.culture_event_remove()}
       formId={FORM_ID}
       busy={action.busy}
       danger
@@ -145,17 +195,6 @@ function RemoveCultureEventForm({
 }) {
   const { events } = unit;
   const [event, setEvent] = useState(events.at(-1)?.id ?? "");
-  const describe = (item: (typeof events)[number]) => {
-    const observation = observations.find(
-      (entry) => entry.id === item.observation,
-    );
-    return observation
-      ? m.culture_event_at({
-          event: cultureEventLabel(item.type),
-          observation: observationLabel(observation),
-        })
-      : cultureEventLabel(item.type);
-  };
 
   return (
     <Form
@@ -164,13 +203,15 @@ function RemoveCultureEventForm({
         formEvent.preventDefault();
         const removed = events.find((item) => item.id === event);
         if (!removed) return;
-        action.run(
+        void action.run(
           () => removeCultureEvent({ data: { experiment, event } }),
           m.culture_event_not_removed(),
           {
             onSuccess: () => {
               toast.success(
-                m.culture_event_removed({ event: describe(removed) }),
+                m.culture_event_removed({
+                  event: describeCultureEvent(removed, observations),
+                }),
               );
               onDone();
             },
@@ -178,11 +219,12 @@ function RemoveCultureEventForm({
         );
       }}
     >
+      {action.error ? <Alert type="error" {...action.error} /> : null}
       <Form.Field label={m.status_label()} required>
         <Select
           disabled={action.busy}
           options={events.map((item) => ({
-            label: describe(item),
+            label: describeCultureEvent(item, observations),
             value: item.id,
           }))}
           value={event}

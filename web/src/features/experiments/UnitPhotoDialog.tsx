@@ -2,6 +2,7 @@ import { updateObservationImages } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { LoadInboxPicker } from "../photos/InboxPicker";
 import { ImageDropZone } from "../upload/ImageDropZone";
@@ -37,11 +38,14 @@ function UnitPhotoSession({
   afterClose,
 }: UnitPhotoDialogProps & { afterClose: () => void }) {
   const onHand = usePhotosOnHand();
-  const action = useAsyncAction();
+  const action = useAsyncAction({ report: "inline" });
   const [photo] = storedOnHand(onHand.photos);
   const assignment = photo
     ? { unit, digest: photo.digest, filename: photo.filename }
     : undefined;
+  const failureTitle = filename
+    ? m.unit_image_not_replaced()
+    : m.observation_photos_not_matched();
 
   return (
     <FormDialog
@@ -78,24 +82,26 @@ function UnitPhotoSession({
                   images: [assignment],
                 },
               }),
-            filename
-              ? m.unit_image_not_replaced()
-              : m.observation_photos_not_matched(),
+            failureTitle,
             {
               onSuccess: onClose,
             },
           );
         }}
       >
-        <LoadInboxPicker
-          onHand={onHand}
-          disabled={action.busy || onHand.photos.length > 0}
-          multiple={false}
-        />
+        {action.error ? <Alert type="error" {...action.error} /> : null}
+        <div className="flex justify-end empty:hidden">
+          <LoadInboxPicker
+            onHand={onHand}
+            disabled={action.busy || onHand.photos.length > 0}
+            multiple={false}
+          />
+        </div>
         <ImageDropZone
           photos={onHand.photos}
           onUpload={onHand.upload}
           onRemove={onHand.remove}
+          onRetry={onHand.retry}
           disabled={action.busy}
           multiple={false}
         />

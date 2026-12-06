@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 
 import { mock } from "bun:test";
-import { cloneElement, type ReactElement, type ReactNode } from "react";
+import { Plus } from "lucide-react";
+import {
+  act,
+  cloneElement,
+  type ReactElement,
+  type ReactNode,
+  useState,
+} from "react";
 
-import type { UnitDetail } from "../src/domain/experiments/read-model";
+import type {
+  ExperimentFrame,
+  ExperimentOverview,
+  UnitDetail,
+  UnitPage,
+} from "../src/domain/experiments/read-model";
+import { MAX_UNIT_QUERY_LENGTH } from "../src/domain/experiments/schema";
 import {
   counted,
   event,
@@ -12,7 +25,16 @@ import {
   records,
 } from "../src/domain/experiments/testing";
 import { m } from "../src/paraglide/messages";
-import { body, button, byRole, press, render, unmount, waitFor } from "./dom";
+import {
+  body,
+  browser,
+  button,
+  byRole,
+  press,
+  render,
+  unmount,
+  waitFor,
+} from "./dom";
 
 const routerModule = await import("@tanstack/react-router");
 // Supply measured dimensions for Recharts in the layout-free DOM.
@@ -26,12 +48,41 @@ mock.module("recharts", () => ({
   }) => cloneElement(children, { width: 640, height: 240 }),
 }));
 let navigation: unknown;
+type RouterNavListener = (event: {
+  hrefChanged: boolean;
+  pathChanged: boolean;
+  toLocation: { href?: string; search?: Record<string, unknown> };
+}) => void;
+const beforeNavigateListeners = new Set<RouterNavListener>();
+const emitBeforeNavigate = (event: {
+  hrefChanged: boolean;
+  pathChanged: boolean;
+  toLocation?: { href?: string; search?: Record<string, unknown> };
+}) => {
+  for (const listener of beforeNavigateListeners) {
+    listener({ toLocation: {}, ...event });
+  }
+};
 const router = {
   state: { isLoading: false },
-  invalidate: async () => {},
+  latestLocation: { href: "/experiments/exp-k" },
+  invalidate: async () => {
+    emitBeforeNavigate({
+      hrefChanged: true,
+      pathChanged: false,
+      toLocation: { href: router.latestLocation.href },
+    });
+  },
   preloadRoute: async () => [],
   navigate: async (target: unknown) => {
     navigation = target;
+  },
+  subscribe: (eventType: string, listener: RouterNavListener) => {
+    if (eventType !== "onBeforeNavigate") return () => {};
+    beforeNavigateListeners.add(listener);
+    return () => {
+      beforeNavigateListeners.delete(listener);
+    };
   },
 };
 mock.module("@tanstack/react-router", () => ({
@@ -43,7 +94,23 @@ mock.module("@tanstack/react-router", () => ({
   }: {
     children: ReactNode;
     params?: { unit?: string };
-  }) => <a href={params?.unit ?? "/"}>{children}</a>,
+  }) => (
+    <a
+      href={params?.unit ?? "/"}
+      onClick={(event) => {
+        event.preventDefault();
+        const href = params?.unit ? `/experiments/exp/${params.unit}` : "/";
+        router.latestLocation = { href };
+        emitBeforeNavigate({
+          hrefChanged: true,
+          pathChanged: true,
+          toLocation: { href },
+        });
+      }}
+    >
+      {children}
+    </a>
+  ),
 }));
 mock.module("../src/functions/photos", () => ({
   getInboxPhotos: async () => [],
@@ -94,10 +161,15 @@ const { ObservationDialog } =
   await import("../src/features/experiments/ObservationDialog");
 const { ExperimentsTable, experimentSearchText } =
   await import("../src/features/experiments/ExperimentsTable");
+type ExperimentTableSearch =
+  import("../src/features/experiments/ExperimentsTable").ExperimentTableSearch;
 const { RecordCultureEventDialog } =
   await import("../src/features/experiments/RecordCultureEventDialog");
 const { TreatmentSummary } =
   await import("../src/features/experiments/TreatmentSummary");
+const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
+const { DesignField } = await import("../src/features/experiments/DesignField");
+const { Button } = await import("../src/ui/kit/Button");
 const source = records();
 const first = observation(1, ["germinated"]);
 const second = observation(2, ["germinated"]);
@@ -425,11 +497,30 @@ const archivedOverview = {
     createdAt: "2025-01-01T12:00:00.000Z",
   },
 };
+function ControlledExperiments({
+  experiments,
+}: {
+  experiments: ExperimentOverview[];
+}) {
+  const [search, setSearch] = useState<ExperimentTableSearch>({
+    query: "",
+    model: null,
+    sort: "created",
+    page: 1,
+  });
+  return (
+    <ExperimentsTable
+      experiments={experiments}
+      search={search}
+      onSearchChange={(patch) =>
+        setSearch((previous) => ({ ...previous, ...patch }))
+      }
+      empty={null}
+    />
+  );
+}
 await render(
-  <ExperimentsTable
-    experiments={[overview, newer, archivedOverview]}
-    empty={null}
-  />,
+  <ControlledExperiments experiments={[overview, newer, archivedOverview]} />,
 );
 const list = () =>
   Array.from(body.querySelectorAll("tbody tr")).map((row) => row.textContent);
@@ -459,5 +550,521 @@ await press(
 );
 assert.equal(list().length, 1);
 assert.ok(list()[0]?.includes("Trial B"));
+
+// UnitsTable clears selection across experiments and page round-trips, preserves in-flight typing, and commits pending queries on treatment changes.
+const secondTreatment = {
+  id: "treatment-2",
+  name: "High salt",
+  note: "",
+  factor: null,
+  position: 2,
+};
+const unitFrame = (id: string): ExperimentFrame => ({
+  experiment: { ...source.experiment, id },
+  model: source.model,
+  treatments: [
+    { ...treatment, units: 2, hasRecords: false },
+    { ...secondTreatment, units: 1, hasRecords: false },
+  ],
+  observations: [
+    {
+      ...first,
+      manualCoverage: null,
+      photographed: 0,
+      available: 3,
+      vacant: 3,
+    },
+  ],
+  hasRecords: false,
+  progress: { photographs: 0, waiting: 0 },
+  defaultVersionId: null,
+  effectiveVersionId: null,
+  pendingAiImages: 0,
+  firstPendingUnit: null,
+  firstPendingObservation: null,
+});
+const unitPage = (overrides: Partial<UnitPage> = {}): UnitPage => ({
+  rows: [
+    {
+      unit,
+      baseline: null,
+      cells: [
+        {
+          observation: first.id,
+          image: null,
+          manual: null,
+          reading: null,
+          unfoundClasses: [],
+          exclusion: null,
+          rate: null,
+        },
+      ],
+    },
+  ],
+  treatment: null,
+  total: 3,
+  page: 1,
+  pageSize: 1,
+  pages: 3,
+  ...overrides,
+});
+const pageChanges: unknown[] = [];
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-a")}
+    units={unitPage()}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await press(
+  body.querySelector(`input[type="checkbox"][aria-label="${unit.code}"]`) ??
+    body.querySelector(`[role="checkbox"][aria-label="${unit.code}"]`),
+);
+assert.ok(
+  body.textContent?.includes(m.experiment_selection_count({ count: 1 })),
+);
+// Switching to page 2 and returning to page 1 must not resurrect the selection.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-a")}
+    units={unitPage({ page: 2 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.ok(
+  !body.textContent?.includes(m.experiment_selection_count({ count: 1 })),
+);
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-a")}
+    units={unitPage({ page: 1 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.ok(
+  !body.textContent?.includes(m.experiment_selection_count({ count: 1 })),
+);
+// Switching to another experiment at the same page and filter must clear selection too.
+await press(
+  body.querySelector(`input[type="checkbox"][aria-label="${unit.code}"]`) ??
+    body.querySelector(`[role="checkbox"][aria-label="${unit.code}"]`),
+);
+assert.ok(
+  body.textContent?.includes(m.experiment_selection_count({ count: 1 })),
+);
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-b")}
+    units={unitPage()}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.ok(
+  !body.textContent?.includes(m.experiment_selection_count({ count: 1 })),
+);
+
+// In-flight loader response must not overwrite newer keystrokes, and changing treatment commits the pending query.
+const typeInto = async (
+  input: NonNullable<ReturnType<typeof body.querySelector>>,
+  value: string,
+) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      browser.HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, value);
+    input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+  });
+};
+const pressEnter = async (
+  input: NonNullable<ReturnType<typeof body.querySelector>>,
+) => {
+  await act(async () => {
+    input.dispatchEvent(
+      new browser.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+};
+const waitDebounce = () => new Promise((resolve) => setTimeout(resolve, 220));
+const searchInput = () =>
+  body.querySelector(`input[aria-label="${m.experiment_units_search()}"]`);
+await typeInto(searchInput()!, "A");
+await waitDebounce();
+await typeInto(searchInput()!, "AB");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-b")}
+    units={unitPage({ query: "A" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "AB",
+  "stale loader query response must not clobber newer keystrokes",
+);
+await press(body.querySelector(`[aria-label="${m.treatment_label()}"]`));
+await press(
+  await waitFor(
+    () =>
+      byRole("option").find((opt) => opt.textContent?.includes("High salt")),
+    "treatment options open",
+  ),
+);
+assert.deepEqual(pageChanges.at(-1), {
+  treatment: secondTreatment.id,
+  q: "AB",
+  page: 1,
+  size: 1,
+});
+
+// Deleting text after a search request starts must not revert when the stale response arrives.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-c")}
+    units={unitPage()}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await typeInto(searchInput()!, "A");
+await pressEnter(searchInput()!);
+await typeInto(searchInput()!, "");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-c")}
+    units={unitPage({ query: "A" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "",
+  "stale response must not restore text the user already deleted",
+);
+await typeInto(searchInput()!, "B");
+await waitDebounce();
+assert.deepEqual(pageChanges.at(-1), {
+  treatment: undefined,
+  q: "B",
+  page: 1,
+  size: 1,
+});
+
+// An external history navigation must cancel any pending search debounce and adopt the history query.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-d")}
+    units={unitPage({ query: "first" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+const changesBeforeHistory = pageChanges.length;
+await typeInto(searchInput()!, "draft");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-d")}
+    units={unitPage({ query: "history-target" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "history-target",
+  "external history navigation updates the search input",
+);
+await waitDebounce();
+assert.equal(
+  pageChanges.length,
+  changesBeforeHistory,
+  "external history navigation cancels any pending search debounce",
+);
+
+// Page-only history navigation keeping the same query and treatment also cancels pending search debounce.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-e")}
+    units={unitPage({ page: 2, query: "first" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+const changesBeforePageHistory = pageChanges.length;
+await typeInto(searchInput()!, "draft");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-e")}
+    units={unitPage({ page: 1, query: "first" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "first",
+  "page-only history navigation restores the committed query",
+);
+await waitDebounce();
+assert.equal(
+  pageChanges.length,
+  changesBeforePageHistory,
+  "page-only history navigation cancels any pending search debounce",
+);
+
+// History navigation to another page with the same query is not confused with a queued page-1 search commit.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-f")}
+    units={unitPage({ page: 1, query: "first" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await typeInto(searchInput()!, "other");
+await pressEnter(searchInput()!);
+await typeInto(searchInput()!, "first");
+await pressEnter(searchInput()!);
+const changesBeforeQueuedHistory = pageChanges.length;
+await typeInto(searchInput()!, "draft");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-f")}
+    units={unitPage({ page: 2, query: "first" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "first",
+  "history navigation to page 2 is not mistaken for a queued page-1 commit",
+);
+await waitDebounce();
+assert.equal(
+  pageChanges.length,
+  changesBeforeQueuedHistory,
+  "history navigation to page 2 cancels the pending draft search",
+);
+
+// Browser Back/Forward (popstate) immediately cancels pending debounces and clears stale own commits.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-g")}
+    units={unitPage({ page: 1, query: "first" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await typeInto(searchInput()!, "other");
+await pressEnter(searchInput()!);
+await typeInto(searchInput()!, "first");
+await pressEnter(searchInput()!);
+const changesBeforePop = pageChanges.length;
+await typeInto(searchInput()!, "draft");
+await act(async () => {
+  window.dispatchEvent(new window.Event("popstate"));
+});
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "first",
+  "popstate immediately restores the last rendered query even when loader state does not change",
+);
+await waitDebounce();
+assert.equal(
+  pageChanges.length,
+  changesBeforePop,
+  "popstate cancels any pending search debounce even before loader data arrives",
+);
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-g")}
+    units={unitPage({ page: 1, query: "other" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "other",
+  "popstate clears stale queued commits so history target is adopted",
+);
+
+// Clearing filters while a previous search is in-flight does not wipe subsequent typing when both responses land.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-h")}
+    units={unitPage({ page: 1 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await typeInto(searchInput()!, "A");
+await pressEnter(searchInput()!);
+await press(button(m.clear_filters()));
+await typeInto(searchInput()!, "B");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-h")}
+    units={unitPage({ page: 1, query: "A" })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-h")}
+    units={unitPage({ page: 1 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "B",
+  "in-flight clearFilters responses must not wipe new typing",
+);
+
+// A search submitted while a treatment change is still pending carries the pending treatment and preserves newer typing.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-i")}
+    units={unitPage({ page: 1 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+await press(body.querySelector(`[aria-label="${m.treatment_label()}"]`));
+await press(
+  await waitFor(
+    () =>
+      byRole("option").find((opt) => opt.textContent?.includes("High salt")),
+    "treatment options open for pending search test",
+  ),
+);
+await typeInto(searchInput()!, "after");
+await pressEnter(searchInput()!);
+assert.deepEqual(pageChanges.at(-1), {
+  treatment: secondTreatment.id,
+  q: "after",
+  page: 1,
+  size: 1,
+});
+await typeInto(searchInput()!, "newer draft");
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-i")}
+    units={unitPage({
+      page: 1,
+      treatment: secondTreatment.id,
+      query: "after",
+    })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value,
+  "newer draft",
+  "pending treatment + search response must not erase newer draft typing",
+);
+await waitDebounce();
+assert.deepEqual(pageChanges.at(-1), {
+  treatment: secondTreatment.id,
+  q: "newer draft",
+  page: 1,
+  size: 1,
+});
+
+// Unit search clamps pasted queries to MAX_UNIT_QUERY_LENGTH so the input matches route validation.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-j")}
+    units={unitPage({ page: 1 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+const overlong = "x".repeat(MAX_UNIT_QUERY_LENGTH + 25);
+await typeInto(searchInput()!, overlong);
+assert.equal(
+  (searchInput() as unknown as { value: string } | null)?.value.length,
+  MAX_UNIT_QUERY_LENGTH,
+  "search input clamps text to MAX_UNIT_QUERY_LENGTH",
+);
+await pressEnter(searchInput()!);
+assert.deepEqual(pageChanges.at(-1), {
+  treatment: undefined,
+  q: "x".repeat(MAX_UNIT_QUERY_LENGTH),
+  page: 1,
+  size: 1,
+});
+
+// Clicking a unit link within the debounce window cancels the pending search, while background invalidation does not.
+await render(
+  <UnitsTable
+    frame={unitFrame("exp-k")}
+    units={unitPage({ page: 1 })}
+    onPage={(change) => pageChanges.push(change)}
+  />,
+);
+const changesBeforeLink = pageChanges.length;
+await typeInto(searchInput()!, "leaving");
+await press(body.querySelector(`a[href="${unit.id}"]`));
+await waitDebounce();
+assert.equal(
+  pageChanges.length,
+  changesBeforeLink,
+  "navigating to a unit cancels any pending search debounce",
+);
+await typeInto(searchInput()!, "kept");
+await router.invalidate();
+await waitDebounce();
+assert.deepEqual(pageChanges.at(-1), {
+  treatment: undefined,
+  q: "kept",
+  page: 1,
+  size: 1,
+});
+const changesBeforeTab = pageChanges.length;
+await typeInto(searchInput()!, "tab-draft");
+router.latestLocation = { href: "/experiments/exp-k?tab=summary" };
+emitBeforeNavigate({
+  hrefChanged: true,
+  pathChanged: false,
+  toLocation: {
+    href: "/experiments/exp-k?tab=summary",
+    search: { tab: "summary" },
+  },
+});
+await waitDebounce();
+assert.equal(
+  pageChanges.length,
+  changesBeforeTab,
+  "switching away from the units tab cancels any pending search debounce",
+);
+
+// DesignField flags an unnamed treatment row that has a filled factor on validation.
+await render(
+  <DesignField
+    disabled={false}
+    showValidation
+    rows={[
+      {
+        id: 0,
+        name: "Control",
+        replicates: 3,
+        factor: { name: "", level: "", unit: "" },
+      },
+      {
+        id: 1,
+        name: "",
+        replicates: 3,
+        factor: { name: "NaCl", level: "50", unit: "mM" },
+      },
+    ]}
+    onChange={() => {}}
+  />,
+);
+assert.ok(
+  byRole("alert").some(
+    (node) => node.textContent === m.treatment_name_required(),
+  ),
+  "unnamed row with a factor must show a validation alert",
+);
+
+// Plain icon-only Button emits the shared .ui-button-icon-only class used by Table row actions.
+await render(<Button aria-label="Add" icon={Plus} size="small" />);
+assert.ok(
+  body.querySelector("button.ui-button-icon-only.ui-button-icon-only-small"),
+  "icon-only Button includes base .ui-button-icon-only class",
+);
+
 await unmount();
 console.log("Experiment workflow controls passed");
