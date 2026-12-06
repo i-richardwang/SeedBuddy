@@ -1,6 +1,8 @@
+import { ChevronRight } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { m } from "../../paraglide/messages";
+import { Icon } from "./Icon";
 import { OverflowTooltip } from "./Tooltip";
 
 export interface BreadcrumbItem {
@@ -48,7 +50,7 @@ export function Breadcrumb({
 
             {index < items.length - 1 ? (
               <span aria-hidden className="ui-breadcrumb-separator">
-                /
+                <Icon icon={ChevronRight} size={14} />
               </span>
             ) : null}
           </span>

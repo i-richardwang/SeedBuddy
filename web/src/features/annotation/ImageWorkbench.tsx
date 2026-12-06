@@ -25,8 +25,10 @@ import { confirmModal } from "../../ui/kit/Modal";
 import { StatisticHeroSkeleton } from "../../ui/kit/Statistic";
 import { Status } from "../../ui/kit/Status";
 import { Switch } from "../../ui/kit/Switch";
+import { Tag } from "../../ui/kit/Tag";
 import { ToolbarButton, ToolbarSeparator } from "../../ui/kit/Toolbar";
 import { Tooltip } from "../../ui/kit/Tooltip";
+import { formatCount } from "../../ui/numbers";
 import { ShellActions } from "../../ui/shell/Shell";
 import {
   useRevealWorkbenchImage,
@@ -43,7 +45,7 @@ import {
   ImageViewport,
   type ViewportFocus,
 } from "../../ui/viewport/ImageViewport";
-import { UnclearAlert, UnclearSection } from "../images/unclear";
+import { UnclearSection, UnclearTag } from "../images/unclear";
 import {
   ChecksLayer,
   DetectionLayer,
@@ -329,15 +331,51 @@ export function ImageSubject({
     enabled && (unverified || dirty || scanDraft) ? saveDraft : undefined,
   );
 
+  // Cap floating canvas alerts to at most one prioritized banner.
+  const topAlert: ReactNode = session.conflict ? (
+    <Alert
+      type="warning"
+      title={m.annotation_conflict()}
+      description={m.annotation_conflict_description()}
+      action={
+        <Button size="small" onClick={session.conflict.reload}>
+          {m.annotation_reload()}
+        </Button>
+      }
+    />
+  ) : scanMissing ? (
+    <Alert type="warning" title={m.ai_scan_conflict()} />
+  ) : preview || redrawDraft ? (
+    <Alert
+      type="info"
+      title={preview ? m.history_preview_banner() : m.ai_redraw_compare()}
+      action={
+        preview ? (
+          <Button size="small" onClick={() => setPreview(null)}>
+            {m.history_preview_exit()}
+          </Button>
+        ) : (
+          <HoldBeforeButton before={compare} onBefore={setComparing} />
+        )
+      }
+    />
+  ) : (
+    context.alert
+  );
+
   return (
     <>
       <WorkbenchStatus>
+        {context.back}
         <Status tone={status.tone}>{status.label()}</Status>
+        {unclear ? <UnclearTag /> : null}
       </WorkbenchStatus>
       <ShellActions>
+        {context.actions}
         {standing === "edited" ? (
           <Button
             type="text"
+            danger
             disabled={busy}
             onClick={() =>
               confirmDestructive({
@@ -365,9 +403,13 @@ export function ImageSubject({
             </Button>
           </Tooltip>
         ) : null}
-        {context.actions}
         {scan ? (
-          <Button type="text" disabled={!ready} onClick={rejectWholeScan}>
+          <Button
+            type="text"
+            danger
+            disabled={!ready}
+            onClick={rejectWholeScan}
+          >
             {redraw ? m.ai_reject_redraw() : m.ai_reject_scan()}
           </Button>
         ) : null}
@@ -411,73 +453,48 @@ export function ImageSubject({
           }}
         />
       ) : null}
-      {preview || redrawDraft ? (
-        <WorkbenchAlert>
-          <Alert
-            type="info"
-            title={preview ? m.history_preview_banner() : m.ai_redraw_compare()}
-            action={
-              preview ? (
-                <Button size="small" onClick={() => setPreview(null)}>
-                  {m.history_preview_exit()}
-                </Button>
-              ) : (
-                <HoldBeforeButton before={compare} onBefore={setComparing} />
-              )
-            }
-          />
-        </WorkbenchAlert>
-      ) : null}
-      {scanMissing && (
-        <WorkbenchAlert>
-          <Alert type="warning" title={m.ai_scan_conflict()} />
-        </WorkbenchAlert>
-      )}
-      {session.conflict ? (
-        <WorkbenchAlert>
-          <Alert
-            type="warning"
-            title={m.annotation_conflict()}
-            description={m.annotation_conflict_description()}
-            action={
-              <Button size="small" onClick={session.conflict.reload}>
-                {m.annotation_reload()}
-              </Button>
-            }
-          />
-        </WorkbenchAlert>
-      ) : null}
-      {context.alert ? <WorkbenchAlert>{context.alert}</WorkbenchAlert> : null}
-      {unclear ? (
-        <WorkbenchAlert>
-          <UnclearAlert />
-        </WorkbenchAlert>
-      ) : null}
+      {topAlert ? <WorkbenchAlert>{topAlert}</WorkbenchAlert> : null}
       <WorkbenchToolbar
         label={m.annotation_tools()}
         inert={busy || history || compare || !!circle}
       >
-        <ToolbarButton
-          render={
-            <ActionIcon
-              icon={locked ? LockOpen : Lock}
-              size="small"
-              title={locked ? m.annotation_unlock() : m.annotation_lock()}
-              tooltipProps={{ placement: "bottom" }}
-              onClick={() => {
-                session.setSelectedId(null);
-                setEditLocked(!locked);
-              }}
-            />
-          }
-        />
-        {locked ? null : (
+        {locked ? (
+          <ToolbarButton
+            render={
+              <Button
+                size="small"
+                type="text"
+                icon={LockOpen}
+                aria-label={m.annotation_unlock()}
+                onClick={() => {
+                  session.setSelectedId(null);
+                  setEditLocked(false);
+                }}
+              >
+                {m.annotation_unlock()}
+              </Button>
+            }
+          />
+        ) : (
           <>
+            <ToolbarButton
+              render={
+                <ActionIcon
+                  icon={Lock}
+                  size="small"
+                  title={m.annotation_lock()}
+                  tooltipProps={{ placement: "bottom" }}
+                  onClick={() => {
+                    session.setSelectedId(null);
+                    setEditLocked(true);
+                  }}
+                />
+              }
+            />
             <ToolbarSeparator />
             <EditTools
               modelId={model.id}
               classes={model.classes}
-              tally={tally(instances)}
               boxClass={session.boxClass}
               onClassChange={session.changeClass}
               history={session.history}
@@ -498,13 +515,21 @@ export function ImageSubject({
           counts={tally(shownInstances)}
         >
           {detections ? (
-            <Flexbox gap={10} className="border-t pt-3">
+            <Flexbox gap={8} className="border-t pt-3">
               <Form.Field
                 layout="horizontal"
-                label={m.annotation_compare_detection()}
-                desc={m.annotation_compare_detection_count({
-                  count: detections.length,
-                })}
+                label={
+                  <Tooltip
+                    title={m.annotation_compare_detection_count({
+                      count: detections.length,
+                    })}
+                  >
+                    <Flexbox horizontal align="center" gap={6}>
+                      <span>{m.annotation_compare_detection()}</span>
+                      <Tag size="small">{formatCount(detections.length)}</Tag>
+                    </Flexbox>
+                  </Tooltip>
+                }
               >
                 <Switch
                   size="small"
@@ -537,7 +562,6 @@ export function ImageSubject({
             checks[checkAt]?.reason ??
             (checks.length === 1 ? checks[0]?.reason : undefined)
           }
-          proposed={scanDraft ? instances.length : undefined}
           at={checkAt < 0 ? null : checkAt}
           onStep={stepCheck}
         />
@@ -567,6 +591,7 @@ export function ImageSubject({
             action={decision}
           />
         ) : null}
+        {context.sections}
         {model.area === "dish" && (
           <DishControls
             image={review}
@@ -576,9 +601,12 @@ export function ImageSubject({
             disabled={busy || history || !!session.conflict}
           />
         )}
-        {context.sections}
         <UnclearSection digest={review.ref.digest} unclear={unclear} />
-        <DetailsSection review={review} facts={context.facts} />
+        <DetailsSection
+          review={review}
+          facts={context.facts}
+          collapsible={context.detailsCollapsible}
+        />
       </WorkbenchInspector>
       <ImageViewport
         image={{

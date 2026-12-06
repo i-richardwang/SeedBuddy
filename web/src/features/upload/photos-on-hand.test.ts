@@ -166,4 +166,42 @@ describe("photographs on hand", () => {
     });
     unsubscribe();
   });
+
+  test("retrying a failed photograph re-uploads its retained file in place", async () => {
+    const { store, uploads } = heldStore();
+    const stored: string[][] = [];
+    const onHand = createPhotosOnHand({
+      store,
+      onStored: (digests) => stored.push([...digests]),
+    });
+
+    const original = file("retry.jpg");
+    onHand.upload([original, file("other.jpg")]);
+    const failedId = onHand.photos()[0]!.id;
+    uploads[0]!.fail("Temporary error");
+    uploads[1]!.arrive("digest-other");
+    await settled();
+
+    onHand.retry(failedId);
+    expect(onHand.photos()[0]!.id).toBe(failedId);
+    expect(onHand.photos()[0]!.state).toEqual({
+      status: "storing",
+      progress: 0,
+    });
+    expect(uploads).toHaveLength(3);
+    expect(uploads[2]!.file).toBe(original);
+
+    uploads[2]!.arrive("digest-retry");
+    await settled();
+    expect(states(onHand.photos())).toEqual([
+      ["retry.jpg", "stored"],
+      ["other.jpg", "stored"],
+    ]);
+    expect(stored).toEqual([["digest-other"], ["digest-retry"]]);
+
+    // Retrying a stored or unknown item is a no-op.
+    onHand.retry(failedId);
+    onHand.retry(9999);
+    expect(uploads).toHaveLength(3);
+  });
 });

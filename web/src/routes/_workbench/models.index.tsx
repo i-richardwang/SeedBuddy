@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_workbench/models/")({
   }),
   pendingComponent: () => (
     <PageColumnSkeleton>
-      <PageHeaderSkeleton description />
+      <PageHeaderSkeleton />
       <CardGridSkeleton />
     </PageColumnSkeleton>
   ),
@@ -40,7 +40,6 @@ function ModelsPage() {
   return (
     <Page
       title={m.models_label()}
-      description={m.models_description()}
       actions={entries.length > 0 ? create : undefined}
     >
       <ModelsGrid

@@ -29,8 +29,10 @@ const BASE_UI_PROPERTIES = new Set([
 
 // Tokens intentionally identical in light and dark themes.
 const SCHEME_INDEPENDENT = new Set([
-  "--color-mask-drawer",
+  "--color-brand-fg",
+  "--color-on-error",
   "--color-selection",
+  "--color-spotlight-fg",
 ]);
 
 const COLOR_UTILITIES = [
@@ -289,5 +291,163 @@ describe("tokens", () => {
       ),
     );
     expect(assembled).toEqual([]);
+  });
+
+  type RGBA = { r: number; g: number; b: number; a: number };
+
+  const parseColor = (raw: string): RGBA => {
+    const value = raw.trim();
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value);
+    if (hex) {
+      const digits = hex[1]!;
+      const full =
+        digits.length === 3
+          ? digits
+              .split("")
+              .map((ch) => ch + ch)
+              .join("")
+          : digits;
+      return {
+        r: Number.parseInt(full.slice(0, 2), 16),
+        g: Number.parseInt(full.slice(2, 4), 16),
+        b: Number.parseInt(full.slice(4, 6), 16),
+        a: 1,
+      };
+    }
+    const rgba =
+      /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(
+        value,
+      );
+    if (rgba) {
+      const alphaRaw = rgba[4];
+      const a =
+        alphaRaw === undefined
+          ? 1
+          : alphaRaw.endsWith("%")
+            ? Number.parseFloat(alphaRaw) / 100
+            : Number.parseFloat(alphaRaw);
+      return {
+        r: Number.parseFloat(rgba[1]!),
+        g: Number.parseFloat(rgba[2]!),
+        b: Number.parseFloat(rgba[3]!),
+        a,
+      };
+    }
+    throw new Error(`Unsupported color token format: "${raw}"`);
+  };
+
+  const compositeOver = (fg: RGBA, bg: RGBA): RGBA => ({
+    r: fg.r * fg.a + bg.r * (1 - fg.a),
+    g: fg.g * fg.a + bg.g * (1 - fg.a),
+    b: fg.b * fg.a + bg.b * (1 - fg.a),
+    a: 1,
+  });
+
+  const linearChannel = (value: number): number => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+
+  const luminance = (color: RGBA): number =>
+    0.2126 * linearChannel(color.r) +
+    0.7152 * linearChannel(color.g) +
+    0.0722 * linearChannel(color.b);
+
+  const contrastRatio = (fg: RGBA, bg: RGBA): number => {
+    const over = fg.a < 1 ? compositeOver(fg, bg) : fg;
+    const l1 = luminance(over);
+    const l2 = luminance(bg);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+
+  const resolveColorToken = (scheme: "light" | "dark", token: string): RGBA => {
+    const raw =
+      scheme === "dark"
+        ? (dark.get(token) ?? light.get(token))
+        : light.get(token);
+    if (!raw) throw new Error(`Missing ${scheme} token: ${token}`);
+    return parseColor(raw);
+  };
+
+  test("semantic text and button tokens satisfy WCAG AA contrast in both light and dark themes", () => {
+    const textTokens = [
+      "--color-fg",
+      "--color-fg-secondary",
+      "--color-fg-tertiary",
+      "--color-success-text",
+      "--color-warning-text",
+      "--color-error-text",
+      "--color-info-text",
+    ] as const;
+
+    const tintedPairs = [
+      ["--color-success-text", "--color-success-fill"],
+      ["--color-warning-text", "--color-warning-fill"],
+      ["--color-error-text", "--color-error-bg"],
+      ["--color-info-text", "--color-info-fill"],
+    ] as const;
+
+    for (const scheme of ["light", "dark"] as const) {
+      const container = resolveColorToken(scheme, "--color-container");
+
+      for (const token of textTokens) {
+        const ratio = contrastRatio(
+          resolveColorToken(scheme, token),
+          container,
+        );
+        expect(
+          ratio,
+          `${scheme} ${token} on --color-container (${ratio.toFixed(2)}:1)`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      for (const [fgToken, bgToken] of tintedPairs) {
+        const surface = compositeOver(
+          resolveColorToken(scheme, bgToken),
+          container,
+        );
+        const ratio = contrastRatio(
+          resolveColorToken(scheme, fgToken),
+          surface,
+        );
+        expect(
+          ratio,
+          `${scheme} ${fgToken} on ${bgToken} (${ratio.toFixed(2)}:1)`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      const errorButtonRatio = contrastRatio(
+        resolveColorToken(scheme, "--color-on-error"),
+        resolveColorToken(scheme, "--color-error"),
+      );
+      expect(
+        errorButtonRatio,
+        `${scheme} --color-on-error on --color-error (${errorButtonRatio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      const spotlightRatio = contrastRatio(
+        resolveColorToken(scheme, "--color-spotlight-fg"),
+        resolveColorToken(scheme, "--color-spotlight"),
+      );
+      expect(
+        spotlightRatio,
+        `${scheme} --color-spotlight-fg on --color-spotlight (${spotlightRatio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("--color-shadow and overlay masks stay dark in both light and dark themes", () => {
+    for (const token of [
+      "--color-shadow",
+      "--color-mask-modal",
+      "--color-mask-drawer",
+    ] as const) {
+      for (const scheme of ["light", "dark"] as const) {
+        expect(
+          luminance(resolveColorToken(scheme, token)),
+          `${scheme} ${token} should be dark`,
+        ).toBeLessThan(0.05);
+      }
+    }
   });
 });

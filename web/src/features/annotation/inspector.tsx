@@ -10,6 +10,7 @@ import {
 import { m } from "../../paraglide/messages";
 import { IdentifierName } from "../../ui/IdentifierName";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
+import { Form } from "../../ui/kit/Form";
 import { ProgressMeter } from "../../ui/kit/Progress";
 import { StatisticHero } from "../../ui/kit/Statistic";
 import { Text } from "../../ui/kit/Text";
@@ -79,7 +80,6 @@ export function ChecksSection({
   review,
   checks,
   reason,
-  proposed,
   at,
   onStep,
 }: {
@@ -91,12 +91,9 @@ export function ChecksSection({
   onStep: (index: number) => void;
 }) {
   const { progress } = review;
-  if (!progress && checks === 0 && proposed === undefined) return null;
+  if (!progress && checks === 0) return null;
   return (
     <WorkbenchSection title={m.ai_suggestions_label()}>
-      {proposed === undefined ? null : (
-        <Text size="sm">{m.ai_proposed_boxes({ count: proposed })}</Text>
-      )}
       {progress ? (
         <ProgressMeter
           label={m.annotation_ai_running()}
@@ -108,10 +105,10 @@ export function ChecksSection({
           max={progress.total}
         />
       ) : null}
-      {reason && <Text size="sm">{reason}</Text>}
+      {reason && <Text size="base">{reason}</Text>}
       {checks > 0 ? (
         <div className="flex items-center justify-between gap-3">
-          <Text as="span" size="sm" type="secondary">
+          <Text as="span" size="xs" type="secondary">
             {m.annotation_ai_checks()}
           </Text>
           <Stepper
@@ -139,24 +136,34 @@ export function ChecksSection({
 export function DetailsSection({
   review,
   facts,
+  collapsible = false,
 }: {
   review: Review;
   facts?: ReactNode;
+  collapsible?: boolean;
 }) {
   const { detection } = review;
-  return (
-    <WorkbenchSection title={m.details_label()}>
-      <Descriptions>
-        {facts}
-        <DescriptionsItem label={m.annotation_file()}>
-          {review.filename}
+  if (!facts && !detection) return null;
+  const content = (
+    <Descriptions>
+      {facts}
+      {detection ? (
+        <DescriptionsItem label={m.version_label()}>
+          <IdentifierName id={detection.producer.modelVersionId} />
         </DescriptionsItem>
-        {detection ? (
-          <DescriptionsItem label={m.version_label()}>
-            <IdentifierName id={detection.producer.modelVersionId} />
-          </DescriptionsItem>
-        ) : null}
-      </Descriptions>
-    </WorkbenchSection>
+      ) : null}
+    </Descriptions>
+  );
+  if (collapsible) {
+    return (
+      <WorkbenchSection>
+        <Form.Group collapsible defaultOpen={false} title={m.details_label()}>
+          {content}
+        </Form.Group>
+      </WorkbenchSection>
+    );
+  }
+  return (
+    <WorkbenchSection title={m.details_label()}>{content}</WorkbenchSection>
   );
 }

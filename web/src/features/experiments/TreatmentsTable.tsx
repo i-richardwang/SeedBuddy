@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
@@ -14,6 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Text } from "../../ui/kit/Text";
+import { TextLink } from "../../ui/kit/TextLink";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { formatCount } from "../../ui/numbers";
 import { TreatmentDialog } from "./TreatmentDialog";
 import { TreatmentMenu } from "./TreatmentMenu";
@@ -29,62 +33,94 @@ export function TreatmentsTable({
   treatments: readonly TreatmentFrame[];
 }) {
   const [adding, setAdding] = useState(false);
+  const totalUnits = treatments.reduce((sum, item) => sum + item.units, 0);
   return (
     <>
       <Table
         aria-label={m.treatments_label()}
         narrow="cards"
         toolbar={
-          !readOnly && (
-            <Button size="small" icon={Plus} onClick={() => setAdding(true)}>
-              {m.treatment_new()}
-            </Button>
-          )
+          !readOnly ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <Text as="span" size="xs" type="secondary">
+                {m.treatments_toolbar_summary({
+                  treatments: treatments.length,
+                  units: totalUnits,
+                })}
+              </Text>
+              <Button size="small" icon={Plus} onClick={() => setAdding(true)}>
+                {m.treatment_new()}
+              </Button>
+            </div>
+          ) : undefined
         }
       >
         <TableHeader>
           <tr>
-            <TableHead>{m.treatment_label()}</TableHead>
-            <TableHead>{m.treatment_factor_label()}</TableHead>
-            <TableHead>{m.note_label()}</TableHead>
+            <TableHead className="min-w-44">{m.treatment_label()}</TableHead>
+            <TableHead className="min-w-32">
+              {m.treatment_factor_label()}
+            </TableHead>
+            <TableHead className="min-w-48">{m.note_label()}</TableHead>
             <TableHead className="w-24" numeric>
               {m.units_label()}
             </TableHead>
-            <TableHead className="w-12">
-              <span className="sr-only">{m.column_actions()}</span>
-            </TableHead>
+            {!readOnly ? (
+              <TableHead className="w-12">
+                <span className="sr-only">{m.column_actions()}</span>
+              </TableHead>
+            ) : null}
           </tr>
         </TableHeader>
         <TableBody>
           {treatments.map((treatment) => {
             const factor = formatFactor(treatment.factor);
+            const unitsLink = {
+              to: "/experiments/$experiment" as const,
+              params: { experiment },
+              search: { tab: "units" as const, treatment: treatment.id },
+            };
             return (
-              <TableRow key={treatment.id}>
+              <TableRow key={treatment.id} clickable>
                 <TableCell cellSlot="title">
-                  <TreatmentName treatment={treatment} />
+                  <TextLink
+                    className="block max-w-64"
+                    render={<Link {...unitsLink} />}
+                  >
+                    <TreatmentName treatment={treatment} />
+                  </TextLink>
                 </TableCell>
-                <TableCell cellLabel={m.treatment_factor_label()}>
+                <TableCell
+                  cellLabel={m.treatment_factor_label()}
+                  className="whitespace-nowrap"
+                >
                   {factor || <Absent />}
                 </TableCell>
                 <TableCell cellLabel={m.note_label()}>
                   {treatment.note ? (
-                    <span className="line-clamp-2">{treatment.note}</span>
+                    <OverflowTooltip title={treatment.note}>
+                      <span className="line-clamp-2 max-w-md">
+                        {treatment.note}
+                      </span>
+                    </OverflowTooltip>
                   ) : (
                     <Absent />
                   )}
                 </TableCell>
                 <TableCell cellLabel={m.units_label()} numeric>
-                  {formatCount(treatment.units)}
+                  <TextLink render={<Link {...unitsLink} />}>
+                    {formatCount(treatment.units)}
+                  </TextLink>
                 </TableCell>
-                <TableCell cellSlot="actions" className="text-end">
-                  {!readOnly && (
+                {!readOnly ? (
+                  <TableCell cellSlot="actions" className="text-end">
                     <TreatmentMenu
                       experiment={experiment}
                       treatment={treatment}
                       deletable={treatments.length > 1 && !treatment.hasRecords}
                     />
-                  )}
-                </TableCell>
+                  </TableCell>
+                ) : null}
               </TableRow>
             );
           })}

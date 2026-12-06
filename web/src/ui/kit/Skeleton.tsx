@@ -41,7 +41,6 @@ function SkeletonInline({ width }: { width: Length }) {
 
 const LINE_SIZE = {
   xs: "ui-skeleton-line-xs",
-  sm: "ui-skeleton-line-sm",
   base: "ui-skeleton-line-base",
   lg: "ui-skeleton-line-lg",
 } as const;

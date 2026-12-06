@@ -16,8 +16,10 @@ export interface ButtonProps extends Omit<
   "type"
 > {
   block?: boolean;
-  /** Applies error styling; only takes effect when type="primary". */
+  /** Applies destructive/error styling across all button types. */
   danger?: boolean;
+  /** Aligns label flush with the inline-start edge by offsetting horizontal padding. */
+  flush?: "start";
   htmlType?: "button" | "submit" | "reset";
   icon?: LucideIcon | ReactNode;
   iconPosition?: "start" | "end";
@@ -67,6 +69,7 @@ export function Button({
   className,
   danger = false,
   disabled,
+  flush,
   htmlType = "button",
   icon,
   iconPosition = "start",
@@ -92,10 +95,13 @@ export function Button({
     className: cn(
       "ui-button",
       SIZE[size],
-      type === "primary" && danger ? "ui-button-danger-solid" : VARIANT[type],
+      type === "primary" && danger
+        ? "ui-button-danger-solid"
+        : cn(VARIANT[type], danger && "ui-button-danger"),
       block && "ui-button-block",
+      flush === "start" && "ui-button-flush-start",
       iconPosition === "end" && "ui-button-icon-end",
-      iconOnly && ICON_ONLY[size],
+      iconOnly && ["ui-button-icon-only", ICON_ONLY[size]],
       className,
     ),
     children: (

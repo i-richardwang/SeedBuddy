@@ -5,29 +5,27 @@ import type { BaselineDay } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { updateUnitBaselines } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
 import { formatCount } from "../../ui/numbers";
 import { baselineGapLabel, observationLabel } from "./labels";
-import { choiceSelection, type UnitChoice, unlessChanged } from "./unit-choice";
+import {
+  choiceSelection,
+  choiceSize,
+  type UnitChoice,
+  unlessChanged,
+} from "./unit-choice";
 
 const FORM_ID = "unit-baseline";
 
-export function UnitBaselineDialog({
-  experiment,
-  choice,
-  observations,
-  days,
-  open,
-  onClose,
-  onDone,
-}: {
+export function UnitBaselineDialog(props: {
   experiment: string;
   choice: UnitChoice;
   /** Non-empty; must be in experiment order. */
@@ -37,13 +35,49 @@ export function UnitBaselineDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <UnitBaselineDialogSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function UnitBaselineDialogSession({
+  experiment,
+  choice,
+  observations,
+  days,
+  open,
+  onClose,
+  onDone,
+  afterClose,
+}: {
+  experiment: string;
+  choice: UnitChoice;
+  observations: ExperimentObservation[];
+  days?: ReadonlyMap<string, BaselineDay>;
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
+  const count = choiceSize(choice);
   return (
     <FormDialog
       open={open}
       onClose={onClose}
-      title={m.unit_baseline()}
-      okText={m.save_action()}
+      afterClose={afterClose}
+      title={
+        count > 1 ? m.unit_baseline_units_title({ count }) : m.unit_baseline()
+      }
+      okText={
+        count > 1
+          ? m.unit_baseline_save_units({ count })
+          : m.unit_baseline_save_single()
+      }
       formId={FORM_ID}
       busy={action.busy}
     >
@@ -137,6 +171,7 @@ function BaselineForm({
         );
       }}
     >
+      {action.error ? <Alert type="error" {...action.error} /> : null}
       <Form.Field
         label={m.observation_label()}
         desc={m.unit_baseline_description()}

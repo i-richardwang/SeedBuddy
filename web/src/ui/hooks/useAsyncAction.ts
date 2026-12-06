@@ -6,16 +6,9 @@ import { toast } from "../kit/Toast";
 
 type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
-async function runAction<T>(
-  work: () => Promise<T>,
-  failure: string,
-): Promise<ActionResult<T>> {
-  try {
-    return { ok: true, value: await work() };
-  } catch (error) {
-    toast.error({ title: failure, description: errorMessage(error) });
-    return { ok: false, error };
-  }
+export interface ActionError {
+  title: string;
+  description: string;
 }
 
 export interface ActionSuccess<T> {
@@ -24,30 +17,45 @@ export interface ActionSuccess<T> {
   invalidate?: false;
 }
 
-export function useAsyncAction() {
+export interface AsyncActionOptions {
+  /** Report failures via `error` state instead of emitting a global toast. */
+  report?: "toast" | "inline";
+}
+
+export function useAsyncAction(config: AsyncActionOptions = {}) {
+  const report = config.report ?? "toast";
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ActionError | null>(null);
+  const clearError = useCallback(() => setError(null), []);
   const run = useCallback(
     async <T>(
       work: () => Promise<T>,
       failure: string,
       options: ActionSuccess<T> = {},
-    ) => {
+    ): Promise<ActionResult<T>> => {
       setBusy(true);
+      setError(null);
       try {
-        return await runAction(async () => {
-          const value = await work();
-          await options.onSuccess?.(value);
-          if (options.invalidate !== false) await router.invalidate();
-          return value;
-        }, failure);
+        const value = await work();
+        await options.onSuccess?.(value);
+        if (options.invalidate !== false) await router.invalidate();
+        return { ok: true, value };
+      } catch (cause) {
+        const reported = { title: failure, description: errorMessage(cause) };
+        if (report === "inline") {
+          setError(reported);
+        } else {
+          toast.error(reported);
+        }
+        return { ok: false, error: cause };
       } finally {
         setBusy(false);
       }
     },
-    [router],
+    [report, router],
   );
-  return { busy, run };
+  return { busy, error, clearError, run };
 }
 
 export type AsyncAction = ReturnType<typeof useAsyncAction>;

@@ -5,6 +5,7 @@ import { revertChangeset } from "../../functions/changesets";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { Button } from "../../ui/kit/Button";
+import { Flexbox } from "../../ui/kit/Flex";
 import {
   Table,
   TableBody,
@@ -13,10 +14,14 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Tag } from "../../ui/kit/Tag";
+import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { toast } from "../../ui/kit/Toast";
-import { PageSection } from "../../ui/Page";
-import { type ReviewTaskView, reviewTaskTitle } from "./review-queue";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
+import { formatCount } from "../../ui/numbers";
+import { Timestamp } from "../../ui/Timestamp";
+import { type ReviewTaskView, reviewTaskKindLabel } from "./review-queue";
 
 export function ReviewTask({
   modelId,
@@ -68,17 +73,35 @@ export function ReviewTask({
       },
     });
   return (
-    <PageSection
-      title={reviewTaskTitle(summary)}
-      extra={
-        canRevert ? (
-          <Button icon={RotateCcw} onClick={revert}>
+    <Flexbox gap={16}>
+      <Flexbox
+        horizontal
+        align="center"
+        justify="space-between"
+        gap={12}
+        wrap="wrap"
+      >
+        <Flexbox horizontal align="center" gap={8} wrap="wrap">
+          <Tag size="small">{reviewTaskKindLabel(summary)}</Tag>
+          {summary.valImages > 0 ? (
+            <Tag size="small" color="warning">
+              {m.batch_validation_images({ count: summary.valImages })}
+            </Tag>
+          ) : null}
+          <Text as="span" size="xs" type="secondary">
+            {summary.actorName ?? m.deleted_user()}
+          </Text>
+          <Text as="span" size="xs" type="tertiary">
+            <Timestamp value={summary.createdAt} />
+          </Text>
+        </Flexbox>
+        {canRevert ? (
+          <Button size="small" icon={RotateCcw} onClick={revert}>
             {m.ai_revert_task()}
           </Button>
-        ) : undefined
-      }
-    >
-      <Table aria-label={m.corpus_images()} narrow="cards">
+        ) : null}
+      </Flexbox>
+      <Table aria-label={m.corpus_images()} size="small" narrow="cards">
         <TableHeader>
           <tr>
             <TableHead>{m.image_label()}</TableHead>
@@ -91,28 +114,35 @@ export function ReviewTask({
             return (
               <TableRow key={imageId} clickable>
                 <TableCell cellSlot="title">
-                  <TextLink
-                    render={
-                      <Link
-                        to="/models/$model/images/$digest"
-                        params={{ model: modelId, digest: imageId }}
-                        search={{ task: summary.id }}
-                      />
-                    }
-                  >
-                    {filename}
-                  </TextLink>
+                  <OverflowTooltip title={filename}>
+                    <TextLink
+                      className="block max-w-64 truncate"
+                      render={
+                        <Link
+                          to="/models/$model/images/$digest"
+                          params={{ model: modelId, digest: imageId }}
+                          search={{ task: summary.id }}
+                        />
+                      }
+                    >
+                      {filename}
+                    </TextLink>
+                  </OverflowTooltip>
                 </TableCell>
-                <TableCell numeric>
+                <TableCell
+                  cellLabel={m.ai_suggestions_label()}
+                  numeric
+                  className="whitespace-nowrap"
+                >
                   {pendingCount === 0 && scanStatus === "pending"
                     ? m.batch_progress_scan()
-                    : pendingCount}
+                    : formatCount(pendingCount)}
                 </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
       </Table>
-    </PageSection>
+    </Flexbox>
   );
 }

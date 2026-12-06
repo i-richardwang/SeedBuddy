@@ -11,6 +11,7 @@ import { m } from "../../paraglide/messages";
 import { CopyableCode } from "../../ui/CopyableCode";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { CheckboxGroup } from "../../ui/kit/Checkbox";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
@@ -86,8 +87,9 @@ function NewApiKeySession({
   afterClose: () => void;
   onIssued: (apiKey: IssuedApiKey) => void;
 }) {
-  const action = useAsyncAction();
+  const action = useAsyncAction({ report: "inline" });
   const [scopes, setScopes] = useState<ApiScope[]>(["experiments"]);
+  const [scopesError, setScopesError] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<string>(EXPIRY_OPTIONS[0].id);
 
   return (
@@ -95,37 +97,39 @@ function NewApiKeySession({
       open={open}
       onClose={onClose}
       afterClose={afterClose}
-      title={m.api_key_dialog_title()}
-      okText={m.create_action()}
+      title={m.integrations_new_key()}
+      okText={m.api_key_create_submit()}
       formId={FORM_ID}
       busy={action.busy}
-      okDisabled={scopes.length === 0}
     >
       <Form
         id={FORM_ID}
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
+          const name = String(form.get("name") ?? "").trim();
+          if (!name) return;
+          if (scopes.length === 0) {
+            setScopesError(m.api_key_scopes_required());
+            return;
+          }
           const expiresInDays =
             EXPIRY_OPTIONS.find((option) => option.id === expiry)?.days ?? null;
           void action.run(
-            () =>
-              createApiKey({
-                data: {
-                  name: String(form.get("name") ?? ""),
-                  scopes,
-                  expiresInDays,
-                },
-              }),
+            () => createApiKey({ data: { name, scopes, expiresInDays } }),
             m.api_key_not_created(),
             { invalidate: false, onSuccess: onIssued },
           );
         }}
       >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
         <Form.Field
           label={m.name_label({ kind: "thing" })}
           name="name"
           required
+          validate={(value) =>
+            String(value ?? "").trim() ? null : m.api_key_name_required()
+          }
         >
           <Input
             name="name"
@@ -133,6 +137,7 @@ function NewApiKeySession({
             autoFocus
             disabled={action.busy}
             placeholder={m.api_key_dialog_name_placeholder()}
+            onChange={action.clearError}
           />
         </Form.Field>
         <Form.Field label={m.scopes_label()} required fieldset>
@@ -142,19 +147,28 @@ function NewApiKeySession({
             options={API_SCOPES.map((scope) => ({
               value: scope,
               label: (
-                <>
-                  {apiScopeLabel(scope)}
-                  <br />
-                  <Text as="span" size="sm" type="secondary">
+                <span className="flex flex-col gap-0.5">
+                  <span>{apiScopeLabel(scope)}</span>
+                  <Text as="span" size="xs" type="secondary">
                     {apiScopeDescription(scope)}
                   </Text>
-                </>
+                </span>
               ),
             }))}
-            onChange={(next) =>
-              setScopes(API_SCOPES.filter((scope) => next.includes(scope)))
-            }
+            onChange={(next) => {
+              const selected = API_SCOPES.filter((scope) =>
+                next.includes(scope),
+              );
+              setScopes(selected);
+              if (selected.length > 0) setScopesError(null);
+              action.clearError();
+            }}
           />
+          {scopesError ? (
+            <Text role="alert" size="xs" type="error">
+              {scopesError}
+            </Text>
+          ) : null}
         </Form.Field>
         <Form.Field label={m.api_key_dialog_expires_label()}>
           <Select
@@ -164,7 +178,10 @@ function NewApiKeySession({
               value: option.id,
               label: option.label(),
             }))}
-            onChange={setExpiry}
+            onChange={(next) => {
+              setExpiry(next);
+              action.clearError();
+            }}
           />
         </Form.Field>
       </Form>

@@ -144,6 +144,40 @@ describe("the experiment's page", () => {
     expect(page.rows.map(({ unit }) => unit.code)).toEqual(["B-2"]);
   });
 
+  test("filters units by query before server pagination and escapes LIKE wildcards", async () => {
+    const { experiment } = await observedTwice("Page searched");
+    // Unfiltered pageSize 2 places B-2 on page 3; searching finds it on page 1.
+    const matched = await unitsPage(experiment.id, {
+      query: "b-2",
+      page: 1,
+      pageSize: 2,
+    });
+    expect(matched).toMatchObject({
+      query: "b-2",
+      total: 1,
+      page: 1,
+      pages: 1,
+    });
+    expect(matched.rows.map(({ unit }) => unit.code)).toEqual(["B-2"]);
+
+    // Matching by treatment name returns all units of that treatment before paginating.
+    const byTreatment = await unitsPage(experiment.id, {
+      query: "B",
+      page: 1,
+      pageSize: 1,
+    });
+    expect(byTreatment).toMatchObject({ total: 2, page: 1, pages: 2 });
+    expect(byTreatment.rows.map(({ unit }) => unit.code)).toEqual(["B-1"]);
+
+    // Wildcards in the search query are treated as literal characters.
+    const wildcard = await unitsPage(experiment.id, {
+      query: "%",
+      page: 1,
+      pageSize: 2,
+    });
+    expect(wildcard).toMatchObject({ total: 0, page: 1, pages: 1, rows: [] });
+  });
+
   test("shows every unit for a treatment the experiment does not have", async () => {
     const { experiment } = await observedTwice("Page gone");
     const page = await experimentPage(experiment.id, {

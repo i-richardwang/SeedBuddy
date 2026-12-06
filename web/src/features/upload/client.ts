@@ -15,9 +15,12 @@ function send(
     signal.addEventListener("abort", abort, { once: true });
     request.open("POST", "/api/images");
     request.upload.onprogress = (event) => {
-      if (event.lengthComputable) {
-        onProgress(event.loaded / event.total);
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(1, event.loaded / event.total));
       }
+    };
+    request.upload.onload = () => {
+      onProgress(1);
     };
     request.onload = () => {
       signal.removeEventListener("abort", abort);

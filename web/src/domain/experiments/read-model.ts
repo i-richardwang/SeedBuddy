@@ -17,6 +17,7 @@ import {
   experimentSchema,
   imageAnalysisStateSchema,
   MAX_UNIT_PAGE_SIZE,
+  MAX_UNIT_QUERY_LENGTH,
   type ManualReading,
   manualReadingSchema,
   observationIdSchema,
@@ -257,6 +258,7 @@ export type SheetRow = z.infer<typeof sheetRowSchema>;
 
 export const unitPageRequestSchema = z.strictObject({
   treatment: treatmentIdSchema.nullable().default(null),
+  query: z.string().trim().max(MAX_UNIT_QUERY_LENGTH).optional(),
   page: z.int().min(1).default(1),
   pageSize: z
     .number()
@@ -271,6 +273,7 @@ export type UnitPageRequest = z.infer<typeof unitPageRequestSchema>;
 const unitPageSchema = z.strictObject({
   rows: z.array(sheetRowSchema),
   treatment: treatmentIdSchema.nullable(),
+  query: z.string().optional(),
   total: z.int().min(0),
   page: z.int().min(1),
   pageSize: z.int().min(1).max(MAX_UNIT_PAGE_SIZE),

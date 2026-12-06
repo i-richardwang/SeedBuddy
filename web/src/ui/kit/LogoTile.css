@@ -6,20 +6,20 @@
 
   inline-size: 40px;
   block-size: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 
-  color: #fff;
+  color: var(--color-brand-fg);
 
   background: linear-gradient(
     135deg,
     var(--color-brand),
     var(--color-brand-deep)
   );
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--color-brand-fg) 14%, transparent);
 
   > * {
     inline-size: 88%;
     block-size: 88%;
   }
-
 }

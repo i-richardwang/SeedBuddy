@@ -1,14 +1,12 @@
 import { useState } from "react";
 
-import { RESOURCE_ID_PATTERN } from "../../domain/identifiers/schema";
+import { resourceIdSchema } from "../../domain/identifiers/schema";
 import { createWorker } from "../../functions/workers";
 import { m } from "../../paraglide/messages";
 import { CopyableCode } from "../../ui/CopyableCode";
-import { FormDialog } from "../../ui/FormDialog";
-import {
-  type AsyncAction,
-  useAsyncAction,
-} from "../../ui/hooks/useAsyncAction";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
+import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
 import { Text } from "../../ui/kit/Text";
@@ -34,28 +32,24 @@ export function EnrollWorkerDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const action = useAsyncAction();
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
 
   return (
     <>
-      <FormDialog
-        open={open}
-        onClose={onClose}
-        title={m.worker_enroll()}
-        okText={m.worker_enroll_create()}
-        formId={FORM_ID}
-        busy={action.busy}
-      >
-        <EnrollWorkerForm
-          administers={administers}
-          action={action}
-          onEnrolled={(next) => {
-            onClose();
-            setEnrollment(next);
-          }}
-        />
-      </FormDialog>
+      <DialogSession open={open}>
+        {(afterClose) => (
+          <EnrollWorkerSession
+            administers={administers}
+            open={open}
+            onClose={onClose}
+            afterClose={afterClose}
+            onEnrolled={(next) => {
+              onClose();
+              setEnrollment(next);
+            }}
+          />
+        )}
+      </DialogSession>
       <RevealOnceDialog
         revealed={enrollment}
         title={m.worker_enroll_ready()}
@@ -75,15 +69,20 @@ export function EnrollWorkerDialog({
   );
 }
 
-function EnrollWorkerForm({
+function EnrollWorkerSession({
   administers,
-  action: { busy, run },
+  open,
+  onClose,
+  afterClose,
   onEnrolled,
 }: {
   administers: boolean;
-  action: AsyncAction;
+  open: boolean;
+  onClose: () => void;
+  afterClose: () => void;
   onEnrolled: (enrollment: Enrollment) => void;
 }) {
+  const action = useAsyncAction({ report: "inline" });
   const [owner, setOwner] = useState<"shared" | "personal">(
     administers ? "shared" : "personal",
   );
@@ -91,69 +90,102 @@ function EnrollWorkerForm({
     owner === "shared"
       ? m.worker_owner_shared_description()
       : m.worker_owner_personal_description();
+
   return (
-    <Form
-      id={FORM_ID}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        void run(
-          async () => {
-            // Fetch install command before enrolling so a failure cannot discard the one-time token.
-            const install = await readWorkerPackageUrl();
-            const { workerId, token } = await createWorker({
-              data: {
-                workerId: String(form.get("workerId") ?? ""),
-                personal: owner === "personal",
-              },
-            });
-            return { install, workerId, token };
-          },
-          m.worker_not_enrolled(),
-          { invalidate: false, onSuccess: onEnrolled },
-        );
-      }}
+    <FormDialog
+      open={open}
+      onClose={onClose}
+      afterClose={afterClose}
+      title={m.worker_enroll()}
+      okText={m.worker_enroll()}
+      formId={FORM_ID}
+      busy={action.busy}
     >
-      {administers ? (
-        <Form.Field label={m.worker_owner_label()} desc={description} fieldset>
-          <ToggleGroup
-            aria-label={m.worker_owner_label()}
-            value={owner}
-            onChange={setOwner}
-            options={[
-              {
-                value: "shared",
-                label: m.worker_owner_shared(),
-                disabled: busy,
-              },
-              {
-                value: "personal",
-                label: m.worker_owner_personal(),
-                disabled: busy,
-              },
-            ]}
+      <Form
+        id={FORM_ID}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const workerId = String(form.get("workerId") ?? "").trim();
+          if (!resourceIdSchema.safeParse(workerId).success) return;
+          void action.run(
+            async () => {
+              // Fetch install command before enrolling so a failure cannot discard the one-time token.
+              const install = await readWorkerPackageUrl();
+              const result = await createWorker({
+                data: {
+                  workerId,
+                  personal: owner === "personal",
+                },
+              });
+              return {
+                install,
+                workerId: result.workerId,
+                token: result.token,
+              };
+            },
+            m.worker_not_enrolled(),
+            { invalidate: false, onSuccess: onEnrolled },
+          );
+        }}
+      >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
+        {administers ? (
+          <Form.Field
+            label={m.worker_owner_label()}
+            desc={description}
+            fieldset
+          >
+            <ToggleGroup
+              aria-label={m.worker_owner_label()}
+              value={owner}
+              onChange={(next) => {
+                setOwner(next);
+                action.clearError();
+              }}
+              options={[
+                {
+                  value: "shared",
+                  label: m.worker_owner_shared(),
+                  disabled: action.busy,
+                },
+                {
+                  value: "personal",
+                  label: m.worker_owner_personal(),
+                  disabled: action.busy,
+                },
+              ]}
+            />
+          </Form.Field>
+        ) : (
+          <Text size="xs" type="secondary">
+            {description}
+          </Text>
+        )}
+        <Form.Field
+          label={m.name_label({ kind: "thing" })}
+          desc={m.worker_enroll_name_description()}
+          name="workerId"
+          required
+          validate={(value) => {
+            const text = String(value ?? "").trim();
+            if (!text) return m.worker_enroll_name_required();
+            if (!resourceIdSchema.safeParse(text).success) {
+              return m.worker_enroll_name_invalid();
+            }
+            return null;
+          }}
+        >
+          <Input
+            name="workerId"
+            autoComplete="off"
+            autoFocus
+            disabled={action.busy}
+            placeholder={m.worker_enroll_name_placeholder()}
+            onChange={action.clearError}
           />
         </Form.Field>
-      ) : (
-        <Text size="sm" type="secondary">
-          {description}
-        </Text>
-      )}
-      <Form.Field
-        label={m.name_label({ kind: "thing" })}
-        desc={m.worker_enroll_name_description()}
-        name="workerId"
-        required
-      >
-        <Input
-          name="workerId"
-          autoComplete="off"
-          autoFocus
-          disabled={busy}
-          pattern={RESOURCE_ID_PATTERN}
-          placeholder={m.worker_enroll_name_placeholder()}
-        />
-      </Form.Field>
-    </Form>
+      </Form>
+    </FormDialog>
   );
 }

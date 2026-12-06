@@ -1,13 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { Search, SearchX } from "lucide-react";
+import { ArrowLeftRight, Search, SearchX, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { matchesSample, type SampleFilters } from "../../domain/corpus/filters";
 import type { SampleOverview } from "../../domain/corpus/read-model";
 import type { ModelTag } from "../../domain/corpus/schema";
 import type { Model } from "../../domain/models/schema";
+import { setSampleSplit } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
+import { RowMenu } from "../../ui/ActionsMenu";
+import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Icon } from "../../ui/kit/Icon";
@@ -26,7 +30,7 @@ import {
   TableSelectionHead,
 } from "../../ui/kit/Table";
 import { TextLink } from "../../ui/kit/TextLink";
-import { ToggleGroup } from "../../ui/kit/ToggleGroup";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { modelName } from "../../ui/model-names";
 import { previewSrc } from "../../ui/viewport/picture";
 import { DishStatusTag } from "../images/dish-status";
@@ -36,8 +40,9 @@ import {
   ImageQuality,
   ImageStatus,
 } from "./image-facts";
-import { RemoveImageButton } from "./RemoveImageButton";
-import { SampleTags, SplitControl } from "./SampleControls";
+import { splitLabel } from "./labels";
+import { useRemoveSample } from "./RemoveImageButton";
+import { SampleTags, SplitBadge } from "./SampleControls";
 import { SampleSelectionBar } from "./SampleSelectionBar";
 
 const PAGE_SIZE = 20;
@@ -59,6 +64,8 @@ export function CorpusTable({
   empty: ReactNode;
   images: SampleOverview[];
 }) {
+  const splitAction = useAsyncAction();
+  const removeSample = useRemoveSample(model);
   const pendingDish =
     model.area === "dish" &&
     images.some((image) => image.dishStatus === "pending");
@@ -77,6 +84,14 @@ export function CorpusTable({
     pendingDish || pendingInference,
   );
   const { split, filter, tag, q } = filters;
+  const hasFilters = Boolean(split || filter || tag || q);
+  const clearFilters = () =>
+    change({
+      split: undefined,
+      filter: undefined,
+      tag: undefined,
+      q: undefined,
+    });
   const [page, setPage] = useState(1);
   const [acrossPages, setAcrossPages] = useState(false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
@@ -115,10 +130,10 @@ export function CorpusTable({
         narrow="cards"
         toolbar={
           images.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-1 flex-wrap items-center gap-2">
               <Input
                 aria-label={m.corpus_search()}
-                className="w-48"
+                className="min-w-44 max-w-72 flex-1"
                 placeholder={m.corpus_search()}
                 prefix={<Icon icon={Search} size={14} />}
                 size="small"
@@ -128,27 +143,37 @@ export function CorpusTable({
                   change({ q: event.target.value || undefined });
                 }}
               />
-              <ToggleGroup
+              <Select
                 aria-label={m.corpus_state_filter()}
-                variant="outlined"
+                popupWidth="content"
+                size="small"
                 value={filter ?? "all"}
                 options={[
                   { value: "all", label: m.corpus_state_all() },
-                  { value: "pendingAi", label: m.ai_pending_images_tab() },
                   { value: "reviewed", label: m.reviewed_label() },
                   { value: "unreviewed", label: m.to_review_label() },
+                  { value: "pendingAi", label: m.ai_suggestions_label() },
                 ]}
-                onChange={(filter) =>
-                  change({ filter: filter === "all" ? undefined : filter })
+                onChange={(next) =>
+                  change({
+                    filter:
+                      next === "reviewed" ||
+                      next === "unreviewed" ||
+                      next === "pendingAi"
+                        ? next
+                        : undefined,
+                  })
                 }
               />
               <Select
                 aria-label={m.image_split()}
+                popupWidth="content"
+                size="small"
                 value={split ?? "all"}
-                onChange={(split) =>
+                onChange={(next) =>
                   change({
                     split:
-                      split === "val" || split === "train" ? split : undefined,
+                      next === "val" || next === "train" ? next : undefined,
                   })
                 }
                 options={[
@@ -157,15 +182,24 @@ export function CorpusTable({
                   { value: "val", label: m.image_split_val() },
                 ]}
               />
-              <Select
-                aria-label={m.corpus_tags()}
-                value={tag ?? ""}
-                onChange={(id) => change({ tag: id || undefined })}
-                options={[
-                  { value: "", label: m.corpus_all_tags() },
-                  ...tags.map((t) => ({ value: t.id, label: t.name })),
-                ]}
-              />
+              {tags.length > 0 ? (
+                <Select
+                  aria-label={m.corpus_tags()}
+                  popupWidth="content"
+                  size="small"
+                  value={tag ?? ""}
+                  onChange={(id) => change({ tag: id || undefined })}
+                  options={[
+                    { value: "", label: m.corpus_all_tags() },
+                    ...tags.map((t) => ({ value: t.id, label: t.name })),
+                  ]}
+                />
+              ) : null}
+              {hasFilters ? (
+                <Button size="small" type="text" onClick={clearFilters}>
+                  {m.clear_filters()}
+                </Button>
+              ) : null}
             </div>
           ) : undefined
         }
@@ -190,6 +224,13 @@ export function CorpusTable({
               icon={SearchX}
               title={m.corpus_no_matches()}
               description={m.corpus_no_matches_description()}
+              action={
+                hasFilters ? (
+                  <Button size="small" onClick={clearFilters}>
+                    {m.clear_filters()}
+                  </Button>
+                ) : undefined
+              }
             />
           ) : undefined
         }
@@ -211,9 +252,9 @@ export function CorpusTable({
             />
             <TableHead>{m.image_label()}</TableHead>
             <TableHead className="w-44">{m.status_label()}</TableHead>
-            <TableHead>{m.image_split()}</TableHead>
-            <TableHead>{m.corpus_tags()}</TableHead>
-            <TableHead className="w-1/4">{m.corpus_column_quality()}</TableHead>
+            <TableHead className="w-28">{m.image_split()}</TableHead>
+            {tags.length > 0 ? <TableHead>{m.corpus_tags()}</TableHead> : null}
+            <TableHead className="w-36">{m.corpus_column_quality()}</TableHead>
             <TableHead className="w-20" numeric>
               {m.boxes_label()}
             </TableHead>
@@ -224,6 +265,9 @@ export function CorpusTable({
         </TableHeader>
         <TableBody>
           {shown.map((image) => {
+            const dishException =
+              model.area === "dish" && image.dishStatus !== "detected";
+            const otherSplit = image.split === "train" ? "val" : "train";
             return (
               <TableRow
                 key={image.digest}
@@ -238,35 +282,42 @@ export function CorpusTable({
                 <TableCell cellSlot="title">
                   <Flexbox horizontal align="center" gap={10}>
                     <PreviewThumb src={previewSrc(image.digest)} alt="" />
-                    <TextLink
-                      className="block max-w-80 truncate"
-                      render={
-                        <Link
-                          to="/models/$model/images/$digest"
-                          params={{ model: model.id, digest: image.digest }}
-                          search={filters}
-                        />
-                      }
-                    >
-                      {image.filename}
-                    </TextLink>
+                    <OverflowTooltip title={image.filename}>
+                      <TextLink
+                        className="block max-w-80 truncate"
+                        render={
+                          <Link
+                            to="/models/$model/images/$digest"
+                            params={{ model: model.id, digest: image.digest }}
+                            search={filters}
+                          />
+                        }
+                      >
+                        {image.filename}
+                      </TextLink>
+                    </OverflowTooltip>
                   </Flexbox>
                 </TableCell>
                 <TableCell cellLabel={m.status_label()}>
                   <ImageStatus image={image} />
                 </TableCell>
-                <TableCell cellLabel={m.image_split()}>
-                  <SplitControl model={model.id} sample={image} />
+                <TableCell
+                  cellLabel={m.image_split()}
+                  className="whitespace-nowrap"
+                >
+                  <SplitBadge sample={image} />
                 </TableCell>
-                <TableCell cellLabel={m.corpus_tags()}>
-                  <SampleTags model={model.id} sample={image} tags={tags} />
-                </TableCell>
+                {tags.length > 0 ? (
+                  <TableCell cellLabel={m.corpus_tags()}>
+                    <SampleTags model={model.id} sample={image} tags={tags} />
+                  </TableCell>
+                ) : null}
                 <TableCell cellLabel={m.corpus_column_quality()}>
                   <Flexbox horizontal align="center" gap={6} wrap="wrap">
-                    {model.area === "dish" ? (
+                    {dishException ? (
                       <DishStatusTag status={image.dishStatus} />
                     ) : null}
-                    {(model.area !== "dish" || hasQualityNotes(image)) && (
+                    {(!dishException || hasQualityNotes(image)) && (
                       <ImageQuality image={image} />
                     )}
                   </Flexbox>
@@ -275,7 +326,38 @@ export function CorpusTable({
                   <BoxCount image={image} />
                 </TableCell>
                 <TableCell cellSlot="actions" className="text-end">
-                  <RemoveImageButton model={model} image={image} />
+                  <RowMenu
+                    label={m.item_actions({ name: image.filename })}
+                    busy={splitAction.busy}
+                    items={[
+                      {
+                        key: "split",
+                        icon: ArrowLeftRight,
+                        label: `${m.image_split()}: ${splitLabel(otherSplit)}`,
+                        disabled: image.splitLocked || splitAction.busy,
+                        onClick: () =>
+                          void splitAction.run(
+                            () =>
+                              setSampleSplit({
+                                data: {
+                                  model: model.id,
+                                  digest: image.digest,
+                                  split: otherSplit,
+                                },
+                              }),
+                            m.corpus_update_failed(),
+                          ),
+                      },
+                      { type: "divider" },
+                      {
+                        key: "remove",
+                        icon: Trash2,
+                        danger: true,
+                        label: m.remove_action(),
+                        onClick: () => removeSample(image),
+                      },
+                    ]}
+                  />
                 </TableCell>
               </TableRow>
             );
@@ -283,7 +365,7 @@ export function CorpusTable({
         </TableBody>
       </Table>
       {selected.length > 0 && (
-        <div className="pointer-events-none sticky bottom-0 flex shrink-0 justify-center *:pointer-events-auto">
+        <div className="pointer-events-none sticky bottom-3 z-raise flex shrink-0 justify-center *:pointer-events-auto">
           <SampleSelectionBar
             model={model.id}
             tags={tags}

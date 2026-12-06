@@ -39,7 +39,7 @@
     {
       "declarations": ["input megabytes", "local size = megabytes: number"],
       "match": {
-        "megabytes=*": "The manifest exceeds {size} MiB"
+        "megabytes=*": "The manifest exceeds {size} MB"
       }
     }
   ],
@@ -70,7 +70,7 @@
     }
   ],
   "corpus_hero_reviewed": "Images ready to train",
-  "corpus_image_not_removed": "Image not removed",
+  "corpus_image_not_removed": "Could not remove image",
   "corpus_image_removed": "{file} removed from {model}",
   "corpus_images": "Images",
   "corpus_images_table": "Images in {model}",
@@ -106,14 +106,14 @@
   "corpus_remove_title": "Remove {file} from {model}?",
   "corpus_sample_source": "Sample source",
   "corpus_samples": "Model samples",
-  "corpus_samples_tab": "Samples and annotations",
+  "corpus_samples_tab": "Samples",
   "corpus_scope_hint": "Leave tags unselected to train on all confirmed samples.",
   "corpus_search": "Search file names",
   "corpus_select_matching": "Select all {count} matching",
   "corpus_selection_count": "Selected samples ({count})",
   "corpus_split_locked": "This image was used for training and cannot enter validation.",
   "corpus_split_result": "Split updated for {updated} samples · Skipped (locked or removed): {skipped}",
-  "corpus_state_all": "All",
+  "corpus_state_all": "All statuses",
   "corpus_state_filter": "Filter by status",
   "corpus_tag_deleted": "Tag deleted; samples were kept",
   "corpus_tag_empty": "No sample tags yet",
@@ -121,13 +121,10 @@
   "corpus_tag_removal": "This tag will be removed from {count} samples. The samples stay in the corpus.",
   "corpus_tag_rename": "Rename tag",
   "corpus_tags": "Sample tags",
-  "corpus_train_count": "Training split · {count}",
   "corpus_training_scope": "Training scope",
   "corpus_update_failed": "Could not update model samples",
   "corpus_upload": "Upload",
-  "corpus_validation": "Validation benchmark",
-  "corpus_validation_count": "Validation benchmark · {count}",
-  "corpus_versions_tab": "Versions and training",
+  "corpus_versions_tab": "Versions",
   "corpus_wrong_model": "This archive belongs to model {model}.",
   "image_next": "Next image",
   "image_previous": "Previous image",

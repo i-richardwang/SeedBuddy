@@ -46,7 +46,7 @@
         "local formatted = kibibytes: number maximumFractionDigits=0"
       ],
       "match": {
-        "formatted=*": "{formatted} KiB"
+        "formatted=*": "{formatted} KB"
       }
     }
   ],
@@ -57,7 +57,7 @@
         "local formatted = mebibytes: number maximumFractionDigits=1"
       ],
       "match": {
-        "formatted=*": "{formatted} MiB"
+        "formatted=*": "{formatted} MB"
       }
     }
   ],
@@ -93,7 +93,7 @@
     }
   ],
   "ui_table_select_all": "Select all",
-  "ui_text_not_copied": "Text not copied. Select the text and copy it manually.",
+  "ui_text_not_copied": "Could not copy text. Select the text and copy it manually.",
   "ui_viewport_fill": "Fill frame",
   "ui_viewport_zoom": "Zoom"
 }

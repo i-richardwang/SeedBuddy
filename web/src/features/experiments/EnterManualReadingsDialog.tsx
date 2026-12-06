@@ -13,7 +13,7 @@ import {
 } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { found } from "../../ui/found";
 import {
   type AsyncAction,
@@ -59,15 +59,7 @@ export async function readManualEntry(
   return { treatment, rows: found(rows) };
 }
 
-export function EnterManualReadingsDialog({
-  modelId,
-  experiment,
-  observation,
-  treatments,
-  entry,
-  open,
-  onClose,
-}: {
+export function EnterManualReadingsDialog(props: {
   modelId: string;
   experiment: string;
   observation: ExperimentObservation;
@@ -76,18 +68,48 @@ export function EnterManualReadingsDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <ManualReadingsSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function ManualReadingsSession({
+  modelId,
+  experiment,
+  observation,
+  treatments,
+  entry,
+  open,
+  onClose,
+  afterClose,
+}: {
+  modelId: string;
+  experiment: string;
+  observation: ExperimentObservation;
+  treatments: readonly Treatment[];
+  entry: ManualEntry;
+  open: boolean;
+  onClose: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
+  const singleUnit = treatments.length === 1 && entry.rows.length === 1;
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.manual_readings_title({
         observation: observationLabel(observation),
       })}
       okText={m.manual_readings_save()}
       formId={FORM_ID}
       busy={action.busy}
-      width="wide"
+      width={singleUnit ? undefined : "wide"}
     >
       <ManualReadingsForm
         modelId={modelId}
@@ -95,6 +117,7 @@ export function EnterManualReadingsDialog({
         observation={observation}
         treatments={treatments}
         entry={entry}
+        singleUnit={singleUnit}
         action={action}
         onDone={onClose}
       />
@@ -108,6 +131,7 @@ function ManualReadingsForm({
   observation,
   treatments,
   entry,
+  singleUnit,
   action,
   onDone,
 }: {
@@ -116,6 +140,7 @@ function ManualReadingsForm({
   observation: ExperimentObservation;
   treatments: readonly Treatment[];
   entry: ManualEntry;
+  singleUnit: boolean;
   action: AsyncAction;
   onDone: () => void;
 }) {
@@ -137,6 +162,7 @@ function ManualReadingsForm({
     ),
   );
   const codeOf = new Map(everyRow.map((row) => [row.unit.id, row.unit.code]));
+  const incompleteSet = new Set(incomplete);
   const show = (treatment: string) => {
     if (read.has(treatment)) {
       setShown(treatment);
@@ -167,6 +193,9 @@ function ManualReadingsForm({
     setIncomplete((previous) => previous.filter((item) => item !== unit));
   };
 
+  const sole = singleUnit ? rows[0] : undefined;
+  const soleDraft = sole ? (drafts.get(sole.unit.id) ?? {}) : undefined;
+
   return (
     <Form
       id={FORM_ID}
@@ -195,24 +224,10 @@ function ManualReadingsForm({
         );
       }}
     >
-      <Text as="p" size="sm" type="secondary">
+      <Text as="p" size="xs" type="secondary">
         {m.manual_readings_description()}
       </Text>
-      {rows.length === 1 && rows[0]?.manual && (
-        <Button
-          size="small"
-          disabled={action.busy}
-          onClick={() => {
-            const unit = rows[0]!.unit.id;
-            setDrafts((previous) =>
-              new Map(previous).set(unit, manualReadingDraft(classes, null)),
-            );
-            setIncomplete((previous) => previous.filter((id) => id !== unit));
-          }}
-        >
-          {m.unit_manual_clear()}
-        </Button>
-      )}
+      {action.error ? <Alert type="error" {...action.error} /> : null}
       {incomplete.length > 0 ? (
         <Alert
           type="error"
@@ -223,77 +238,155 @@ function ManualReadingsForm({
           })}
         />
       ) : null}
-      <Table
-        aria-label={m.manual_readings_label()}
-        size="small"
-        toolbar={
-          treatments.length > 1 ? (
-            <Select
-              aria-label={m.treatment_label()}
-              className="w-48"
-              size="small"
-              disabled={action.busy || loading.busy}
-              options={treatments.map((item) => ({
-                value: item.id,
-                label: <TreatmentName treatment={item} />,
-              }))}
-              value={shown}
-              onChange={show}
-            />
-          ) : undefined
-        }
-      >
-        <TableHeader>
-          <tr>
-            <TableHead className="min-w-24">
-              {m.experiment_column_unit()}
-            </TableHead>
-            {classes.map((name) => (
-              <TableHead key={name} className="min-w-28">
-                {classLabel(name, modelId)}
+      {sole && soleDraft ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+            <div className="flex items-center gap-2">
+              <Text as="span" weight="medium">
+                {sole.unit.code}
+              </Text>
+              {sole.photographed ? (
+                <Text
+                  as="span"
+                  size="xs"
+                  type="tertiary"
+                  className="tabular-nums"
+                >
+                  {m.manual_readings_column_photograph()}:{" "}
+                  {formatCount(sole.photographed.count)}
+                </Text>
+              ) : null}
+            </div>
+            {sole.manual ? (
+              <Button
+                type="text"
+                size="small"
+                disabled={action.busy}
+                onClick={() => {
+                  const unit = sole.unit.id;
+                  setDrafts((previous) =>
+                    new Map(previous).set(
+                      unit,
+                      manualReadingDraft(classes, null),
+                    ),
+                  );
+                  setIncomplete((previous) =>
+                    previous.filter((id) => id !== unit),
+                  );
+                }}
+              >
+                {m.unit_manual_clear()}
+              </Button>
+            ) : null}
+          </div>
+          {classes.map((name) => (
+            <Form.Field
+              key={name}
+              layout="horizontal"
+              label={classLabel(name, modelId)}
+            >
+              <InputNumber
+                aria-label={m.manual_readings_field({
+                  unit: sole.unit.code,
+                  class: classLabel(name, modelId),
+                })}
+                className="w-28"
+                min={0}
+                step={1}
+                disabled={action.busy}
+                value={soleDraft[name] ?? null}
+                onChange={(value) => setValue(sole.unit.id, name, value)}
+              />
+            </Form.Field>
+          ))}
+        </div>
+      ) : (
+        <Table
+          aria-label={m.manual_readings_label()}
+          size="small"
+          toolbar={
+            treatments.length > 1 ? (
+              <Select
+                aria-label={m.treatment_label()}
+                className="max-w-52"
+                popupWidth="content"
+                size="small"
+                disabled={action.busy || loading.busy}
+                options={treatments.map((item) => ({
+                  value: item.id,
+                  label: <TreatmentName treatment={item} />,
+                }))}
+                value={shown}
+                onChange={show}
+              />
+            ) : undefined
+          }
+        >
+          <TableHeader>
+            <tr>
+              <TableHead fixed="start" className="min-w-24 whitespace-nowrap">
+                {m.experiment_column_unit()}
               </TableHead>
-            ))}
-            <TableHead className="min-w-24" align="right">
-              {m.manual_readings_column_photograph()}
-            </TableHead>
-          </tr>
-        </TableHeader>
-        <TableBody>
-          {rows.map(({ unit, photographed }) => {
-            const draft = drafts.get(unit.id) ?? {};
-            return (
-              <TableRow key={unit.id}>
-                <TableCell cellSlot="title">{unit.code}</TableCell>
-                {classes.map((name) => (
-                  <TableCell key={name}>
-                    <InputNumber
-                      aria-label={m.manual_readings_field({
-                        unit: unit.code,
-                        class: classLabel(name, modelId),
-                      })}
-                      className="w-24"
-                      min={0}
-                      step={1}
-                      disabled={action.busy}
-                      value={draft[name] ?? null}
-                      onChange={(value) => setValue(unit.id, name, value)}
-                    />
+              {classes.map((name) => (
+                <TableHead key={name} className="min-w-28">
+                  {classLabel(name, modelId)}
+                </TableHead>
+              ))}
+              <TableHead className="min-w-24" numeric>
+                {m.manual_readings_column_photograph()}
+              </TableHead>
+            </tr>
+          </TableHeader>
+          <TableBody>
+            {rows.map(({ unit, photographed }) => {
+              const draft = drafts.get(unit.id) ?? {};
+              const hasIssue = incompleteSet.has(unit.id);
+              return (
+                <TableRow key={unit.id}>
+                  <TableCell
+                    fixed="start"
+                    cellSlot="title"
+                    className="whitespace-nowrap"
+                  >
+                    <Text
+                      as="span"
+                      type={hasIssue ? "error" : undefined}
+                      weight={hasIssue ? "medium" : undefined}
+                    >
+                      {unit.code}
+                    </Text>
                   </TableCell>
-                ))}
-                <TableCell align="right">
-                  <Text as="span" type="tertiary" className="tabular-nums">
-                    {photographed ? (
-                      formatCount(photographed.count)
-                    ) : (
-                      <Absent />
-                    )}
-                  </Text>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+                  {classes.map((name) => (
+                    <TableCell key={name}>
+                      <InputNumber
+                        aria-label={m.manual_readings_field({
+                          unit: unit.code,
+                          class: classLabel(name, modelId),
+                        })}
+                        className="w-24"
+                        min={0}
+                        step={1}
+                        disabled={action.busy}
+                        value={draft[name] ?? null}
+                        onChange={(value) => setValue(unit.id, name, value)}
+                      />
+                    </TableCell>
+                  ))}
+                  <TableCell numeric>
+                    <Text as="span" type="tertiary" className="tabular-nums">
+                      {photographed ? (
+                        formatCount(photographed.count)
+                      ) : (
+                        <Absent />
+                      )}
+                    </Text>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
     </Form>
   );
 }

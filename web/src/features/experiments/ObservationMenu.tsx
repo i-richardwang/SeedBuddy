@@ -1,4 +1,11 @@
-import { FolderPlus, Images, Pencil, PencilLine, Trash2 } from "lucide-react";
+import {
+  FolderPlus,
+  Images,
+  Info,
+  Pencil,
+  PencilLine,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 
 import type { ModelTag } from "../../domain/corpus/schema";
@@ -15,9 +22,11 @@ import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import type { ShownDialog } from "../../ui/hooks/useDialog";
 import { useLoadedDialog } from "../../ui/hooks/useLoadedDialog";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
+import { Icon } from "../../ui/kit/Icon";
 import { TableHeadMenu } from "../../ui/kit/Table";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
+import { Tooltip } from "../../ui/kit/Tooltip";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
 import { AddPhotosDialog } from "./AddPhotosDialog";
 import { observationQuestion } from "./copy";
@@ -77,22 +86,38 @@ export function ObservationMenu({
       m.observation_not_loaded(),
     );
 
-  const heading = (
-    <span className="flex flex-col items-start">
-      {name}
-      {question ? (
-        <Text as="span" size="xs" type="quaternary" weight="regular">
-          {question}
-        </Text>
-      ) : null}
-      {observation.note && (
-        <Text as="span" size="xs" type="secondary">
-          {observation.note}
-        </Text>
-      )}
-    </span>
-  );
-  if (readOnly) return heading;
+  const hasDetail = Boolean(question || observation.note.trim());
+  const detailIcon = hasDetail ? (
+    <Tooltip
+      title={
+        <span className="flex max-w-xs flex-col gap-1 whitespace-pre-wrap">
+          {question ? (
+            <span>
+              {m.observation_counted_classes_label()}: {question}
+            </span>
+          ) : null}
+          {observation.note.trim() ? <span>{observation.note}</span> : null}
+        </span>
+      }
+    >
+      <Text
+        as="span"
+        type="tertiary"
+        className="inline-flex shrink-0 items-center"
+      >
+        <Icon icon={Info} size={12} />
+      </Text>
+    </Tooltip>
+  ) : null;
+
+  if (readOnly) {
+    return (
+      <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+        {detailIcon}
+        <span>{name}</span>
+      </span>
+    );
+  }
   const items: DropdownItem[] = [];
   if (observation.available > 0) {
     items.push({
@@ -150,17 +175,20 @@ export function ObservationMenu({
 
   return (
     <>
-      <TableHeadMenu
-        aria-label={m.item_actions({
-          name: question
-            ? m.observation_heading({ day: name, question })
-            : name,
-        })}
-        items={items}
-        busy={day.loading}
-      >
-        {heading}
-      </TableHeadMenu>
+      <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+        {detailIcon}
+        <TableHeadMenu
+          aria-label={m.item_actions({
+            name: question
+              ? m.observation_heading({ day: name, question })
+              : name,
+          })}
+          items={items}
+          busy={day.loading}
+        >
+          {name}
+        </TableHeadMenu>
+      </span>
 
       {day.last ? (
         <ObservationDayDialog

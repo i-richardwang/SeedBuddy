@@ -17,7 +17,10 @@
   color: var(--color-fg);
   background: transparent;
   outline: none;
-  transition: all var(--duration-base) var(--ease-out);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out);
 
   &:not([data-disabled])[data-popup-open] {
     background: var(--ui-select-open-bg, var(--color-fill-tertiary));
@@ -32,7 +35,7 @@
 
   &[data-disabled] {
     cursor: not-allowed;
-    color: var(--color-fg-secondary);
+    color: var(--color-fg-quaternary);
     background: var(--ui-select-disabled-bg, transparent);
 
     .ui-select-suffix {
@@ -45,20 +48,35 @@
   }
 }
 
+.ui-select-block {
+  width: 100%;
+}
+
+.ui-select-inline {
+  width: auto;
+}
+
+.ui-table-toolbar .ui-select-trigger:not(.ui-select-block) {
+  width: auto;
+  min-inline-size: 8.5rem;
+}
+
 .ui-select-trigger-middle {
   min-height: 32px;
   padding-block: 4px;
-  padding-inline: 11px;
+  padding-inline: 12px;
+  border-radius: var(--radius-md);
   font-size: var(--text-base);
-  line-height: 20px;
+  line-height: var(--text-base--line-height);
 }
 
 .ui-select-trigger-small {
-  min-height: 24px;
+  min-height: 28px;
   padding-block: 0;
   padding-inline: 8px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
-  line-height: 18px;
+  line-height: var(--text-xs--line-height);
 }
 
 .ui-select-borderless {
@@ -116,7 +134,7 @@
   color: inherit;
 
   &[data-placeholder] {
-    color: var(--color-fg-quaternary);
+    color: var(--color-fg-tertiary);
   }
 }
 
@@ -128,7 +146,7 @@
 
 .ui-select-suffix {
   display: inline-flex;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
   color: var(--color-fg-secondary);
 }

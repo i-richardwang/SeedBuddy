@@ -3,6 +3,7 @@ import { ReferenceLine } from "recharts";
 
 import type { EpochObservation } from "../../domain/training/history";
 import { m } from "../../paraglide/messages";
+import { Form } from "../../ui/kit/Form";
 import { LineChart } from "../../ui/kit/LineChart";
 import { Skeleton } from "../../ui/kit/Skeleton";
 import { Text } from "../../ui/kit/Text";
@@ -20,6 +21,26 @@ interface Chart {
   series: Series[];
   /** Clamp Y-axis to [0, 1] for bounded metrics. */
   unit?: boolean;
+  /** Use adaptive precision for small-magnitude metrics like learning rate. */
+  adaptive?: boolean;
+}
+
+function formatAxisValue(value: number, adaptive?: boolean): string {
+  if (!adaptive) return formatDecimal(value, 2);
+  if (value === 0) return "0";
+  const abs = Math.abs(value);
+  if (abs < 0.0001) return value.toExponential(1).replace(/\.0(?=e)/, "");
+  if (abs < 0.01) return Number(value.toPrecision(2)).toString();
+  return formatDecimal(value, 2);
+}
+
+function formatTooltipValue(value: number, adaptive?: boolean): string {
+  if (!adaptive) return formatDecimal(value, 4);
+  if (value === 0) return "0";
+  const abs = Math.abs(value);
+  if (abs < 0.0001) return value.toExponential(2);
+  if (abs < 0.01) return Number(value.toPrecision(4)).toString();
+  return formatDecimal(value, 4);
 }
 
 function losses(split: "train" | "val"): Series[] {
@@ -78,6 +99,7 @@ const OPTIMIZER_CHARTS: Chart[] = [
   {
     key: "lr",
     title: m.parameter_lr0,
+    adaptive: true,
     series: [
       {
         key: "learningRate",
@@ -135,17 +157,18 @@ export function EpochCharts({
   );
   if (!primary.length) return charts(optimizer);
   return (
-    <>
+    <div className="flex flex-col gap-6">
       {charts(primary)}
       {optimizer.length > 0 && (
-        <details className="mt-4">
-          <summary className="cursor-pointer">
-            {optimizer.map((chart) => chart.title()).join(" · ")}
-          </summary>
+        <Form.Group
+          collapsible
+          defaultOpen={false}
+          title={optimizer.map((chart) => chart.title()).join(" · ")}
+        >
           {charts(optimizer)}
-        </details>
+        </Form.Group>
       )}
-    </>
+    </div>
   );
 }
 
@@ -216,15 +239,22 @@ function EpochChart({
       height={CHART_HEIGHT}
       xAxisDomain={[1, Math.max(total, 2)]}
       yAxisDomain={chart.unit ? [0, 1] : ["auto", "auto"]}
-      valueFormatter={(value) => formatDecimal(value, 2)}
+      valueFormatter={(value) => formatAxisValue(value, chart.adaptive)}
       tooltipLabelFormatter={(epoch) => m.epoch_label({ epoch })}
-      tooltipValueFormatter={(value) => formatDecimal(value, 4)}
+      tooltipValueFormatter={(value) =>
+        formatTooltipValue(value, chart.adaptive)
+      }
     >
       {markedEpoch !== null && (
         <ReferenceLine
           x={markedEpoch}
           stroke="var(--color-fg-quaternary)"
           strokeDasharray="4 3"
+          label={{
+            value: m.epoch_label({ epoch: markedEpoch }),
+            position: "insideTopRight",
+            className: "ui-chart-label",
+          }}
         />
       )}
     </LineChart>

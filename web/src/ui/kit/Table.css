@@ -16,7 +16,7 @@
 
     > .ui-table {
       border: 1px solid var(--color-border-secondary);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-md);
       background: var(--color-container);
     }
 
@@ -30,11 +30,10 @@
     margin: 0;
     padding: 0;
     color: var(--color-fg);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
     font-family: var(--font-sans);
     overflow: clip;
-    scrollbar-color: var(--color-fg-quaternary) var(--color-divider);
   }
 
   .ui-table-content {
@@ -63,6 +62,10 @@
     text-align: end;
   }
 
+  .ui-table-cell-numeric + .ui-table-cell:not(.ui-table-cell-numeric) {
+    padding-inline-start: 20px;
+  }
+
   tr > .ui-table-cell:first-child {
     padding-inline-start: var(--ui-table-padding-edge);
   }
@@ -72,7 +75,10 @@
   }
 
   .ui-table-thead > tr > th {
-    --ui-table-cell-bg: var(--color-fill-quaternary);
+    --ui-table-cell-bg: var(--color-container-secondary);
+    border-block-end: 1px solid var(--color-border-secondary);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
     color: var(--color-fg-secondary);
     font-weight: 500;
     white-space: nowrap;
@@ -89,8 +95,6 @@
   }
 
   &.ui-table-small .ui-table-thead > tr > th {
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
     color: var(--color-fg-tertiary);
   }
 
@@ -158,10 +162,14 @@
   transition: color var(--duration-fast) var(--ease-out);
 }
 
-/* Hide row actions with opacity (not display: none) to prevent row width shifts. */
+/* Keep icon-only row triggers quiet at rest and full contrast on row hover/focus; labeled actions stay fully visible. */
 @media (hover: hover) {
-  .ui-table-wrapper .ui-table-tbody > tr > td[data-slot="actions"] > * {
-    opacity: 0;
+  .ui-table-wrapper
+    .ui-table-tbody
+    > tr
+    > td[data-slot="actions"]
+    :is(.ui-action-icon, .ui-button-icon-only) {
+    opacity: 0.55;
     transition: opacity var(--duration-fast) var(--ease-out);
   }
 
@@ -169,7 +177,7 @@
     .ui-table-tbody
     > tr:is(:hover, :focus-within, :has([data-popup-open], [aria-busy]))
     > td[data-slot="actions"]
-    > * {
+    :is(.ui-action-icon, .ui-button-icon-only) {
     opacity: 1;
   }
 }
@@ -208,15 +216,11 @@
   }
 
   &:where(:hover) > .ui-table-cell {
-    --ui-table-cell-bg: var(--color-fill-quaternary);
+    --ui-table-cell-bg: var(--color-fill-tertiary);
   }
 
   &[data-clickable] {
     cursor: pointer;
-
-    &:hover > [data-slot="title"] {
-      color: var(--color-info);
-    }
 
     > [data-slot="title"] a {
       text-decoration: none;
@@ -251,13 +255,21 @@
 
     &::after {
       inset-inline-start: 100%;
-      background: linear-gradient(to right, var(--color-divider), transparent);
+      background: linear-gradient(
+        to right,
+        var(--color-fill-secondary),
+        transparent
+      );
     }
   }
 
   .ui-table-cell-fix-end::after {
     inset-inline-end: 100%;
-    background: linear-gradient(to left, var(--color-divider), transparent);
+    background: linear-gradient(
+      to left,
+      var(--color-fill-secondary),
+      transparent
+    );
   }
 
   .ui-table-fix-start-shadow-show
@@ -284,12 +296,20 @@
 
     &::before {
       inset-inline-start: 0;
-      background: linear-gradient(to right, var(--color-divider), transparent);
+      background: linear-gradient(
+        to right,
+        var(--color-fill-secondary),
+        transparent
+      );
     }
 
     &::after {
       inset-inline-end: 0;
-      background: linear-gradient(to left, var(--color-divider), transparent);
+      background: linear-gradient(
+        to left,
+        var(--color-fill-secondary),
+        transparent
+      );
     }
   }
 
@@ -350,7 +370,7 @@
       padding-block: 4px 8px;
       padding-inline: 16px;
       border: 1px solid var(--color-border-secondary);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-md);
       transition: background-color var(--duration-fast) var(--ease-out);
 
       &[data-state="selected"] {
@@ -364,7 +384,7 @@
       gap: 16px;
       align-items: center;
       justify-content: space-between;
-      padding-block: 6px;
+      padding-block: 8px;
       padding-inline: 0;
       text-align: start;
       white-space: normal;

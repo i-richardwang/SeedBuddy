@@ -7,7 +7,7 @@
   min-inline-size: 0;
 
   font-size: var(--text-base);
-  line-height: 1.4;
+  line-height: var(--text-base--line-height);
 
   > :where(span) {
     display: flex;
@@ -29,6 +29,7 @@
 .ui-breadcrumb-link {
   overflow: hidden;
   min-inline-size: 0;
+  border-radius: var(--radius-xs);
   color: var(--color-fg-secondary);
   text-overflow: ellipsis;
   text-decoration: none;
@@ -64,7 +65,9 @@
 }
 
 .ui-breadcrumb-separator {
+  display: inline-flex;
   flex: none;
-  margin-inline: 8px;
-  color: var(--color-fg-quaternary);
+  align-items: center;
+  margin-inline: 4px;
+  color: var(--color-fg-tertiary);
 }

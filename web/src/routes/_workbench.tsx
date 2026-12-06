@@ -42,7 +42,10 @@ export const Route = createFileRoute("/_workbench")({
     const [{ user }, experiments, status] = await Promise.all([
       getSession(),
       getExperimentNames(),
-      getWorkbenchStatus(),
+      getWorkbenchStatus().catch((error) => {
+        if (error instanceof Response) throw error;
+        return null;
+      }),
     ]);
     return { user, experiments, status };
   },
@@ -71,17 +74,19 @@ function WorkbenchError({ error }: { error: Error }) {
   const router = useRouter();
   return (
     <WorkbenchShell>
-      <div className="p-6">
-        <Alert
-          type="error"
-          title={m.workbench_not_loaded()}
-          detail={errorMessage(error)}
-          action={
-            <Button onClick={() => void router.invalidate()}>
-              {m.retry_action()}
-            </Button>
-          }
-        />
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        <div className="w-full max-w-lg">
+          <Alert
+            type="error"
+            title={m.workbench_not_loaded()}
+            detail={errorMessage(error)}
+            action={
+              <Button onClick={() => void router.invalidate()}>
+                {m.retry_action()}
+              </Button>
+            }
+          />
+        </div>
       </div>
     </WorkbenchShell>
   );

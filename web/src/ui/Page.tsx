@@ -8,7 +8,8 @@ import { SectionHeader } from "./kit/SectionHeader";
 import { Skeleton } from "./kit/Skeleton";
 import { ShellTrail } from "./shell/Shell";
 
-const COLUMN = "flex w-full flex-col gap-6 max-mobile:gap-4";
+const COLUMN = "mx-auto flex w-full max-w-7xl flex-col gap-6 max-mobile:gap-4";
+const WIDE_COLUMN = "flex w-full flex-col gap-6 max-mobile:gap-4";
 
 export function Page({
   title,
@@ -18,6 +19,7 @@ export function Page({
   meta,
   actions,
   preview,
+  wide = false,
   children,
 }: {
   title: string;
@@ -27,10 +29,11 @@ export function Page({
   meta?: ReactNode[];
   actions?: ReactNode;
   preview?: Preview | null;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const column = (
-    <div className={COLUMN}>
+    <div className={wide ? WIDE_COLUMN : COLUMN}>
       <ShellTrail />
       <PageHeader
         icon={icon}
@@ -50,10 +53,16 @@ export function Page({
   );
 }
 
-export function PageColumnSkeleton({ children }: { children: ReactNode }) {
+export function PageColumnSkeleton({
+  wide = false,
+  children,
+}: {
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
     <PageSkeleton>
-      <div className={COLUMN}>{children}</div>
+      <div className={wide ? WIDE_COLUMN : COLUMN}>{children}</div>
     </PageSkeleton>
   );
 }

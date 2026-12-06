@@ -60,7 +60,7 @@ export function FactorField({
         />
       </Form.Field>
       {incompleteFactor(factor) && (
-        <Text type="warning" role="alert">
+        <Text type="warning" role="alert" className="col-span-full">
           {m.factor_incomplete()}
         </Text>
       )}

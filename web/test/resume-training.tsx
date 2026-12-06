@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mock } from "bun:test";
 import { act } from "react";
 
-import { body, browser, button, render, unmount } from "./dom";
+import { body, browser, button, render, unmount, waitFor } from "./dom";
 
 const submissions: unknown[] = [];
 mock.module("@tanstack/react-router", () => ({
@@ -74,6 +74,55 @@ try {
   });
   await submit();
 
+  // Closing and reopening resets "from start" back to saved progress.
+  await render(
+    <ResumeTrainingDialog
+      key="paused"
+      detail={detail(paused)}
+      open={false}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(
+    () => button(m.training_resume_from_start()) === undefined,
+    "the closed resume dialog leaves",
+  );
+  await render(
+    <ResumeTrainingDialog
+      key="paused"
+      detail={detail(paused)}
+      open
+      onClose={() => {}}
+    />,
+  );
+  assert.ok(
+    button(m.training_resume_from_saved({ epoch: 7 }))?.hasAttribute(
+      "data-pressed",
+    ),
+    "reopening after cancel restores saved progress as default",
+  );
+
+  // If the checkpoint worker drops while open, draft reconciles to restart without stale worker ID.
+  await render(
+    <ResumeTrainingDialog
+      key="paused"
+      detail={detail(paused, "gpu-2")}
+      open
+      onClose={() => {}}
+    />,
+  );
+  assert.ok(
+    button(m.training_resume_from_saved({ epoch: 7 }))?.hasAttribute(
+      "disabled",
+    ),
+    "dropping the checkpoint worker disables saved progress while open",
+  );
+  assert.ok(
+    button(m.training_resume_from_start())?.hasAttribute("data-pressed"),
+    "dropping the checkpoint worker switches selection to restart",
+  );
+  await submit();
+
   await render(
     <ResumeTrainingDialog
       key="failed"
@@ -125,6 +174,7 @@ try {
   assert.deepEqual(submissions, [
     resume(false),
     resume(true),
+    resume(true, null),
     resume(true),
     resume(true, null),
   ]);

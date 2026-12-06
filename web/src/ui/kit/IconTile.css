@@ -4,14 +4,12 @@
   align-items: center;
   justify-content: center;
 
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-md);
 
-    inline-size: 40px;
-    block-size: 40px;
-    border-radius: var(--radius-md);
+  color: var(--color-fg-secondary);
 
-    color: var(--color-info);
-
-    background: var(--color-info-fill);
-  
-
+  background: var(--color-fill-tertiary);
 }

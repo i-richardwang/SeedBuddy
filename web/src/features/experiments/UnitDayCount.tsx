@@ -1,10 +1,4 @@
-import {
-  EyeOff,
-  ImageIcon,
-  PencilLine,
-  Sparkles,
-  TriangleAlert,
-} from "lucide-react";
+import { EyeOff, PencilLine, Sparkles, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 
 import type { SheetCell } from "../../domain/experiments/read-model";
@@ -47,8 +41,10 @@ export function UnitDayCount({
     : manual && reading?.source !== "manual"
       ? m.experiment_cell_manual_unanswered()
       : null;
-  const indicator = warning && (
-    <Icon icon={TriangleAlert} size={14} aria-label={warning} />
+  const warningIcon = warning && (
+    <Text as="span" type="warning" className="inline-flex items-center">
+      <Icon icon={TriangleAlert} size={13} aria-label={warning} />
+    </Text>
   );
   // Flag manual counts that no longer match the observation's counted classes.
   const notes: string[] = [
@@ -67,31 +63,38 @@ export function UnitDayCount({
     else if (reading.source !== "review") {
       notes.push(m.to_review_label());
     }
+    // Show at most 1 prioritized indicator inline; full breakdown sits in Tooltip.
+    const mark = warningIcon ? (
+      warningIcon
+    ) : image?.hasPendingAi ? (
+      <PendingIndicator />
+    ) : reading.source === "manual" ? (
+      <Text as="span" type="tertiary" className="inline-flex items-center">
+        <Icon
+          icon={PencilLine}
+          size={12}
+          aria-label={m.experiment_cell_manual()}
+        />
+      </Text>
+    ) : image?.unclear ? (
+      <Text as="span" type="tertiary" className="inline-flex items-center">
+        <Icon icon={EyeOff} size={12} aria-label={m.unclear_label()} />
+      </Text>
+    ) : null;
     return explain(
       notes,
       link(
         <Text
           as="span"
-          type={!included ? "quaternary" : byPerson ? undefined : "tertiary"}
-          weight={byPerson ? "medium" : undefined}
+          type={!included ? "tertiary" : byPerson ? undefined : "secondary"}
+          weight={byPerson && included ? "medium" : undefined}
           className={cn(
-            "inline-flex items-center gap-1 tabular-nums",
+            "inline-flex items-center justify-end gap-1 whitespace-nowrap tabular-nums",
             !included && "line-through",
           )}
         >
+          {mark}
           {formatCount(reading.count)}
-          {indicator}
-          {reading.source === "manual" ? (
-            <Icon
-              icon={PencilLine}
-              size={12}
-              aria-label={m.experiment_cell_manual()}
-            />
-          ) : null}
-          {image?.hasPendingAi ? <PendingIndicator /> : null}
-          {image?.unclear ? (
-            <Icon icon={EyeOff} size={12} aria-label={m.unclear_label()} />
-          ) : null}
         </Text>,
       ),
     );
@@ -100,8 +103,12 @@ export function UnitDayCount({
     return explain(
       notes,
       link(
-        <Text as="span" type="warning">
-          {indicator}
+        <Text
+          as="span"
+          type="warning"
+          className="inline-flex items-center justify-end"
+        >
+          {warningIcon}
         </Text>,
       ),
     );
@@ -116,29 +123,26 @@ export function UnitDayCount({
       ),
     );
   }
-  const waiting =
+  const waitingNote =
     image.state === "unread"
       ? sampleStateLabel("unread")
       : m.experiment_cell_waiting();
   return explain(
-    [...notes, waiting],
+    [...notes, waitingNote],
     link(
-      <Text as="span" type="tertiary">
-        <Icon
-          icon={ImageIcon}
-          size={14}
-          aria-label={waiting}
-          className="align-middle"
-        />
+      <Status tone={image.state === "unread" ? "neutral" : "info"}>
+        {image.state === "unread"
+          ? sampleStateLabel("unread")
+          : m.experiment_cell_queued_short()}
         {image.hasPendingAi ? <PendingIndicator /> : null}
-      </Text>,
+      </Status>,
     ),
   );
 }
 
 function PendingIndicator() {
   return (
-    <Text as="span" type="warning">
+    <Text as="span" type="warning" className="inline-flex items-center">
       <Icon icon={Sparkles} size={12} aria-label={m.ai_pending_tooltip()} />
     </Text>
   );

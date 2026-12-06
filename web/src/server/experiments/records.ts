@@ -5,6 +5,7 @@ import {
   eq,
   exists,
   inArray,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -263,21 +264,42 @@ export function scopeOfRead(
   return window ? { units: units.map((unit) => unit.id) } : scope;
 }
 
+function escapeLike(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("%", "\\%")
+    .replaceAll("_", "\\_");
+}
+
+function unitMatchesQuery(query: string | undefined): SQL | undefined {
+  const trimmed = query?.trim();
+  if (!trimmed) return undefined;
+  const pattern = `%${escapeLike(trimmed)}%`;
+  return or(
+    sql`${experimentUnits.code} ilike ${pattern} escape '\\'`,
+    sql`${experimentTreatments.name} ilike ${pattern} escape '\\'`,
+  );
+}
+
 export async function listUnits(
   experimentId: string,
   db: Executor,
   scope: UnitScope = "all",
   window?: UnitWindow,
+  query?: string,
 ): Promise<Unit[]> {
-  const query = db
+  const searchPredicate = unitMatchesQuery(query);
+  const unitQuery = db
     .select({ unit: experimentUnits })
     .from(experimentUnits)
     .innerJoin(experimentTreatments, atUnitTreatment())
-    .where(unitRowsIn(experimentId, scope))
+    .where(and(unitRowsIn(experimentId, scope), searchPredicate))
     .orderBy(...UNIT_ORDER)
     .$dynamic();
   const rows = (
-    window ? await query.offset(window.offset).limit(window.limit) : await query
+    window
+      ? await unitQuery.offset(window.offset).limit(window.limit)
+      : await unitQuery
   ).map((row) => row.unit);
   if (rows.length === 0) return [];
   const eventRows = await db
@@ -285,7 +307,9 @@ export async function listUnits(
     .from(experimentCultureEvents)
     .where(
       recordsIn(experimentCultureEvents, experimentId, {
-        units: scopeOfRead(scope, window, rows),
+        units: searchPredicate
+          ? { units: rows.map((row) => row.id) }
+          : scopeOfRead(scope, window, rows),
       }),
     )
     .orderBy(
@@ -305,7 +329,17 @@ export async function countUnits(
   experimentId: string,
   db: Executor,
   scope: UnitScope = "all",
+  query?: string,
 ): Promise<number> {
+  const searchPredicate = unitMatchesQuery(query);
+  if (searchPredicate) {
+    const [row] = await db
+      .select({ units: count() })
+      .from(experimentUnits)
+      .innerJoin(experimentTreatments, atUnitTreatment())
+      .where(and(unitRowsIn(experimentId, scope), searchPredicate));
+    return row!.units;
+  }
   const [row] = await db
     .select({ units: count() })
     .from(experimentUnits)

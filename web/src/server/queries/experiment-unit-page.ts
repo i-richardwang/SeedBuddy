@@ -10,7 +10,7 @@ import { experimentRecords } from "./experiment-records";
 
 export async function experimentUnitPage(
   design: ExperimentDesign,
-  { treatment, page, pageSize }: UnitPageRequest,
+  { treatment, query, page, pageSize }: UnitPageRequest,
   db: Executor,
 ): Promise<UnitPage | null> {
   if (
@@ -19,17 +19,25 @@ export async function experimentUnitPage(
   ) {
     return null;
   }
+  const trimmed = query?.trim() || undefined;
   const scope = treatment === null ? "all" : { treatment };
   const [total, records] = await Promise.all([
-    countUnits(design.experiment.id, db, scope),
-    experimentRecords(design, db, scope, {
-      offset: (page - 1) * pageSize,
-      limit: pageSize,
-    }),
+    countUnits(design.experiment.id, db, scope, trimmed),
+    experimentRecords(
+      design,
+      db,
+      scope,
+      {
+        offset: (page - 1) * pageSize,
+        limit: pageSize,
+      },
+      trimmed,
+    ),
   ]);
   return {
     rows: sheetRows(records),
     treatment,
+    ...(trimmed ? { query: trimmed } : {}),
     total,
     page,
     pageSize,

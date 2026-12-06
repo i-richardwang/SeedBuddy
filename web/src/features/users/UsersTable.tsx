@@ -1,8 +1,15 @@
+import { Search, SearchX } from "lucide-react";
+
 import type { UserAccount } from "../../domain/auth/schema";
 import { updateUserRole } from "../../functions/users";
 import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { usePagedSearch } from "../../ui/hooks/usePagedSearch";
+import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
+import { Icon } from "../../ui/kit/Icon";
+import { Input } from "../../ui/kit/Input";
+import { Pagination } from "../../ui/kit/Pagination";
 import { Status } from "../../ui/kit/Status";
 import {
   Table,
@@ -13,9 +20,11 @@ import {
   TableRow,
 } from "../../ui/kit/Table";
 import { Tag } from "../../ui/kit/Tag";
-import { userStatusLabel, userStatusTone } from "./labels";
+import { Text } from "../../ui/kit/Text";
 import { RoleSelect } from "./RoleSelect";
 import { UserMenu } from "./UserMenu";
+
+const SEARCH_THRESHOLD = 5;
 
 export function UsersTable({
   accounts,
@@ -24,8 +33,38 @@ export function UsersTable({
   accounts: UserAccount[];
   currentUserId: string;
 }) {
+  const { query, setQuery, shown, pagination } = usePagedSearch(accounts, {
+    text: (account) => `${account.name} ${account.email}`,
+  });
+  const showSearch = accounts.length > SEARCH_THRESHOLD || query.length > 0;
+
   return (
-    <Table narrow="cards" aria-label={m.users_label()}>
+    <Table
+      narrow="cards"
+      aria-label={m.users_label()}
+      toolbar={
+        showSearch ? (
+          <Input
+            aria-label={m.users_search()}
+            className="w-56"
+            placeholder={m.users_search()}
+            prefix={<Icon icon={Search} size={14} />}
+            size="small"
+            type="search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+          />
+        ) : undefined
+      }
+      footer={pagination ? <Pagination {...pagination} /> : undefined}
+      empty={
+        shown.length === 0 ? (
+          <Empty icon={SearchX} title={m.users_no_matches()} />
+        ) : undefined
+      }
+    >
       <TableHeader>
         <tr>
           <TableHead>{m.name_label({ kind: "person" })}</TableHead>
@@ -38,7 +77,7 @@ export function UsersTable({
         </tr>
       </TableHeader>
       <TableBody>
-        {accounts.map((account) => (
+        {shown.map((account) => (
           <UserRow
             key={account.id}
             account={account}
@@ -79,9 +118,13 @@ function UserRow({ account, self }: { account: UserAccount; self: boolean }) {
         />
       </TableCell>
       <TableCell cellLabel={m.status_label()}>
-        <Status tone={userStatusTone(account)}>
-          {userStatusLabel(account)}
-        </Status>
+        {account.banned ? (
+          <Status tone="warning">{m.user_status_suspended()}</Status>
+        ) : (
+          <Text as="span" type="secondary">
+            {m.active_label()}
+          </Text>
+        )}
       </TableCell>
       <TableCell cellSlot="actions" className="text-end">
         {self ? null : <UserMenu account={account} />}

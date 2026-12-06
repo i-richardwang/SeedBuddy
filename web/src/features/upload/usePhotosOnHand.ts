@@ -15,7 +15,7 @@ interface Options {
 
 export interface PhotosOnHandView extends Pick<
   PhotosOnHand,
-  "upload" | "take" | "remove"
+  "upload" | "take" | "remove" | "retry"
 > {
   photos: readonly PhotoOnHand[];
   storing: boolean;
@@ -44,6 +44,7 @@ export function usePhotosOnHand(options: Options = {}): PhotosOnHandView {
     upload: onHand.upload,
     take: onHand.take,
     remove: onHand.remove,
+    retry: onHand.retry,
     storing: photos.some((photo) => photo.state.status === "storing"),
     failed: photos.some((photo) => photo.state.status === "failed"),
   };

@@ -4,9 +4,9 @@
   min-width: 1.8em;
   height: 1.8em;
   padding-block: 0;
-  padding-inline: 8px;
+  padding-inline: 4px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
 
   font-family: var(--font-sans);
   font-size: var(--text-xs);

@@ -4,7 +4,14 @@ import {
   notFound,
   retainSearchParams,
 } from "@tanstack/react-router";
-import { ChartLine, Server } from "lucide-react";
+import {
+  ChartLine,
+  CircleSlash,
+  Pause,
+  Play,
+  RotateCcw,
+  Server,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
@@ -17,6 +24,7 @@ import type {
   ManagedTrainingDetail,
   TrainingRecordDetail,
 } from "../../domain/training/read-model";
+import { TRAINING_PRESETS } from "../../domain/training/recipes";
 import {
   isTrainingRunActive,
   isTrainingRunResumable,
@@ -26,6 +34,7 @@ import {
   EpochCharts,
   EpochChartsSkeleton,
 } from "../../features/training/EpochCharts";
+import { trainingPresetLabel } from "../../features/training/labels";
 import {
   ParametersList,
   ParametersListSkeleton,
@@ -33,17 +42,25 @@ import {
 import { runPlacement } from "../../features/training/placement";
 import { ResumeTrainingDialog } from "../../features/training/ResumeTrainingDialog";
 import { useTrainingRunControl } from "../../features/training/run-control";
-import { TrainingAttempts } from "../../features/training/TrainingAttempts";
-import { TrainingRunMenu } from "../../features/training/TrainingRunMenu";
+import {
+  TrainingAttempts,
+  TrainingRunAlerts,
+} from "../../features/training/TrainingAttempts";
+import { TrainingRunState } from "../../features/training/TrainingRunState";
 import { getTrainingRecord } from "../../functions/training";
 import { m } from "../../paraglide/messages";
+import { PageMenu } from "../../ui/ActionsMenu";
 import { documentTitle } from "../../ui/documentTitle";
+import { IdentifierName } from "../../ui/IdentifierName";
+import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { Card } from "../../ui/kit/Card";
-import { Empty, EmptyPlace } from "../../ui/kit/Empty";
+import { Empty } from "../../ui/kit/Empty";
+import { Flexbox } from "../../ui/kit/Flex";
 import { PageHeaderSkeleton } from "../../ui/kit/PageSkeleton";
 import { ProgressMeter } from "../../ui/kit/Progress";
 import { StatisticHero, StatisticHeroSkeleton } from "../../ui/kit/Statistic";
+import { Tag } from "../../ui/kit/Tag";
 import { TextLink } from "../../ui/kit/TextLink";
 import { Metric } from "../../ui/Metric";
 import { modelName } from "../../ui/model-names";
@@ -54,6 +71,21 @@ import {
   PageSectionSkeleton,
 } from "../../ui/Page";
 import { Timestamp } from "../../ui/Timestamp";
+
+function runHeadline(detail: TrainingRecordDetail): string {
+  const date = detail.run.createdAt.slice(0, 10);
+  if (detail.kind === "offline") return `${m.training_offline()} · ${date}`;
+  const matched = TRAINING_PRESETS.find(
+    (preset) =>
+      preset.recipe.baseModel.reference ===
+        detail.run.recipe.baseModel.reference &&
+      preset.recipe.parameters.tile === detail.run.recipe.parameters.tile,
+  );
+  const base = matched
+    ? trainingPresetLabel(matched.id)
+    : m.version_source_training();
+  return `${base} · ${date}`;
+}
 
 export const Route = createFileRoute("/_workbench/models/$model_/runs/$runId")({
   validateSearch: z.object({
@@ -108,31 +140,76 @@ function RunPage() {
   return detail.kind === "managed" ? (
     <ManagedRun detail={detail} />
   ) : (
-    <History detail={detail} status={m.training_offline()} />
+    <History
+      detail={detail}
+      status={<Tag size="small">{m.training_offline()}</Tag>}
+    />
   );
 }
 
 function ManagedRun({ detail }: { detail: ManagedTrainingDetail }) {
   const control = useTrainingRunControl(detail);
-  const { run } = detail;
+  const { run, blockedByRunId } = detail;
+  const active = isTrainingRunActive(run);
+  const resumable = isTrainingRunResumable(run);
   const checkpoint =
-    run.checkpoint && (isTrainingRunActive(run) || isTrainingRunResumable(run))
-      ? run.checkpoint
-      : null;
+    run.checkpoint && (active || resumable) ? run.checkpoint : null;
+
+  const canCancel = control.canStop && (active || resumable);
+  const runActions = (
+    <>
+      {run.state.status === "failed" ? (
+        <Button
+          type="primary"
+          icon={RotateCcw}
+          disabled={blockedByRunId !== null}
+          onClick={control.resume}
+        >
+          {m.retry_action()}
+        </Button>
+      ) : null}
+      {run.state.status === "paused" ? (
+        <Button
+          type="primary"
+          icon={Play}
+          disabled={blockedByRunId !== null}
+          onClick={control.resume}
+        >
+          {m.training_resume()}
+        </Button>
+      ) : null}
+      {active && control.canStop ? (
+        <Button icon={Pause} loading={control.busy} onClick={control.pause}>
+          {m.training_pause()}
+        </Button>
+      ) : null}
+      {canCancel ? (
+        <PageMenu
+          label={m.item_actions({ name: identifierLabel(run.id) })}
+          items={[
+            {
+              key: "cancel",
+              icon: CircleSlash,
+              danger: true,
+              label: m.training_menu_cancel(),
+              onClick: control.cancel,
+            },
+          ]}
+        />
+      ) : null}
+    </>
+  );
+
   return (
     <History
       detail={detail}
+      alerts={<TrainingRunAlerts detail={detail} control={control} />}
       facts={
         checkpoint ? [m.training_hero_saved({ epoch: checkpoint.epoch })] : []
       }
       placement={runPlacement(run)}
-      status={
-        <TrainingRunMenu
-          run={detail.run}
-          blocked={detail.blockedByRunId !== null}
-          control={control}
-        />
-      }
+      status={<TrainingRunState run={detail.run} />}
+      runActions={runActions}
     >
       <PageSection title={m.training_attempts()}>
         <TrainingAttempts
@@ -141,7 +218,7 @@ function ManagedRun({ detail }: { detail: ManagedTrainingDetail }) {
           empty={<Empty icon={Server} title={m.attempt_empty_title()} />}
         />
       </PageSection>
-      {isTrainingRunResumable(detail.run) && (
+      {resumable && (
         <ResumeTrainingDialog
           detail={detail}
           open={control.resuming}
@@ -154,13 +231,17 @@ function ManagedRun({ detail }: { detail: ManagedTrainingDetail }) {
 
 function History({
   detail,
+  alerts,
   status,
+  runActions,
   facts = [],
   placement,
   children,
 }: {
   detail: TrainingRecordDetail;
+  alerts?: ReactNode;
   status: ReactNode;
+  runActions?: ReactNode;
   facts?: ReactNode[];
   placement?: string | null;
   children?: ReactNode;
@@ -172,6 +253,8 @@ function History({
   const best = bestEpoch(epochs);
   const total = run.recipe.parameters.epochs;
   const live = detail.kind === "managed" && isTrainingRunActive(detail.run);
+  const succeeded =
+    detail.kind === "offline" || detail.run.state.status === "succeeded";
   const scopeLabel =
     detail.kind === "offline"
       ? detail.run.externalCorpus.description
@@ -192,69 +275,93 @@ function History({
     ) : (
       scopeLabel
     );
+  const area = detail.snapshotArea ?? output?.area;
+  const configMeta: { label: string; value: ReactNode }[] = [
+    ...(detail.kind === "managed"
+      ? [
+          {
+            label: m.training_sender(),
+            value: detail.senderName ?? m.deleted_user(),
+          },
+        ]
+      : []),
+    {
+      label: m.training_base_model(),
+      value: run.recipe.baseModel.reference,
+    },
+    {
+      label: m.training_runtime_label(),
+      value: m.training_runtime({
+        framework: run.recipe.runtime.framework,
+        version: run.recipe.runtime.version,
+      }),
+    },
+    ...(area
+      ? [
+          {
+            label: m.model_area_dish_label(),
+            value:
+              area === "dish" ? m.version_area_dish() : m.version_area_image(),
+          },
+        ]
+      : []),
+  ];
+
+  const compareAction = output && output.id !== detail.currentVersionId && (
+    <Button
+      type={succeeded ? "primary" : "default"}
+      render={
+        <Link
+          to="/models/$model"
+          params={{ model: model.id }}
+          search={{ version: output.id }}
+        />
+      }
+    >
+      {m.versions_compare()}
+    </Button>
+  );
+
   return (
     <Page
-      title={identifierLabel(run.id)}
+      title={runHeadline(detail)}
       icon={ChartLine}
       status={status}
       actions={
-        output &&
-        output.id !== detail.currentVersionId && (
-          <Button
-            render={
-              <Link
-                to="/models/$model"
-                params={{ model: model.id }}
-                search={{ version: output.id }}
-              />
-            }
-          >
-            {m.versions_compare()}
-          </Button>
-        )
+        compareAction || runActions ? (
+          <Flexbox horizontal align="center" gap={8} wrap="wrap">
+            {compareAction}
+            {runActions}
+          </Flexbox>
+        ) : undefined
       }
       meta={[
+        <IdentifierName key="id" id={run.id} />,
         scope,
-        detail.kind === "managed"
-          ? m.training_sent_by({ name: detail.senderName ?? m.deleted_user() })
-          : null,
-        (detail.snapshotArea ?? output?.area) === "dish"
-          ? m.version_area_dish()
-          : (detail.snapshotArea ?? output?.area) === "image"
-            ? m.version_area_image()
-            : null,
-        run.recipe.baseModel.reference,
-        m.training_runtime({
-          framework: run.recipe.runtime.framework,
-          version: run.recipe.runtime.version,
-        }),
         <Timestamp key="created" value={run.createdAt} />,
         ...(placement ? [placement] : []),
       ]}
     >
-      <StatisticHero
-        title={
-          best?.map50To95 !== undefined
-            ? m.metric_best_map50_95()
-            : m.training_recorded_epochs()
-        }
-        value={
-          best?.map50To95 !== undefined ? (
-            <Metric value={best.map50To95} />
-          ) : (
-            epochs.length
-          )
-        }
-        facts={[
-          ...(best
-            ? [m.training_best_fitness_epoch({ epoch: best.epoch })]
-            : []),
-          ...facts,
-          ...outputs.map((item) => (
-            <TextLink
-              key={item.id}
-              render={
-                item.id === output?.id ? (
+      {alerts}
+      {epochs.length > 0 || live ? (
+        <StatisticHero
+          title={m.metric_best_map50_95()}
+          value={
+            best?.map50To95 !== undefined ? (
+              <Metric value={best.map50To95} />
+            ) : (
+              "—"
+            )
+          }
+          facts={[
+            ...(best
+              ? [m.training_best_fitness_epoch({ epoch: best.epoch })]
+              : []),
+            ...facts,
+            ...outputs.map((item) => (
+              <TextLink
+                key={item.id}
+                render={
                   <Link
                     to="/models/$model"
                     params={{ model: model.id }}
@@ -266,37 +373,31 @@ function History({
                           : item.id,
                     }}
                   />
-                ) : (
-                  <Link
-                    to="/models/$model/runs/$runId"
-                    params={{ model: model.id, runId: run.id }}
-                    search={{ version: item.id, tag }}
-                  />
-                )
-              }
-            >
-              {item.selectedEpoch !== null
-                ? m.training_selected_epoch({
-                    version: identifierLabel(item.id),
-                    epoch: item.selectedEpoch,
-                  })
-                : m.training_hero_published({
-                    version: identifierLabel(item.id),
-                  })}
-            </TextLink>
-          )),
-        ]}
-        aside={
-          <ProgressMeter
-            label={m.parameter_epochs()}
-            count={m.progress_count({ completed: epochs.length, total })}
-            value={epochs.length}
-            max={total}
-          />
-        }
-      />
-      <PageSection title={m.training_curves()}>
-        {epochs.length ? (
+                }
+              >
+                {item.selectedEpoch !== null
+                  ? m.training_selected_epoch({
+                      version: identifierLabel(item.id),
+                      epoch: item.selectedEpoch,
+                    })
+                  : m.training_hero_published({
+                      version: identifierLabel(item.id),
+                    })}
+              </TextLink>
+            )),
+          ]}
+          aside={
+            <ProgressMeter
+              label={m.parameter_epochs()}
+              count={m.progress_count({ completed: epochs.length, total })}
+              value={epochs.length}
+              max={total}
+            />
+          }
+        />
+      ) : null}
+      {epochs.length > 0 ? (
+        <PageSection title={m.training_curves()}>
           <Card>
             <EpochCharts
               epochs={epochs}
@@ -304,32 +405,17 @@ function History({
               markedEpoch={selected ?? best?.epoch ?? null}
             />
           </Card>
-        ) : (
-          <EmptyPlace variant="outlined">
-            <Empty
-              icon={ChartLine}
-              title={
-                live
-                  ? m.training_waiting_first_epoch()
-                  : m.training_no_epoch_measurements()
-              }
-              action={
-                <Button
-                  render={
-                    <Link to="/models/$model" params={{ model: model.id }} />
-                  }
-                >
-                  {m.model_open()}
-                </Button>
-              }
-            />
-          </EmptyPlace>
-        )}
-      </PageSection>
+        </PageSection>
+      ) : live ? (
+        <Alert type="info" title={m.training_waiting_first_epoch()} />
+      ) : null}
       {children}
       <PageSection title={m.training_parameters_heading()}>
         <Card>
-          <ParametersList parameters={run.recipe.parameters} />
+          <ParametersList
+            parameters={run.recipe.parameters}
+            meta={configMeta}
+          />
         </Card>
       </PageSection>
     </Page>

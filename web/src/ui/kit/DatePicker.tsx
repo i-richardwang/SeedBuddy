@@ -11,7 +11,13 @@ import {
   startOfWeek,
   today,
 } from "@internationalized/date";
-import { CalendarIcon } from "lucide-react";
+import {
+  CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -364,24 +370,28 @@ function Header({
   onStep: (duration: DateDuration, direction: 1 | -1) => void;
   steps: Step[];
 }) {
-  const arrow = (step: Step, index: number, direction: 1 | -1) => (
-    <button
-      aria-label={direction === 1 ? step.next() : step.previous()}
-      className="ui-date-picker-step"
-      key={index}
-      onClick={() => onStep(step.duration, direction)}
-      tabIndex={-1}
-      type="button"
-    >
-      <span
-        className={cn(
-          "ui-date-picker-arrow",
-          index === 0 && "ui-date-picker-arrow-double",
-          direction === 1 && "ui-date-picker-arrow-next",
-        )}
-      />
-    </button>
-  );
+  const arrow = (step: Step, index: number, direction: 1 | -1) => {
+    const icon =
+      index === 0
+        ? direction === 1
+          ? ChevronsRight
+          : ChevronsLeft
+        : direction === 1
+          ? ChevronRight
+          : ChevronLeft;
+    return (
+      <button
+        aria-label={direction === 1 ? step.next() : step.previous()}
+        className="ui-date-picker-step"
+        key={index}
+        onClick={() => onStep(step.duration, direction)}
+        tabIndex={-1}
+        type="button"
+      >
+        <Icon icon={icon} size={14} />
+      </button>
+    );
+  };
   return (
     <div className="ui-date-picker-header">
       {steps.map((step, index) => arrow(step, index, -1))}

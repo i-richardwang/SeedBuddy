@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-
-import { prefersReducedMotion } from "./mediaQuery";
-import { repopTiming } from "./motionToken";
+import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 
 // Base UI's detached handle types omit store/subscribeStore; subscribe rather than capturing once because the handle swaps from an inert store when Root mounts.
 
@@ -97,59 +88,4 @@ export function useMarkPositionerAtOrigin(store: PopupStore) {
       if (node) delete node.dataset.zeroOrigin;
     };
   }, [open, positioner, store]);
-}
-
-const FAR_SWITCH = 280;
-
-const REPOP_KEYFRAMES: Keyframe[] = [
-  { opacity: 0, scale: 0.97 },
-  { opacity: 1, scale: 1 },
-];
-
-function centerOf(element: Element) {
-  const rect = element.getBoundingClientRect();
-  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-}
-
-/** Skips layout glide and replays a short entrance when switching to a trigger >280px away. */
-export function useRepopOnFarSwitch(store: PopupStore, enabled: boolean) {
-  const trigger =
-    (store.useState("activeTriggerElement") as Element | null | undefined) ??
-    null;
-  const open = Boolean(store.useState("open"));
-  const popup =
-    (store.useState("popupElement") as HTMLElement | null | undefined) ?? null;
-
-  const last = useRef<{
-    center: { x: number; y: number } | null;
-    element: Element | null;
-  }>({ center: null, element: null });
-  const [repop, setRepop] = useState(false);
-
-  useLayoutEffect(() => {
-    if (!open || !enabled) {
-      last.current = { center: null, element: null };
-      setRepop(false);
-      return;
-    }
-    const previous = last.current;
-    if (trigger === previous.element) return;
-
-    const center = trigger ? centerOf(trigger) : null;
-    const far = Boolean(
-      previous.element &&
-      previous.center &&
-      center &&
-      Math.hypot(center.x - previous.center.x, center.y - previous.center.y) >
-        FAR_SWITCH,
-    );
-    last.current = { center, element: trigger };
-    setRepop(far);
-
-    if (far && popup && !prefersReducedMotion.matches()) {
-      popup.animate?.(REPOP_KEYFRAMES, repopTiming());
-    }
-  }, [enabled, open, popup, trigger]);
-
-  return repop;
 }

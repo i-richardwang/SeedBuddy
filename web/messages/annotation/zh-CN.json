@@ -21,12 +21,11 @@
   "ai_merge_count": "合并 {count} 个框",
   "ai_next_change": "下一处建议",
   "ai_pending_images_tab": "待审图片",
-  "ai_pending_images_title": "{count} 张图含待审 AI 建议",
+  "ai_pending_images_title": "待审图片（{count}）",
   "ai_pending_summary_clear": "{count} 项建议",
   "ai_pending_tag_count": "AI 建议 · {count}",
   "ai_pending_tooltip": "有 AI 建议待确认",
   "ai_previous_change": "上一处建议",
-  "ai_proposed_boxes": "建议框数 {count}",
   "ai_redraw_compare": "可直接编辑重标结果，按住 V 对照当前标注。",
   "ai_reject_change": "拒绝",
   "ai_reject_description": "拒绝这张图上所有待审的 AI 建议？",
@@ -34,9 +33,9 @@
   "ai_reject_redraw": "拒绝全图重标",
   "ai_reject_scan": "拒绝 AI 建议",
   "ai_reject_scan_description": "拒绝本次全图扫描的建议？",
-  "ai_revert_done": "已撤回 {reverted} 张图像上的 AI 建议",
-  "ai_revert_partial": "已撤回 {reverted} 张图像上的改动。另有 {skippedImages} 张图像整图跳过，{skippedOps} 项改动单独跳过。",
-  "ai_revert_skipped_all": "未撤回任何图像（采纳后均已人工修改）",
+  "ai_revert_done": "已撤回 {reverted} 张图片上的 AI 建议",
+  "ai_revert_partial": "已撤回 {reverted} 张图片上的改动。另有 {skippedImages} 张图片整图跳过，{skippedOps} 项改动单独跳过。",
+  "ai_revert_skipped_all": "未撤回任何图片（采纳后均已人工修改）",
   "ai_revert_task": "撤回已采纳的建议",
   "ai_revert_task_description": "撤回此任务已采纳的建议，并保留采纳后修改过的框。",
   "ai_run_cancel": "取消任务",
@@ -65,18 +64,16 @@
   "annotation_compare_detection_count": "虚线叠层显示模型检测到的 {count} 个框，不影响当前标注",
   "annotation_conflict": "这份审阅已在其他页面修改",
   "annotation_conflict_description": "当前无法保存。重新载入会放弃你的修改并读取最新审阅。",
-  "annotation_counted_classes": "只计{classes}",
+  "annotation_counted_classes": "只计 {classes}",
   "annotation_discard": "不保存",
   "annotation_discard_confirm": "放弃未保存的修改？",
   "annotation_discard_description": "这张图片上尚未确认的修改将会丢失。",
   "annotation_discard_edits": "放弃修改",
   "annotation_draft_label": "草稿",
-  "annotation_file": "文件名",
   "annotation_history": "修改历史",
   "annotation_history_ai": "采纳 AI 建议",
   "annotation_history_conflict": "当前标注已被更新，请刷新后再恢复",
   "annotation_history_current": "当前版本",
-  "annotation_history_delta": "共 {boxes} 个框 · 新增 {added} · 修改 {updated} · 删除 {removed}",
   "annotation_history_empty": "暂无标注修改记录",
   "annotation_history_human": "人工修改",
   "annotation_history_import": "样本库导入",
@@ -91,18 +88,10 @@
   "annotation_load_detection": "载入模型检测为草稿",
   "annotation_load_detection_description": "将用模型检测框替换当前画布上的标注草稿（保存前可撤销）。",
   "annotation_lock": "锁定编辑",
-  "annotation_named_count": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "{name} {formattedCount}"
-      }
-    }
-  ],
   "annotation_next_unreviewed": "下一个待标注",
   "annotation_not_discarded": "修改未放弃",
   "annotation_not_reloaded": "审阅未重新加载",
-  "annotation_not_saved": "审阅未保存",
+  "annotation_not_saved": "无法保存审阅",
   "annotation_queued_patches": "另有 {count} 条校准建议等待扫描审阅后处理",
   "annotation_redo": "重做",
   "annotation_reload": "重新载入",
@@ -120,7 +109,7 @@
   "batch_conflict_class": "改动用到的类别已不在模型中。",
   "batch_conflict_later": "AI 检查之后，这里的标注又被修改过。拒绝这项改动，或直接在画布上调整。",
   "batch_conflict_occupied": "目标位置已经有标注框。",
-  "batch_conflict_other": "这张图像的标注已与 AI 检查时不同。",
+  "batch_conflict_other": "这张图片的标注已与 AI 检查时不同。",
   "batch_conflict_overlap": "它与同一位置的另一项待处理改动重叠。先处理另一项，或直接在画布上调整。",
   "batch_empty": "暂无待审项目",
   "batch_flag": "疑点提醒",
@@ -165,7 +154,7 @@
         "local formattedCount = count: number"
       ],
       "match": {
-        "count=*": "{kind} · {formattedCount} 张图像"
+        "count=*": "{kind} · {formattedCount} 张图片"
       }
     }
   ],

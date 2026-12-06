@@ -7,7 +7,6 @@ import {
   type SampleFilters,
   sampleFiltersSchema,
 } from "../../domain/corpus/filters";
-import { identifierLabel } from "../../domain/identifiers/schema";
 import { MODEL_TABS, type ModelDetail } from "../../domain/models/read-model";
 import {
   DEFAULT_TRAINING_PRESET_ID,
@@ -31,14 +30,20 @@ import { getModelDetail, getVersionComparison } from "../../functions/models";
 import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { documentTitle } from "../../ui/documentTitle";
+import { IdentifierName } from "../../ui/IdentifierName";
 import { Alert } from "../../ui/kit/Alert";
+import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
-import { Empty } from "../../ui/kit/Empty";
+import { Empty, EmptyPlace } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
-import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
+import {
+  PageHeaderSkeleton,
+  TableSkeleton,
+  TabsSkeleton,
+} from "../../ui/kit/PageSkeleton";
 import { StatisticHero } from "../../ui/kit/Statistic";
 import { Status } from "../../ui/kit/Status";
-import { CardGridSkeleton } from "../../ui/kit/SummaryCard";
+import { SummaryCardStats } from "../../ui/kit/SummaryCard";
 import {
   Table,
   TableBody,
@@ -49,8 +54,10 @@ import {
 } from "../../ui/kit/Table";
 import { Tabs } from "../../ui/kit/Tabs";
 import { Tag } from "../../ui/kit/Tag";
+import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { formatList } from "../../ui/lists";
+import { Metric } from "../../ui/Metric";
 import { classLabel, modelName } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import {
@@ -59,6 +66,7 @@ import {
   PageSection,
   PageSectionSkeleton,
 } from "../../ui/Page";
+import { Timestamp } from "../../ui/Timestamp";
 
 const modelSearchSchema = z.object({
   ...sampleFiltersSchema.shape,
@@ -101,14 +109,12 @@ export const Route = createFileRoute("/_workbench/models/$model")({
   pendingComponent: () => (
     <PageColumnSkeleton>
       <PageHeaderSkeleton icon meta />
+      <TabsSkeleton tabs={4} />
       <PageSectionSkeleton>
-        <TableSkeleton rows={2} />
+        <TableSkeleton rows={3} />
       </PageSectionSkeleton>
       <PageSectionSkeleton>
-        <CardGridSkeleton cards={1} />
-      </PageSectionSkeleton>
-      <PageSectionSkeleton>
-        <TableSkeleton rows={2} />
+        <TableSkeleton rows={3} />
       </PageSectionSkeleton>
     </PageColumnSkeleton>
   ),
@@ -141,6 +147,11 @@ function ModelPage() {
   );
 
   const current = versions.find((v) => v.current)?.version;
+  const isColdStart =
+    detail.tab === "versions" &&
+    !current &&
+    versions.length === 0 &&
+    detail.runs.length === 0;
   const filters = { tag, split, filter, q };
   const setFilters = (change: SampleFilters) =>
     void navigate({
@@ -153,7 +164,6 @@ function ModelPage() {
       title={modelName(model)}
       icon={Network}
       meta={[
-        model.id,
         formatList(model.classes.map((name) => classLabel(name, model.id))),
       ]}
       actions={<ModelMenu model={model} records={records} />}
@@ -166,82 +176,175 @@ function ModelPage() {
             key: "review",
             label: (
               <>
-                {m.model_review_tab()}{" "}
-                {detail.aiReview.pendingImages > 0 && (
+                {m.model_review_tab()}
+                {detail.aiReview.pendingImages > 0 ? (
                   <Tag size="small" color="warning">
                     {formatCount(detail.aiReview.pendingImages)}
                   </Tag>
-                )}
+                ) : null}
               </>
             ),
           },
           { key: "samples", label: m.corpus_samples_tab() },
-          { key: "experiments", label: m.exp_linked() },
+          { key: "experiments", label: m.experiments_label() },
         ]}
         onChange={(tab) =>
           void navigate({ search: { tab, ...(tab === "samples" && { tag }) } })
         }
       />
-      {tab === "review" && <ModelReview {...detail} />}
+      {tab === "review" && (
+        <ModelReview
+          {...detail}
+          onCloseTask={() =>
+            void navigate({
+              search: { tab: "review" },
+              replace: true,
+              resetScroll: false,
+            })
+          }
+        />
+      )}
       {tab === "versions" && (
         <>
-          <StatisticHero
-            title={m.versions_current()}
-            value={current ? identifierLabel(current.id) : m.exp_no_version()}
-            facts={[
-              current ? versionSourceLabel(current.source) : null,
-              m.corpus_linked_count({ count: detail.activeExperimentsCount }),
-            ]}
-            aside={
-              <TrainButton
-                confirmedTrain={detail.confirmedTrain}
-                validation={detail.validation}
-                training={detail.training}
-                onClick={() => setDialog("train")}
-              />
-            }
-          />
-
-          {!current && (
-            <Alert
-              type="info"
-              title={m.model_cold_start()}
-              action={
-                <Button
-                  size="small"
-                  render={
-                    <Link
-                      to="/models/$model"
-                      params={{ model: model.id }}
-                      search={{ tab: "samples" }}
-                    />
-                  }
-                >
-                  {m.corpus_samples_tab()}
-                </Button>
-              }
-            />
-          )}
           {dialog === "import" && (
             <ImportModelDialog model={model} onClose={close} />
           )}
-          <PageSection
-            title={m.model_versions()}
-            extra={
-              <Button icon={Upload} onClick={() => setDialog("import")}>
-                {m.version_import_action()}
-              </Button>
-            }
-          >
-            <VersionsTable versions={versions} />
-          </PageSection>
-          <PageSection title={m.training_runs_title()}>
-            <TrainingRunsTable
-              runs={detail.runs}
-              versions={versions}
-              training={detail.training}
-            />
-          </PageSection>
+          {isColdStart ? (
+            <EmptyPlace variant="outlined">
+              <Empty
+                icon={Network}
+                title={m.versions_empty()}
+                description={m.model_cold_start()}
+                action={
+                  <Flexbox
+                    horizontal
+                    align="center"
+                    justify="center"
+                    gap={8}
+                    wrap="wrap"
+                  >
+                    {detail.confirmedTrain > 0 && detail.validation > 0 ? (
+                      <TrainButton
+                        modelId={model.id}
+                        confirmedTrain={detail.confirmedTrain}
+                        validation={detail.validation}
+                        training={detail.training}
+                        onClick={() => setDialog("train")}
+                      />
+                    ) : (
+                      <Button
+                        type="primary"
+                        icon={Images}
+                        render={
+                          <Link
+                            to="/models/$model"
+                            params={{ model: model.id }}
+                            search={{ tab: "samples" }}
+                          />
+                        }
+                      >
+                        {m.corpus_samples_tab()}
+                      </Button>
+                    )}
+                    <Button icon={Upload} onClick={() => setDialog("import")}>
+                      {m.version_import_action()}
+                    </Button>
+                  </Flexbox>
+                }
+              />
+            </EmptyPlace>
+          ) : (
+            <>
+              {current ? (
+                <Block variant="outlined" padding={16}>
+                  <Flexbox
+                    horizontal
+                    align="center"
+                    justify="space-between"
+                    gap={16}
+                    wrap="wrap"
+                  >
+                    <Flexbox gap={8}>
+                      <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                        <Status tone="success">{m.versions_current()}</Status>
+                        <Text weight="semibold">
+                          <Timestamp value={current.createdAt} />
+                        </Text>
+                        <Text as="span" size="xs" type="tertiary">
+                          <IdentifierName id={current.id} />
+                        </Text>
+                      </Flexbox>
+                      <Flexbox horizontal align="center" gap={12} wrap="wrap">
+                        {current.artifact?.validation.map50To95 != null ? (
+                          <Text as="span" size="xs" type="secondary">
+                            {m.metric_map50_95()}{" "}
+                            <Text as="span" weight="medium">
+                              <Metric
+                                value={current.artifact.validation.map50To95}
+                              />
+                            </Text>
+                          </Text>
+                        ) : null}
+                        <Text as="span" size="xs" type="secondary">
+                          {versionSourceLabel(current.source)}
+                        </Text>
+                        <Text as="span" size="xs" type="secondary">
+                          {m.corpus_linked_count({
+                            count: detail.activeExperimentsCount,
+                          })}
+                        </Text>
+                      </Flexbox>
+                    </Flexbox>
+                    <TrainButton
+                      modelId={model.id}
+                      confirmedTrain={detail.confirmedTrain}
+                      validation={detail.validation}
+                      training={detail.training}
+                      onClick={() => setDialog("train")}
+                    />
+                  </Flexbox>
+                </Block>
+              ) : (
+                <Alert
+                  type="info"
+                  title={m.exp_no_version()}
+                  description={
+                    detail.training.active ? undefined : m.model_cold_start()
+                  }
+                />
+              )}
+              <PageSection
+                title={m.model_versions()}
+                extra={
+                  <Button icon={Upload} onClick={() => setDialog("import")}>
+                    {m.version_import_action()}
+                  </Button>
+                }
+              >
+                <VersionsTable versions={versions} />
+              </PageSection>
+              <PageSection
+                title={m.training_runs_title()}
+                extra={
+                  !current ? (
+                    <TrainButton
+                      modelId={model.id}
+                      confirmedTrain={detail.confirmedTrain}
+                      validation={detail.validation}
+                      training={detail.training}
+                      onClick={() => setDialog("train")}
+                    />
+                  ) : undefined
+                }
+              >
+                <TrainingRunsTable
+                  runs={detail.runs}
+                  versions={versions}
+                  training={detail.training}
+                />
+              </PageSection>
+            </>
+          )}
         </>
       )}
       {tab === "samples" && (
@@ -250,18 +353,30 @@ function ModelPage() {
             title={m.corpus_hero_reviewed()}
             value={formatCount(detail.confirmed)}
             facts={[
-              m.corpus_train_count({
-                count: detail.confirmedTrain,
-              }),
-              m.corpus_validation_count({ count: detail.validation }),
-              m.corpus_new_count({ count: detail.reviewedSinceLastRun }),
               m.corpus_hero_images({ count: records.samples }),
+              detail.reviewedSinceLastRun > 0
+                ? m.corpus_new_count({ count: detail.reviewedSinceLastRun })
+                : null,
             ]}
+            aside={
+              <SummaryCardStats
+                items={[
+                  {
+                    label: m.image_split_train(),
+                    value: formatCount(detail.confirmedTrain),
+                  },
+                  {
+                    label: m.image_split_val(),
+                    value: formatCount(detail.validation),
+                  },
+                ]}
+              />
+            }
           />
           <PageSection
             title={m.corpus_samples()}
             extra={
-              <Flexbox horizontal gap={6} wrap="wrap">
+              <Flexbox horizontal gap={8} wrap="wrap">
                 <Button
                   type="primary"
                   icon={Upload}
@@ -304,75 +419,77 @@ function ModelPage() {
         </>
       )}
       {tab === "experiments" && (
-        <PageSection title={m.exp_linked()}>
-          <Table
-            aria-label={m.exp_linked()}
-            size="small"
-            narrow="cards"
-            empty={
-              detail.experiments.length === 0 ? (
-                <Empty icon={Beaker} title={m.exp_none_linked()} />
-              ) : undefined
-            }
-          >
-            <TableHeader>
-              <tr>
-                <TableHead>{m.experiment_column_experiment()}</TableHead>
-                <TableHead>{m.exp_version_column()}</TableHead>
-                <TableHead className="w-28">{m.status_label()}</TableHead>
-                <TableHead className="w-24" numeric>
-                  {m.units_label()}
-                </TableHead>
-                <TableHead className="w-24" numeric>
-                  {m.experiment_column_observations()}
-                </TableHead>
-              </tr>
-            </TableHeader>
-            <TableBody>
-              {detail.experiments.map((experiment) => (
-                <TableRow key={experiment.id} clickable>
-                  <TableCell cellSlot="title">
-                    <TextLink
-                      className="block max-w-80 truncate"
-                      render={
-                        <Link
-                          to="/experiments/$experiment"
-                          params={{ experiment: experiment.id }}
-                        />
-                      }
-                    >
-                      {experiment.name}
-                    </TextLink>
-                  </TableCell>
-                  <TableCell cellLabel={m.exp_version_column()}>
-                    {bindingLabel(
-                      experiment.pinnedVersionId,
-                      experiment.effectiveVersionId,
-                    )}
-                  </TableCell>
-                  <TableCell cellLabel={m.status_label()}>
-                    <Status
-                      tone={experiment.archivedAt ? "neutral" : "success"}
-                    >
-                      {experiment.archivedAt
-                        ? m.exp_archived()
-                        : m.exp_active()}
-                    </Status>
-                  </TableCell>
-                  <TableCell cellLabel={m.units_label()} numeric>
-                    {formatCount(experiment.units)}
-                  </TableCell>
-                  <TableCell
-                    cellLabel={m.experiment_column_observations()}
-                    numeric
+        <Table
+          aria-label={m.exp_linked()}
+          size="small"
+          narrow="cards"
+          empty={
+            detail.experiments.length === 0 ? (
+              <Empty
+                icon={Beaker}
+                title={m.exp_none_linked()}
+                action={
+                  <Button render={<Link to="/experiments" />}>
+                    {m.experiments_label()}
+                  </Button>
+                }
+              />
+            ) : undefined
+          }
+        >
+          <TableHeader>
+            <tr>
+              <TableHead>{m.experiment_column_experiment()}</TableHead>
+              <TableHead>{m.exp_version_column()}</TableHead>
+              <TableHead className="w-28">{m.status_label()}</TableHead>
+              <TableHead className="w-24" numeric>
+                {m.units_label()}
+              </TableHead>
+              <TableHead className="w-24" numeric>
+                {m.experiment_column_observations()}
+              </TableHead>
+            </tr>
+          </TableHeader>
+          <TableBody>
+            {detail.experiments.map((experiment) => (
+              <TableRow key={experiment.id} clickable>
+                <TableCell cellSlot="title">
+                  <TextLink
+                    className="block max-w-80 truncate"
+                    render={
+                      <Link
+                        to="/experiments/$experiment"
+                        params={{ experiment: experiment.id }}
+                      />
+                    }
                   >
-                    {formatCount(experiment.observations)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </PageSection>
+                    {experiment.name}
+                  </TextLink>
+                </TableCell>
+                <TableCell cellLabel={m.exp_version_column()}>
+                  {bindingLabel(
+                    experiment.pinnedVersionId,
+                    experiment.effectiveVersionId,
+                  )}
+                </TableCell>
+                <TableCell cellLabel={m.status_label()}>
+                  <Status tone={experiment.archivedAt ? "neutral" : "success"}>
+                    {experiment.archivedAt ? m.exp_archived() : m.exp_active()}
+                  </Status>
+                </TableCell>
+                <TableCell cellLabel={m.units_label()} numeric>
+                  {formatCount(experiment.units)}
+                </TableCell>
+                <TableCell
+                  cellLabel={m.experiment_column_observations()}
+                  numeric
+                >
+                  {formatCount(experiment.observations)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
       <VersionDialog
         model={model}

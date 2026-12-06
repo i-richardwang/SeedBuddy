@@ -12,14 +12,14 @@
   align-items: center;
   justify-content: center;
 
-  min-inline-size: 24px;
-  block-size: 24px;
+  min-inline-size: 28px;
+  block-size: 28px;
   padding-inline: 4px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
 
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--color-fg);
 
@@ -32,27 +32,32 @@
   @apply focus-ring;
 
   &:hover:not(:disabled, [aria-current]) {
-    background: var(--color-fill-secondary);
+    background: var(--color-fill-tertiary);
   }
 
   &[aria-current] {
     cursor: default;
-    border-color: var(--color-primary);
+    border-color: transparent;
     font-weight: 600;
-    color: var(--color-primary);
+    color: var(--color-fg);
+    background: var(--color-fill-secondary);
   }
 
   &:disabled {
     cursor: not-allowed;
     color: var(--color-fg-quaternary);
   }
+
+  @variant max-mobile {
+    min-inline-size: 36px;
+    block-size: 36px;
+  }
 }
 
 .ui-pagination-gap {
-  min-inline-size: 24px;
+  min-inline-size: 28px;
   color: var(--color-fg-quaternary);
   text-align: center;
-  letter-spacing: 2px;
 }
 
 .ui-pagination-size {

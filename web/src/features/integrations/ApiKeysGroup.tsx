@@ -40,12 +40,9 @@ export function ApiKeysGroup({
         title={m.integrations_api_keys()}
         extra={
           apiKeys.length > 0 ? (
-            <>
-              {m.api_key_count({ count: apiKeys.length })}
-              <Button size="small" icon={Plus} onClick={create}>
-                {m.integrations_new_key()}
-              </Button>
-            </>
+            <Button type="primary" size="small" icon={Plus} onClick={create}>
+              {m.integrations_new_key()}
+            </Button>
           ) : null
         }
       >
@@ -103,7 +100,9 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
       </TableCell>
       <TableCell cellLabel={m.api_key_column_expires()}>
         {apiKey.expiresAt === null ? (
-          m.api_key_expiry_never()
+          <Text as="span" type="tertiary">
+            {m.api_key_expiry_never()}
+          </Text>
         ) : expired ? (
           <Text as="span" type="error">
             {m.api_key_expired()}
@@ -114,7 +113,9 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
       </TableCell>
       <TableCell cellLabel={m.api_key_column_last_used()}>
         {apiKey.lastUsedAt === null ? (
-          m.api_key_never_used()
+          <Text as="span" type="tertiary">
+            {m.api_key_never_used()}
+          </Text>
         ) : (
           <Timestamp value={apiKey.lastUsedAt} />
         )}
@@ -127,7 +128,7 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
           onClick={() =>
             confirmDestructive({
               title: m.api_key_revoke_title({ name: apiKey.name }),
-              confirmLabel: m.api_key_revoke(),
+              confirmLabel: m.api_key_revoke_confirm(),
               failure: m.api_key_not_revoked(),
               onConfirm: async () => {
                 await removeApiKey({ data: { key: apiKey.id } });

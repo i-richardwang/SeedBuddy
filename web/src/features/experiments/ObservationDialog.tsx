@@ -8,7 +8,7 @@ import type {
 import type { Model } from "../../domain/models/schema";
 import { updateObservation } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
@@ -19,15 +19,7 @@ import { ObservationFields, type ObservationValue } from "./ObservationFields";
 
 const FORM_ID = "observation";
 
-export function ObservationDialog({
-  experiment,
-  inoculatedOn,
-  model,
-  observation,
-  observations,
-  open,
-  onClose,
-}: {
+export function ObservationDialog(props: {
   experiment: string;
   inoculatedOn: CalendarDay;
   model: Model;
@@ -36,13 +28,42 @@ export function ObservationDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <ObservationDialogSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function ObservationDialogSession({
+  experiment,
+  inoculatedOn,
+  model,
+  observation,
+  observations,
+  open,
+  onClose,
+  afterClose,
+}: {
+  experiment: string;
+  inoculatedOn: CalendarDay;
+  model: Model;
+  observation: ObservationFrame;
+  observations: readonly ExperimentObservation[];
+  open: boolean;
+  onClose: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.observation_edit()}
-      okText={m.save_action()}
+      okText={m.experiment_save_changes()}
       formId={FORM_ID}
       busy={action.busy}
     >
@@ -98,6 +119,7 @@ function EditObservationForm({
         );
       }}
     >
+      {action.error ? <Alert type="error" {...action.error} /> : null}
       <ObservationFields
         value={value}
         onChange={setValue}

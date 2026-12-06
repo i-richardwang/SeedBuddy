@@ -73,3 +73,24 @@ test("controls come from the kit and inline styles are left to drawings", () => 
     ),
   ).toBe("");
 });
+
+test("Table empty prop must be gated instead of unconditional JSX", () => {
+  expect(
+    check(
+      "src/features/photos/InboxPhotosTable.tsx",
+      "const A = () => <Table empty={<Empty />} />;",
+    ),
+  ).toContain("unconditional JSX in `Table` `empty`");
+  expect(
+    check(
+      "src/features/photos/InboxPhotosTable.tsx",
+      "const A = () => <Table empty={rows.length === 0 ? <Empty /> : undefined} />;",
+    ),
+  ).toBe("");
+  expect(
+    check(
+      "src/routes/a.tsx",
+      "const A = () => <CustomTable empty={<Empty />} />;",
+    ),
+  ).toBe("");
+});

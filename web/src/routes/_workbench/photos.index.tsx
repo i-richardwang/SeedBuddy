@@ -1,13 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Trash2 } from "lucide-react";
 
 import { InboxPhotosTable } from "../../features/photos/InboxPhotosTable";
 import { InboxUpload } from "../../features/photos/InboxUpload";
 import { getInboxPhotos, removePhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
+import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { documentTitle } from "../../ui/documentTitle";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
-import { Button } from "../../ui/kit/Button";
 import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
 
@@ -38,25 +39,33 @@ function PhotosPage() {
       title={m.photos_label()}
       description={m.photos_description()}
       actions={
-        photos.length > 0 && (
-          <Button
-            onClick={() => {
-              const digests = photos.map((photo) => photo.digest);
-              confirm({
-                title: m.inbox_clear_confirm({ count: digests.length }),
-                confirmLabel: m.inbox_clear(),
-                failure: m.inbox_remove_failed(),
-                onConfirm: () => removePhotos({ data: { digests } }),
-              });
-            }}
-          >
-            {m.inbox_clear()}
-          </Button>
-        )
+        photos.length > 0 ? (
+          <PageMenu
+            label={m.item_actions({ name: m.photos_label() })}
+            items={[
+              {
+                key: "clear",
+                icon: Trash2,
+                label: m.inbox_clear(),
+                danger: true,
+                onClick: () => {
+                  const digests = photos.map((photo) => photo.digest);
+                  confirm({
+                    title: m.inbox_clear_confirm({ count: digests.length }),
+                    content: m.inbox_clear_description(),
+                    confirmLabel: m.inbox_clear(),
+                    failure: m.inbox_remove_failed(),
+                    onConfirm: () => removePhotos({ data: { digests } }),
+                  });
+                },
+              },
+            ]}
+          />
+        ) : undefined
       }
     >
       <InboxUpload />
-      <InboxPhotosTable photos={photos} />
+      {photos.length > 0 ? <InboxPhotosTable photos={photos} /> : null}
     </Page>
   );
 }

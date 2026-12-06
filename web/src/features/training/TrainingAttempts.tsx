@@ -11,6 +11,7 @@ import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
+import { Flexbox } from "../../ui/kit/Flex";
 import {
   Table,
   TableBody,
@@ -25,31 +26,23 @@ import { Timestamp } from "../../ui/Timestamp";
 import type { TrainingRunControl } from "./run-control";
 import { TrainingAttemptState } from "./TrainingRunState";
 
-export function TrainingAttempts({
-  detail: { run, stall, blockedByRunId, attempts },
+export function TrainingRunAlerts({
+  detail: { run, stall, blockedByRunId },
   control,
-  empty,
 }: {
-  empty: ReactNode;
   detail: ManagedTrainingDetail;
   control: TrainingRunControl;
 }) {
+  const hasFailed = run.state.status === "failed";
+  const hasStall = run.state.status === "running" && stall !== null;
+  if (!hasFailed && !blockedByRunId && !hasStall) return null;
   return (
-    <>
+    <Flexbox gap={12}>
       {run.state.status === "failed" ? (
         <Alert
           type="error"
           title={m.training_failed_title()}
           detail={run.state.error}
-          action={
-            <Button
-              size="small"
-              disabled={blockedByRunId !== null}
-              onClick={control.resume}
-            >
-              {m.retry_action()}
-            </Button>
-          }
         />
       ) : null}
       {blockedByRunId ? (
@@ -84,63 +77,85 @@ export function TrainingAttempts({
           control={control}
         />
       ) : null}
-      <Table
-        aria-label={m.training_attempts()}
-        size="small"
-        empty={attempts.length === 0 ? empty : undefined}
-      >
-        <TableHeader>
-          <tr>
-            <TableHead>{m.attempt_column_number()}</TableHead>
-            <TableHead>{m.worker_label()}</TableHead>
-            <TableHead>{m.attempt_column_started()}</TableHead>
-            <TableHead>{m.status_label()}</TableHead>
-            <TableHead className="w-full">
-              {m.attempt_column_reason()}
-            </TableHead>
-          </tr>
-        </TableHeader>
-        <TableBody>
-          {attempts.map((attempt) => (
-            <TableRow key={attempt.attempt}>
-              <TableCell className="whitespace-nowrap">
-                {m.attempt_number({ attempt: attempt.attempt })}
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                {attempt.workerId ?? <Absent />}
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                {attempt.startedAt ? (
-                  <Timestamp value={attempt.startedAt} />
-                ) : (
-                  <Absent />
-                )}
-              </TableCell>
-              <TableCell>
-                <TrainingAttemptState
-                  outcome={
-                    attempt.outcome === null &&
-                    attempt.attempt === run.attempt &&
-                    stall === "worker-lost"
-                      ? "expired"
-                      : attempt.outcome
-                  }
-                />
-              </TableCell>
-              <TableCell className="max-w-0">
-                {attempt.error ? (
-                  <OverflowTooltip title={attempt.error}>
-                    <Text ellipsis>{attempt.error}</Text>
-                  </OverflowTooltip>
-                ) : (
-                  <Absent />
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </>
+    </Flexbox>
+  );
+}
+
+export function TrainingAttempts({
+  detail: { run, stall, attempts },
+  empty,
+}: {
+  empty: ReactNode;
+  detail: ManagedTrainingDetail;
+  control?: TrainingRunControl;
+}) {
+  return (
+    <Table
+      aria-label={m.training_attempts()}
+      size="small"
+      narrow="cards"
+      empty={attempts.length === 0 ? empty : undefined}
+    >
+      <TableHeader>
+        <tr>
+          <TableHead className="w-20">{m.attempt_column_number()}</TableHead>
+          <TableHead>{m.worker_label()}</TableHead>
+          <TableHead>{m.attempt_column_started()}</TableHead>
+          <TableHead>{m.status_label()}</TableHead>
+          <TableHead>{m.attempt_column_reason()}</TableHead>
+        </tr>
+      </TableHeader>
+      <TableBody>
+        {attempts.map((attempt) => (
+          <TableRow key={attempt.attempt}>
+            <TableCell cellSlot="title" className="whitespace-nowrap">
+              {m.attempt_number({ attempt: attempt.attempt })}
+            </TableCell>
+            <TableCell
+              cellLabel={m.worker_label()}
+              className="whitespace-nowrap"
+            >
+              {attempt.workerId ?? <Absent />}
+            </TableCell>
+            <TableCell
+              cellLabel={m.attempt_column_started()}
+              className="whitespace-nowrap"
+            >
+              {attempt.startedAt ? (
+                <Timestamp value={attempt.startedAt} />
+              ) : (
+                <Absent />
+              )}
+            </TableCell>
+            <TableCell
+              cellLabel={m.status_label()}
+              className="whitespace-nowrap"
+            >
+              <TrainingAttemptState
+                outcome={
+                  attempt.outcome === null &&
+                  attempt.attempt === run.attempt &&
+                  stall === "worker-lost"
+                    ? "expired"
+                    : attempt.outcome
+                }
+              />
+            </TableCell>
+            <TableCell cellLabel={m.attempt_column_reason()}>
+              {attempt.error ? (
+                <OverflowTooltip title={attempt.error}>
+                  <Text ellipsis className="max-w-md">
+                    {attempt.error}
+                  </Text>
+                </OverflowTooltip>
+              ) : (
+                <Absent />
+              )}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 

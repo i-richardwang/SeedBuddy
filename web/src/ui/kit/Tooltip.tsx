@@ -17,7 +17,6 @@ import {
   useDestroyOnLostTrigger,
   useMarkPositionerAtOrigin,
   usePopupHandleStore,
-  useRepopOnFarSwitch,
 } from "./popupHandle";
 
 const OPEN_DELAY = 400;
@@ -126,7 +125,11 @@ export function OverflowTooltip({
 
   useEffect(() => {
     if (!node) return;
-    const measure = () => setCut(node.scrollWidth > node.clientWidth);
+    const measure = () =>
+      setCut(
+        node.scrollWidth > node.clientWidth ||
+          node.scrollHeight > node.clientHeight,
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
@@ -142,13 +145,7 @@ export function OverflowTooltip({
   );
 }
 
-export function TooltipGroup({
-  children,
-  layoutAnimation = true,
-}: {
-  children: ReactNode;
-  layoutAnimation?: boolean;
-}) {
+export function TooltipGroup({ children }: { children: ReactNode }) {
   const [{ handle, key }, setHandle] = useState(() => ({
     handle: BaseTooltip.createHandle<TooltipItem>(),
     key: 0,
@@ -163,8 +160,6 @@ export function TooltipGroup({
   const store = usePopupHandleStore(handle);
   useDestroyOnLostTrigger(store, destroy);
   useMarkPositionerAtOrigin(store);
-  const repop = useRepopOnFarSwitch(store, layoutAnimation) || undefined;
-  const animated = layoutAnimation || undefined;
 
   return (
     <TooltipGroupContext value={handle}>
@@ -179,21 +174,12 @@ export function TooltipGroup({
             <BaseTooltip.Portal container={defaultPortalContainer()}>
               <BaseTooltip.Positioner
                 className="ui-tooltip-positioner"
-                data-layout-animation={animated}
                 data-placement={placement}
-                data-repop={repop}
                 side={placement}
                 sideOffset={6}
               >
-                <BaseTooltip.Popup
-                  className="ui-tooltip-popup"
-                  data-layout-animation={animated}
-                  data-repop={repop}
-                >
-                  <BaseTooltip.Viewport
-                    className="ui-tooltip-viewport"
-                    data-repop={repop}
-                  >
+                <BaseTooltip.Popup className="ui-tooltip-popup">
+                  <BaseTooltip.Viewport className="ui-tooltip-viewport">
                     <TooltipContent hotkey={item.hotkey} title={item.title} />
                   </BaseTooltip.Viewport>
                 </BaseTooltip.Popup>

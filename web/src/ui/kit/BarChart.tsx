@@ -145,7 +145,7 @@ export function BarChart({
               dataKey="value"
               isAnimationActive={false}
               maxBarSize={MAX_BAR_SIZE}
-              radius={[2, 2, 0, 0]}
+              radius={[4, 4, 0, 0]}
             >
               {items.map((item) => (
                 <Cell key={item.key} fill={item.color} />

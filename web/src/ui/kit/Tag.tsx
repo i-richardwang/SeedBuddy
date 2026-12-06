@@ -3,9 +3,12 @@ import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
 type TagSize = "small" | "middle";
-type TagStatusColor = "warning";
+type TagStatusColor = "success" | "warning" | "error" | "info";
 
 const COLOR = {
+  error: "ui-tag-error",
+  info: "ui-tag-info",
+  success: "ui-tag-success",
   warning: "ui-tag-warning",
 } satisfies Record<TagStatusColor, string>;
 

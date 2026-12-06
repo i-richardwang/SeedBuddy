@@ -39,7 +39,7 @@ export function SampleSelectionBar({
     <Toolbar aria-label={selected}>
       <Text
         as="span"
-        size="sm"
+        size="xs"
         weight="medium"
         className="px-3 whitespace-nowrap tabular-nums"
       >
@@ -80,35 +80,38 @@ export function SampleSelectionBar({
           {m.image_split()}
         </Button>
       </DropdownMenu>
-      {(
-        [
-          ["attach", m.corpus_attach_tag(), attachTag, Tags],
-          ["detach", m.corpus_detach_tag(), detachTag, TagIcon],
-        ] as const
-      ).map(([key, label, apply, icon]) => (
-        <DropdownMenu
-          key={key}
-          disabled={action.busy || !tags.length}
-          items={tags.map((tag) => ({
-            key: tag.id,
-            label: tag.name,
-            onClick: () =>
-              void action.run(
-                () => apply({ data: { model, tag: tag.id, digests } }),
-                m.corpus_update_failed(),
-              ),
-          }))}
-        >
-          <Button type="text" icon={icon} render={<ToolbarButton />}>
-            {label}
-          </Button>
-        </DropdownMenu>
-      ))}
+      {tags.length > 0
+        ? (
+            [
+              ["attach", m.corpus_attach_tag(), attachTag, Tags],
+              ["detach", m.corpus_detach_tag(), detachTag, TagIcon],
+            ] as const
+          ).map(([key, label, apply, icon]) => (
+            <DropdownMenu
+              key={key}
+              disabled={action.busy}
+              items={tags.map((tag) => ({
+                key: tag.id,
+                label: tag.name,
+                onClick: () =>
+                  void action.run(
+                    () => apply({ data: { model, tag: tag.id, digests } }),
+                    m.corpus_update_failed(),
+                  ),
+              }))}
+            >
+              <Button type="text" icon={icon} render={<ToolbarButton />}>
+                {label}
+              </Button>
+            </DropdownMenu>
+          ))
+        : null}
       <ToolbarButton
         disabled={action.busy}
         render={
           <Button
             type="text"
+            danger
             icon={Trash2}
             onClick={() =>
               confirm({

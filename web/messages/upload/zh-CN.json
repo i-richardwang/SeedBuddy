@@ -1,11 +1,12 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "dropzone_retry": "重试 {file}",
   "image_file_empty": "文件为空",
   "image_file_too_large": [
     {
       "declarations": ["input megabytes", "local size = megabytes: number"],
       "match": {
-        "megabytes=*": "文件超过 {size} MiB"
+        "megabytes=*": "文件超过 {size} MB"
       }
     }
   ],
@@ -21,5 +22,7 @@
       }
     }
   ],
-  "photos_not_added": "照片未加入：{files}"
+  "photos_not_added": "无法添加照片：{files}",
+  "upload_preparing": "准备中…",
+  "upload_saving": "保存中…"
 }

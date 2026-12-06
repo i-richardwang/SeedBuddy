@@ -6,10 +6,10 @@
 
 .ui-legend-item {
   display: inline-flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 
-  padding-block: 2px;
+  padding-block: 4px;
   padding-inline: 8px;
 
   color: var(--color-fg-tertiary);

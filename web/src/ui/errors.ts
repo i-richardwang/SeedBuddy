@@ -11,6 +11,7 @@ const BUSINESS_ERROR_LABELS: ReadonlyMap<string, Label> = new Map<
   Label
 >([
   ["training_run_conflict", () => m.error_training_conflict()],
+  ["training_control_forbidden", () => m.training_control_forbidden()],
   ["training_artifact_invalid", () => m.error_training_artifact()],
   ["sample_split_locked", () => m.corpus_split_locked()],
   ["sample_model_mismatch", () => m.error_sample_model()],
@@ -51,7 +52,7 @@ export function errorMessage(error: unknown): string {
     const label = BUSINESS_ERROR_LABELS.get(code)?.(details);
     if (label) return label;
     return {
-      forbidden: m.training_control_forbidden,
+      forbidden: m.error_forbidden,
       not_found: m.error_not_found,
       conflict: m.error_conflict,
       invalid_request: m.error_invalid_request,

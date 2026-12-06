@@ -1,8 +1,10 @@
 .ui-text-link {
+  border-radius: var(--radius-xs);
   color: inherit;
   text-decoration: none;
   text-underline-offset: 4px;
   cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-out);
   @apply focus-ring;
 
   &:hover {

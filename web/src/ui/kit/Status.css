@@ -4,7 +4,7 @@
   align-items: center;
   font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1;
+  line-height: var(--text-xs--line-height);
   white-space: nowrap;
 }
 
@@ -13,19 +13,19 @@
 }
 
 .ui-status-info {
-  color: var(--color-info);
+  color: var(--color-info-text);
 }
 
 .ui-status-success {
-  color: var(--color-success);
+  color: var(--color-success-text);
 }
 
 .ui-status-warning {
-  color: var(--color-warning);
+  color: var(--color-warning-text);
 }
 
 .ui-status-error {
-  color: var(--color-error);
+  color: var(--color-error-text);
 }
 
 .ui-status-mark {
@@ -41,7 +41,7 @@
   flex-shrink: 0;
   width: 6px;
   height: 6px;
-  margin-inline: 3px;
+  margin-inline: 4px;
   border-radius: 50%;
   background: currentcolor;
 }
@@ -52,12 +52,10 @@
 
   inline-size: 8px;
   block-size: 8px;
-  margin: 3px;
+  margin: 4px;
   border-radius: 50%;
 
   background: var(--ui-status-dot-color);
-  box-shadow: 0 0 0 3px
-    color-mix(in srgb, var(--ui-status-dot-color) 20%, transparent);
 }
 
 .ui-status-dot-mark[data-changed] {
@@ -65,7 +63,7 @@
 }
 
 .ui-status-dot-neutral {
-  border: 1.5px solid var(--color-fg-quaternary);
+  border: 1.5px solid var(--color-primary-border);
   background: none;
   box-shadow: none;
 }

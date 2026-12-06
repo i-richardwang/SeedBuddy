@@ -7,6 +7,7 @@ import { Modal } from "../../ui/kit/Modal";
 import { Tabs } from "../../ui/kit/Tabs";
 import { Text } from "../../ui/kit/Text";
 import {
+  detectWorkerPlatform,
   type WorkerPlatform,
   workerInstallCommand,
   workerSetupCommand,
@@ -40,7 +41,9 @@ export function WorkerCommands({
   url: string | null;
   workerId?: string;
 }) {
-  const [platform, setPlatform] = useState<WorkerPlatform>("macOS");
+  const [platform, setPlatform] = useState<WorkerPlatform>(() =>
+    detectWorkerPlatform(),
+  );
   const profile = workerId ?? "my-worker";
   return (
     <Flexbox gap={12}>

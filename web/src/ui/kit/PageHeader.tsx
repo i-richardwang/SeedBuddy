@@ -18,6 +18,7 @@ export function PageHeader({
   status?: ReactNode;
   title: ReactNode;
 }) {
+  const visibleMeta = meta?.filter((item) => item != null && item !== false);
   const main = (
     <div className="ui-page-header-main">
       <div className="ui-page-header-heading">
@@ -27,9 +28,9 @@ export function PageHeader({
       {description ? (
         <div className="ui-page-header-description">{description}</div>
       ) : null}
-      {meta?.length ? (
+      {visibleMeta?.length ? (
         <ul className="ui-page-header-meta">
-          {meta.map((item, index) => (
+          {visibleMeta.map((item, index) => (
             <li className="ui-page-header-meta-item" key={index}>
               {item}
             </li>

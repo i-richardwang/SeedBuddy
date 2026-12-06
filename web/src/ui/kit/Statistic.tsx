@@ -15,13 +15,14 @@ export function StatisticHero({
   title: ReactNode;
   value: ReactNode;
 }) {
+  const visibleFacts = facts?.filter((fact) => fact != null && fact !== false);
   return (
     <section className="ui-statistic-hero" data-size={size}>
       <div className="ui-statistic-hero-main">
         <div className="ui-statistic-hero-value">{value}</div>
         <div className="ui-statistic-hero-title">
           <span>{title}</span>
-          {facts?.map((fact, index) => (
+          {visibleFacts?.map((fact, index) => (
             <span className="ui-statistic-hero-fact" key={index}>
               {fact}
             </span>
@@ -44,7 +45,7 @@ export function StatisticHeroSkeleton({
     <div aria-hidden className="ui-statistic-hero" data-size={size}>
       <div className="ui-statistic-hero-main">
         <Skeleton className="ui-statistic-skeleton-hero" />
-        <Skeleton.Text size={size === "compact" ? "sm" : "base"} width="8em" />
+        <Skeleton.Text size={size === "compact" ? "xs" : "base"} width="8em" />
       </div>
     </div>
   );

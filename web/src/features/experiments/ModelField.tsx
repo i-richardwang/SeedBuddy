@@ -21,8 +21,14 @@ export function ModelField({
   value: string;
   onChange: (modelId: string) => void;
 }) {
+  const selected = models.find((model) => model.id === value);
+  const helper =
+    desc ??
+    (selected && !selected.currentVersionId
+      ? m.experiment_model_no_version_hint()
+      : undefined);
   return (
-    <Form.Field desc={desc} label={m.model_label()} required>
+    <Form.Field desc={helper} label={m.model_label()} required>
       <Select
         disabled={disabled}
         options={models.map((model) => ({

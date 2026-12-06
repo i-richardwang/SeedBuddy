@@ -27,6 +27,7 @@ import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { Select } from "../../ui/kit/Select";
 import { Tag } from "../../ui/kit/Tag";
+import { Tooltip } from "../../ui/kit/Tooltip";
 import { InboxPicker } from "../photos/InboxPicker";
 import { ImageDropZone } from "../upload/ImageDropZone";
 import {
@@ -209,12 +210,15 @@ export function ObservationPhotosField({
 }) {
   const { onHand, units, assigned, conflicts, chosen } = photos;
   return (
-    <>
-      <InboxPicker inbox={photos.inbox} onHand={onHand} disabled={disabled} />
+    <div className="flex flex-col gap-3">
+      <div className="flex justify-end empty:hidden">
+        <InboxPicker inbox={photos.inbox} onHand={onHand} disabled={disabled} />
+      </div>
       <ImageDropZone
         photos={onHand.photos}
         onUpload={onHand.upload}
         onRemove={onHand.remove}
+        onRetry={onHand.retry}
         disabled={disabled}
         annotate={(photo) => {
           const conflict = conflicts.get(photo.id);
@@ -248,16 +252,14 @@ export function ObservationPhotosField({
             </Button>
           }
         />
-      ) : null}
-      {photos.conflicts.size > 0 ? (
+      ) : photos.conflicts.size > 0 ? (
         <Alert
           type="warning"
           title={m.observation_photos_conflicting({
             count: photos.conflicts.size,
           })}
         />
-      ) : null}
-      {photos.unmatched > 0 ? (
+      ) : photos.unmatched > 0 ? (
         <Alert
           type={allowPartial ? "info" : "warning"}
           title={
@@ -279,7 +281,7 @@ export function ObservationPhotosField({
           }
         />
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -310,15 +312,21 @@ function matchPhotos(
 }
 
 function ConflictTag({ conflict }: { conflict: PhotoConflict }) {
+  const detail =
+    conflict.kind === "placed"
+      ? m.observation_photos_placed({
+          unit: conflict.placed.unit,
+          day: formatDay(conflict.placed.observedOn),
+        })
+      : m.observation_photos_repeated({ file: conflict.filename });
   return (
-    <Tag color="warning" size="small">
-      {conflict.kind === "placed"
-        ? m.observation_photos_placed({
-            unit: conflict.placed.unit,
-            day: formatDay(conflict.placed.observedOn),
-          })
-        : m.observation_photos_repeated({ file: conflict.filename })}
-    </Tag>
+    <Tooltip title={detail}>
+      <Tag color="warning" size="small" className="shrink-0">
+        {conflict.kind === "placed"
+          ? m.observation_photos_already_used_short()
+          : m.observation_photos_duplicate_short()}
+      </Tag>
+    </Tooltip>
   );
 }
 

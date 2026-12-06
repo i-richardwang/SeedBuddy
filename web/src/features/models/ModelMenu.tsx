@@ -1,4 +1,4 @@
-import { Settings2, Trash2 } from "lucide-react";
+import { Copy, Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type { ModelArea } from "../../domain/models/area";
@@ -39,6 +39,18 @@ export function ModelMenu({
   const navigateAfterWrite = useNavigateAfterWrite();
   const [editing, setEditing] = useState(false);
   const name = modelName(model);
+  const canDelete =
+    model.id !== SEED_DETECTOR_MODEL_ID &&
+    MODEL_RECORD_KINDS.every((kind) => records[kind] === 0);
+
+  const copyId = async () => {
+    try {
+      await navigator.clipboard.writeText(model.id);
+      toast.success(m.model_id_copied());
+    } catch {
+      toast.error(m.ui_text_not_copied());
+    }
+  };
 
   const items: DropdownItem[] = [
     {
@@ -47,16 +59,20 @@ export function ModelMenu({
       label: m.model_menu_settings(),
       onClick: () => setEditing(true),
     },
+    {
+      key: "copy-id",
+      icon: Copy,
+      label: m.model_copy_id(),
+      onClick: () => void copyId(),
+    },
   ];
-  if (
-    model.id !== SEED_DETECTOR_MODEL_ID &&
-    MODEL_RECORD_KINDS.every((kind) => records[kind] === 0)
-  ) {
+  if (model.id !== SEED_DETECTOR_MODEL_ID) {
     items.push(
       { type: "divider" },
       {
         key: "delete",
         danger: true,
+        disabled: !canDelete,
         icon: Trash2,
         label: m.model_menu_delete(),
         onClick: () =>

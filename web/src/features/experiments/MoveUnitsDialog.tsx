@@ -4,24 +4,18 @@ import type { Unit } from "../../domain/experiments/read-model";
 import type { Treatment } from "../../domain/experiments/schema";
 import { updateUnitsTreatment } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { TreatmentField } from "./TreatmentField";
 
 const FORM_ID = "move-units";
 
-export function MoveUnitsDialog({
-  experiment,
-  units,
-  treatments,
-  open,
-  onClose,
-  onDone,
-}: {
+export function MoveUnitsDialog(props: {
   experiment: string;
   units: Unit[];
   treatments: Treatment[];
@@ -29,13 +23,40 @@ export function MoveUnitsDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <MoveUnitsDialogSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function MoveUnitsDialogSession({
+  experiment,
+  units,
+  treatments,
+  open,
+  onClose,
+  onDone,
+  afterClose,
+}: {
+  experiment: string;
+  units: Unit[];
+  treatments: Treatment[];
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
   return (
     <FormDialog
       open={open}
       onClose={onClose}
-      title={m.experiment_move_units()}
-      okText={m.save_action()}
+      afterClose={afterClose}
+      title={m.experiment_move_units_title({ count: units.length })}
+      okText={m.experiment_move_units_action({ count: units.length })}
       formId={FORM_ID}
       busy={action.busy}
     >
@@ -95,6 +116,7 @@ function MoveForm({
         );
       }}
     >
+      {action.error ? <Alert type="error" {...action.error} /> : null}
       <TreatmentField
         disabled={action.busy}
         treatments={treatments}

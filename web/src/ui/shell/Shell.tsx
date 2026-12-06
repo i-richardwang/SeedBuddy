@@ -29,6 +29,7 @@ import {
   AppShell,
   type AppShellLinkProps,
   AppShellTrail,
+  useAppShell,
 } from "../kit/AppShell";
 import {
   Breadcrumb,
@@ -36,7 +37,10 @@ import {
   type BreadcrumbLinkProps,
 } from "../kit/Breadcrumb";
 import { Button } from "../kit/Button";
-import { StatusDot } from "../kit/Status";
+import { useIsCompact } from "../kit/mediaQuery";
+import { Status, type StatusTone } from "../kit/Status";
+import { Text } from "../kit/Text";
+import { Tooltip } from "../kit/Tooltip";
 import { ColorSchemeMenu } from "../preferences";
 import { useCrumbs } from "./crumbs";
 
@@ -52,20 +56,30 @@ interface ShellStatus {
   unplacedPhotos: number;
 }
 
-function places(status: ShellStatus): AppNavItem[] {
+function places(status: ShellStatus | null): AppNavItem[] {
+  const pendingAiImages = status?.pendingAiImages ?? 0;
+  const unplacedPhotos = status?.unplacedPhotos ?? 0;
   return [
     { href: HOME, icon: FlaskConical, label: m.experiments_label() },
     {
       href: "/models",
-      count: status.pendingAiImages,
       icon: Network,
       label: m.models_label(),
+      count: pendingAiImages,
+      countLabel:
+        pendingAiImages > 0
+          ? m.nav_models_pending_review({ count: pendingAiImages })
+          : undefined,
     },
     {
       href: "/photos",
       icon: Camera,
-      label: m.photo_inbox(),
-      count: status.unplacedPhotos,
+      label: m.photos_label(),
+      count: unplacedPhotos,
+      countLabel:
+        unplacedPhotos > 0
+          ? m.nav_photos_count({ count: unplacedPhotos })
+          : undefined,
     },
   ];
 }
@@ -75,7 +89,7 @@ function experimentGroup(
 ): AppNavGroup {
   return {
     key: "experiments",
-    label: m.experiments_label(),
+    label: m.nav_active_experiments(),
     empty: m.experiments_empty(),
     items: experiments.map((experiment) => ({
       href: `/experiments/${experiment.id}`,
@@ -164,7 +178,7 @@ export function Shell({
   onInspectorCollapsedChange,
 }: {
   children: ReactNode;
-  status: ShellStatus;
+  status: ShellStatus | null;
   account: ReactNode;
   experiments: { id: string; name: string }[];
   user: WorkbenchUser;
@@ -174,41 +188,58 @@ export function Shell({
   onInspectorCollapsedChange: (collapsed: boolean) => void;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const {
-    onlineWorkers,
-    busyTrainingWorkers,
-    failedInference,
-    queuedInference,
-  } = status;
-  const blocked = busyTrainingWorkers >= onlineWorkers;
-  const compute =
-    onlineWorkers > 0 && blocked
-      ? m.compute_training_paused()
-      : busyTrainingWorkers > 0
-        ? m.compute_status({
-            online: onlineWorkers,
-            training: busyTrainingWorkers,
-          })
-        : m.compute_online({ online: onlineWorkers });
-  const computeDetail =
-    queuedInference > 0 || failedInference > 0
-      ? [
-          compute,
-          m.compute_tasks({ queued: queuedInference, failed: failedInference }),
-        ].join(" · ")
-      : compute;
-  const computeTone =
-    failedInference || (blocked && queuedInference)
-      ? "warning"
-      : onlineWorkers
-        ? busyTrainingWorkers
-          ? "info"
-          : "success"
-        : "neutral";
+  const isCompact = useIsCompact();
+  const crumbs = useCrumbs();
+  const computeSummary = (() => {
+    if (!status) {
+      return {
+        label: m.workers_label(),
+        detail: m.workers_label(),
+        tone: "neutral" as StatusTone,
+      };
+    }
+    const {
+      onlineWorkers,
+      busyTrainingWorkers,
+      failedInference,
+      queuedInference,
+    } = status;
+    const blocked = busyTrainingWorkers >= onlineWorkers;
+    const label =
+      onlineWorkers > 0 && blocked
+        ? m.compute_training_paused()
+        : busyTrainingWorkers > 0
+          ? m.compute_status({
+              online: onlineWorkers,
+              training: busyTrainingWorkers,
+            })
+          : m.compute_online({ online: onlineWorkers });
+    const detail =
+      queuedInference > 0 || failedInference > 0
+        ? [
+            label,
+            m.compute_tasks({
+              queued: queuedInference,
+              failed: failedInference,
+            }),
+          ].join(" · ")
+        : label;
+    const tone: StatusTone =
+      failedInference || (blocked && queuedInference)
+        ? "warning"
+        : onlineWorkers
+          ? busyTrainingWorkers
+            ? "info"
+            : "success"
+          : "neutral";
+    return { label, detail, tone };
+  })();
   const settings = settingsPlaces(user);
   const inSettings = settings.some((item) =>
     matchesNavPath(pathname, item.href),
   );
+  const compactTitle =
+    crumbs.length === 1 && (isCompact || collapsed) ? crumbs[0]!.label : null;
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   const [inspectorSlot, setInspectorSlot] = useState<HTMLDivElement | null>(
     null,
@@ -254,21 +285,26 @@ export function Shell({
           }
           footer={
             <>
-              <Button
-                type="text"
-                size="small"
-                title={computeDetail}
-                aria-label={computeDetail}
-                className="min-w-0"
-                render={<Link to="/workers" />}
-              >
-                <StatusDot tone={computeTone} label={compute} />
-                {collapsed ? null : <span className="truncate">{compute}</span>}
-              </Button>
+              {inSettings ? null : (
+                <ComputeStatusLink
+                  detail={computeSummary.detail}
+                  label={computeSummary.label}
+                  tone={computeSummary.tone}
+                />
+              )}
               <ColorSchemeMenu size="middle" />
             </>
           }
-          breadcrumb={<div ref={setTrailSlot} className="contents" />}
+          breadcrumb={
+            <>
+              <div ref={setTrailSlot} className="contents" />
+              {compactTitle ? (
+                <Text as="span" ellipsis weight="medium">
+                  {compactTitle}
+                </Text>
+              ) : null}
+            </>
+          }
           tools={
             <>
               <div ref={setActionsSlot} className="contents" />
@@ -280,6 +316,33 @@ export function Shell({
         </AppShell>
       </InspectorFold>
     </TopBarSlots>
+  );
+}
+
+function ComputeStatusLink({
+  detail,
+  label,
+  tone,
+}: {
+  detail: string;
+  label: string;
+  tone: StatusTone;
+}) {
+  const shell = useAppShell();
+  return (
+    <Tooltip placement="top" title={detail}>
+      <Button
+        type="text"
+        size="small"
+        aria-label={detail}
+        className="min-w-0"
+        onClick={shell.closeNavigation}
+        render={<Link to="/workers" />}
+      >
+        <Status aria-hidden tone={tone} />
+        <span className="truncate">{label}</span>
+      </Button>
+    </Tooltip>
   );
 }
 

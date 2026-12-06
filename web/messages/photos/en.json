@@ -1,16 +1,74 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "inbox_choose": "Choose from inbox",
-  "inbox_clear": "Clear inbox",
-  "inbox_clear_confirm": "Remove all waiting photos ({count})?",
-  "inbox_empty": "No photos waiting",
+  "inbox_choose": "Choose from photo inbox",
+  "inbox_choose_count": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Choose from photo inbox ({formattedCount})"
+      }
+    }
+  ],
+  "inbox_clear": "Clear photo inbox",
+  "inbox_clear_confirm": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Remove {formattedCount} photo from your photo inbox?",
+        "countPlural=other": "Remove all {formattedCount} photos from your photo inbox?"
+      }
+    }
+  ],
+  "inbox_clear_description": "Removed photos leave your photo inbox and would need to be uploaded again. Photos already placed in experiments or models are unaffected.",
+  "inbox_column_uploaded": "Uploaded",
+  "inbox_empty": "No photos in your photo inbox",
   "inbox_no_matches": "No matching photos",
+  "inbox_not_loaded": "Could not load photo inbox",
   "inbox_remove_failed": "Could not remove photos",
   "inbox_remove_one": "Remove “{name}” from your photo inbox?",
-  "inbox_retry": "Retry loading inbox",
+  "inbox_remove_selected": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Remove selected ({formattedCount})"
+      }
+    }
+  ],
+  "inbox_remove_selected_confirm": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Remove {formattedCount} selected photo from your photo inbox?",
+        "countPlural=other": "Remove {formattedCount} selected photos from your photo inbox?"
+      }
+    }
+  ],
   "inbox_search": "Search photos",
-  "inbox_take_all": "Add {count} selected",
-  "photo_inbox": "Unplaced photos",
-  "photos_description": "Upload photos here to use in an observation or a model corpus. Only your account can see these inbox photos.",
+  "inbox_select_photo": "Select {name}",
+  "inbox_take_all": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Add {formattedCount} selected photo",
+        "countPlural=other": "Add {formattedCount} selected photos"
+      }
+    }
+  ],
+  "photos_description": "Upload photos here to use in an observation or a model corpus. Only your account can see your photo inbox.",
   "photos_label": "Photo inbox"
 }
