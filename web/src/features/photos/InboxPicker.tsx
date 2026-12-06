@@ -3,12 +3,15 @@ import { useEffect, useState } from "react";
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import { getInboxPhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
+import { errorMessage } from "../../ui/errors";
+import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { Checkbox } from "../../ui/kit/Checkbox";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Input } from "../../ui/kit/Input";
 import { Modal } from "../../ui/kit/Modal";
 import { PreviewThumb } from "../../ui/kit/PreviewLayout";
+import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { Timestamp } from "../../ui/Timestamp";
 import { previewSrc } from "../../ui/viewport/picture";
@@ -45,22 +48,25 @@ export function InboxPicker({
   };
   return (
     <>
-      <Button
-        size="small"
-        disabled={disabled}
-        onClick={() => {
-          setQuery("");
-          setChecked(new Set());
-          setOpen(true);
-        }}
-      >
-        {m.inbox_choose()}
-      </Button>
+      <Flexbox horizontal align="center" gap={8}>
+        <Button
+          size="small"
+          disabled={disabled}
+          onClick={() => {
+            setQuery("");
+            setChecked(new Set());
+            setOpen(true);
+          }}
+        >
+          {m.inbox_choose()}
+        </Button>
+        <Tag size="small">{waiting.length}</Tag>
+      </Flexbox>
       <Modal
         width="wide"
         open={open}
         onClose={() => setOpen(false)}
-        title={m.inbox_choose()}
+        title={m.inbox_choose_count({ count: waiting.length })}
         {...(multiple
           ? {
               okText: m.inbox_take_all({ count: selected.length }),
@@ -144,7 +150,7 @@ function InboxPhotoLabel({ photo }: { photo: InboxPhoto }) {
       <PreviewThumb src={previewSrc(photo.digest)} alt="" />
       <Flexbox gap={2} className="min-w-0 flex-1">
         <Text ellipsis>{photo.filename}</Text>
-        <Text size="sm" type="secondary">
+        <Text size="xs" type="secondary">
           <Timestamp value={photo.addedAt} />
         </Text>
       </Flexbox>
@@ -161,33 +167,59 @@ export function LoadInboxPicker({
   disabled: boolean;
   multiple?: boolean;
 }) {
-  const [inbox, setInbox] = useState<InboxPhoto[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [state, setState] = useState<
+    | { status: "loading" }
+    | { status: "loaded"; inbox: InboxPhoto[] }
+    | { status: "error"; detail: string }
+  >({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
+    setState({ status: "loading" });
     getInboxPhotos().then(
       (rows) => {
         if (active) {
-          setInbox(rows);
-          setFailed(false);
+          setState({ status: "loaded", inbox: rows });
         }
       },
-      () => {
-        if (active) setFailed(true);
+      (cause) => {
+        if (active) {
+          setState({ status: "error", detail: errorMessage(cause) });
+        }
       },
     );
     return () => {
       active = false;
     };
   }, [attempt]);
-  if (failed)
+  if (state.status === "loading") {
     return (
-      <Button onClick={() => setAttempt(attempt + 1)}>{m.inbox_retry()}</Button>
+      <Button size="small" loading disabled>
+        {m.inbox_choose()}
+      </Button>
     );
+  }
+  if (state.status === "error") {
+    return (
+      <Alert
+        type="warning"
+        title={m.inbox_not_loaded()}
+        detail={state.detail}
+        action={
+          <Button
+            size="small"
+            disabled={disabled}
+            onClick={() => setAttempt((count) => count + 1)}
+          >
+            {m.retry_action()}
+          </Button>
+        }
+      />
+    );
+  }
   return (
     <InboxPicker
-      inbox={inbox}
+      inbox={state.inbox}
       onHand={onHand}
       disabled={disabled}
       multiple={multiple}

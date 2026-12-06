@@ -9,15 +9,15 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
     },
     "modelId": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
     },
     "snapshotId": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
     },
     "createdAt": {
       "type": "string",
@@ -33,7 +33,7 @@
       "anyOf": [
         {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
         },
         {
           "type": "null"
@@ -69,7 +69,7 @@
             },
             "workerId": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
             }
           },
           "required": [
@@ -324,11 +324,11 @@
             },
             "workerId": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
             },
             "sessionId": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
             },
             "leaseExpiresAt": {
               "type": "string",
@@ -368,7 +368,7 @@
             },
             "modelVersionId": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$"
             }
           },
           "required": [

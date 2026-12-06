@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { m } from "../../paraglide/messages";
 import { AuthPage } from "../../ui/AuthPage";
-import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { errorMessage } from "../../ui/errors";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import { Button } from "../../ui/kit/Button";
 import { Form } from "../../ui/kit/Form";
@@ -15,17 +15,46 @@ import { authClient, continuation } from "./client";
 // Password step includes a hidden username field so password managers associate the email/password pair.
 export function SignInForm({ destination }: { destination: string }) {
   const navigateAfterWrite = useNavigateAfterWrite();
-  const { busy, run } = useAsyncAction();
+  const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [rejected, setRejected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submitPassword = async (currentEmail: string, password: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { data, error: signInError } = await authClient.signIn.email({
+        email: currentEmail,
+        password,
+      });
+      if (signInError) {
+        setError(
+          signInError.status === 401 || signInError.status === 403
+            ? m.login_rejected()
+            : (signInError.message ?? m.login_rejected()),
+        );
+        return;
+      }
+      const next = continuation(data) ?? destination;
+      if (next !== destination) {
+        window.location.assign(next);
+        return;
+      }
+      await navigateAfterWrite({ href: destination });
+    } catch (cause) {
+      setError(errorMessage(cause) || m.login_not_completed());
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (email === null) {
     return (
       <AuthPage
         title={m.login_heading({ app: m.app_name() })}
         actions={
-          <Text as="p" size="sm" type="secondary" className="text-center">
+          <Text as="p" size="xs" type="secondary" className="text-center">
             {m.login_description()}
           </Text>
         }
@@ -62,11 +91,12 @@ export function SignInForm({ destination }: { destination: string }) {
       title={m.login_password_heading()}
       description={email}
       actions={
-        <Text as="p" size="sm" type="secondary" className="text-center">
+        <Text as="p" size="xs" type="secondary" className="text-center">
           <Button
             type="text"
+            disabled={busy}
             onClick={() => {
-              setRejected(false);
+              setError(null);
               setEmail(null);
             }}
           >
@@ -76,34 +106,11 @@ export function SignInForm({ destination }: { destination: string }) {
       }
     >
       <Form
-        errors={rejected ? { password: m.login_rejected() } : undefined}
+        errors={error ? { password: error } : undefined}
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          void run(
-            async () => {
-              const { data, error } = await authClient.signIn.email({
-                email,
-                password: String(form.get("password") ?? ""),
-              });
-              if (error) {
-                setRejected(true);
-                throw new Error(error.message ?? m.login_rejected());
-              }
-              return continuation(data) ?? destination;
-            },
-            m.login_not_completed(),
-            {
-              invalidate: false,
-              onSuccess: async (next) => {
-                if (next !== destination) {
-                  window.location.assign(next);
-                  return;
-                }
-                await navigateAfterWrite({ href: destination });
-              },
-            },
-          );
+          void submitPassword(email, String(form.get("password") ?? ""));
         }}
       >
         <input
@@ -123,7 +130,7 @@ export function SignInForm({ destination }: { destination: string }) {
             autoComplete="current-password"
             placeholder={m.login_password_placeholder()}
             prefix={<Icon icon={Lock} />}
-            onChange={() => setRejected(false)}
+            onChange={() => setError(null)}
           />
         </Form.Field>
         <Button

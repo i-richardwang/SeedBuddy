@@ -1,16 +1,56 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "inbox_choose": "从照片收件箱选择",
+  "inbox_choose_count": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "从照片收件箱选择（{formattedCount}）"
+      }
+    }
+  ],
   "inbox_clear": "清空照片收件箱",
-  "inbox_clear_confirm": "从照片收件箱移除全部 {count} 张照片？",
+  "inbox_clear_confirm": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "从照片收件箱移除全部 {formattedCount} 张照片？"
+      }
+    }
+  ],
+  "inbox_clear_description": "移除后的照片会从照片收件箱清除，如需使用需要重新上传。已用于实验或模型的照片不受影响。",
+  "inbox_column_uploaded": "上传时间",
   "inbox_empty": "照片收件箱为空",
   "inbox_no_matches": "没有匹配的照片",
-  "inbox_remove_failed": "未能移除照片",
+  "inbox_not_loaded": "无法加载照片收件箱",
+  "inbox_remove_failed": "无法移除照片",
   "inbox_remove_one": "从照片收件箱移除“{name}”？",
-  "inbox_retry": "重新加载照片收件箱",
+  "inbox_remove_selected": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "移除所选（{formattedCount}）"
+      }
+    }
+  ],
+  "inbox_remove_selected_confirm": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "从照片收件箱移除所选的 {formattedCount} 张照片？"
+      }
+    }
+  ],
   "inbox_search": "搜索照片",
-  "inbox_take_all": "添加所选的 {count} 张照片",
-  "photo_inbox": "照片收件箱",
-  "photos_description": "在此上传照片，供观测记录或模型样本库使用。只有你能看到自己照片收件箱里的照片。",
+  "inbox_select_photo": "选择 {name}",
+  "inbox_take_all": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "添加所选的 {formattedCount} 张照片"
+      }
+    }
+  ],
+  "photos_description": "在此上传照片，供观测记录或模型样本库使用。只有你能看到自己的照片收件箱。",
   "photos_label": "照片收件箱"
 }

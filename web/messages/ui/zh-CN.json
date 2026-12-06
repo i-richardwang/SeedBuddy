@@ -24,7 +24,7 @@
   "ui_date_picker_prev_year": "上一年",
   "ui_date_picker_today": "今天",
   "ui_done": "完成",
-  "ui_draggable_panel_resize": "调整{panel}宽度",
+  "ui_draggable_panel_resize": "调整 {panel} 宽度",
   "ui_draggable_panel_size": "{size} 像素",
   "ui_drop_zone_progress": "{file} 的上传进度",
   "ui_drop_zone_remove": "移除 {file}",
@@ -46,7 +46,7 @@
         "local formatted = kibibytes: number maximumFractionDigits=0"
       ],
       "match": {
-        "formatted=*": "{formatted} KiB"
+        "formatted=*": "{formatted} KB"
       }
     }
   ],
@@ -57,7 +57,7 @@
         "local formatted = mebibytes: number maximumFractionDigits=1"
       ],
       "match": {
-        "formatted=*": "{formatted} MiB"
+        "formatted=*": "{formatted} MB"
       }
     }
   ],
@@ -93,7 +93,7 @@
     }
   ],
   "ui_table_select_all": "全选",
-  "ui_text_not_copied": "文字未复制，请选中文字后手动复制",
+  "ui_text_not_copied": "无法复制文字，请选中文字后手动复制。",
   "ui_viewport_fill": "铺满画面",
   "ui_viewport_zoom": "缩放"
 }

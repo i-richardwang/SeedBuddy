@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { identifierLabel } from "./schema";
+import {
+  identifierLabel,
+  RESOURCE_ID_PATTERN,
+  resourceIdSchema,
+} from "./schema";
 
 describe("identifier labels", () => {
   test("read a generated identifier by its first eight digits", () => {
@@ -26,4 +30,19 @@ test("bare image digests and generated identifiers share the label rule", () => 
   expect(identifierLabel(`image-${digest}`)).toBe(identifierLabel(digest));
   expect(identifierLabel("0123456789abcdef")).toBe("0123456789abcdef");
   expect(identifierLabel("seed-detector")).toBe("seed-detector");
+});
+
+test("RESOURCE_ID_PATTERN compiles in both default and HTML v regex modes", () => {
+  const standard = new RegExp(`^${RESOURCE_ID_PATTERN}$`);
+  const htmlV = new RegExp(`^(?:${RESOURCE_ID_PATTERN})$`, "v");
+  for (const valid of ["seed-germination", "gpu_1.a", "A0"]) {
+    expect(standard.test(valid)).toBe(true);
+    expect(htmlV.test(valid)).toBe(true);
+    expect(resourceIdSchema.safeParse(valid).success).toBe(true);
+  }
+  for (const invalid of ["", "-leading", "_leading", "has space", "a/b"]) {
+    expect(standard.test(invalid)).toBe(false);
+    expect(htmlV.test(invalid)).toBe(false);
+    expect(resourceIdSchema.safeParse(invalid).success).toBe(false);
+  }
 });

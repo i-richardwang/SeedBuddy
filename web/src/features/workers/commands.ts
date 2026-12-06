@@ -1,6 +1,22 @@
 import { getWorkerPackagePath } from "../../functions/workers";
 
 export type WorkerPlatform = "macOS" | "Linux (CUDA)" | "Windows";
+
+export function detectWorkerPlatform(platform?: string): WorkerPlatform {
+  const raw =
+    platform ??
+    (typeof navigator === "undefined"
+      ? ""
+      : (navigator as Navigator & { userAgentData?: { platform?: string } })
+          .userAgentData?.platform ||
+        navigator.platform ||
+        navigator.userAgent);
+  const value = raw.toLowerCase();
+  if (value.includes("win")) return "Windows";
+  if (value.includes("linux")) return "Linux (CUDA)";
+  return "macOS";
+}
+
 export async function readWorkerPackageUrl(): Promise<string | null> {
   const path = await getWorkerPackagePath();
   return path && new URL(path, window.location.origin).href;

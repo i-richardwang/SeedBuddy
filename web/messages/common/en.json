@@ -7,6 +7,7 @@
   "base_medium_label": "Base medium",
   "boxes_label": "Boxes",
   "change_label": "Change",
+  "clear_filters": "Clear filters",
   "column_actions": "Actions",
   "counts_label": "Counts",
   "create_action": "Create",
@@ -23,7 +24,7 @@
         "local formattedMegapixels = megapixels: number"
       ],
       "match": {
-        "megabytes=*": "JPEG, PNG, or TIFF · {formattedMegabytes} MiB · a JPEG or PNG above {formattedMegapixels} MP is reduced to it"
+        "megabytes=*": "JPEG, PNG, or TIFF up to {formattedMegabytes} MB (auto-resized above {formattedMegapixels} MP)"
       }
     }
   ],
@@ -35,6 +36,7 @@
   "error_experiment_has_records": "This experiment has records that prevent this change.",
   "error_experiment_model_locked": "An experiment’s model is fixed once its first observation is recorded.",
   "error_experiment_retired_pin": "Choose an active model version to pin this experiment.",
+  "error_forbidden": "You don’t have permission to do this.",
   "error_image_already_used": "Already in this experiment: {images}.",
   "error_image_already_used_item": "{file} ({unit}, {day})",
   "error_invalid_request": "The submitted data was rejected. Check it and try again.",
@@ -46,8 +48,8 @@
   "error_training_artifact": "The training artifact does not match the run requirements.",
   "error_training_conflict": "Training cannot start or change in the current state. Check the reviewed images and active runs.",
   "error_user_rejected": "This change would affect your own access or leave no usable administrator.",
-  "error_worker_name_taken": "A Worker with this name is already enrolled.",
-  "error_worker_owner_conflict": "Only its owner can send training to this Worker.",
+  "error_worker_name_taken": "A worker with this name is already enrolled.",
+  "error_worker_owner_conflict": "Only its owner can send training to this worker.",
   "experiments_label": "Experiments",
   "explant_type_label": "Explant type",
   "failed_label": "Failed",
@@ -87,14 +89,43 @@
     }
   ],
   "nav_account_menu": "Account menu",
+  "nav_active_experiments": "Active experiments",
   "nav_home": "Home",
+  "nav_models_pending_review": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} image waiting for review",
+        "countPlural=other": "{formattedCount} images waiting for review"
+      }
+    }
+  ],
+  "nav_photos_count": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} photo in photo inbox",
+        "countPlural=other": "{formattedCount} photos in photo inbox"
+      }
+    }
+  ],
   "nav_settings": "Settings",
   "new_password_label": "New password",
   "not_counted_label": "Not counted",
   "not_found": "Not found",
   "note_label": "Note",
   "password_changed": "Password changed",
-  "password_not_changed": "Password not changed",
+  "password_not_changed": "Could not change password",
   "progress_count": [
     {
       "declarations": [
@@ -151,16 +182,16 @@
   "treatment_label": "Treatment",
   "treatments_label": "Treatments",
   "unclear_label": "Unclear",
-  "unclear_not_saved": "Mark not saved",
+  "unclear_not_saved": "Could not save unclear mark",
   "unclear_photo": "Unclear photo",
   "unclear_switch_description": "It cannot be read clearly, such as a fogged lid or a dish out of focus",
   "units_label": "Units",
   "upload_cancelled": "Upload cancelled",
-  "upload_not_completed": "Upload not completed",
+  "upload_not_completed": "Could not complete upload",
   "users_label": "Users",
   "version_label": "Version",
   "workbench_inspector": "Info",
-  "workbench_not_loaded": "Workbench not loaded",
+  "workbench_not_loaded": "Could not load workbench",
   "worker_label": "Worker",
   "workers_label": "Workers"
 }

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
-import { workerInstallCommand, workerSetupCommand } from "./commands";
+import {
+  detectWorkerPlatform,
+  workerInstallCommand,
+  workerSetupCommand,
+} from "./commands";
 
 const originalWindow = globalThis.window;
 
@@ -36,4 +40,11 @@ test("workerInstallCommand quotes URLs for each shell and uses auto torch backen
   ).toBe(
     'uv tool install --reinstall --torch-backend=auto "seedctl[yolo] @ https://lab.example.com/pkg.whl"',
   );
+});
+
+test("detectWorkerPlatform maps client platform hints to worker OS tabs", () => {
+  expect(detectWorkerPlatform("Win32")).toBe("Windows");
+  expect(detectWorkerPlatform("Linux x86_64")).toBe("Linux (CUDA)");
+  expect(detectWorkerPlatform("MacIntel")).toBe("macOS");
+  expect(detectWorkerPlatform("")).toBe("macOS");
 });

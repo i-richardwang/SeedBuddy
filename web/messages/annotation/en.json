@@ -21,7 +21,7 @@
   "ai_merge_count": "Merge {count} boxes",
   "ai_next_change": "Next suggestion",
   "ai_pending_images_tab": "Images to review",
-  "ai_pending_images_title": "Images with AI suggestions to review: {count}",
+  "ai_pending_images_title": "Pending review ({count})",
   "ai_pending_summary_clear": [
     {
       "declarations": [
@@ -39,7 +39,6 @@
   "ai_pending_tag_count": "AI · {count}",
   "ai_pending_tooltip": "AI suggestions await confirmation",
   "ai_previous_change": "Previous suggestion",
-  "ai_proposed_boxes": "Suggested box count: {count}",
   "ai_redraw_compare": "Edit the proposed redraw. Hold V to see the current annotation.",
   "ai_reject_change": "Reject change",
   "ai_reject_description": "Reject the pending AI suggestions for this image?",
@@ -84,12 +83,10 @@
   "annotation_discard_description": "Changes to this image that were not confirmed are lost.",
   "annotation_discard_edits": "Discard changes",
   "annotation_draft_label": "Annotation draft",
-  "annotation_file": "Filename",
   "annotation_history": "Revision history",
   "annotation_history_ai": "Accepted AI suggestion",
   "annotation_history_conflict": "This image changed since history loaded. Reload and try restoring again.",
   "annotation_history_current": "Current revision",
-  "annotation_history_delta": "{boxes} boxes total · +{added} · ~{updated} · −{removed}",
   "annotation_history_empty": "No annotation revisions yet",
   "annotation_history_human": "Human edit",
   "annotation_history_import": "Corpus import",
@@ -104,18 +101,10 @@
   "annotation_load_detection": "Load model detection into draft",
   "annotation_load_detection_description": "Replace the boxes on the canvas with model detections as an unsaved draft.",
   "annotation_lock": "Lock editing",
-  "annotation_named_count": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "{name} {formattedCount}"
-      }
-    }
-  ],
   "annotation_next_unreviewed": "Next to review",
   "annotation_not_discarded": "Edits not discarded",
   "annotation_not_reloaded": "Review not reloaded",
-  "annotation_not_saved": "Review not saved",
+  "annotation_not_saved": "Could not save review",
   "annotation_queued_patches": "Calibration suggestions waiting for scan review: {count}",
   "annotation_redo": "Redo",
   "annotation_reload": "Reload",

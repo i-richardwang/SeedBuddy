@@ -38,7 +38,7 @@
     {
       "declarations": ["input megabytes", "local size = megabytes: number"],
       "match": {
-        "megabytes=*": "清单超过 {size} MiB"
+        "megabytes=*": "清单超过 {size} MB"
       }
     }
   ],
@@ -68,7 +68,7 @@
     }
   ],
   "corpus_hero_reviewed": "可用于训练的样本",
-  "corpus_image_not_removed": "图片未移除",
+  "corpus_image_not_removed": "无法移除图片",
   "corpus_image_removed": "已从 {model} 移除 {file}",
   "corpus_images": "图片",
   "corpus_images_table": "{model} 中的图片",
@@ -104,14 +104,14 @@
   "corpus_remove_title": "从 {model} 移除 {file}？",
   "corpus_sample_source": "样本来源",
   "corpus_samples": "模型样本",
-  "corpus_samples_tab": "样本与标注",
+  "corpus_samples_tab": "样本",
   "corpus_scope_hint": "不选标签时使用所有已确认样本。",
   "corpus_search": "搜索文件名",
   "corpus_select_matching": "选择全部 {count} 个匹配样本",
   "corpus_selection_count": "已选样本（{count}）",
   "corpus_split_locked": "此图片已用于训练，无法加入验证集。",
   "corpus_split_result": "已更新 {updated} 个样本的训练划分，跳过 {skipped} 个已锁定或已移除的样本",
-  "corpus_state_all": "全部",
+  "corpus_state_all": "全部状态",
   "corpus_state_filter": "按状态筛选",
   "corpus_tag_deleted": "已删除标签，样本已保留",
   "corpus_tag_empty": "还没有样本标签",
@@ -119,18 +119,15 @@
   "corpus_tag_removal": "将从 {count} 个样本上移除此标签，样本仍保留在样本库中。",
   "corpus_tag_rename": "重命名标签",
   "corpus_tags": "样本标签",
-  "corpus_train_count": "训练样本 · {count}",
   "corpus_training_scope": "训练范围",
   "corpus_update_failed": "无法更新模型样本",
   "corpus_upload": "上传",
-  "corpus_validation": "验证集",
-  "corpus_validation_count": "验证集 · {count}",
-  "corpus_versions_tab": "版本与训练",
+  "corpus_versions_tab": "版本",
   "corpus_wrong_model": "此压缩包属于模型 {model}。",
   "image_next": "下一张图片",
   "image_previous": "上一张图片",
   "image_split": "训练划分",
-  "image_split_train": "训练集",
+  "image_split_train": "训练子集",
   "image_split_val": "验证集",
   "sample_inference_failed": "推理失败",
   "sample_retry_failed": "未能重新推理"

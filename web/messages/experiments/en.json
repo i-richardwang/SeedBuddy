@@ -18,7 +18,7 @@
   "culture_event_not_removed": "Status not removed",
   "culture_event_passed_over": "Passed over ({reason}): {units}",
   "culture_event_record": "Record culture status",
-  "culture_event_record_action": "Record",
+  "culture_event_record_action": "Record status",
   "culture_event_record_units": [
     {
       "declarations": [
@@ -65,9 +65,12 @@
   "exp_follow_version": "Following default ({version})",
   "exp_keep_pin": "Keep pinned to {version}",
   "exp_linked": "Linked experiments",
-  "exp_lock": "Pin a version",
+  "exp_lock": "Version policy",
   "exp_no_version": "No active version",
   "exp_none_linked": "No linked experiments",
+  "exp_notes_collapse": "Collapse",
+  "exp_notes_expand": "Expand",
+  "exp_pinned_short": "Pinned",
   "exp_pinned_version": "Pinned ({version})",
   "exp_readonly": "Archived experiment. Reopen it to edit records or change the model version.",
   "exp_reopen": "Reopen experiment",
@@ -91,29 +94,35 @@
   "exp_sort_created": "Created",
   "exp_tab_count": "{label} ({count})",
   "exp_version_column": "Model version",
+  "exp_version_option": "Version {number} · {version}",
+  "exp_version_option_default": "Version {number} · {version} (default)",
+  "exp_version_option_retired": "Retired version · {version}",
   "exp_version_settings": "Version settings…",
   "experiment_cell_excluded_event": "{event}: excluded from analysis at this observation",
   "experiment_cell_excluded_unclear": "The photo is unclear, so this observation is out of the analysis",
   "experiment_cell_manual": "Entered by hand",
   "experiment_cell_manual_unanswered": "The count entered leaves out a class this day counts; enter it again",
+  "experiment_cell_queued_short": "Counting…",
   "experiment_cell_unfound": "The current version does not find {classes}",
   "experiment_cell_waiting": "Waiting for the model to count",
   "experiment_column_experiment": "Experiment",
   "experiment_column_last_observed": "Last observed",
-  "experiment_column_material": "Material",
   "experiment_column_observations": "Observation days",
   "experiment_column_unit": "Unit",
   "experiment_delete": "Delete experiment",
+  "experiment_design_add_factors": "Add factor levels",
   "experiment_design_add_treatment": "Add treatment",
+  "experiment_design_hide_factors": "Hide factor levels",
   "experiment_design_hint": "Each treatment is laid out in replicates, coded {example}.",
   "experiment_design_label": "Design",
   "experiment_design_remove_treatment": "Remove {name}",
+  "experiment_design_required": "Add at least one named treatment",
   "experiment_edit_heading": "Edit experiment",
   "experiment_export": "Export spreadsheet",
   "experiment_facts_joined": "{first} · {second}",
   "experiment_field_base_medium_placeholder": "MS + 3% sucrose, pH 5.8",
   "experiment_field_counts_unclear": "Count unclear photos",
-  "experiment_field_counts_unclear_description": "When off, an observation read from a photo marked unclear stays out of the analysis; the unit's other observations and a count entered by hand still count. Changing this reads nothing again",
+  "experiment_field_counts_unclear_description": "When off, photos marked unclear are excluded from statistics; manual counts are unaffected.",
   "experiment_field_explant_type_placeholder": "Stem segments",
   "experiment_field_name_placeholder": "September germination study",
   "experiment_field_name_required": "Name the experiment",
@@ -121,16 +130,46 @@
   "experiment_field_plant_material": "Plant material",
   "experiment_field_plant_material_placeholder": "Chrysanthemum 'Jinba'",
   "experiment_group_analysis": "Analysis",
-  "experiment_group_culture": "Culture",
+  "experiment_group_culture": "Culture & notes",
   "experiment_menu_delete": "Delete experiment…",
   "experiment_menu_edit": "Edit details…",
   "experiment_meta_inoculated": "Inoculated {day}",
   "experiment_model_fixed": "The model is fixed once observations are recorded.",
+  "experiment_model_no_version_hint": "Photos can be uploaded now and will be counted once a version is published.",
   "experiment_move_units": "Change treatment",
+  "experiment_move_units_action": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "Move {formattedCount} unit",
+        "countPlural=other": "Move {formattedCount} units"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "experiment_move_units_title": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "Change treatment for {formattedCount} unit",
+        "countPlural=other": "Change treatment for {formattedCount} units"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "experiment_new": "New experiment",
   "experiment_not_deleted": "Experiment not deleted",
   "experiment_not_saved": "Experiment not saved",
   "experiment_not_started": "Experiment not started",
+  "experiment_save_changes": "Save changes",
   "experiment_select_all_units": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -163,16 +202,19 @@
       "selectors": ["countPlural"]
     }
   ],
-  "experiment_start": "Start",
+  "experiment_start": "Create experiment",
   "experiment_summary": "Summary",
   "experiment_treatment_not_changed": "Treatment not changed",
   "experiment_units_all_treatments": "All treatments",
+  "experiment_units_empty": "No units in this experiment",
+  "experiment_units_empty_treatment": "No units in this treatment",
+  "experiment_units_no_matches": "No units match",
   "experiment_units_not_loaded": "Units not loaded",
+  "experiment_units_search": "Search units",
   "experiment_units_table_label": "Units of {experiment}",
   "experiment_waiting_offline": "Photos are waiting for a compute worker to come online.",
   "experiment_waiting_queued": "Photos queued for inference: {count}",
   "experiment_waiting_training": "All online workers are training. Photo inference resumes when a worker is free.",
-  "experiments_description": "Lay out treatments and units, take photos on each observation day, and read the results.",
   "experiments_empty": "No experiments yet",
   "experiments_empty_description": "Start an experiment to lay out its treatments and units.",
   "experiments_no_matches": "No experiments match",
@@ -181,7 +223,7 @@
   "factor_incomplete": "Enter both a factor and a level, or clear the factor fields.",
   "history_review_action": "Review photos",
   "manual_readings_column_photograph": "From photo",
-  "manual_readings_description": "A count entered here stands for the unit on this day, over whatever its photo reads. Leave a unit empty to keep no count for it.",
+  "manual_readings_description": "Manual counts override photo readings for this day. Leave a unit blank to clear it.",
   "manual_readings_field": "{unit}: {class}",
   "manual_readings_incomplete": "Fill in every class of {units}, or leave them empty",
   "manual_readings_label": "Manual counts",
@@ -210,6 +252,8 @@
   "observation_not_loaded": "Observation not loaded",
   "observation_not_recorded": "Observation not recorded",
   "observation_not_saved": "Observation not saved",
+  "observation_options_summary": "Options · Counting {classes}",
+  "observation_photos_already_used_short": "Already used",
   "observation_photos_check_failed": "Could not check whether the experiment already holds these photographs",
   "observation_photos_choose_units": "Choose a unit for each remaining photo ({count}) or fill in order.",
   "observation_photos_conflicting": [
@@ -226,6 +270,7 @@
       "selectors": ["countPlural"]
     }
   ],
+  "observation_photos_duplicate_short": "Duplicate",
   "observation_photos_fill_in_order": "Match in order",
   "observation_photos_heading": "Photos for {observation}",
   "observation_photos_match_count": [
@@ -259,7 +304,7 @@
     }
   ],
   "observation_replace_unit": "{code} (assigned · replace)",
-  "rate_anomaly": "⚠ Above 100%",
+  "rate_anomaly": "Above 100%",
   "summary_chart_day": "Observation day",
   "summary_chart_title": "{measure} by treatment, mean ± SD",
   "summary_column_mean": "Mean",
@@ -283,9 +328,45 @@
   "summary_note_rate": "Divide the day’s count by the unit’s baseline count, using the classes from the first observation ({day}) for the denominator. Rates begin after the selected baseline.",
   "summary_note_statistics": "Mean is the arithmetic mean of the n contributing units. SD is the sample standard deviation and SE is SD divided by √n. Both are blank for a single unit.",
   "summary_tooltip_mean": "Mean ± SD",
+  "summary_unrated_count": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} unit excluded from rate (missing baseline)",
+        "countPlural=other": "{formattedCount} units excluded from rate (missing baseline)"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "summary_unrated_more": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "+ {formattedCount} more"
+      }
+    }
+  ],
   "summary_unrated_title": "Units without computable rates",
   "summary_waiting": "Photos awaiting analysis: {count}. Statistics appear as readings become available.",
   "treatment_add_replicates": "Add replicates to {name}",
+  "treatment_add_replicates_action": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "Add {formattedCount} replicate",
+        "countPlural=other": "Add {formattedCount} replicates"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "treatment_delete": "Delete treatment",
   "treatment_delete_note": "Its units are deleted with it.",
   "treatment_edit": "Edit {name}",
@@ -297,6 +378,7 @@
   "treatment_menu_delete": "Delete treatment…",
   "treatment_menu_edit": "Edit treatment…",
   "treatment_name_placeholder": "T1",
+  "treatment_name_required": "Enter a treatment name",
   "treatment_new": "New treatment",
   "treatment_not_added": "Treatment not added",
   "treatment_not_deleted": "Treatment not deleted",
@@ -305,10 +387,29 @@
   "treatment_replicates_not_added": "Replicates not added",
   "treatment_unit_label": "Measurement unit",
   "treatment_unit_placeholder": "mg/L",
+  "treatments_toolbar_summary": [
+    {
+      "declarations": [
+        "input treatments",
+        "input units",
+        "local treatmentPlural = treatments: plural",
+        "local unitPlural = units: plural",
+        "local formattedTreatments = treatments: number",
+        "local formattedUnits = units: number"
+      ],
+      "match": {
+        "treatmentPlural=one, unitPlural=one": "{formattedTreatments} treatment · {formattedUnits} unit",
+        "treatmentPlural=one, unitPlural=other": "{formattedTreatments} treatment · {formattedUnits} units",
+        "treatmentPlural=other, unitPlural=one": "{formattedTreatments} treatments · {formattedUnits} unit",
+        "treatmentPlural=other, unitPlural=other": "{formattedTreatments} treatments · {formattedUnits} units"
+      },
+      "selectors": ["treatmentPlural", "unitPlural"]
+    }
+  ],
   "unit_add_photo": "Add photo",
   "unit_baseline": "Rate baseline",
   "unit_baseline_column": "Baseline",
-  "unit_baseline_description": "Rate = the day's count ÷ the unit's count on the observation chosen, over the classes the first observation counts. Where the first observation gives no usable count, choose a later one that still shows every individual.",
+  "unit_baseline_description": "Rates divide each day’s count by this observation’s count (using the first day’s classes).",
   "unit_baseline_first": "{day} (first observation)",
   "unit_baseline_gap_event": "out of the analysis",
   "unit_baseline_gap_on": "{day}: {gap}",
@@ -320,17 +421,35 @@
   "unit_baseline_named": "Rate baseline taken from {day}",
   "unit_baseline_not_saved": "Rate baseline not saved",
   "unit_baseline_option": "{day} · {detail}",
+  "unit_baseline_save_single": "Update baseline",
+  "unit_baseline_save_units": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Update baseline for {formattedCount} units"
+      }
+    }
+  ],
   "unit_baseline_saved": "Rate baseline updated",
+  "unit_baseline_units_title": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Rate baseline for {formattedCount} units"
+      }
+    }
+  ],
   "unit_baseline_wanted": "This unit has counts in the analysis but no rate baseline, so they are in no rate",
   "unit_canvas_count": "Boxes on canvas",
   "unit_code_label": "Code",
+  "unit_code_required": "Enter a unit code",
   "unit_compare": "Compare with another day",
   "unit_compare_reference": "Day to compare with",
   "unit_counted_on_day": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
       "match": {
-        "count=*": "Counted by hand: {formattedCount}. A photo from this day can still be matched to it in the experiment."
+        "count=*": "Counted by hand: {formattedCount}. You can still add a photo or edit the count below."
       }
     }
   ],
@@ -349,7 +468,9 @@
   "unit_move_page_only": "Select individual units on one page to change their treatment.",
   "unit_next": "Next unit",
   "unit_no_image_on_day": "No photo of this unit on this day",
-  "unit_no_image_on_day_description": "Match one to it from this day in the experiment.",
+  "unit_no_image_on_day_description": "Add a photo of this unit or enter a manual count for this observation day.",
+  "unit_no_observations": "No observations recorded yet",
+  "unit_no_observations_description": "Record an observation day in this experiment before adding photos or counts.",
   "unit_not_deleted": "Unit not deleted",
   "unit_not_saved": "Unit not saved",
   "unit_photo_count_queued": "Photo count queued",

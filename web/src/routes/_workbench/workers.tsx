@@ -9,7 +9,6 @@ import { InstallWorkerDialog } from "../../features/workers/InstallWorkerDialog"
 import { WorkersTable } from "../../features/workers/WorkersTable";
 import { getWorkers } from "../../functions/workers";
 import { m } from "../../paraglide/messages";
-import { PageMenu } from "../../ui/ActionsMenu";
 import { documentTitle } from "../../ui/documentTitle";
 import { useLoadedDialog } from "../../ui/hooks/useLoadedDialog";
 import { Button } from "../../ui/kit/Button";
@@ -52,22 +51,18 @@ function WorkersPage() {
       title={m.workers_label()}
       actions={
         <>
+          <Button
+            icon={Download}
+            loading={installing.loading}
+            onClick={install}
+          >
+            {m.worker_install_guide()}
+          </Button>
           {workers.length > 0 ? (
             <Button type="primary" icon={Plus} onClick={enroll}>
               {m.worker_enroll()}
             </Button>
           ) : null}
-          <PageMenu
-            label={m.item_actions({ name: m.workers_label() })}
-            items={[
-              {
-                key: "install",
-                icon: Download,
-                label: m.worker_menu_install(),
-                onClick: install,
-              },
-            ]}
-          />
         </>
       }
     >

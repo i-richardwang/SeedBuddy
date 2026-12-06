@@ -1,6 +1,8 @@
 import { AppWindow } from "lucide-react";
 import { useState } from "react";
 
+import { loginPath } from "../../domain/auth/navigation";
+import type { WorkbenchUser } from "../../domain/auth/schema";
 import type { getOAuthClient } from "../../functions/integrations";
 import { m } from "../../paraglide/messages";
 import { AuthPage } from "../../ui/AuthPage";
@@ -26,18 +28,21 @@ const connection = (
 
 export function ConsentDecision({
   client,
+  user,
 }: {
   client: Awaited<ReturnType<typeof getOAuthClient>>;
+  user: WorkbenchUser;
 }) {
-  const { busy, run } = useAsyncAction();
+  const decision = useAsyncAction();
+  const switcher = useAsyncAction();
   const [choice, setChoice] = useState<boolean | null>(null);
   const [decided, setDecided] = useState(false);
-  const pending = busy || decided;
+  const pending = decision.busy || switcher.busy || decided;
 
   const decide = (accept: boolean) => {
     if (accept && !client.scopes.length) return;
     setChoice(accept);
-    void run(
+    void decision.run(
       async () => {
         const { data, error } = await authClient.oauth2.consent({ accept });
         if (error) throw new Error(error.message ?? m.consent_not_granted());
@@ -50,6 +55,24 @@ export function ConsentDecision({
         invalidate: false,
         onSuccess: (next) => {
           window.location.assign(next);
+          setDecided(true);
+        },
+      },
+    );
+  };
+
+  const switchAccount = () => {
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    void switcher.run(
+      async () => {
+        const { error } = await authClient.signOut();
+        if (error) throw new Error(error.message);
+      },
+      m.account_not_signed_out(),
+      {
+        invalidate: false,
+        onSuccess: () => {
+          window.location.assign(loginPath(returnTo));
           setDecided(true);
         },
       },
@@ -83,32 +106,56 @@ export function ConsentDecision({
       actions={
         <ConsentDecisions
           canAllow={client.scopes.length > 0}
-          choice={pending ? choice : null}
+          choice={decision.busy || decided ? choice : null}
+          disabled={switcher.busy}
           onDecide={decide}
         />
       }
     >
-      {client.scopes.length > 0 ? (
-        <Flexbox gap={8}>
-          <Text as="span" size="lg" type="secondary">
-            {m.consent_servers()}
+      <Flexbox gap={16}>
+        <Block
+          horizontal
+          align="center"
+          justify="space-between"
+          gap={12}
+          padding={12}
+          variant="outlined"
+        >
+          <Text size="xs" type="secondary" className="min-w-0 flex-1">
+            {m.consent_signed_in_as({ name: user.name, email: user.email })}
           </Text>
-          <Flexbox gap={4}>
-            {client.scopes.map((server) => (
-              <Block key={server} padding={16} variant="filled">
-                <Flexbox gap={4}>
-                  <Text weight="medium">{apiScopeLabel(server)}</Text>
-                  <Text size="sm" type="secondary">
-                    {apiScopeDescription(server)}
-                  </Text>
-                </Flexbox>
-              </Block>
-            ))}
+          <Button
+            size="small"
+            type="text"
+            disabled={pending && !switcher.busy}
+            loading={switcher.busy}
+            onClick={switchAccount}
+          >
+            {m.consent_switch_account()}
+          </Button>
+        </Block>
+        {client.scopes.length > 0 ? (
+          <Flexbox gap={8}>
+            <Text as="span" size="lg" type="secondary">
+              {m.consent_servers()}
+            </Text>
+            <Flexbox gap={4}>
+              {client.scopes.map((server) => (
+                <Block key={server} padding={16} variant="filled">
+                  <Flexbox gap={4}>
+                    <Text weight="medium">{apiScopeLabel(server)}</Text>
+                    <Text size="xs" type="secondary">
+                      {apiScopeDescription(server)}
+                    </Text>
+                  </Flexbox>
+                </Block>
+              ))}
+            </Flexbox>
           </Flexbox>
-        </Flexbox>
-      ) : (
-        <Alert type="warning" title={m.consent_no_permissions()} />
-      )}
+        ) : (
+          <Alert type="warning" title={m.consent_no_permissions()} />
+        )}
+      </Flexbox>
     </AuthPage>
   );
 }
@@ -132,17 +179,24 @@ export function ConsentDecisionSkeleton() {
           </Flexbox>
         </PageSkeleton>
       }
-    />
+    >
+      <Flexbox aria-hidden gap={16}>
+        <Skeleton height={44} />
+        <Skeleton height={80} />
+      </Flexbox>
+    </AuthPage>
   );
 }
 
 function ConsentDecisions({
   canAllow,
   choice,
+  disabled,
   onDecide,
 }: {
   canAllow: boolean;
   choice: boolean | null;
+  disabled: boolean;
   onDecide: (accept: boolean) => void;
 }) {
   return (
@@ -151,7 +205,7 @@ function ConsentDecisions({
         block
         size="large"
         type="primary"
-        disabled={!canAllow || choice === false}
+        disabled={!canAllow || disabled || choice === false}
         loading={choice === true}
         onClick={() => onDecide(true)}
       >
@@ -160,7 +214,7 @@ function ConsentDecisions({
       <Button
         block
         size="large"
-        disabled={choice === true}
+        disabled={disabled || choice === true}
         loading={choice === false}
         onClick={() => onDecide(false)}
       >

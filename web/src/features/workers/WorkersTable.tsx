@@ -2,10 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import type { WorkerPresence } from "../../domain/workers/presence";
 import type { WorkerOverview } from "../../domain/workers/read-model";
 import type { WorkerActivity } from "../../domain/workers/schema";
 import { removeWorker } from "../../functions/workers";
 import { m } from "../../paraglide/messages";
+import { Absent } from "../../ui/Absent";
 import { RowMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
@@ -18,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { toast } from "../../ui/kit/Toast";
 import { formatAge } from "../../ui/relative-time";
@@ -75,15 +78,19 @@ function WorkerRow({ worker }: { worker: WorkerOverview }) {
         </Status>
       </TableCell>
       <TableCell cellLabel={m.worker_column_activity()}>
-        <Activity activity={worker.activity} />
+        <Activity activity={worker.activity} presence={worker.presence} />
       </TableCell>
       <TableCell
         cellLabel={m.worker_column_seen()}
         className="whitespace-nowrap"
       >
-        {worker.lastSeenSeconds === null
-          ? m.worker_never_seen()
-          : formatAge(worker.lastSeenSeconds)}
+        {worker.lastSeenSeconds === null ? (
+          <Text as="span" type="tertiary">
+            {m.worker_never_seen()}
+          </Text>
+        ) : (
+          formatAge(worker.lastSeenSeconds)
+        )}
       </TableCell>
       <TableCell cellSlot="actions" className="text-end">
         {worker.removable ? <WorkerMenu workerId={worker.workerId} /> : null}
@@ -108,7 +115,7 @@ function WorkerMenu({ workerId }: { workerId: string }) {
             confirmDestructive({
               title: m.worker_remove_title({ name: workerId }),
               content: m.worker_remove_description(),
-              confirmLabel: m.remove_action(),
+              confirmLabel: m.worker_remove_confirm(),
               failure: m.worker_not_removed(),
               onConfirm: async () => {
                 await removeWorker({ data: { workerId } });
@@ -123,8 +130,21 @@ function WorkerMenu({ workerId }: { workerId: string }) {
   );
 }
 
-function Activity({ activity }: { activity: WorkerActivity | null }) {
-  if (!activity) return m.worker_activity_idle();
+function Activity({
+  activity,
+  presence,
+}: {
+  activity: WorkerActivity | null;
+  presence: WorkerPresence;
+}) {
+  if (presence !== "online") return <Absent />;
+  if (!activity) {
+    return (
+      <Text as="span" type="secondary">
+        {m.worker_activity_idle()}
+      </Text>
+    );
+  }
   if (activity.kind === "inference") {
     return workerActivityLabel(activity);
   }

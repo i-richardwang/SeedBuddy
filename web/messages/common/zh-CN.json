@@ -7,6 +7,7 @@
   "base_medium_label": "基础培养基",
   "boxes_label": "标注框",
   "change_label": "变化",
+  "clear_filters": "清除筛选",
   "column_actions": "操作",
   "counts_label": "计数",
   "create_action": "创建",
@@ -23,7 +24,7 @@
         "local formattedMegapixels = megapixels: number"
       ],
       "match": {
-        "megabytes=*": "JPEG、PNG 或 TIFF · {formattedMegabytes} MiB · 超过 {formattedMegapixels} MP 的 JPEG、PNG 自动缩小"
+        "megabytes=*": "支持 JPEG、PNG、TIFF，单个最大 {formattedMegabytes} MB（超过 {formattedMegapixels} MP 自动缩小）"
       }
     }
   ],
@@ -35,6 +36,7 @@
   "error_experiment_has_records": "此实验已有记录，无法进行此修改。",
   "error_experiment_model_locked": "实验已有观测记录，无法更换识别模型。",
   "error_experiment_retired_pin": "请选择可用的模型版本来固定此实验的识别版本。",
+  "error_forbidden": "无权限执行此操作。",
   "error_image_already_used": "已在本实验中使用：{images}。",
   "error_image_already_used_item": "{file}（{unit} · {day}）",
   "error_invalid_request": "提交的数据不符合要求，请检查后重试。",
@@ -87,14 +89,31 @@
     }
   ],
   "nav_account_menu": "账户菜单",
+  "nav_active_experiments": "进行中的实验",
   "nav_home": "首页",
+  "nav_models_pending_review": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 张图片待审阅"
+      }
+    }
+  ],
+  "nav_photos_count": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "照片收件箱中有 {formattedCount} 张照片"
+      }
+    }
+  ],
   "nav_settings": "设置",
   "new_password_label": "新密码",
   "not_counted_label": "未计数",
   "not_found": "未找到",
   "note_label": "备注",
   "password_changed": "密码已修改",
-  "password_not_changed": "密码未修改",
+  "password_not_changed": "无法修改密码",
   "progress_count": [
     {
       "declarations": [
@@ -151,16 +170,16 @@
   "treatment_label": "处理",
   "treatments_label": "处理",
   "unclear_label": "不清晰",
-  "unclear_not_saved": "标记未保存",
+  "unclear_not_saved": "无法保存不清晰标记",
   "unclear_photo": "照片不清晰",
   "unclear_switch_description": "无法看清，例如瓶盖起雾或培养皿失焦",
   "units_label": "试验单元",
   "upload_cancelled": "上传已取消",
-  "upload_not_completed": "上传未完成",
+  "upload_not_completed": "无法完成上传",
   "users_label": "用户",
   "version_label": "版本",
   "workbench_inspector": "信息",
-  "workbench_not_loaded": "工作台未加载",
+  "workbench_not_loaded": "无法加载工作台",
   "worker_label": "计算节点",
   "workers_label": "计算节点"
 }

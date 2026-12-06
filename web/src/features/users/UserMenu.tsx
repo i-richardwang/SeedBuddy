@@ -11,11 +11,9 @@ import {
 import { m } from "../../paraglide/messages";
 import { RowMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
-import { FormDialog } from "../../ui/FormDialog";
-import {
-  type AsyncAction,
-  useAsyncAction,
-} from "../../ui/hooks/useAsyncAction";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
+import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { toast } from "../../ui/kit/Toast";
 import { PasswordField } from "../../ui/PasswordField";
@@ -49,11 +47,22 @@ export function UserMenu({ account }: { account: UserAccount }) {
             icon: LogOut,
             label: m.user_menu_sign_out_everywhere(),
             onClick: () =>
-              act(
-                () => removeUserSessions({ data: { user: account.id } }),
-                m.user_not_signed_out_everywhere({ name: account.name }),
-                m.user_signed_out_everywhere({ name: account.name }),
-              ),
+              confirmDestructive({
+                title: m.user_sign_out_everywhere_title({ name: account.name }),
+                content: m.user_sign_out_everywhere_body(),
+                confirmLabel: m.user_sign_out_everywhere_confirm(),
+                failure: m.user_not_signed_out_everywhere({
+                  name: account.name,
+                }),
+                onConfirm: async () => {
+                  await removeUserSessions({ data: { user: account.id } });
+                },
+                onSuccess: () => {
+                  toast.success(
+                    m.user_signed_out_everywhere({ name: account.name }),
+                  );
+                },
+              }),
           },
           account.banned
             ? {
@@ -128,60 +137,70 @@ function ResetPasswordDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const action = useAsyncAction();
+  return (
+    <DialogSession open={open}>
+      {(afterClose) => (
+        <ResetPasswordSession
+          account={account}
+          open={open}
+          onClose={onClose}
+          afterClose={afterClose}
+        />
+      )}
+    </DialogSession>
+  );
+}
+
+function ResetPasswordSession({
+  account,
+  open,
+  onClose,
+  afterClose,
+}: {
+  account: UserAccount;
+  open: boolean;
+  onClose: () => void;
+  afterClose: () => void;
+}) {
+  const action = useAsyncAction({ report: "inline" });
+
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.user_reset_password_title({ name: account.name })}
-      okText={m.save_action()}
+      okText={m.user_reset_password_submit()}
       formId={FORM_ID}
       busy={action.busy}
     >
-      <ResetPasswordForm account={account} action={action} onDone={onClose} />
-    </FormDialog>
-  );
-}
-
-function ResetPasswordForm({
-  account,
-  action: { busy, run },
-  onDone,
-}: {
-  account: UserAccount;
-  action: AsyncAction;
-  onDone: () => void;
-}) {
-  return (
-    <Form
-      id={FORM_ID}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        void run(
-          () =>
-            updateUserPassword({
-              data: {
-                user: account.id,
-                password: String(form.get("password") ?? ""),
+      <Form
+        id={FORM_ID}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const password = String(form.get("password") ?? "");
+          void action.run(
+            () => updateUserPassword({ data: { user: account.id, password } }),
+            m.password_not_changed(),
+            {
+              onSuccess: () => {
+                toast.success(m.password_changed());
+                onClose();
               },
-            }),
-          m.password_not_changed(),
-          {
-            onSuccess: () => {
-              toast.success(m.password_changed());
-              onDone();
             },
-          },
-        );
-      }}
-    >
-      <PasswordField
-        label={m.new_password_label()}
-        description={m.user_reset_password_description()}
-        disabled={busy}
-        autoFocus
-      />
-    </Form>
+          );
+        }}
+      >
+        {action.error ? <Alert type="error" {...action.error} /> : null}
+        <PasswordField
+          label={m.new_password_label()}
+          description={m.user_reset_password_description()}
+          disabled={action.busy}
+          autoFocus
+          onChange={action.clearError}
+        />
+      </Form>
+    </FormDialog>
   );
 }
