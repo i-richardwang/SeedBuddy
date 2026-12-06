@@ -22,7 +22,7 @@ export function Stepper({
   return (
     <span className="flex flex-none items-center gap-1">
       <StepButton icon={ChevronLeft} step={previous} />
-      <Text as="span" size="sm" className="whitespace-nowrap tabular-nums">
+      <Text as="span" size="xs" className="whitespace-nowrap tabular-nums">
         {children}
       </Text>
       <StepButton icon={ChevronRight} step={next} />

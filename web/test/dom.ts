@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 
 import { type Element as DomElement, Window } from "happy-dom";
 import { act, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 
 export const browser = new Window({ url: "http://localhost" });
 for (const key of [
@@ -43,6 +42,9 @@ Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
   configurable: true,
   value: true,
 });
+
+// Load react-dom after installing DOM globals so React detects native input events.
+const { createRoot } = await import("react-dom/client");
 
 export const body = browser.document.body;
 const mount = browser.document.createElement("div");

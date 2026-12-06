@@ -1,8 +1,8 @@
 .ui-avatar {
   block-size: 28px;
   inline-size: 28px;
-  border-radius: calc(28px / 6);
-  font-size: var(--text-base);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
   user-select: none;
 
   overflow: hidden;
@@ -11,9 +11,9 @@
   align-items: center;
   justify-content: center;
 
-  font-weight: bolder;
+  font-weight: 600;
   line-height: 1;
   color: var(--color-fg);
 
-  background: var(--color-border);
+  background: var(--color-fill-secondary);
 }

@@ -13,13 +13,18 @@
   height: 100%;
   border-radius: inherit;
   background: var(--color-primary);
-  transition: width var(--duration-slower) var(--ease-out);
+  transform-origin: left center;
+  transition: transform var(--duration-slower) var(--ease-out);
+
+  &:dir(rtl) {
+    transform-origin: right center;
+  }
 }
 
 .ui-progress-meter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-inline-size: 0;
 }
 

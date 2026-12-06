@@ -60,11 +60,21 @@ const router = createRouter({
 function Harness() {
   const revision = route.useLoaderData();
   const action = useAsyncAction();
+  const inlineAction = useAsyncAction({ report: "inline" });
   const confirmDestructive = useConfirmDestructive();
   const [open, setOpen] = useState(false);
   return (
     <>
       <output>Revision {revision}</output>
+      {inlineAction.error ? (
+        <div role="alert" data-inline-error="">
+          {`${inlineAction.error.title}: ${inlineAction.error.description}`}
+        </div>
+      ) : null}
+      <Button onClick={() => void inlineAction.run(save, "Inline save failed")}>
+        Save inline
+      </Button>
+      <Button onClick={inlineAction.clearError}>Clear inline</Button>
       <Button loading={action.busy} onClick={() => setOpen(true)}>
         Edit
       </Button>
@@ -220,6 +230,24 @@ try {
     await clearToasts();
     invalidate = undefined;
   }
+
+  // Inline error mode captures one structured error and suppresses the global toast.
+  write = deferred();
+  failure = "write";
+  await press(button("Save inline"));
+  await resolve(write);
+  await waitFor(
+    () => body.querySelector("[data-inline-error]") !== null,
+    "inline error appears",
+  );
+  assert.equal(
+    body.querySelector("[data-inline-error]")?.textContent,
+    "Inline save failed: Write refused",
+  );
+  assert.equal(toastText().length, 0, "inline mode suppresses error toast");
+  await press(button("Clear inline"));
+  assert.equal(body.querySelector("[data-inline-error]"), null);
+
   console.log("action completion preserves failure and success lifetimes");
 } finally {
   await unmount();

@@ -67,17 +67,19 @@
 
   width: 100%;
   min-height: 32px;
-  padding-block: 6px;
+  padding-block: 4px;
   padding-inline: 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
 
   font-size: var(--text-base);
-  line-height: 20px;
+  line-height: var(--text-base--line-height);
   color: var(--color-fg);
 
   outline: none;
 
-  transition: all var(--duration-base) var(--ease-out);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out);
 
   &:hover {
     background: var(--color-fill-tertiary);
@@ -104,10 +106,10 @@
 
 /* && doubles specificity to override base item colors and hover/highlight states. */
 .ui-dropdown-menu-danger {
-  --ui-dropdown-menu-icon-color: var(--color-error);
+  --ui-dropdown-menu-icon-color: var(--color-error-text);
 
   && {
-    color: var(--color-error);
+    color: var(--color-error-text);
   }
 
   &&:hover:not([data-disabled]),
@@ -119,7 +121,6 @@
 /* Used by Select for its empty state. */
 .ui-dropdown-menu-empty {
   cursor: default;
-  font-style: italic;
   color: var(--color-fg-tertiary);
 }
 
@@ -127,7 +128,7 @@
   height: 1px;
   margin-block: 4px;
   margin-inline: 0;
-  background: var(--color-border);
+  background: var(--color-border-secondary);
 }
 
 .ui-dropdown-menu-item-content {

@@ -1,5 +1,5 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import { Play } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { m } from "../../paraglide/messages";
@@ -7,13 +7,20 @@ import { useAppShell } from "./AppShell";
 import { Icon, type IconProps } from "./Icon";
 import { ScrollShadow } from "./ScrollShadow";
 import { Tag } from "./Tag";
-import { OverflowTooltip } from "./Tooltip";
+import { OverflowTooltip, Tooltip } from "./Tooltip";
+
+const MAX_BADGE_COUNT = 99;
 
 export interface AppNavItem {
   count?: number;
+  countLabel?: string;
   href: string;
   icon: IconProps["icon"];
   label: string;
+}
+
+function formatNavCount(count: number): string {
+  return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count);
 }
 
 export interface AppNavGroup {
@@ -87,11 +94,11 @@ export function AppNav({
             <span className="ui-app-nav-group-label">{group.label}</span>
             {group.items.length > 0 ? <span>{group.items.length}</span> : null}
             <span aria-hidden className="ui-app-nav-group-indicator">
-              <Play fill="currentColor" size={7} strokeWidth={1} />
+              <Icon icon={ChevronRight} size={14} />
             </span>
           </Collapsible.Trigger>
           <Collapsible.Panel className="ui-app-nav-group-panel">
-            <div className="ui-app-nav-group-content max-h-80 overflow-y-auto">
+            <div className="ui-app-nav-group-content">
               {group.items.length > 0 ? (
                 group.items.map((item) => link(item, 16))
               ) : (
@@ -127,7 +134,13 @@ function AppNavLink({
         <OverflowTooltip placement="right" title={item.label}>
           <span className="ui-app-nav-item-label">{item.label}</span>
         </OverflowTooltip>
-        {!!item.count && <Tag size="small">{item.count}</Tag>}
+        {item.count ? (
+          <Tooltip placement="right" title={item.countLabel}>
+            <Tag aria-label={item.countLabel} size="small">
+              {formatNavCount(item.count)}
+            </Tag>
+          </Tooltip>
+        ) : null}
       </>
     ),
     className: "ui-app-nav-item",

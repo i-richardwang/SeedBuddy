@@ -14,7 +14,7 @@
 .ui-section-header-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-inline-size: 0;
 }
 
@@ -22,14 +22,13 @@
   margin: 0;
   font-size: var(--text-lg);
   font-weight: 600;
-  line-height: 28px;
+  line-height: var(--text-lg--line-height);
   color: var(--color-fg);
 }
 
 .ui-section-header[data-size="compact"] .ui-section-header-title {
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
-  letter-spacing: 0.02em;
   color: var(--color-fg-tertiary);
 }
 

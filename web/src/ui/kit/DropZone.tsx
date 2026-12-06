@@ -47,7 +47,7 @@ export function DropZone({
 
   return (
     <div className="ui-drop-zone">
-      <fieldset
+      <section
         aria-labelledby={titleId}
         className="ui-drop-zone-area"
         data-disabled={disabled ? "" : undefined}
@@ -107,7 +107,7 @@ export function DropZone({
           tabIndex={-1}
           type="file"
         />
-      </fieldset>
+      </section>
       {children}
     </div>
   );

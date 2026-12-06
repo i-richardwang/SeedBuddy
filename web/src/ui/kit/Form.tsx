@@ -116,6 +116,8 @@ function FormField({
 interface FormGroupProps {
   children: ReactNode;
   collapsible?: boolean;
+  /** Initial open state when collapsible; defaults to false. */
+  defaultOpen?: boolean;
   description?: ReactNode;
   /** Shown in the heading; hidden while a collapsible group is closed. */
   extra?: ReactNode;
@@ -125,13 +127,14 @@ interface FormGroupProps {
 function FormGroup({
   children,
   collapsible,
+  defaultOpen = false,
   description,
   extra,
   title,
 }: FormGroupProps) {
   const titleId = useId();
   const descriptionId = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const shown = !collapsible || open;
 
   const naming = {

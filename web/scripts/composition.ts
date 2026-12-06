@@ -87,6 +87,20 @@ export function checkComposition(
             ref.node.loc?.start.line,
             `inline style outside a drawing; choose a component's size or variant, or a utility (${RULES}, Composition)`,
           );
+        if (
+          name.name === "empty" &&
+          ref.parentPath.isJSXOpeningElement() &&
+          ref.parentPath.node.name.type === "JSXIdentifier" &&
+          ref.parentPath.node.name.name === "Table" &&
+          value?.type === "JSXExpressionContainer" &&
+          (value.expression.type === "JSXElement" ||
+            value.expression.type === "JSXFragment")
+        ) {
+          report(
+            ref.node.loc?.start.line,
+            `unconditional JSX in \`Table\` \`empty\` always hides table rows; pass \`empty\` only when empty (e.g. \`rows.length === 0 ? <Empty ... /> : undefined\`) (${RULES}, Composition)`,
+          );
+        }
       },
     });
   }

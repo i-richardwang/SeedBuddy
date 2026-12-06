@@ -82,6 +82,7 @@ export function Pagination({
       {pageSizes ? (
         <Select
           aria-label={m.ui_pagination_page_size()}
+          block={false}
           className="ui-pagination-size"
           options={pageSizes.map((size) => ({
             value: size,

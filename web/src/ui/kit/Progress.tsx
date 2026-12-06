@@ -16,6 +16,7 @@ export function Progress({
   size?: "small" | "middle";
   "aria-label": string;
 }) {
+  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
     <BaseProgress.Root
       aria-label={label}
@@ -24,7 +25,10 @@ export function Progress({
       value={value}
     >
       <BaseProgress.Track className="ui-progress-track">
-        <BaseProgress.Indicator className="ui-progress-indicator" />
+        <BaseProgress.Indicator
+          className="ui-progress-indicator"
+          style={{ transform: `scaleX(${ratio})`, width: "100%" }}
+        />
       </BaseProgress.Track>
     </BaseProgress.Root>
   );

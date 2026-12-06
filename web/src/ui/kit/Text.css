@@ -13,16 +13,24 @@
     color: var(--color-fg-quaternary);
   }
 
+  &[data-type="info"] {
+    color: var(--color-info-text);
+  }
+
   &[data-type="success"] {
-    color: var(--color-success);
+    color: var(--color-success-text);
   }
 
   &[data-type="warning"] {
-    color: var(--color-warning);
+    color: var(--color-warning-text);
   }
 
   &[data-type="error"] {
-    color: var(--color-error);
+    color: var(--color-error-text);
+  }
+
+  &[data-disabled] {
+    color: var(--color-fg-quaternary);
   }
 
   &[data-weight="regular"] {
@@ -32,16 +40,15 @@
   &[data-weight="medium"] {
     font-weight: 500;
   }
+
+  &[data-weight="semibold"] {
+    font-weight: 600;
+  }
 }
 
 .ui-text-xs {
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
-}
-
-.ui-text-sm {
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
 }
 
 .ui-text-base {
@@ -54,12 +61,13 @@
   line-height: var(--text-lg--line-height);
 }
 
+.ui-text-xl {
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+}
+
 .ui-text-ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ui-text-disabled {
-  color: var(--color-fg-tertiary);
 }

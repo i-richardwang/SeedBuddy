@@ -1,8 +1,10 @@
 .ui-button {
+  --ui-button-gap: 8px;
+
   cursor: pointer;
   position: relative;
   display: inline-flex;
-  gap: 6px;
+  gap: var(--ui-button-gap);
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
@@ -28,24 +30,35 @@
 }
 
 .ui-button-size-small {
-  height: 24px;
-  padding-inline: 8px;
+  --ui-button-gap: 4px;
+  --ui-button-padding-inline: 8px;
+
+  height: 28px;
+  padding-inline: var(--ui-button-padding-inline);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
 }
 
 .ui-button-size-middle {
+  --ui-button-padding-inline: 12px;
+
   height: 32px;
-  padding-inline: 14px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
+  padding-inline: var(--ui-button-padding-inline);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
 }
 
 .ui-button-size-large {
+  --ui-button-padding-inline: 16px;
+
   height: 40px;
-  padding-inline: 16px;
+  padding-inline: var(--ui-button-padding-inline);
   border-radius: var(--radius-md);
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
+}
+
+.ui-button-flush-start {
+  margin-inline-start: calc(var(--ui-button-padding-inline) * -1);
 }
 
 .ui-button-variant-default {
@@ -58,8 +71,12 @@
   }
 
   &:hover:not(:disabled, [aria-disabled="true"]) {
-    border-color: var(--color-primary-border);
-    color: var(--color-primary);
+    border-color: var(--color-border);
+    background: var(--color-fill-tertiary);
+  }
+
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill-secondary);
   }
 
   &[aria-pressed="true"] {
@@ -93,6 +110,12 @@
     border-color: var(--color-primary-active);
     background: var(--color-primary-active);
   }
+
+  .ui-hotkey {
+    color: var(--color-canvas);
+    background: color-mix(in srgb, var(--color-canvas) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-canvas) 24%, transparent);
+  }
 }
 
 .ui-button-variant-dashed {
@@ -107,7 +130,7 @@
 
   &:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--color-primary-border);
-    color: var(--color-primary);
+    background: var(--color-fill-tertiary);
   }
 
   &[aria-pressed="true"] {
@@ -136,6 +159,36 @@
   }
 }
 
+.ui-button-danger {
+  &,
+  &:hover,
+  &:active {
+    color: var(--color-error-text);
+  }
+
+  &.ui-button-variant-default,
+  &.ui-button-variant-dashed {
+    border-color: color-mix(in srgb, var(--color-error) 36%, var(--color-border));
+
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      border-color: var(--color-error);
+      background: var(--color-error-bg);
+      color: var(--color-error-text);
+    }
+  }
+
+  &.ui-button-variant-text {
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--color-error-bg);
+      color: var(--color-error-text);
+    }
+  }
+
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--color-error) 14%, transparent);
+  }
+}
+
 .ui-button-danger-solid {
   border-color: var(--color-error);
   background: var(--color-error);
@@ -143,7 +196,7 @@
   &,
   &:hover,
   &:active {
-    color: var(--color-canvas);
+    color: var(--color-on-error);
   }
 
   &:hover:not(:disabled, [aria-disabled="true"]) {
@@ -160,6 +213,12 @@
     border-color: var(--color-error-active);
     background: var(--color-error-active);
   }
+
+  .ui-hotkey {
+    color: var(--color-on-error);
+    background: color-mix(in srgb, var(--color-shadow) 22%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-on-error) 28%, transparent);
+  }
 }
 
 .ui-button-block {
@@ -171,7 +230,7 @@
 }
 
 .ui-button-icon-only-small {
-  width: 24px;
+  width: 28px;
   padding-inline: 0;
 }
 
@@ -194,7 +253,7 @@
 .ui-button-spinner-slot {
   overflow: hidden;
   width: 0;
-  margin-inline-end: -6px;
+  margin-inline-end: calc(var(--ui-button-gap) * -1);
   opacity: 0;
   transition:
     width var(--duration-spinner-grow) var(--ease-snap),
@@ -209,7 +268,7 @@
 }
 
 .ui-button-spinner-slot-end {
-  margin-inline: -6px 0;
+  margin-inline: calc(var(--ui-button-gap) * -1) 0;
 }
 
 .ui-button-spinner {

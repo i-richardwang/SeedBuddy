@@ -16,7 +16,6 @@ import { ActionIcon, type ActionIconProps } from "./kit/ActionIcon";
 import { Button } from "./kit/Button";
 import { DropdownMenu } from "./kit/DropdownMenu";
 import { Select } from "./kit/Select";
-import { Text } from "./kit/Text";
 import { localeLabel } from "./labels";
 
 const SCHEMES: { value: ColorScheme; icon: typeof Sun; label: () => string }[] =
@@ -42,9 +41,7 @@ export function LanguageMenu() {
       }))}
     >
       <Button icon={Globe} iconPosition="end" type="text">
-        <Text as="span" size="xs">
-          {localeLabel(current)}
-        </Text>
+        {localeLabel(current)}
       </Button>
     </DropdownMenu>
   );
@@ -58,7 +55,7 @@ export function ColorSchemeMenu({ size }: { size?: ActionIconProps["size"] }) {
       items={SCHEMES.map((each) => ({
         key: each.value,
         label: each.label(),
-        icon: each.icon,
+        icon: each.value === scheme ? Check : each.icon,
         onClick: () => setColorScheme(each.value),
       }))}
     >

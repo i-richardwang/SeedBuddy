@@ -21,7 +21,7 @@
   height: var(--ui-switch-height);
   padding: var(--ui-switch-padding);
   border: 0;
-  border-radius: 100px;
+  border-radius: 9999px;
   background: var(--color-fill-secondary);
   outline: none;
   box-shadow: inset 0 1.5px 2px
@@ -84,12 +84,18 @@
   );
   height: var(--ui-switch-thumb-size);
   border-radius: 50%;
-  background: var(--color-container);
+  background: var(--color-control-thumb);
   box-shadow:
     0 0 0 0.5px color-mix(in srgb, var(--color-shadow) 4%, transparent),
     0 1px 1px color-mix(in srgb, var(--color-shadow) 6%, transparent),
     0 3px 8px color-mix(in srgb, var(--color-shadow) 16%, transparent);
-  transition: box-shadow var(--duration-slow) var(--ease-out);
+  transition:
+    background-color var(--duration-slow) var(--ease-out),
+    box-shadow var(--duration-slow) var(--ease-out);
+
+  [data-checked] > & {
+    background: var(--color-container);
+  }
 
   [role="switch"]:hover:not([data-disabled]) > & {
     box-shadow:

@@ -20,6 +20,7 @@ interface SelectOption<Value = string> {
 
 interface SelectBaseProps<Value> {
   "aria-label"?: string;
+  block?: boolean;
   className?: string;
   triggerRender?: BaseSelect.Trigger.Props["render"];
   disabled?: boolean;
@@ -59,6 +60,7 @@ const searchText = <Value,>(option: SelectOption<Value>) =>
 export function Select<Value = string>(props: SelectProps<Value>) {
   const {
     "aria-label": ariaLabel,
+    block,
     className,
     triggerRender,
     disabled,
@@ -123,8 +125,9 @@ export function Select<Value = string>(props: SelectProps<Value>) {
           "ui-select-trigger",
           TRIGGER_SIZE[size],
           variant ? TRIGGER_VARIANT[variant] : "ui-select-auto",
+          block === true && "ui-select-block",
+          block === false && "ui-select-inline",
           className,
-          triggerRender,
         )}
         disabled={disabled}
         onKeyDown={clearByKey}

@@ -25,7 +25,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-inline-size: 0;
 }
 
@@ -43,7 +43,7 @@
 
   min-inline-size: 0;
   border: 1px solid var(--color-border-secondary);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
 }
 
 .ui-page-skeleton-thead {
@@ -72,7 +72,7 @@
   gap: 12px;
   align-items: center;
 
-  min-block-size: 38px;
+  min-block-size: 40px;
   padding-block: 8px;
   padding-inline: var(--ui-page-skeleton-edge);
 }
@@ -86,7 +86,7 @@
   flex: none;
   inline-size: 72px;
   block-size: 20px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
 }
 
 .ui-page-skeleton-cell {

@@ -10,6 +10,7 @@ export function PasswordField({
   autoComplete = "new-password",
   autoFocus,
   validate,
+  onChange,
 }: {
   label: string;
   description?: string;
@@ -18,6 +19,7 @@ export function PasswordField({
   autoComplete?: "current-password" | "new-password";
   autoFocus?: boolean;
   validate?: FormFieldProps["validate"];
+  onChange?: () => void;
 }) {
   return (
     <Form.Field
@@ -32,7 +34,10 @@ export function PasswordField({
         autoComplete={autoComplete}
         autoFocus={autoFocus}
         disabled={disabled}
-        minLength={MIN_PASSWORD_LENGTH}
+        minLength={
+          autoComplete === "new-password" ? MIN_PASSWORD_LENGTH : undefined
+        }
+        onChange={onChange}
       />
     </Form.Field>
   );

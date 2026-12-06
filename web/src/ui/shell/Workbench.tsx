@@ -97,7 +97,7 @@ export function Workbench({
                 />
                 <div
                   ref={setAlertSlot}
-                  className="pointer-events-auto w-full max-w-md empty:hidden"
+                  className="pointer-events-auto flex w-full max-w-md flex-col gap-2 empty:hidden"
                 />
               </div>
               {children}

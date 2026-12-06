@@ -4,9 +4,9 @@ import { cn } from "./cn";
 
 const SIZE = {
   xs: "ui-text-xs",
-  sm: "ui-text-sm",
   base: "ui-text-base",
   lg: "ui-text-lg",
+  xl: "ui-text-xl",
 } as const;
 
 interface TextProps extends HTMLAttributes<HTMLDivElement> {
@@ -15,8 +15,14 @@ interface TextProps extends HTMLAttributes<HTMLDivElement> {
   ellipsis?: boolean;
   size?: keyof typeof SIZE;
   type?:
-    "secondary" | "tertiary" | "quaternary" | "success" | "warning" | "error";
-  weight?: "regular" | "medium";
+    | "secondary"
+    | "tertiary"
+    | "quaternary"
+    | "info"
+    | "success"
+    | "warning"
+    | "error";
+  weight?: "regular" | "medium" | "semibold";
 }
 
 export function Text({
@@ -37,9 +43,9 @@ export function Text({
         "ui-text",
         size && SIZE[size],
         ellipsis && "ui-text-ellipsis",
-        disabled && "ui-text-disabled",
         className,
       )}
+      data-disabled={disabled ? "" : undefined}
       data-type={type}
       data-weight={weight}
     >

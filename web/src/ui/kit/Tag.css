@@ -1,10 +1,11 @@
 .ui-tag {
   user-select: none;
   display: inline-flex;
-  gap: 0.4em;
+  gap: 4px;
   align-items: center;
   justify-content: center;
   width: fit-content;
+  border-radius: var(--radius-xs);
   font-size: var(--text-xs);
   line-height: 1.2;
   color: var(--color-fg-secondary);
@@ -15,17 +16,29 @@
 .ui-tag-small {
   height: 20px;
   padding-inline: 4px;
-  border-radius: 3px;
 }
 
 .ui-tag-middle {
-  height: 22px;
+  height: 24px;
   padding-inline: 8px;
-  border-radius: 3px;
+}
+
+.ui-tag-success {
+  color: var(--color-success-text);
+  background: var(--color-success-fill);
 }
 
 .ui-tag-warning {
-  color: var(--color-warning);
+  color: var(--color-warning-text);
   background: var(--color-warning-fill);
 }
 
+.ui-tag-error {
+  color: var(--color-error-text);
+  background: var(--color-error-bg);
+}
+
+.ui-tag-info {
+  color: var(--color-info-text);
+  background: var(--color-info-fill);
+}

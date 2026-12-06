@@ -57,9 +57,12 @@ export function LineChart({
 }: LineChartProps) {
   const yAxisWidth = useValueAxisWidth(
     data.flatMap((row) =>
-      categories.flatMap((category) =>
-        row[category] === undefined ? [] : [row[category]],
-      ),
+      categories.flatMap((category) => {
+        const value = row[category];
+        if (value === undefined) return [];
+        const spread = errorKey ? (row[errorKey(category)] ?? 0) : 0;
+        return [value, value + spread];
+      }),
     ),
     valueFormatter,
   );
@@ -79,8 +82,13 @@ export function LineChart({
               className="ui-chart-label"
               dataKey={index}
               domain={xAxisDomain}
-              interval="equidistantPreserveStart"
-              padding={{ left: 20, right: 20 }}
+              interval={
+                indexTicks && indexTicks.length <= 8
+                  ? "preserveStartEnd"
+                  : "equidistantPreserveStart"
+              }
+              minTickGap={16}
+              padding={{ left: 32, right: 32 }}
               // Recharts renders tick labels outside the axis group, so apply ui-chart-label directly.
               tick={{
                 className: "ui-chart-label",

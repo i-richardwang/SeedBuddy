@@ -66,7 +66,6 @@ export function InputPassword(props: Omit<InputProps, "type" | "suffix">) {
             visible ? m.ui_input_hide_password() : m.ui_input_show_password()
           }
           className="ui-input-password-toggle"
-          tabIndex={-1}
           type="button"
           onClick={() => setVisible((v) => !v)}
         >

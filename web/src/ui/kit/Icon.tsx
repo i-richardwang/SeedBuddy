@@ -29,10 +29,12 @@ export function Icon({
   ...props
 }: IconProps) {
   const Svg = icon as LucideIcon;
+  const labeled = Boolean(props["aria-label"] || props["aria-labelledby"]);
   return (
     <span
+      aria-hidden={labeled ? undefined : true}
       className={cn("ui-icon", spin && "ui-icon-spin", className)}
-      role="img"
+      role={labeled ? "img" : undefined}
       {...props}
     >
       {icon &&

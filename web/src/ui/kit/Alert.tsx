@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  CircleCheck,
   Info,
   type LucideIcon,
   TriangleAlert,
@@ -12,7 +13,7 @@ import { cn } from "./cn";
 import { Icon } from "./Icon";
 import { Snippet } from "./Snippet";
 
-type AlertType = "info" | "warning" | "error";
+type AlertType = "info" | "success" | "warning" | "error";
 
 interface AlertProps {
   action?: ReactNode;
@@ -25,12 +26,14 @@ interface AlertProps {
 const TONE = {
   error: "ui-alert-tone-error",
   info: "ui-alert-tone-info",
+  success: "ui-alert-tone-success",
   warning: "ui-alert-tone-warning",
 } satisfies Record<AlertType, string>;
 
 const TYPE_ICONS = {
   error: XCircle,
   info: Info,
+  success: CircleCheck,
   warning: TriangleAlert,
 } satisfies Record<AlertType, LucideIcon>;
 
@@ -48,9 +51,9 @@ export function Alert({
       className={cn(
         TONE[type],
         "ui-alert",
-        hasDescription ? "ui-alert-detailed" : "ui-alert-centered",
+        !hasDescription && "ui-alert-centered",
       )}
-      role="status"
+      role={type === "error" || type === "warning" ? "alert" : "status"}
     >
       <span aria-hidden="true" className="ui-alert-icon">
         <Icon icon={TYPE_ICONS[type]} size={hasDescription ? 18 : 16} />

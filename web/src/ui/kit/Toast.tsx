@@ -1,5 +1,12 @@
 import { Toast as BaseToast } from "@base-ui/react/toast";
-import { CircleCheck, CircleX, type LucideIcon, X } from "lucide-react";
+import {
+  CircleCheck,
+  CircleX,
+  Info,
+  type LucideIcon,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { m } from "../../paraglide/messages";
@@ -7,10 +14,11 @@ import { cn } from "./cn";
 import { defaultPortalContainer } from "./floating";
 import { Icon } from "./Icon";
 
-type ToastType = "success" | "error";
+type ToastType = "success" | "error" | "info" | "warning";
 
 interface ToastOptions {
   description: ReactNode;
+  id?: string;
   title?: ReactNode;
 }
 
@@ -23,19 +31,24 @@ const manager = BaseToast.createToastManager();
 
 const ICONS: Record<ToastType, LucideIcon> = {
   error: CircleX,
+  info: Info,
   success: CircleCheck,
+  warning: TriangleAlert,
 };
 
 const ICON_COLORS: Record<ToastType, string> = {
-  error: "var(--color-error)",
-  success: "var(--color-success)",
+  error: "var(--color-error-text)",
+  info: "var(--color-info-text)",
+  success: "var(--color-success-text)",
+  warning: "var(--color-warning-text)",
 };
 
-function add(type: ToastType, input: ToastInput) {
+function add(type: ToastType, input: ToastInput): void {
   const options: ToastOptions =
     typeof input === "string" ? { description: input } : input;
   manager.add({
     description: options.description,
+    id: options.id,
     title: options.title,
     type,
   });
@@ -43,7 +56,9 @@ function add(type: ToastType, input: ToastInput) {
 
 export const toast = {
   error: (input: ToastInput) => add("error", input),
+  info: (input: ToastInput) => add("info", input),
   success: (input: ToastInput) => add("success", input),
+  warning: (input: ToastInput) => add("warning", input),
 };
 
 function CloseButton() {

@@ -17,6 +17,7 @@
   /* Clamp size on the popup rather than the panel so oversized widths stay anchored to the viewport edge. */
   max-width: 100dvw;
   max-height: 100dvh;
+  outline: none;
 }
 
 .ui-drawer-popup-left {
@@ -43,7 +44,7 @@
   min-width: 0;
   min-height: 0;
 
-  background: var(--color-container);
+  background: var(--color-elevated);
 }
 
 .ui-drawer-panel-left {
@@ -69,10 +70,10 @@
   align-items: center;
   justify-content: space-between;
 
-  min-height: 56px;
+  min-height: 52px;
   padding-block: 12px;
-  padding-inline: 16px;
-  border-block-end: 1px solid var(--color-divider);
+  padding-inline: 20px;
+  border-block-end: 1px solid var(--color-border-secondary);
 }
 
 .ui-drawer-title {
@@ -80,9 +81,8 @@
 
   font-size: var(--text-lg);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: var(--text-lg--line-height);
   color: var(--color-fg);
-  letter-spacing: -0.005em;
 }
 
 .ui-drawer-close {
@@ -104,16 +104,16 @@
   height: 32px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
 
   color: var(--color-fg-tertiary);
 
   background: transparent;
+  outline: none;
 
   transition:
     color var(--duration-base) var(--ease-soft),
-    background var(--duration-base) var(--ease-soft),
-    transform var(--duration-base) var(--ease-soft);
+    background-color var(--duration-base) var(--ease-soft);
 
   /* Expand hit area to 40x40px without affecting header layout. */
   &::after {
@@ -123,13 +123,8 @@
   }
 
   &:hover {
-    transform: scale(1.04);
     color: var(--color-fg);
     background: var(--color-fill-secondary);
-  }
-
-  &:active {
-    transform: scale(0.96);
   }
 
   @apply focus-ring;
@@ -159,8 +154,8 @@
 
   width: 100%;
   min-height: 100%;
-  padding-block: 12px;
-  padding-inline: 16px;
+  padding-block: 16px;
+  padding-inline: 20px;
 }
 
 .ui-drawer-backdrop-preview {

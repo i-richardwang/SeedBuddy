@@ -4,12 +4,12 @@
   column-gap: 12px;
   align-items: baseline;
   margin: 0;
-  line-height: 20px;
+  line-height: var(--text-base--line-height);
 
   & > dt,
   & > dd {
-    min-block-size: 30px;
-    padding-block: 5px;
+    min-block-size: 32px;
+    padding-block: 4px;
   }
 }
 
@@ -25,6 +25,7 @@
 .ui-descriptions-label {
   overflow: hidden;
   font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
   color: var(--color-fg-tertiary);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -33,8 +34,9 @@
 .ui-descriptions-value {
   min-width: 0;
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
   color: var(--color-fg);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: pre-wrap;
 }

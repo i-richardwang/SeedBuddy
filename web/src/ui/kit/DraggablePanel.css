@@ -68,15 +68,15 @@
     transition: background var(--duration-base) var(--ease-out);
   }
 
+  &[data-border="false"]::before {
+    background: transparent;
+  }
+
   &:hover::before {
     background: var(--color-fill);
   }
 
   &[data-resizing]::before {
     background: var(--color-primary);
-  }
-
-  &[data-border="false"]::before {
-    background: transparent;
   }
 }

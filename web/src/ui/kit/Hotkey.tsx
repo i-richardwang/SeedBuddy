@@ -42,9 +42,9 @@ export function Hotkey({ compact, keys }: HotkeyProps) {
   const mapping = useMemo(() => mappingKey(isAppleDevice), [isAppleDevice]);
 
   return (
-    <Flexbox align="center" gap={2} horizontal>
+    <Flexbox align="center" gap={4} horizontal>
       {compact ? (
-        <Center as="kbd" className="ui-hotkey" gap={6} horizontal>
+        <Center as="kbd" className="ui-hotkey" gap={4} horizontal>
           {keysGroup.map((key, index) => (
             <div key={index}>{mapping[key] ?? key.toUpperCase()}</div>
           ))}

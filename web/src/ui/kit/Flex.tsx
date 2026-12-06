@@ -17,6 +17,17 @@ type ContentPosition =
   | "stretch"
   | "baseline";
 
+type JustifyContent =
+  | "center"
+  | "end"
+  | "flex-end"
+  | "flex-start"
+  | "space-around"
+  | "space-between"
+  | "space-evenly"
+  | "start"
+  | "stretch";
+
 export interface FlexboxProps extends HTMLAttributes<HTMLElement> {
   align?: ContentPosition;
   as?: ElementType;
@@ -24,7 +35,7 @@ export interface FlexboxProps extends HTMLAttributes<HTMLElement> {
   gap?: number | string;
   height?: number | string;
   horizontal?: boolean;
-  justify?: CSSProperties["justifyContent"];
+  justify?: JustifyContent;
   padding?: number | string;
   ref?: Ref<HTMLElement>;
   wrap?: CSSProperties["flexWrap"];

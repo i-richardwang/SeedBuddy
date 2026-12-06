@@ -26,6 +26,25 @@ test("known refusals have their specific message", () => {
       details: {},
     }),
   ).toBe(m.error_model_id_taken());
+  expect(
+    errorMessage({
+      kind: "business_failure",
+      code: "training_control_forbidden",
+      category: "forbidden",
+      details: {},
+    }),
+  ).toBe(m.training_control_forbidden());
+});
+
+test("generic forbidden failures use the generic permission message", () => {
+  expect(
+    errorMessage({
+      kind: "business_failure",
+      code: "forbidden",
+      category: "forbidden",
+      details: {},
+    }),
+  ).toBe(m.error_forbidden());
 });
 
 test("an image refusal names each photograph and where the experiment holds it", () => {
