@@ -96,11 +96,11 @@ async function readObservationImage(
     effectiveVersionId: row.versionId,
     canInfer: row.canInfer,
     failure:
-      row.taskStatus === "failed" && row.taskError && row.versionId
+      row.canInfer && row.taskStatus === "failed" && row.versionId
         ? {
             digest: row.observationImage.imageId,
             versionId: row.versionId,
-            error: row.taskError,
+            error: row.taskError ?? null,
           }
         : null,
     dish: imageDishState(row),

@@ -606,6 +606,16 @@ assert.equal(saved!.data.decision.complete, true);
 assert.deepEqual(saved!.data.instances, [{ ...existing, id: "detected" }]);
 await act(async () => releaseSave?.("saved"));
 
+// Non-dirty disabled state (e.g. adjusting dish circle) disables suggestion actions without blaming unsaved edits.
+await render({ ...review, pendingAi: [suggestion] });
+assert.equal(button(m.ai_accept_image())?.disabled, false);
+assert.equal(says(m.ai_save_edits_first()), false);
+await click(m.dish_adjust());
+assert.equal(button(m.ai_accept_image())?.disabled, true);
+assert.equal(says(m.ai_save_edits_first()), false);
+await click(m.ui_cancel());
+assert.equal(button(m.ai_accept_image())?.disabled, false);
+
 await render(review);
 await act(async () => {
   (
@@ -621,5 +631,6 @@ assert.ok(says(m.history_preview_banner()));
 await key({ key: "s", ctrlKey: true });
 await click(m.history_preview_exit());
 assert.equal(boxes(), 1);
+
 await unmount();
 console.log("The image page retains one viewport");

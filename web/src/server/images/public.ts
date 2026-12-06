@@ -1,5 +1,14 @@
-export { imageDishState, resolveDishCoverage } from "./analysis";
-export { refreshImageAnalysis } from "./analysis-maintenance";
+export {
+  dishFramingReadySql,
+  imageDishState,
+  resolveDishCoverage,
+} from "./analysis";
+export {
+  enableBackgroundImageAnalysis,
+  ensureImageDishAnalyzed,
+  kickImageAnalysis,
+  refreshImageAnalysis,
+} from "./analysis-maintenance";
 export { collectImages } from "./collection";
 export { assertDocumentImage } from "./documents";
 export { resetImageDishOverride, setImageDishOverride } from "./framing";

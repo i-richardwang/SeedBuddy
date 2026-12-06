@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 
 import { MAX_SOURCE_IMAGE_PIXELS } from "../../domain/images/canonical";
@@ -11,6 +12,7 @@ import {
   effectiveDishCoverage,
   type ImageCoverage,
 } from "../../domain/images/coverage";
+import { images } from "../infra/db/schema";
 import { detectDish } from "./dish";
 import { DISH_RECIPE_ID, type DishRequest } from "./dish-recipe";
 import type { CanonicalImage } from "./ingest";
@@ -87,6 +89,10 @@ export function resolveDishCoverage(image: {
   if (!analysis.circle) return { coverage: null, fallback: "no-candidate" };
   const coverage = effectiveDishCoverage(image, analysis, null);
   return { coverage, fallback: coverage ? null : "invalid-circle" };
+}
+
+export function dishFramingReadySql() {
+  return sql`(${images.dishOverride} is not null or (${images.dishAnalysis} is not null and ${images.dishAnalysis}->>'recipe' = ${DISH_RECIPE_ID}))`;
 }
 
 export function imageDishState(

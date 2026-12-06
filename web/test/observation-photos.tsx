@@ -42,7 +42,7 @@ const placing = {
       width: 100,
       height: 80,
       bytes: 100,
-      dish: false,
+      dishStatus: "absent" as const,
       addedAt: "2026-09-01T00:00:00Z",
     },
   ],

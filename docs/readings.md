@@ -15,7 +15,7 @@ Each `(unit, observation)` cell holds at most one photo and one manual tally:
 2. **Confirmed canonical annotation** (`review`), including a confirmed image with zero boxes.
 3. **Detection from the pinned experiment version or, for a following experiment, the model default** (`detection`).
 
-An archived experiment without a version pin has no detection source. Reopen the experiment to edit its records. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
+An archived experiment is frozen and generates no new inference demand; without a version pin it has no detection source. Reopen the experiment to edit its records. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
 
 ## Baselines and rates
 
@@ -37,4 +37,4 @@ Excluded cells are omitted from summaries and day comparisons without deleting d
 ## Summaries and export
 
 - **Treatment summary (`domain/experiments/summary.ts`)**: Always aggregates across **all units** (never paginated subsets), treating each **unit** as one replicate (`n = included units`, never seed count). Treatment rate is the mean of per-unit rates (not pooled totals). `sd` and `se` are `null` when `n < 2`. Reports `unrated` units missing a usable baseline. Hypothesis testing is left to downstream tools.
-- **Excel export (`.xlsx`)**: **Records** and **Rates** have a numeric value and a status column for each observation. The status identifies the reading source, class coverage, unclear photos and exclusions. Missing or excluded values are blank. Both sheets give the unit’s latest culture status, its baseline count and any custom baseline date. **Summary** reports count and rate separately for every treatment and day, with n, mean, sample SD, SE and the reasons units lack rates. The workbook includes the effective version, archive status, unclear-photo policy, counted classes and experiment, treatment and observation notes.
+- **Excel export (`.xlsx`)**: **Records** and **Rates** have a numeric value and a status column for each observation. The status identifies the reading source, class coverage, unclear photos and exclusions; on **Rates**, baseline-gap explanations are appended only when an included reading lacks a rate, citing the baseline date for non-zero gaps. Missing or excluded values are blank. Both sheets give the unit’s latest culture status, its baseline count and any custom baseline date. **Summary** reports count and rate separately for every treatment and day, with n, mean, sample SD, SE and the reasons units lack rates. The workbook includes the effective version, archive status, unclear-photo policy, counted classes and experiment, treatment and observation notes.

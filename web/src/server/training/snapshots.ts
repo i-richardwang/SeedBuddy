@@ -10,10 +10,15 @@ import {
   trainingSnapshotSchema,
 } from "../../domain/training/schema";
 import type { AttemptOwner } from "../../domain/workers/schema";
-import { listReviewedRecords } from "../corpus/public";
-import { type Executor, snapshot } from "../infra/db/client";
+import {
+  listPendingReviewedDishDigests,
+  listReviewedRecords,
+} from "../corpus/public";
+import { ensureImageDishAnalyzed } from "../images/public";
+import { database, type Executor, snapshot } from "../infra/db/client";
 import {
   images,
+  models,
   trainingSnapshotImages,
   trainingSnapshots,
 } from "../infra/db/schema";
@@ -68,6 +73,20 @@ export async function readSnapshotTask(
     .where(eq(trainingSnapshots.id, snapshotId));
   if (!row) throw new Error(`Missing trainingSnapshots row: ${snapshotId}`);
   return row;
+}
+
+export async function settleTrainingSnapshotDishAnalysis(
+  modelId: string,
+  tagIds: string[] = [],
+): Promise<void> {
+  const db = await database();
+  const [model] = await db
+    .select({ area: models.area })
+    .from(models)
+    .where(eq(models.id, modelId));
+  if (model?.area !== "dish") return;
+  const pending = await listPendingReviewedDishDigests(modelId, db, tagIds);
+  for (const digest of pending) await ensureImageDishAnalyzed(digest);
 }
 
 /** Creates or reuses a content-addressed snapshot; snapshot rows reference images directly to root their blobs against GC. */

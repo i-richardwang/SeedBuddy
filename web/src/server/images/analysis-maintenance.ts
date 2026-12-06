@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
+import { createSingleFlight } from "../../lib/async/work";
 import { readBlob } from "../infra/blobs/store";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
@@ -114,3 +115,92 @@ export function createImageAnalysisRefresher(analyze = analyzeImage) {
 }
 
 export const refreshImageAnalysis = createImageAnalysisRefresher();
+
+const ensuringDish = createSingleFlight<void>();
+
+export function ensureImageDishAnalyzed(digest: string): Promise<void> {
+  return ensuringDish(digest, async () => {
+    const db = await database();
+    const [image] = await db
+      .select({
+        id: images.id,
+        width: images.width,
+        height: images.height,
+        dishOverride: images.dishOverride,
+        dishAnalysis: images.dishAnalysis,
+      })
+      .from(images)
+      .where(eq(images.id, digest));
+    if (
+      !image ||
+      image.dishOverride !== null ||
+      image.dishAnalysis?.recipe === DISH_RECIPE_ID
+    ) {
+      return;
+    }
+    const bytes = await readBlob(imageBlobKey(image.id));
+    let analysis = null;
+    try {
+      if (!bytes) throw new Error("Canonical image is missing");
+      analysis = await analyzeImage({
+        digest: image.id,
+        width: image.width,
+        height: image.height,
+        bytes,
+      });
+    } catch (error) {
+      console.error("Image analysis failed", { imageId: image.id }, error);
+    }
+    const attemptedAt = await operationTime(db);
+    if (!analysis) {
+      await db
+        .update(images)
+        .set({ dishAnalysisAttemptedAt: attemptedAt })
+        .where(and(eq(images.id, image.id), needsAnalysis()));
+      return;
+    }
+    await db
+      .update(images)
+      .set({ dishAnalysis: analysis, dishAnalysisAttemptedAt: attemptedAt })
+      .where(and(eq(images.id, image.id), needsAnalysis()));
+  });
+}
+
+let backgroundAnalysisEnabled = false;
+let backgroundAnalysisDraining = false;
+let backgroundAnalysisPending = false;
+
+export function enableBackgroundImageAnalysis(): void {
+  backgroundAnalysisEnabled = true;
+}
+
+export function kickImageAnalysis(): void {
+  if (!backgroundAnalysisEnabled) return;
+  if (backgroundAnalysisDraining) {
+    backgroundAnalysisPending = true;
+    return;
+  }
+  backgroundAnalysisDraining = true;
+  void drainBackgroundImageAnalysis();
+}
+
+async function drainBackgroundImageAnalysis(): Promise<void> {
+  let failed = false;
+  try {
+    do {
+      backgroundAnalysisPending = false;
+      let examined = 0;
+      do {
+        const result = await refreshImageAnalysis({ limit: 20 });
+        examined = result.examined;
+      } while (examined > 0);
+    } while (backgroundAnalysisPending);
+  } catch (error) {
+    failed = true;
+    backgroundAnalysisPending = false;
+    console.error("Background image analysis failed", error);
+  } finally {
+    backgroundAnalysisDraining = false;
+    if (!failed && backgroundAnalysisPending) kickImageAnalysis();
+  }
+}

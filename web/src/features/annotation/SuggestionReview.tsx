@@ -75,6 +75,7 @@ export function SuggestionReview({
   onSettled,
   before,
   onBefore,
+  dirty,
   disabled,
   action,
 }: {
@@ -85,6 +86,7 @@ export function SuggestionReview({
   onSettled?: () => unknown;
   before: boolean;
   onBefore: (before: boolean) => void;
+  dirty: boolean;
   disabled: boolean;
   action: AsyncAction;
 }) {
@@ -179,7 +181,7 @@ export function SuggestionReview({
     notifyOutcome(kind, row, result.value);
     await finishOutcome(row, result.value);
   };
-  const ready = !disabled && !action.busy;
+  const ready = !dirty && !disabled && !action.busy;
   const canBulk = ready && rows.length > 0;
   const isFlagOnly = !!focused && locationFlag(focused.op);
   const canAccept =
@@ -242,7 +244,7 @@ export function SuggestionReview({
         {review.validation ? (
           <Alert type="warning" title={m.ai_validation_warning()} />
         ) : null}
-        {disabled ? (
+        {dirty ? (
           <Alert type="warning" title={m.ai_save_edits_first()} />
         ) : null}
         <Flexbox horizontal gap={6} wrap="wrap">

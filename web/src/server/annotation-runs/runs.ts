@@ -21,15 +21,22 @@ import { regions } from "../../domain/annotation-runs/tasks";
 import type { ImageRectangle } from "../../domain/images/geometry";
 import { assertInstanceClasses } from "../../domain/models/classes";
 import {
+  ensureImageDishAnalyzed,
   lockImage,
   requireStoredImage,
   resolveDishCoverage,
 } from "../images/public";
-import { type Executor, operationTime, transaction } from "../infra/db/client";
+import {
+  database,
+  type Executor,
+  operationTime,
+  transaction,
+} from "../infra/db/client";
 import {
   annotationPreviews,
   annotationRuns,
   annotationTasks,
+  models,
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import { readReadings } from "../readings/public";
@@ -39,6 +46,15 @@ import { clearRunLeases } from "./tasks";
 export async function createAnnotationRun(
   request: StartAnnotationRun,
 ): Promise<{ id: string; progress: AnnotationProgress }> {
+  const [model] = await (
+    await database()
+  )
+    .select({ area: models.area })
+    .from(models)
+    .where(eq(models.id, request.ref.modelId));
+  if (model?.area === "dish") {
+    await ensureImageDishAnalyzed(request.ref.digest);
+  }
   return transaction(async (db) => {
     await lockImage(request.ref.digest, db);
     const [active] = await db

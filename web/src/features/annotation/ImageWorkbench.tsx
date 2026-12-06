@@ -562,9 +562,8 @@ export function ImageSubject({
             }
             before={showingBefore}
             onBefore={setBefore}
-            disabled={
-              dirty || saving || history || !!circle || !!session.conflict
-            }
+            dirty={dirty}
+            disabled={saving || history || !!circle || !!session.conflict}
             action={decision}
           />
         ) : null}

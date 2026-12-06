@@ -25,11 +25,11 @@ import {
   TableSelectionCell,
   TableSelectionHead,
 } from "../../ui/kit/Table";
-import { Tag } from "../../ui/kit/Tag";
 import { TextLink } from "../../ui/kit/TextLink";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { modelName } from "../../ui/model-names";
 import { previewSrc } from "../../ui/viewport/picture";
+import { DishStatusTag } from "../images/dish-status";
 import {
   BoxCount,
   hasQualityNotes,
@@ -59,17 +59,22 @@ export function CorpusTable({
   empty: ReactNode;
   images: SampleOverview[];
 }) {
-  useRouteRefresh(
-    10_000,
+  const pendingDish =
+    model.area === "dish" &&
+    images.some((image) => image.dishStatus === "pending");
+  const pendingInference =
     hasCurrentVersion &&
-      images.some(
-        (image) =>
-          image.inferenceStatus === "queued" ||
-          image.inferenceStatus === "running" ||
-          (image.inferenceStatus === null &&
-            image.state !== "reviewed" &&
-            image.detectionCount === null),
-      ),
+    images.some(
+      (image) =>
+        image.inferenceStatus === "queued" ||
+        image.inferenceStatus === "running" ||
+        (image.inferenceStatus === null &&
+          image.state !== "reviewed" &&
+          image.detectionCount === null),
+    );
+  useRouteRefresh(
+    pendingDish ? 5_000 : 10_000,
+    pendingDish || pendingInference,
   );
   const { split, filter, tag, q } = filters;
   const [page, setPage] = useState(1);
@@ -94,21 +99,13 @@ export function CorpusTable({
     setFilters(update);
   };
   const tick = (digests: string[], on: boolean) => {
-    if (acrossPages) setAcrossPages(false);
-    setChecked((previous) => {
-      const next = new Set(
-        acrossPages
-          ? shown
-              .filter((image) => previous.has(image.digest))
-              .map((image) => image.digest)
-          : previous,
-      );
-      for (const digest of digests) {
-        if (on) next.add(digest);
-        else next.delete(digest);
-      }
-      return next;
-    });
+    const next = new Set(checked);
+    for (const digest of digests) {
+      if (on) next.add(digest);
+      else next.delete(digest);
+    }
+    setChecked(next);
+    if (acrossPages && next.size === 0) setAcrossPages(false);
   };
   return (
     <>
@@ -266,12 +263,12 @@ export function CorpusTable({
                 </TableCell>
                 <TableCell cellLabel={m.corpus_column_quality()}>
                   <Flexbox horizontal align="center" gap={6} wrap="wrap">
-                    {model.area === "dish" && image.dish ? (
-                      <Tag size="small">{m.corpus_dish()}</Tag>
+                    {model.area === "dish" ? (
+                      <DishStatusTag status={image.dishStatus} />
                     ) : null}
-                    {(model.area !== "dish" ||
-                      !image.dish ||
-                      hasQualityNotes(image)) && <ImageQuality image={image} />}
+                    {(model.area !== "dish" || hasQualityNotes(image)) && (
+                      <ImageQuality image={image} />
+                    )}
                   </Flexbox>
                 </TableCell>
                 <TableCell cellLabel={m.boxes_label()} numeric>

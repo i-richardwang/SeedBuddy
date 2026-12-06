@@ -49,8 +49,6 @@
   "corpus_attach_tag": "Attach tag",
   "corpus_column_quality": "Quality",
   "corpus_detach_tag": "Detach tag",
-  "corpus_dish": "Dish located",
-  "corpus_dish_absent": "No dish located",
   "corpus_dish_label": "Dish detection",
   "corpus_empty_images": "No images yet",
   "corpus_experiment_eligible": "Unclear photos and photos from excluded or removed units are skipped.",

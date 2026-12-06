@@ -141,15 +141,25 @@ export function UnitWorkbench({
         : m.observation_menu_manual_readings()}
     </Button>
   );
+  const manualUnanswered = Boolean(
+    inView?.manual && day?.reading?.source !== "manual",
+  );
   const alerts = (
     <>
-      {active && shown && shown.effectiveVersionId === null && (
+      {active && shown && !shown.canInfer && (
         <NoVersionAlert model={experiment.modelId} />
       )}
       {day?.reading?.source === "manual" && shown && (
         <Alert
           type="info"
           title={m.unit_manual_override({ count: day.reading.count })}
+          action={manualAction}
+        />
+      )}
+      {manualUnanswered && (
+        <Alert
+          type="warning"
+          title={m.experiment_cell_manual_unanswered()}
           action={manualAction}
         />
       )}
@@ -166,7 +176,11 @@ export function UnitWorkbench({
         />
       )}
       {day?.exclusion && (
-        <Alert type="warning" title={exclusionNote(day.exclusion)} />
+        <Alert
+          type="warning"
+          title={exclusionNote(day.exclusion)}
+          action={day.exclusion.reason === "unclear" ? manualAction : undefined}
+        />
       )}
     </>
   );
@@ -334,6 +348,8 @@ export function UnitWorkbench({
       image={shown}
       tags={tags}
       table={table}
+      hasManual={Boolean(inView?.manual)}
+      onManualCount={editable ? () => setDialog("manual") : undefined}
     />
   );
   const steps = (
@@ -536,11 +552,11 @@ export function UnitWorkbench({
           alert: (
             <>
               {alerts}
-              {shown.failure ? (
+              {shown.canInfer && shown.failure ? (
                 <Alert
                   type="error"
                   title={m.unit_detection_failed()}
-                  detail={shown.failure.error}
+                  detail={shown.failure.error ?? undefined}
                   action={<RetryButton image={shown.ref} />}
                 />
               ) : null}

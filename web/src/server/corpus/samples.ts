@@ -3,12 +3,15 @@ import {
   asc,
   eq,
   inArray,
+  lt,
+  lte,
   not,
   notExists,
   or,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
   CorpusNotFoundError,
@@ -39,6 +42,7 @@ import {
 import {
   experimentCultureEvents,
   experimentObservationImages,
+  experimentObservations,
   experiments,
   images,
   modelSamples,
@@ -91,11 +95,24 @@ interface ObservedImage {
   modelId: string;
 }
 
-// Whole-experiment imports omit unclear images and units excluded from analysis or removed from the bench.
+// Whole-experiment imports omit unclear images and observations excluded by culture events.
 export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
   const cell = experimentObservationImages;
+  const photoObs = alias(experimentObservations, "photo_obs");
+  const eventObs = alias(experimentObservations, "event_obs");
+  const excludingTypes = CULTURE_EVENT_TYPES.filter(
+    cultureEventExcludesFromAnalysis,
+  );
+  const terminalTypes = CULTURE_EVENT_TYPES.filter(cultureEventIsTerminal);
   return observedImages(db)
     .innerJoin(images, eq(images.id, cell.imageId))
+    .innerJoin(
+      photoObs,
+      and(
+        eq(photoObs.experimentId, cell.experimentId),
+        eq(photoObs.id, cell.observationId),
+      ),
+    )
     .where(
       and(
         experiment ? eq(cell.experimentId, experiment) : undefined,
@@ -104,16 +121,25 @@ export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
           db
             .select({ id: experimentCultureEvents.id })
             .from(experimentCultureEvents)
+            .innerJoin(
+              eventObs,
+              and(
+                eq(eventObs.experimentId, experimentCultureEvents.experimentId),
+                eq(eventObs.id, experimentCultureEvents.observationId),
+              ),
+            )
             .where(
               and(
                 eq(experimentCultureEvents.experimentId, cell.experimentId),
                 eq(experimentCultureEvents.unitId, cell.unitId),
-                inArray(
-                  experimentCultureEvents.type,
-                  CULTURE_EVENT_TYPES.filter(
-                    (type) =>
-                      cultureEventIsTerminal(type) ||
-                      cultureEventExcludesFromAnalysis(type),
+                or(
+                  and(
+                    inArray(experimentCultureEvents.type, excludingTypes),
+                    lte(eventObs.observedOn, photoObs.observedOn),
+                  ),
+                  and(
+                    inArray(experimentCultureEvents.type, terminalTypes),
+                    lt(eventObs.observedOn, photoObs.observedOn),
                   ),
                 ),
               ),
@@ -379,7 +405,9 @@ export function setSamplesSplit({
         and(
           eq(modelSamples.modelId, model),
           inArray(modelSamples.imageId, digests),
-          not(trainedWith(model, modelSamples.imageId)),
+          split === "val"
+            ? not(trainedWith(model, modelSamples.imageId))
+            : undefined,
         ),
       )
       .returning({ digest: modelSamples.imageId });

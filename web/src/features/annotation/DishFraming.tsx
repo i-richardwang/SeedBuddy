@@ -18,14 +18,7 @@ import { Flexbox } from "../../ui/kit/Flex";
 import { Text } from "../../ui/kit/Text";
 import { WorkbenchSection } from "../../ui/shell/Workbench";
 import { useViewport } from "../../ui/viewport/ImageViewport";
-
-const statusLabels = {
-  detected: m.dish_detected,
-  absent: m.dish_absent,
-  pending: m.dish_pending,
-  manual: m.dish_manual,
-  disabled: m.dish_disabled,
-};
+import { dishStatusLabel } from "../images/dish-status";
 
 export function DishControls({
   image,
@@ -54,7 +47,7 @@ export function DishControls({
     );
   return (
     <WorkbenchSection title={m.dish_framing()}>
-      <Text size="sm">{statusLabels[dish.status]()}</Text>
+      <Text size="sm">{dishStatusLabel(dish.status)}</Text>
       <Flexbox horizontal wrap="wrap" gap={6}>
         {circle ? (
           <>

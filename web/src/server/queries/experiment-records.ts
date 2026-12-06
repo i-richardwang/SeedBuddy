@@ -85,7 +85,8 @@ function atReadingTask() {
   );
 }
 
-const taskFailed = sql<boolean>`${inferenceTasks.status} = 'failed'`;
+const canInfer = sql<boolean>`${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null`;
+const taskFailed = sql<boolean>`${canInfer} and ${inferenceTasks.status} = 'failed'`;
 
 interface ReadingFacts {
   reviewed: SQL;
@@ -104,13 +105,14 @@ function imageState({ reviewed, detected }: ReadingFacts) {
     when ${reviewed} then 'reviewed'
     when ${taskFailed} then 'failed'
     when ${detected} then 'analyzed'
-    when ${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null then 'pending'
+    when ${experiments.archivedAt} is null and ${canInfer} then 'pending'
     else 'unread' end`;
 }
 
 // Expressed as WHERE predicates rather than CASE branches so Postgres can plan anti-joins.
 function pending({ reviewed, detected }: ReadingFacts) {
   return and(
+    isNull(experiments.archivedAt),
     not(reviewed),
     isNotNull(modelVersions.artifact),
     isNull(modelVersions.retiredAt),

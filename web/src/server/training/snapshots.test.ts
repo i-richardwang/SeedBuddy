@@ -7,7 +7,13 @@ import {
   TrainingRunConflictError,
   TrainingRunNotFoundError,
 } from "../../domain/training/errors";
-import { renameModelTag } from "../corpus/public";
+import { storeAnnotation } from "../annotations/documents";
+import {
+  addModelSamples,
+  renameModelTag,
+  setSampleSplit,
+} from "../corpus/public";
+import { storeImage } from "../images/public";
 import { database } from "../infra/db/client";
 import { models, trainingJobs } from "../infra/db/schema";
 import { requireModel, setModelSettings } from "../models/registry";
@@ -94,6 +100,75 @@ test("a dish model's snapshot freezes each image's coverage, and keeps it when t
   expect(whole.id).not.toBe(framed.id);
   expect(whole.area).toBe("image");
   expect(whole.images.map((i) => i.coverage)).toEqual([null, null]);
+});
+
+test("starting a dish training run settles pending dish analysis before freezing the snapshot", async () => {
+  const { default: sharp } = await import("sharp");
+  const version = await singleClassVersion("dish-settle-train", "dish-v1");
+  await setModelSettings({
+    model: version.modelId,
+    countedClasses: SEED_DETECTOR.classes,
+    area: "dish",
+    annotation: DEFAULT_MODEL_ANNOTATION,
+  });
+  const makeDish = async (strokeWidth: number) =>
+    (
+      await storeImage(
+        await sharp(
+          Buffer.from(
+            `<svg width="1000" height="1000" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><circle cx="500" cy="500" r="350" stroke="black" stroke-width="${strokeWidth}" fill="none"/></svg>`,
+          ),
+        )
+          .png()
+          .toBuffer(),
+      )
+    ).digest;
+  const first = await makeDish(8);
+  const second = await makeDish(10);
+  await addModelSamples({
+    model: version.modelId,
+    images: [
+      { digest: first, filename: "first.jpg" },
+      { digest: second, filename: "second.jpg" },
+    ],
+  });
+  await setSampleSplit({
+    model: version.modelId,
+    digest: first,
+    split: "train",
+  });
+  await setSampleSplit({
+    model: version.modelId,
+    digest: second,
+    split: "val",
+  });
+  for (const digest of [first, second]) {
+    await storeAnnotation(
+      { modelId: version.modelId, digest },
+      [],
+      null,
+      "reviewer",
+      true,
+    );
+  }
+  const run = await createTrainingRun(
+    version.modelId,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  try {
+    const snap = await readTrainingSnapshot(run.snapshotId, await database());
+    expect(snap?.area).toBe("dish");
+    expect(snap?.images.every((item) => item.coverage !== null)).toBe(true);
+  } finally {
+    await controlTrainingRun(
+      version.modelId,
+      run.id,
+      run.attempt,
+      { action: "cancel" },
+      account,
+    );
+  }
 });
 
 test("a snapshot freezes the model's classes, and keeps them when a release has the model declare more", async () => {

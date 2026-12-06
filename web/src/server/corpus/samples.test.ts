@@ -6,6 +6,7 @@ import {
   insertImportedAnnotations,
   storeAnnotation,
 } from "../annotations/documents";
+import { createObservation } from "../experiments/observations";
 import { recordCultureEvents } from "../experiments/public";
 import { markImageUnclear } from "../images/public";
 import { storeImage } from "../images/store";
@@ -18,7 +19,7 @@ import {
   waitForLockContention,
 } from "../testing/contention";
 import { observeSamples, reviewedCorpus } from "../testing/corpus";
-import { observeImages, unitsOf } from "../testing/experiments";
+import { assignImages, observeImages, unitsOf } from "../testing/experiments";
 import { FIXTURE_EDGE, resultFor, storeTexts } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { singleClassVersion } from "../testing/models";
@@ -99,9 +100,22 @@ test("a previously trained image stays locked across removal, reupload and tag d
       digests: [digest, unlocked],
       split: "train",
     }),
+  ).toEqual({ updated: 2, skipped: 0 });
+  expect(
+    (await listCorpusSamples(model)).find((i) => i.digest === unlocked)?.split,
+  ).toBe("train");
+  expect(
+    await setSamplesSplit({
+      model,
+      digests: [digest, unlocked],
+      split: "val",
+    }),
   ).toEqual({ updated: 1, skipped: 1 });
   expect(
     (await listCorpusSamples(model)).find((i) => i.digest === unlocked)?.split,
+  ).toBe("val");
+  expect(
+    (await listCorpusSamples(model)).find((i) => i.digest === digest)?.split,
   ).toBe("train");
 });
 test("direct uploads work before the first experiment or version and empty tags never block deletion", async () => {
@@ -346,22 +360,33 @@ test("hash assignments that already cover both splits keep their original sides"
   ]);
 });
 
-test("the experiment picker and bulk import agree on eligible photos", async () => {
+test("the experiment picker and bulk import apply temporal culture-event exclusions", async () => {
   const version = await singleClassVersion("bulk-eligible", "first");
   const source = await observeImages(
     "Bulk eligible",
-    ["bulk-good", "bulk-unclear", "bulk-excluded", "bulk-removed"],
+    ["bulk-good", "bulk-unclear", "bulk-contaminated-d1", "bulk-harvested-d1"],
     version,
   );
   const experiment = source.experiment.id;
   const units = await unitsOf(experiment);
+  const day2 = await createObservation({
+    experiment,
+    observedOn: "2026-08-15",
+    note: "",
+  });
+  await assignImages(experiment, day2.id, units, {
+    "Test-1": "bulk-good-d2",
+    "Test-3": "bulk-contaminated-d2",
+  });
   await markImageUnclear({ digest: source.digests[1]! });
+  // Day-2 contamination keeps Day-1 photo (Test-3) while excluding Day-2 photo.
   await recordCultureEvents({
     experiment,
-    observation: source.observation.id,
+    observation: day2.id,
     units: [units.get("Test-3")!],
     type: "contaminated",
   });
+  // Day-1 harvest keeps the Day-1 photo (Test-4) inclusive of harvest day.
   await recordCultureEvents({
     experiment,
     observation: source.observation.id,
@@ -375,10 +400,16 @@ test("the experiment picker and bulk import agree on eligible photos", async () 
   expect(await picker()).toContain(experiment);
   expect(
     await addModelSamples({ model: version.modelId, images: { experiment } }),
-  ).toMatchObject({ added: 1 });
-  expect(
-    (await listCorpusSamples(version.modelId)).map((item) => item.digest),
-  ).toEqual([source.digests[0]!]);
-  await markImageUnclear({ digest: source.digests[0]! });
+  ).toMatchObject({ added: 4 });
+  const imported = (await listCorpusSamples(version.modelId)).map(
+    (item) => item.digest,
+  );
+  expect(imported).toContain(source.digests[0]!);
+  expect(imported).not.toContain(source.digests[1]!);
+  expect(imported).toContain(source.digests[2]!);
+  expect(imported).toContain(source.digests[3]!);
+
+  // Marking all remaining eligible photos unclear removes the experiment from the picker.
+  for (const digest of imported) await markImageUnclear({ digest });
   expect(await picker()).not.toContain(experiment);
 });

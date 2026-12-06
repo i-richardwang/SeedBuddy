@@ -1,3 +1,4 @@
+import type { DishState } from "../images/coverage";
 import type { ImageSplit, TrainingRun } from "../training/schema";
 import type { TrainingWorkerOverview } from "../workers/read-model";
 export interface TrainingReadiness {
@@ -13,7 +14,7 @@ export interface SampleOverview {
   split: ImageSplit;
   splitLocked: boolean;
   tags: string[];
-  dish: boolean;
+  dishStatus: DishState["status"];
   filename: string;
   detectionCount: number | null;
   state: SampleState;

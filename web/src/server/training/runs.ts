@@ -39,7 +39,10 @@ import {
   toTrainingRun,
 } from "./records";
 import { ownershipConflict, requireTrainingRun } from "./runs-access";
-import { createTrainingSnapshot } from "./snapshots";
+import {
+  createTrainingSnapshot,
+  settleTrainingSnapshotDishAnalysis,
+} from "./snapshots";
 import { sentToWorker, validateTrainingTarget } from "./targets";
 
 const MESSAGE_LIMIT = 2000;
@@ -228,6 +231,7 @@ export async function createTrainingRun(
   },
   user: string,
 ): Promise<TrainingRun> {
+  await settleTrainingSnapshotDishAnalysis(modelId, tagIds);
   return transaction(async (db) => {
     await validateTrainingTarget(targetWorkerId, user, db);
     const model = await lockCorpus(modelId, db);

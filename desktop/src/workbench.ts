@@ -14,6 +14,7 @@ export const HOST_PROTOCOL = host.hostProtocol;
 export type Enrollment =
   | { kind: "enrolled"; token: string; ownerId?: string }
   | { kind: "signed-out" }
+  | { kind: "owner-changed" }
   | { kind: "taken" };
 const validPackage = new Ajv2020().compile<WorkerPackage>(schema);
 const ANSWER_MS = 10_000;
@@ -102,20 +103,20 @@ export async function enroll(
   server: string,
   workerName: string,
   signal: AbortSignal,
-  ownerId?: string | null,
+  expectedOwnerId?: string | null,
 ): Promise<Enrollment> {
   const response = await fetch(`${server}/api/personal-workers`, {
     method: "POST",
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      ...(ownerId && { "X-Expected-Owner": ownerId }),
+      ...(expectedOwnerId && { "X-Expected-Owner": expectedOwnerId }),
     },
     body: JSON.stringify({ workerId: workerName }),
     signal: within(ANSWER_MS, signal),
   });
-  if (response.status === 401 || response.status === 412)
-    return { kind: "signed-out" };
+  if (response.status === 401) return { kind: "signed-out" };
+  if (response.status === 412) return { kind: "owner-changed" };
   if (response.status === 409) return { kind: "taken" };
   if (!response.ok)
     throw new Error(
@@ -127,7 +128,8 @@ export async function enroll(
   return {
     kind: "enrolled",
     token,
-    ...(typeof enrolledOwner === "string" && { ownerId: enrolledOwner }),
+    ...(typeof enrolledOwner === "string" &&
+      enrolledOwner && { ownerId: enrolledOwner }),
   };
 }
 

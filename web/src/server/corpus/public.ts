@@ -2,6 +2,7 @@ export { corpusArchive } from "./archive";
 export { corpusNavigation } from "./navigation";
 export {
   listCorpusSamples,
+  listPendingReviewedDishDigests,
   listReviewedRecords,
   listSampleOverviews,
 } from "./records";

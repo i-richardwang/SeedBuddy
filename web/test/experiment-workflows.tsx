@@ -200,8 +200,37 @@ assert.deepEqual((navigation as { search: unknown }).search, {
   compare: undefined,
   queue: undefined,
 });
-await show({ ...series, shown: { ...series.shown!, canInfer: false } });
+await show({
+  ...series,
+  shown: {
+    ...series.shown!,
+    canInfer: false,
+    failure: {
+      digest: photo.digest,
+      versionId: "v1",
+      error: "retired failure",
+    },
+  },
+});
 assert.equal(polling, false);
+assert.ok(body.textContent.includes(m.model_counting_inactive()));
+assert.equal(button(m.unit_retry()), undefined);
+// Stale manual count and unclear exclusion both offer direct manual count actions.
+const staleDay = observation(1, ["ungerminated", "germinated"]);
+await show({
+  ...series,
+  observations: [
+    {
+      observation: staleDay,
+      image: { ...photo, unclear: true },
+      manual,
+    },
+    { observation: second, image: null, manual: null },
+  ],
+});
+assert.ok(body.textContent.includes(m.experiment_cell_manual_unanswered()));
+assert.ok(body.textContent.includes(m.experiment_cell_excluded_unclear()));
+assert.ok(button(m.unit_manual_edit()));
 const empty = {
   ...series,
   observation: second.id,
@@ -260,6 +289,25 @@ await press(button(m.exp_reopen()));
 assert.deepEqual(calls.pop(), {
   experiment: source.experiment.id,
   followDefault: true,
+});
+await render(
+  <ExperimentMenu
+    experiment={archived}
+    modelFixed
+    hasRecords
+    models={[]}
+    versions={[{ id: "old" }]}
+    defaultVersionId={null}
+  />,
+);
+await press(body.querySelector('button[aria-haspopup="menu"]'));
+await press(
+  byRole("menuitem").find((item) => item.textContent === m.exp_reopen()),
+);
+await press(button(m.exp_reopen()));
+assert.deepEqual(calls.pop(), {
+  experiment: source.experiment.id,
+  followDefault: false,
 });
 
 const other = { ...treatment, id: "other", name: "Second", position: 2 };
@@ -359,11 +407,29 @@ const newer = {
     createdAt: "2027-01-01T12:00:00.000Z",
   },
 };
-await render(<ExperimentsTable experiments={[overview, newer]} empty={null} />);
+const archivedOverview = {
+  ...overview,
+  lastObservedOn: null,
+  experiment: {
+    ...overview.experiment,
+    id: "archived-with-pending",
+    name: "Archived trial",
+    archivedAt: manual.recordedAt,
+    createdAt: "2025-01-01T12:00:00.000Z",
+  },
+};
+await render(
+  <ExperimentsTable
+    experiments={[overview, newer, archivedOverview]}
+    empty={null}
+  />,
+);
 const list = () =>
   Array.from(body.querySelectorAll("tbody tr")).map((row) => row.textContent);
 assert.ok(list()[0]?.includes("Trial B"));
 assert.ok(list()[1]?.includes(m.model_pending_images({ count: 3 })));
+assert.ok(list()[2]?.includes("Archived trial"));
+assert.ok(!list()[2]?.includes(m.model_pending_images({ count: 3 })));
 assert.ok(experimentSearchText(overview).toLowerCase().includes("sucrose"));
 assert.ok(experimentSearchText(newer).includes("Root model"));
 await press(body.querySelector(`[aria-label="${m.exp_sort()}"]`));

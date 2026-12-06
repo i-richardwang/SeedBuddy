@@ -22,6 +22,7 @@ import { useWorkbenchKeys } from "../../features/annotation/keys";
 import { imageReturnTarget } from "../../features/annotation/return-to-review";
 import { useRemoveSample } from "../../features/corpus/RemoveImageButton";
 import { SampleTags, SplitControl } from "../../features/corpus/SampleControls";
+import { dishStatusLabel } from "../../features/images/dish-status";
 import { modelCrumbs } from "../../features/models/crumbs";
 import {
   getAnnotationImage,
@@ -104,11 +105,9 @@ function AnnotationImage() {
   const { pending, step, warm } = useStep(shownPictures);
   useRouteRefresh(
     5000,
-    !failure &&
-      !view.versionRetired &&
-      (view.waiting ||
-        view.review.progress !== null ||
-        (view.model.area === "dish" && view.dish.status === "pending")),
+    (!failure && !view.versionRetired && view.waiting) ||
+      view.review.progress !== null ||
+      (view.model.area === "dish" && view.dish.status === "pending"),
   );
   const targetOf = (digest?: string) =>
     digest
@@ -233,9 +232,7 @@ function AnnotationImage() {
               <>
                 {view.model.area === "dish" && (
                   <DescriptionsItem label={m.corpus_dish_label()}>
-                    {view.corpus.sample.dish
-                      ? m.corpus_dish()
-                      : m.corpus_dish_absent()}
+                    {dishStatusLabel(view.dish.status)}
                   </DescriptionsItem>
                 )}
                 <DescriptionsItem label={m.image_split()}>

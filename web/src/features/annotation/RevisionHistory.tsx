@@ -141,7 +141,9 @@ export function RevisionHistory({
               const previewing = row.id === previewId;
               const actor =
                 row.actorName ??
-                (row.source === "human" ? m.deleted_user() : null);
+                (row.source === "human" || row.source === "revert"
+                  ? m.deleted_user()
+                  : null);
               const fromAi = row.source === "human" && !!row.changesetId;
               const meta = fromAi
                 ? { label: m.annotation_history_ai, icon: Sparkles }

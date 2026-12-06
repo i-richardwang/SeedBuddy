@@ -42,6 +42,8 @@ class World implements Ports {
   ending: Promise<void> = Promise.resolve();
   leaves = "stopped";
   settings: ServingSettings;
+  saves: ServingSettings[] = [];
+  expectedOwners: (string | null | undefined)[] = [];
   did: string[] = [];
   phases: string[] = [];
   retries: { ms: number; task: () => void }[] = [];
@@ -89,9 +91,14 @@ class World implements Ports {
     return this.device;
   }
 
-  async enroll(workerName: string, signal: AbortSignal) {
+  async enroll(
+    workerName: string,
+    signal: AbortSignal,
+    expectedOwnerId?: string | null,
+  ) {
     signal.throwIfAborted();
     this.did.push(`enroll ${workerName}`);
+    this.expectedOwners.push(expectedOwnerId);
     return this.enrollments.shift() ?? { kind: "enrolled", token: "token" };
   }
 
@@ -148,6 +155,7 @@ class World implements Ports {
 
   async save(settings: ServingSettings) {
     this.settings = settings;
+    this.saves.push(settings);
     await this.writing;
   }
 
@@ -653,12 +661,21 @@ test("changing accounts stops the old process and enrolls a fresh name", async (
   const world = new World({ enrolled: true, ownerId: "old" });
   await world.supervisor.reconcile();
   world.did = [];
+  world.expectedOwners = [];
+  const originalEnroll = world.enroll.bind(world);
+  let ownerDuringEnroll: string | null | undefined = "unset";
+  world.enroll = async (name, signal, expectedOwnerId) => {
+    ownerDuringEnroll = world.settings.ownerId;
+    return originalEnroll(name, signal, expectedOwnerId);
+  };
   world.enrollments.push({
     kind: "enrolled",
     token: "new-token",
     ownerId: "new",
   });
   await world.supervisor.switchAccount("new");
+  expect(ownerDuringEnroll).toBeNull();
+  expect(world.expectedOwners).toEqual(["new"]);
   expect(world.did).toEqual([
     "stop",
     "enroll lab-mac-2",
@@ -670,4 +687,218 @@ test("changing accounts stops the old process and enrolls a fresh name", async (
     ownerId: "new",
     enrolled: true,
   });
+});
+
+test("412 owner-changed during switchAccount clears ephemeral owner and never wedges", async () => {
+  const world = new World({ enrolled: true, ownerId: "alice" });
+  world.installedId = SHIPPED.id;
+  await world.supervisor.reconcile();
+  world.did = [];
+  world.expectedOwners = [];
+  world.enrollments = [
+    { kind: "owner-changed" },
+    { kind: "enrolled", token: "carol-token", ownerId: "carol" },
+  ];
+
+  await world.supervisor.switchAccount("bob");
+  expect(world.expectedOwners).toEqual(["bob"]);
+  expect(world.supervisor.phase).toEqual({ kind: "signed-out" });
+  expect(world.settings).toMatchObject({
+    workerName: "lab-mac-2",
+    ownerId: null,
+    enrolled: false,
+    serving: true,
+  });
+  expect(world.running).toBeNull();
+  expect(world.retries).toEqual([]);
+
+  world.supervisor.navigated();
+  await world.settled();
+  expect(world.expectedOwners).toEqual(["bob", undefined]);
+  expect(world.settings).toMatchObject({
+    workerName: "lab-mac-2",
+    ownerId: "carol",
+    enrolled: true,
+    serving: true,
+  });
+  expect(world.running).not.toBeNull();
+});
+
+test("401 signed-out during switchAccount clears ephemeral owner for subsequent sign-in", async () => {
+  const world = new World({ enrolled: true, ownerId: "alice" });
+  world.installedId = SHIPPED.id;
+  await world.supervisor.reconcile();
+  world.expectedOwners = [];
+  world.enrollments = [
+    { kind: "signed-out" },
+    { kind: "enrolled", token: "carol-token", ownerId: "carol" },
+  ];
+
+  await world.supervisor.switchAccount("bob");
+  expect(world.expectedOwners).toEqual(["bob"]);
+  expect(world.supervisor.phase).toEqual({ kind: "signed-out" });
+  expect(world.settings).toMatchObject({ ownerId: null, enrolled: false });
+
+  await world.supervisor.reconcile();
+  expect(world.expectedOwners).toEqual(["bob", undefined]);
+  expect(world.settings).toMatchObject({ ownerId: "carol", enrolled: true });
+});
+
+test("stale ownerId on unenrolled settings is never sent as X-Expected-Owner", async () => {
+  const world = new World({ enrolled: false, ownerId: "stale-alice" });
+  world.installedId = SHIPPED.id;
+
+  await world.supervisor.reconcile();
+
+  expect(world.expectedOwners).toEqual([undefined]);
+  expect(world.settings).toMatchObject({ enrolled: true, ownerId: null });
+});
+
+test("setServing(false) while switchAccount awaits stop wins and keeps worker off", async () => {
+  const world = new World({ enrolled: true, ownerId: "alice" });
+  world.installedId = SHIPPED.id;
+  await world.supervisor.reconcile();
+  const stopEntered = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  const originalStop = world.stop.bind(world);
+  world.stop = async () => {
+    stopEntered.resolve();
+    return originalStop();
+  };
+  world.ending = ended.promise;
+  world.did = [];
+
+  const switching = world.supervisor.switchAccount("bob");
+  await stopEntered.promise;
+  const off = world.supervisor.setServing(false);
+  await world.settled();
+  ended.resolve();
+  await Promise.all([switching, off]);
+
+  expect(world.supervisor.phase).toEqual({ kind: "off" });
+  expect(world.running).toBeNull();
+  expect(world.settings).toMatchObject({
+    serving: false,
+    enrolled: true,
+    ownerId: "alice",
+    workerName: "lab-mac",
+  });
+  expect(world.did).toEqual(["stop", "stop"]);
+  expect(world.expectedOwners).toEqual([]);
+});
+
+test("setServing(false) while switchAccount awaits save keeps worker off and clears pending owner", async () => {
+  const world = new World({ enrolled: true, ownerId: "alice" });
+  world.installedId = SHIPPED.id;
+  await world.supervisor.reconcile();
+  const saveEntered = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
+  const originalSave = world.save.bind(world);
+  world.save = async (settings) => {
+    saveEntered.resolve();
+    return originalSave(settings);
+  };
+  world.writing = written.promise;
+  world.did = [];
+
+  const switching = world.supervisor.switchAccount("bob");
+  await saveEntered.promise;
+  const off = world.supervisor.setServing(false);
+  await world.settled();
+  written.resolve();
+  await Promise.all([switching, off]);
+
+  expect(world.supervisor.phase).toEqual({ kind: "off" });
+  expect(world.running).toBeNull();
+  expect(world.settings).toMatchObject({
+    serving: false,
+    enrolled: false,
+    ownerId: null,
+  });
+  expect(world.expectedOwners).toEqual([]);
+
+  await world.supervisor.setServing(true);
+  expect(world.expectedOwners).toEqual([undefined]);
+  expect(world.running).not.toBeNull();
+});
+
+test("close() while switchAccount awaits stop does not save settings or restart", async () => {
+  const world = new World({ enrolled: true, ownerId: "alice" });
+  world.installedId = SHIPPED.id;
+  await world.supervisor.reconcile();
+  const stopEntered = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  const originalStop = world.stop.bind(world);
+  world.stop = async () => {
+    stopEntered.resolve();
+    return originalStop();
+  };
+  world.ending = ended.promise;
+  world.did = [];
+  world.saves = [];
+
+  const switching = world.supervisor.switchAccount("bob");
+  await stopEntered.promise;
+  const closing = world.supervisor.close();
+  await world.settled();
+  ended.resolve();
+  await Promise.all([switching, closing]);
+
+  expect(world.saves).toEqual([]);
+  expect(world.settings).toMatchObject({
+    serving: true,
+    enrolled: true,
+    ownerId: "alice",
+    workerName: "lab-mac",
+  });
+  expect(world.running).toBeNull();
+  expect(world.did).toEqual(["stop", "stop"]);
+  expect(world.expectedOwners).toEqual([]);
+});
+
+test("a newer switchAccount supersedes an earlier switchAccount awaiting stop", async () => {
+  const world = new World({ enrolled: true, ownerId: "alice" });
+  world.installedId = SHIPPED.id;
+  await world.supervisor.reconcile();
+  const stopEntered = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  const originalStop = world.stop.bind(world);
+  world.stop = async () => {
+    stopEntered.resolve();
+    return originalStop();
+  };
+  world.ending = ended.promise;
+  world.expectedOwners = [];
+  world.enrollments = [
+    { kind: "enrolled", token: "carol-token", ownerId: "carol" },
+  ];
+
+  const first = world.supervisor.switchAccount("bob");
+  await stopEntered.promise;
+  const second = world.supervisor.switchAccount("carol");
+  await world.settled();
+  ended.resolve();
+  await Promise.all([first, second]);
+
+  expect(world.expectedOwners).toEqual(["carol"]);
+  expect(world.settings).toMatchObject({
+    enrolled: true,
+    ownerId: "carol",
+    serving: true,
+  });
+  expect(world.running).not.toBeNull();
+});
+
+test("rememberOwner ignores unenrolled or closed supervisors", async () => {
+  const unenrolled = new World({ enrolled: false });
+  await unenrolled.supervisor.rememberOwner("alice");
+  expect(unenrolled.saves).toEqual([]);
+
+  const closed = new World({ enrolled: true });
+  closed.installedId = SHIPPED.id;
+  await closed.supervisor.reconcile();
+  await closed.supervisor.close();
+  closed.saves = [];
+  await closed.supervisor.rememberOwner("alice");
+  expect(closed.saves).toEqual([]);
 });

@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "../../ui/kit/Table";
 import { previewSrc } from "../../ui/viewport/picture";
+import { dishStatusLabel } from "../images/dish-status";
 
 export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
   const confirm = useConfirmDestructive();
@@ -79,7 +80,7 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
               </div>
             </TableCell>
             <TableCell cellLabel={m.corpus_dish_label()}>
-              {photo.dish ? m.corpus_dish() : m.corpus_dish_absent()}
+              {dishStatusLabel(photo.dishStatus)}
             </TableCell>
             <TableCell cellLabel={m.image_dimensions_label()}>
               {m.image_dimensions_value({

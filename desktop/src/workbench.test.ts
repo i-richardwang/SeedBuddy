@@ -217,13 +217,54 @@ test("enrolling sends the name with the session and returns the token", async ()
   expect(requests[0]?.init).toMatchObject({
     method: "POST",
     credentials: "include",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ workerId: "lab-mac-1a2b" }),
+  });
+  expect(requests[0]?.init?.headers).not.toHaveProperty("X-Expected-Owner");
+});
+
+test("enrolling forwards X-Expected-Owner only when supplied and returns ownerId", async () => {
+  const withOwner = workbench(() =>
+    Response.json(
+      { workerId: "lab-mac-1a2b", token: "token", ownerId: "bob" },
+      { status: 201 },
+    ),
+  );
+
+  expect(
+    await enroll(withOwner.fetch, SERVER, "lab-mac-1a2b", signal, "bob"),
+  ).toEqual({
+    kind: "enrolled",
+    token: "token",
+    ownerId: "bob",
+  });
+  expect(withOwner.requests[0]?.init?.headers).toEqual({
+    "Content-Type": "application/json",
+    "X-Expected-Owner": "bob",
+  });
+
+  const withoutOwner = workbench(() =>
+    Response.json(
+      { workerId: "lab-mac-1a2b", token: "token", ownerId: "carol" },
+      { status: 201 },
+    ),
+  );
+  expect(
+    await enroll(withoutOwner.fetch, SERVER, "lab-mac-1a2b", signal, null),
+  ).toEqual({
+    kind: "enrolled",
+    token: "token",
+    ownerId: "carol",
+  });
+  expect(withoutOwner.requests[0]?.init?.headers).toEqual({
+    "Content-Type": "application/json",
   });
 });
 
 test.each([
   [401, "signed-out"],
   [409, "taken"],
+  [412, "owner-changed"],
 ] as const)(
   "a %i from the workbench is told apart as %s",
   async (status, kind) => {

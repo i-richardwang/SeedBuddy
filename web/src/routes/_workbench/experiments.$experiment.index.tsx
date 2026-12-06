@@ -151,7 +151,7 @@ function ExperimentPage() {
     (version) => version.id === frame.effectiveVersionId,
   );
   const blocked = status.onlineWorkers <= status.busyTrainingWorkers;
-  const waiting = frame.progress.waiting > 0;
+  const waiting = active && frame.progress.waiting > 0;
   const summaryEmpty =
     view.tab === "summary" &&
     !view.summary.cells.some((cell) => cell.count !== null);

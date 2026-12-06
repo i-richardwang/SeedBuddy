@@ -5,6 +5,8 @@ import { blobExists, putImmutableBlob } from "../infra/blobs/store";
 import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
+import { kickImageAnalysis } from "./analysis-maintenance";
+import { DISH_RECIPE_ID } from "./dish-recipe";
 import {
   type CanonicalImage,
   canonicalImageSize,
@@ -34,11 +36,11 @@ function assertStorable(bytes: Uint8Array): void {
 async function recordImage(
   image: CanonicalImage,
   db: Executor,
-): Promise<StoredImage> {
+): Promise<StoredImage & { needsAnalysis: boolean }> {
   const { digest, bytes, width, height } = image;
   await lockImage(digest, db);
   const receivedAt = await operationTime(db);
-  await db
+  const [row] = await db
     .insert(images)
     .values({
       id: digest,
@@ -52,8 +54,19 @@ async function recordImage(
     .onConflictDoUpdate({
       target: images.id,
       set: { receivedAt },
+    })
+    .returning({
+      dishOverride: images.dishOverride,
+      dishAnalysis: images.dishAnalysis,
     });
-  return { digest, width, height, bytes: bytes.byteLength };
+  return {
+    digest,
+    width,
+    height,
+    bytes: bytes.byteLength,
+    needsAnalysis:
+      row?.dishOverride == null && row?.dishAnalysis?.recipe !== DISH_RECIPE_ID,
+  };
 }
 
 export async function storeImage(source: Uint8Array): Promise<StoredImage> {
@@ -82,9 +95,12 @@ function store(image: CanonicalImage): Promise<StoredImage> {
   return storing(image.digest, async () => {
     const key = imageBlobKey(image.digest);
     await putImmutableBlob(key, image.bytes);
-    const stored = await transaction((db) => recordImage(image, db));
+    const { needsAnalysis, ...stored } = await transaction((db) =>
+      recordImage(image, db),
+    );
     // An older, identical orphan may have been swept while we waited for the lock.
     if (!(await blobExists(key))) await putImmutableBlob(key, image.bytes);
+    if (needsAnalysis) kickImageAnalysis();
     return stored;
   });
 }

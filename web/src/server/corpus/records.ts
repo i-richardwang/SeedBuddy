@@ -1,8 +1,12 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, not, sql } from "drizzle-orm";
 
 import type { SampleOverview } from "../../domain/corpus/read-model";
 import type { ModelArea } from "../../domain/models/area";
-import { resolveDishCoverage } from "../images/public";
+import {
+  dishFramingReadySql,
+  imageDishState,
+  resolveDishCoverage,
+} from "../images/public";
 import { currentVersion, runnableVersion } from "../inference/public";
 import { database, type Executor } from "../infra/db/client";
 import {
@@ -154,9 +158,8 @@ export async function listSampleOverviews(
       ...sample
     }) => ({
       ...sample,
-      dish:
-        resolveDishCoverage({ width, height, dishAnalysis, dishOverride })
-          .coverage !== null,
+      dishStatus: imageDishState({ width, height, dishAnalysis, dishOverride })
+        .status,
       state: complete
         ? "reviewed"
         : annotationCount !== null
@@ -170,6 +173,21 @@ export async function listSampleOverviews(
       pendingAiInitial: annotationCount === null && sample.hasPendingScan,
     }),
   );
+}
+
+export async function listPendingReviewedDishDigests(
+  modelId: string,
+  db: Executor,
+  tagIds?: string[],
+): Promise<string[]> {
+  const rows = await db
+    .select({ digest: modelSamples.imageId })
+    .from(modelSamples)
+    .innerJoin(images, eq(images.id, modelSamples.imageId))
+    .innerJoin(annotations, confirmedAnnotation)
+    .where(and(scope(modelId, tagIds), not(dishFramingReadySql())))
+    .orderBy(asc(modelSamples.imageId));
+  return rows.map((row) => row.digest);
 }
 
 export async function listReviewedRecords(

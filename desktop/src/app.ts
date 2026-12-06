@@ -187,6 +187,7 @@ async function checkOwner(): Promise<void> {
   const current = () =>
     acceptingConnections &&
     serving === supervisor &&
+    settings.enrolled &&
     settings.server === server &&
     settings.workerName === workerName;
   const account = await personalWorkerStatus(sessionFetch, server, workerName);
@@ -270,8 +271,8 @@ function serve(): void {
         ),
       bindDevice: (name, device, signal) =>
         bindTrainingDevice(runtime.seedctl, home, name, device, signal),
-      enroll: (name, signal, ownerId) =>
-        enroll(sessionFetch, server, name, signal, ownerId),
+      enroll: (name, signal, expectedOwnerId) =>
+        enroll(sessionFetch, server, name, signal, expectedOwnerId),
       configure: (name, token, device, signal) =>
         worker.configure(name, server, token, device?.id ?? "mps", signal),
       start: (name, onStatus, onExit) => worker.start(name, onStatus, onExit),
@@ -291,28 +292,42 @@ function serve(): void {
   void supervisor.reconcile();
 }
 
-function connect(server: string): Promise<void> {
+function connect(server: string, stillCurrent: () => boolean): Promise<void> {
   return connections.run(async () => {
-    if (!acceptingConnections || server === settings.server) return;
+    if (!acceptingConnections || !stillCurrent() || server === settings.server)
+      return;
     const leaving = supervisor;
     await leaving?.close();
     supervisor = null;
     keepAwake(false);
+    if (!acceptingConnections) {
+      showMenu();
+      return;
+    }
+    if (!stillCurrent()) {
+      serve();
+      return;
+    }
     showMenu();
     lastUrl = null;
     await save({ server, enrolled: false, ownerId: null });
+    if (!acceptingConnections) {
+      showMenu();
+      return;
+    }
     serve();
   });
 }
 
 async function tryAddress(typed: string): Promise<void> {
   const attempt = ++addressAttempt;
+  const current = () => attempt === addressAttempt;
   const server = parseServer(typed);
   if (server !== null && (await answers(sessionFetch, server))) {
-    if (attempt !== addressAttempt) return;
-    await connect(server);
-    await showWorkbench();
-  } else if (attempt === addressAttempt) await askForWorkbench(typed);
+    if (!acceptingConnections || !current()) return;
+    await connect(server, current);
+    if (acceptingConnections && current()) await showWorkbench();
+  } else if (acceptingConnections && current()) await askForWorkbench(typed);
 }
 
 function changeWorkbench(): Promise<void> {

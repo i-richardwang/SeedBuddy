@@ -22,6 +22,11 @@ export function workerSetupCommand(
   workerId: string,
   platform: WorkerPlatform,
 ): string {
-  const options = platform === "macOS" ? "" : " --no-service --device cuda";
+  const options =
+    platform === "macOS"
+      ? ""
+      : platform === "Linux (CUDA)"
+        ? " --no-service --device cuda"
+        : " --no-service";
   return `seedctl worker setup ${workerId} --server ${window.location.origin}${options}`;
 }

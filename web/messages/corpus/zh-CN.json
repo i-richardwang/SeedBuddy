@@ -48,8 +48,6 @@
   "corpus_attach_tag": "添加标签",
   "corpus_column_quality": "质量",
   "corpus_detach_tag": "移除标签",
-  "corpus_dish": "已定位培养皿",
-  "corpus_dish_absent": "未定位培养皿",
   "corpus_dish_label": "培养皿识别",
   "corpus_empty_images": "还没有图片",
   "corpus_experiment_eligible": "将跳过不清晰的照片，以及来自已排除或已移出单元的照片。",
@@ -132,7 +130,7 @@
   "image_next": "下一张图片",
   "image_previous": "上一张图片",
   "image_split": "训练划分",
-  "image_split_train": "训练子集",
+  "image_split_train": "训练集",
   "image_split_val": "验证集",
   "sample_inference_failed": "推理失败",
   "sample_retry_failed": "未能重新推理"

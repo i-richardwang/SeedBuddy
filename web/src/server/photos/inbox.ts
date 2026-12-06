@@ -3,9 +3,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import type { InboxPhotoInput } from "../../domain/photos/schema";
 import {
+  imageDishState,
   lockImage,
   requireStoredImage,
-  resolveDishCoverage,
 } from "../images/public";
 import {
   database,
@@ -81,9 +81,8 @@ export async function listInboxPhotos(owner: string): Promise<InboxPhoto[]> {
     .map(({ dishAnalysis, dishOverride, ...photo }) => ({
       ...photo,
       addedAt: photo.addedAt.toISOString(),
-      dish:
-        resolveDishCoverage({ ...photo, dishAnalysis, dishOverride })
-          .coverage !== null,
+      dishStatus: imageDishState({ ...photo, dishAnalysis, dishOverride })
+        .status,
     }))
     .sort(
       (a, b) =>

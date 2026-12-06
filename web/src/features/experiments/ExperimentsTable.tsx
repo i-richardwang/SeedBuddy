@@ -175,7 +175,7 @@ export function ExperimentsTable({
                     >
                       {experiment.name}
                     </TextLink>
-                    {pendingAiImages > 0 && (
+                    {experiment.archivedAt === null && pendingAiImages > 0 && (
                       <Tag size="small" color="warning">
                         {m.model_pending_images({ count: pendingAiImages })}
                       </Tag>

@@ -52,12 +52,15 @@ try {
     repeat("Blob collection", 60 * 60 * 1000, async () => {
       console.log(collectionReport(await collectUnreferencedBlobs()));
     }),
-    repeat("Image analysis", 30 * 1000, async () => {
-      const result = await refreshImageAnalysis({
-        limit: 2,
-        signal: stop.signal,
-      });
-      if (result.examined) console.log("Image analysis", result);
+    repeat("Image analysis", 10 * 1000, async () => {
+      for (let batch = 0; batch < 5 && !stop.signal.aborted; batch++) {
+        const result = await refreshImageAnalysis({
+          limit: 20,
+          signal: stop.signal,
+        });
+        if (result.examined) console.log("Image analysis", result);
+        if (result.examined < 20) break;
+      }
     }),
   ]);
 } finally {

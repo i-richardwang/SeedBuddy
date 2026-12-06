@@ -37,7 +37,7 @@ export interface Ports {
   enroll(
     workerName: string,
     signal: AbortSignal,
-    ownerId?: string | null,
+    expectedOwnerId?: string | null,
   ): Promise<Enrollment>;
   configure(
     workerName: string,
@@ -69,9 +69,13 @@ export class Supervisor {
   #phase: Phase;
   #running: { runtimeId: string; draining: boolean; stopping: boolean } | null =
     null;
+  // Ephemeral expected owner for an in-flight account switch; never persisted until enrollment succeeds.
+  #pendingOwnerId: string | null = null;
   // Token identifying the active enrollment so a retired process cannot revoke newer credentials.
   #enrollment = {};
-  // Fencing counter that invalidates queued exit handlers when control intent changes.
+  // Fencing counter incremented only by external control commands (setServing, switchAccount, close).
+  #intent = 0;
+  // Fencing counter that invalidates queued exit handlers when control intent or process lifecycle changes.
   #revision = 0;
   #closed = false;
   readonly #passes = new Serial();
@@ -84,7 +88,9 @@ export class Supervisor {
     onPhase: (phase: Phase) => void,
   ) {
     this.#ports = ports;
-    this.#settings = settings;
+    this.#settings = settings.enrolled
+      ? { ...settings }
+      : { ...settings, ownerId: null };
     this.#onPhase = onPhase;
     this.#phase = { kind: settings.serving ? "starting" : "off" };
   }
@@ -99,7 +105,11 @@ export class Supervisor {
 
   async setServing(serving: boolean): Promise<void> {
     if (this.#closed) return;
+    this.#intent++;
     this.#revision++;
+    this.#pendingOwnerId = null;
+    this.#cancelRetry?.();
+    this.#cancelRetry = null;
     this.#abort.abort();
     await Promise.all([this.#save({ serving }), this.reconcile()]);
   }
@@ -110,23 +120,35 @@ export class Supervisor {
       void this.reconcile();
   }
 
-  rememberOwner(ownerId: string): Promise<void> {
-    return this.#save({ ownerId });
+  async rememberOwner(ownerId: string): Promise<void> {
+    if (this.#closed || !this.#settings.enrolled) return;
+    await this.#save({ ownerId });
   }
 
   async switchAccount(ownerId: string): Promise<void> {
+    if (this.#closed) return;
+    const intent = ++this.#intent;
     this.#revision++;
+    this.#pendingOwnerId = null;
+    this.#cancelRetry?.();
+    this.#cancelRetry = null;
     this.#abort.abort();
     await this.#passes.run(async () => {
-      if (this.#closed) return;
-      this.#enrollment = {};
+      if (this.#closed || intent !== this.#intent) return;
       await this.#stop();
+      if (this.#closed || intent !== this.#intent) return;
+      this.#enrollment = {};
+      this.#pendingOwnerId = ownerId;
       await this.#save({
         enrolled: false,
-        ownerId,
+        ownerId: null,
         workerName: this.#ports.newWorkerName(),
         serving: true,
       });
+      if (this.#closed || intent !== this.#intent) {
+        if (this.#pendingOwnerId === ownerId) this.#pendingOwnerId = null;
+        return;
+      }
       await this.#reconcile();
     });
   }
@@ -138,8 +160,11 @@ export class Supervisor {
 
   async close(): Promise<void> {
     this.#closed = true;
+    this.#intent++;
     this.#revision++;
+    this.#pendingOwnerId = null;
     this.#cancelRetry?.();
+    this.#cancelRetry = null;
     this.#abort.abort();
     await this.#stop();
     await this.#passes.run(async () => {});
@@ -266,20 +291,28 @@ export class Supervisor {
     device: WindowsTrainingDevice | null,
     signal: AbortSignal,
   ): Promise<boolean> {
+    const expectedOwnerId = this.#pendingOwnerId ?? undefined;
     let enrollment = await this.#ports.enroll(
       this.#settings.workerName,
       signal,
-      this.#settings.ownerId,
+      expectedOwnerId,
     );
+    signal.throwIfAborted();
     if (enrollment.kind === "taken") {
       await this.#save({ workerName: this.#ports.newWorkerName() });
+      signal.throwIfAborted();
       enrollment = await this.#ports.enroll(
         this.#settings.workerName,
         signal,
-        this.#settings.ownerId,
+        expectedOwnerId,
       );
+      signal.throwIfAborted();
     }
-    if (enrollment.kind === "signed-out") {
+    if (
+      enrollment.kind === "signed-out" ||
+      enrollment.kind === "owner-changed"
+    ) {
+      if (this.#pendingOwnerId === expectedOwnerId) this.#pendingOwnerId = null;
       this.#show({ kind: "signed-out" });
       return false;
     }
@@ -293,17 +326,25 @@ export class Supervisor {
       device,
       signal,
     );
+    signal.throwIfAborted();
     this.#enrollment = {};
+    if (this.#pendingOwnerId === expectedOwnerId) this.#pendingOwnerId = null;
     await this.#save({
       enrolled: true,
-      ownerId: enrollment.ownerId ?? this.#settings.ownerId ?? null,
+      ownerId: enrollment.ownerId ?? expectedOwnerId ?? null,
     });
     return true;
   }
 
   async #update(): Promise<void> {
     const running = this.#running;
-    if (this.#closed || running === null || running.draining) return;
+    if (
+      this.#closed ||
+      running === null ||
+      running.draining ||
+      running.stopping
+    )
+      return;
     const signal = this.#begin();
     const shipped = await this.#ports.describe(signal).catch(() => null);
     if (shipped === null || shipped.id === running.runtimeId) return;
@@ -334,6 +375,7 @@ export class Supervisor {
       // Stay disabled until the user explicitly re-enables serving.
       case "unenrolled":
         await this.#save({ serving: false });
+        if (this.#closed || revision !== this.#revision) return;
         this.#show({ kind: "removed" });
         return;
       case "suspended":

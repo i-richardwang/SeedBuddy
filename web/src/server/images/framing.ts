@@ -3,13 +3,18 @@ import { eq } from "drizzle-orm";
 import type { DishOverride } from "../../domain/images/coverage";
 import { ImageSourceInvalidError } from "../../domain/images/errors";
 import type { ImageRef } from "../../domain/images/schema";
-import { transaction } from "../infra/db/client";
+import { type Executor, inTransaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import { kickImageAnalysis } from "./analysis-maintenance";
 import { lockImage } from "./lock";
 import { requireStoredImage } from "./records";
 
-async function writeFraming(digest: string, override: DishOverride | null) {
-  return transaction(async (db) => {
+async function writeFraming(
+  digest: string,
+  override: DishOverride | null,
+  executor?: Executor,
+) {
+  return inTransaction(executor, async (db) => {
     await lockImage(digest, db);
     const image = await requireStoredImage(digest, db);
     if (override?.kind === "dish") {
@@ -35,12 +40,16 @@ async function writeFraming(digest: string, override: DishOverride | null) {
       .where(eq(images.id, digest));
   });
 }
-export function setImageDishOverride({
-  digest,
-  override,
-}: ImageRef & { override: DishOverride }) {
-  return writeFraming(digest, override);
+export function setImageDishOverride(
+  { digest, override }: ImageRef & { override: DishOverride },
+  db?: Executor,
+) {
+  return writeFraming(digest, override, db);
 }
-export function resetImageDishOverride({ digest }: ImageRef) {
-  return writeFraming(digest, null);
+export async function resetImageDishOverride(
+  { digest }: ImageRef,
+  db?: Executor,
+) {
+  await writeFraming(digest, null, db);
+  if (!db) kickImageAnalysis();
 }

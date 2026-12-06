@@ -253,3 +253,34 @@ test("including unclear, excluded empty days, manual overrides, custom baselines
     text: expect.stringMatching(/unclear/i),
   });
 });
+
+test("rates status cites the baseline day for non-zero gaps and omits gap notes on empty or excluded cells", () => {
+  const [, rates] = book({
+    units: [unit("A1"), unit("A2"), unit("A3"), unit("A4", CONTAMINATED)],
+    images: [
+      // A1: unread baseline, rated day has count -> cites baseline day ("Sep 1, 2026: no count")
+      image("A1", ROOTED.id, { germinated: 5 }),
+      // A2: zero baseline, rated day has count -> self-contained zero-baseline message
+      image("A2", SOWN.id, { ungerminated: 0 }),
+      image("A2", ROOTED.id, { germinated: 2 }),
+      // A3: unclear baseline, empty later day -> no misleading baseline gap on empty cell
+      image("A3", SOWN.id, { ungerminated: 10 }, true),
+      // A4: unread baseline, excluded later day -> only exclusion note, no baseline gap
+      image("A4", ROOTED.id, { germinated: 4 }),
+    ],
+  });
+  const dataRows = rates!.rows.slice(rates!.stickyRows);
+  expect(dataRows[0]!.at(-1)).toEqual({
+    kind: "text",
+    text: "Unreviewed detection · Sep 1, 2026: no count",
+  });
+  expect(dataRows[1]!.at(-1)).toEqual({
+    kind: "text",
+    text: "Unreviewed detection · Zero baseline · rate undefined",
+  });
+  expect(dataRows[2]!.at(-1)).toEqual({ kind: "blank" });
+  expect(dataRows[3]!.at(-1)).toEqual({
+    kind: "text",
+    text: "Contaminated: excluded from analysis at this observation · Unreviewed detection",
+  });
+});

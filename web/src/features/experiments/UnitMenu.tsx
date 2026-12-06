@@ -4,6 +4,7 @@ import {
   ImageMinus,
   ImageUp,
   Pencil,
+  PencilLine,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -49,6 +50,8 @@ export function UnitMenu({
   image,
   tags,
   table,
+  hasManual = false,
+  onManualCount,
 }: {
   experiment: string;
   unit: Unit;
@@ -59,6 +62,8 @@ export function UnitMenu({
   image: ExperimentObservationImageDetail | null;
   tags: ModelTag[];
   table: UnitPageRequest;
+  hasManual?: boolean;
+  onManualCount?: () => void;
 }) {
   const confirmDestructive = useConfirmDestructive();
   const navigateAfterWrite = useNavigateAfterWrite();
@@ -78,6 +83,16 @@ export function UnitMenu({
       icon: FolderPlus,
       label: m.corpus_add_menu(),
       onClick: () => setOpen("corpus"),
+    });
+  }
+  if (onManualCount) {
+    items.push({
+      key: "manual",
+      icon: PencilLine,
+      label: hasManual
+        ? m.unit_manual_edit()
+        : m.observation_menu_manual_readings(),
+      onClick: onManualCount,
     });
   }
   items.push({

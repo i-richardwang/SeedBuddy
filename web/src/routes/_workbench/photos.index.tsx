@@ -6,6 +6,7 @@ import { getInboxPhotos, removePhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { documentTitle } from "../../ui/documentTitle";
+import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Button } from "../../ui/kit/Button";
 import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
@@ -28,6 +29,10 @@ export const Route = createFileRoute("/_workbench/photos/")({
 function PhotosPage() {
   const photos = Route.useLoaderData();
   const confirm = useConfirmDestructive();
+  useRouteRefresh(
+    5_000,
+    photos.some((photo) => photo.dishStatus === "pending"),
+  );
   return (
     <Page
       title={m.photos_label()}

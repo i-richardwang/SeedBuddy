@@ -16,6 +16,7 @@ import type {
   ObservationImageRef,
   ObservationRecord,
 } from "../../domain/experiments/schema";
+import { InferenceAttemptConflictError } from "../../domain/inference/errors";
 import { lockImage, markImagesUnclear } from "../images/public";
 import {
   effectiveExperimentVersion,
@@ -226,7 +227,11 @@ export async function retryObservationImageAnalysis(
         `Unknown observation image: ${ref.observationImage}`,
       );
     }
-    if (!image.versionId) return;
+    if (!image.versionId) {
+      throw new InferenceAttemptConflictError(
+        "Experiment has no active model version to retry",
+      );
+    }
     await retryInferenceTask(
       {
         digest: image.digest,

@@ -8,9 +8,18 @@ import { InferenceAttemptConflictError } from "../../domain/inference/errors";
 import type { Worker } from "../../domain/workers/schema";
 import { storeAnnotation } from "../annotations/public";
 import { addModelSamples, setSampleSplit } from "../corpus/public";
-import { database } from "../infra/db/client";
-import { inferenceTasks } from "../infra/db/schema";
-import { createModel, setCurrentVersion } from "../models/registry";
+import {
+  archiveExperiment,
+  setExperimentVersionPin,
+} from "../experiments/public";
+import { setImageDishOverride } from "../images/framing";
+import { database, transaction } from "../infra/db/client";
+import { inferenceOutcomes, inferenceTasks } from "../infra/db/schema";
+import {
+  createModel,
+  retireModelVersion,
+  setCurrentVersion,
+} from "../models/registry";
 import { workerPresenceDetail } from "../queries/public";
 import { snapshotImages } from "../testing/corpus";
 import { observeImages } from "../testing/experiments";
@@ -35,6 +44,7 @@ import {
 } from "./attempts";
 import { INFERENCE_LEASE_SECONDS } from "./policy";
 import {
+  invalidateActiveDishInference,
   maintainInferenceTasks,
   readInferenceTask,
   retryInferenceTask,
@@ -477,4 +487,194 @@ test("corpus uploads queue current-version inference only for unconfirmed sample
   await maintainInferenceTasks();
   expect(await task(unread!)).toMatchObject({ status: "queued" });
   expect(await task(confirmed!)).toBeNull();
+});
+
+test("dish-area inference waits for framing readiness and archived experiments generate no new demand", async () => {
+  const { id: model } = await createModel({
+    id: "dish-demand-gate",
+    name: "Dish demand gate",
+    classes: ["seed"],
+    area: "dish",
+  });
+  const version = await registerTrainedVersion(model, "dish-v1", "dish");
+  await setCurrentVersion({ model, version: version.id });
+  const active = await observeImages(
+    "dish-gate-active",
+    ["dish-gate-a"],
+    version,
+  );
+  const frozen = await observeImages(
+    "dish-gate-archived",
+    ["dish-gate-b"],
+    version,
+  );
+  await archiveExperiment({ experiment: frozen.experiment.id });
+  await analyzedWithDish(frozen.digests[0]!);
+
+  await maintainInferenceTasks();
+  expect(
+    await readInferenceTask({
+      versionId: version.id,
+      digest: active.digests[0]!,
+    }),
+  ).toBeNull();
+  expect(
+    await readInferenceTask({
+      versionId: version.id,
+      digest: frozen.digests[0]!,
+    }),
+  ).toBeNull();
+
+  await analyzedWithDish(active.digests[0]!);
+  await maintainInferenceTasks();
+  expect(
+    await readInferenceTask({
+      versionId: version.id,
+      digest: active.digests[0]!,
+    }),
+  ).toMatchObject({ status: "queued" });
+  expect(
+    await readInferenceTask({
+      versionId: version.id,
+      digest: frozen.digests[0]!,
+    }),
+  ).toBeNull();
+
+  // Traditional (non-ultralytics) versions have no `artifact.inference.area` (SQL NULL) and must not wait for dish analysis.
+  const traditional = await singleClassVersion(
+    "traditional-no-area",
+    "trad-v0",
+  );
+  const tradExp = await observeImages(
+    "traditional-no-wait",
+    ["traditional-pending-dish"],
+    traditional,
+  );
+  await maintainInferenceTasks();
+  expect(
+    await readInferenceTask({
+      versionId: traditional.id,
+      digest: tradExp.digests[0]!,
+    }),
+  ).toMatchObject({ status: "queued" });
+});
+
+test("framing invalidation clears active dish inference while preserving archived pins, retired versions, non-dish versions and annotations", async () => {
+  const { id: model } = await createModel({
+    id: "dish-invalidation",
+    name: "Dish invalidation",
+    classes: ["seed"],
+    area: "dish",
+  });
+  const activeDish = await registerTrainedVersion(model, "active-dish", "dish");
+  const archivedDish = await registerTrainedVersion(
+    model,
+    "archived-dish",
+    "dish",
+  );
+  const retiredDish = await registerTrainedVersion(
+    model,
+    "retired-dish",
+    "dish",
+  );
+  const wholeImage = await registerTrainedVersion(
+    model,
+    "whole-image",
+    "image",
+  );
+
+  const activeExp = await observeImages(
+    "dish-inv-active",
+    ["dish-inv-photo"],
+    activeDish,
+  );
+  const digest = activeExp.digests[0]!;
+  await analyzedWithDish(digest);
+
+  const archivedExp = await observeImages(
+    "dish-inv-archived",
+    ["dish-inv-photo"],
+    archivedDish,
+  );
+  await setExperimentVersionPin({
+    experiment: archivedExp.experiment.id,
+    versionId: archivedDish.id,
+  });
+  await archiveExperiment({ experiment: archivedExp.experiment.id });
+
+  const w = await worker("dish-invalidation-worker");
+  for (const v of [activeDish, archivedDish, retiredDish, wholeImage]) {
+    await setCurrentVersion({ model, version: v.id });
+    await setExperimentVersionPin({
+      experiment: activeExp.experiment.id,
+      versionId: v.id,
+    });
+    const a = await claimImage(w, digest);
+    expect(a.manifest.modelVersionId).toBe(v.id);
+    await completeInferenceTask(target(a), result(a, w), owner(a, w), start);
+  }
+  await setExperimentVersionPin({
+    experiment: activeExp.experiment.id,
+    versionId: activeDish.id,
+  });
+  await setCurrentVersion({ model, version: activeDish.id });
+  await retireModelVersion({ model, version: retiredDish.id });
+  await storeAnnotation({ modelId: model, digest }, [], null, "reviewer", true);
+
+  await transaction(async (db) => {
+    await setImageDishOverride({ digest, override: { kind: "full" } }, db);
+    await invalidateActiveDishInference(digest, db);
+  });
+
+  const db = await database();
+  const remaining = await db
+    .select({ versionId: inferenceOutcomes.modelVersionId })
+    .from(inferenceOutcomes)
+    .where(eq(inferenceOutcomes.imageId, digest));
+  const ids = remaining.map((row) => row.versionId).sort();
+  expect(ids).toEqual([archivedDish.id, retiredDish.id, wholeImage.id].sort());
+  expect(
+    await readInferenceTask({ versionId: activeDish.id, digest }),
+  ).toBeNull();
+  expect(
+    await readInferenceTask({ versionId: archivedDish.id, digest }),
+  ).not.toBeNull();
+  expect(
+    await readInferenceTask({ versionId: wholeImage.id, digest }),
+  ).not.toBeNull();
+});
+
+test("retrying a failed task on a retired version fails explicitly instead of silently succeeding", async () => {
+  const { id: model } = await createModel({
+    id: "retired-retry-check",
+    name: "Retired retry check",
+    classes: ["seed"],
+  });
+  const version = await registerTrainedVersion(model, "retired-v1", "image");
+  await setCurrentVersion({ model, version: version.id });
+  const { digests } = await observeImages(
+    "retired-retry-exp",
+    ["retired-retry-photo"],
+    version,
+  );
+  const w = await worker("retired-retry-worker");
+  const a = await claimImage(w, digests[0]!);
+  const t = target(a);
+  await failInferenceTask(
+    t,
+    { code: "invalid_input", message: "corrupt" },
+    owner(a, w),
+    later(1),
+  );
+  const replacement = await registerTrainedVersion(
+    model,
+    "retired-v2",
+    "image",
+  );
+  await setCurrentVersion({ model, version: replacement.id });
+  await retireModelVersion({ model, version: version.id });
+  await expect(retryInferenceTask(t)).rejects.toBeInstanceOf(
+    InferenceAttemptConflictError,
+  );
+  expect((await readInferenceTask(t))?.status).toBe("failed");
 });

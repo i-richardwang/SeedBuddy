@@ -128,11 +128,22 @@ function unitWorkbookSheet(
           status.push(m.rate_anomaly());
         if (
           measure === "rate" &&
+          cell.reading !== null &&
+          cell.exclusion === null &&
+          cell.rate === null &&
           baseline?.gap &&
           byDay.get(cell.observation)!.ordinal >
             byDay.get(baseline.observation)!.ordinal
-        )
-          status.push(baselineGapLabel(baseline.gap));
+        ) {
+          status.push(
+            baseline.gap === "zero"
+              ? baselineGapLabel("zero")
+              : m.unit_baseline_gap_on({
+                  day: formatDay(byDay.get(baseline.observation)!.observedOn),
+                  gap: baselineGapLabel(baseline.gap),
+                }),
+          );
+        }
         const value =
           measure === "count"
             ? cell.reading && !cell.exclusion

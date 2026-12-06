@@ -88,7 +88,7 @@ const images: SampleOverview[] = ["a", "b"].map((name) => ({
   filename: `${name}.jpg`,
   split: "train",
   splitLocked: false,
-  dish: false,
+  dishStatus: "absent",
   tags: [],
   state: "unread",
   detectionCount: null,
@@ -192,5 +192,14 @@ assert.equal(
   labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
   "true",
 );
+// Unchecking one row while acrossPages is active preserves the other 20 selected items.
+await press(labeled(pages[20]!.filename));
+assert.ok(labeled(m.corpus_selection_count({ count: 20 })));
+assert.equal(
+  labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
+  "false",
+);
+await press(labeled(m.ui_pagination_previous()));
+assert.equal(labeled(pages[0]!.filename)?.getAttribute("aria-checked"), "true");
 await unmount();
 console.log("Sample workflows passed");

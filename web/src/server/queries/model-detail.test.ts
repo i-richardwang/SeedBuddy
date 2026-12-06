@@ -9,10 +9,11 @@ import {
 } from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/documents";
 import { setSampleSplit } from "../corpus/public";
+import { recordCultureEvents } from "../experiments/public";
 import { readAnnotationReading } from "../readings/public";
 import { signInAs } from "../testing/auth";
 import { observeSamples } from "../testing/corpus";
-import { observeImages } from "../testing/experiments";
+import { observeImages, unitsOf } from "../testing/experiments";
 import { imageDigest, resultFor } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { singleClassVersion } from "../testing/models";
@@ -209,4 +210,24 @@ test("review links a running observation image and fences cancellation against a
   expect((await review())[0]?.id).toBe(replacement.id);
   await cancelAnnotationRun(ref, replacement.id);
   expect(await review()).toEqual([]);
+});
+
+test("samples tab keeps a normally harvested experiment eligible for import", async () => {
+  const version = await singleClassVersion("harvest-picker", "v1");
+  const observed = await observeImages(
+    "Harvested trial",
+    ["harvested-day-photo"],
+    version,
+  );
+  const units = await unitsOf(observed.experiment.id);
+  await recordCultureEvents({
+    experiment: observed.experiment.id,
+    observation: observed.observation.id,
+    units: [units.get("Test-1")!],
+    type: "harvested",
+  });
+  const tab = await modelDetail(version.modelId, account, undefined, "samples");
+  expect(tab?.experiments.map((item) => item.id)).toContain(
+    observed.experiment.id,
+  );
 });

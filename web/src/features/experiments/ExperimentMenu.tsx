@@ -53,7 +53,7 @@ export function ExperimentMenu({
   const [pin, setPin] = useState<string | null>(experiment.pinnedVersionId);
   const archived = experiment.archivedAt !== null;
   const [reopening, setReopening] = useState(false);
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollow] = useState(defaultVersionId !== null);
   const reopen = (followDefault: boolean) =>
     action.run(
       () =>
@@ -83,7 +83,7 @@ export function ExperimentMenu({
       onClick: () => {
         if (archived) {
           if (experiment.pinnedVersionId) {
-            setFollow(true);
+            setFollow(defaultVersionId !== null);
             setReopening(true);
           } else void reopen(false);
           return;
@@ -174,7 +174,13 @@ export function ExperimentMenu({
               disabled={action.busy}
               value={follow ? "default" : "pin"}
               options={[
-                { value: "default", label: m.exp_resume_default() },
+                {
+                  value: "default",
+                  disabled: defaultVersionId === null,
+                  label: defaultVersionId
+                    ? m.exp_resume_default()
+                    : `${m.exp_resume_default()} (${m.exp_no_version()})`,
+                },
                 {
                   value: "pin",
                   label: m.exp_keep_pin({

@@ -94,15 +94,13 @@ export function ObservationMenu({
   );
   if (readOnly) return heading;
   const items: DropdownItem[] = [];
-  if (observation.vacant > 0) {
+  if (observation.available > 0) {
     items.push({
       key: "images",
       icon: Images,
       label: m.observation_menu_add_photos(),
       onClick: addPhotos,
     });
-  }
-  if (observation.available > 0) {
     items.push({
       key: "readings",
       icon: PencilLine,

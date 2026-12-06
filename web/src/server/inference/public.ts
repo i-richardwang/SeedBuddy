@@ -12,6 +12,7 @@ export {
 } from "./reading-sql";
 export {
   attemptIsActive,
+  invalidateActiveDishInference,
   maintainInferenceTasks,
   readInferenceTask,
   retryInferenceTask,

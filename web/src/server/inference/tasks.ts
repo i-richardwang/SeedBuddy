@@ -12,7 +12,10 @@ import {
   transaction,
 } from "../infra/db/client";
 import {
+  experimentObservationImages,
+  experiments,
   inferenceAttempts,
+  inferenceOutcomes,
   inferenceTasks,
   modelVersions,
 } from "../infra/db/schema";
@@ -201,7 +204,7 @@ export async function retryInferenceTask(
     const task = await lockInferenceTask(target, db);
     if (task.status !== "failed") return;
     const at = await operationTime(db);
-    await db
+    const updated = await db
       .update(inferenceTasks)
       .set({
         status: "queued",
@@ -215,6 +218,48 @@ export async function retryInferenceTask(
           taskKey(target),
           sql`exists (select 1 from ${modelVersions} where ${modelVersions.id} = ${target.versionId} and ${modelVersions.artifact} is not null and ${modelVersions.retiredAt} is null)`,
         ),
+      )
+      .returning({ imageId: inferenceTasks.imageId });
+    if (updated.length === 0) {
+      throw new InferenceAttemptConflictError(
+        "Model version cannot run inference",
       );
+    }
   });
+}
+
+export async function invalidateActiveDishInference(
+  digest: string,
+  db: Executor,
+): Promise<void> {
+  const activeDishVersions = sql`(
+    select mv.id
+    from ${modelVersions} mv
+    where mv.artifact->'inference'->>'area' = 'dish'
+      and mv.retired_at is null
+      and not exists (
+        select 1
+        from ${experimentObservationImages} eoi
+        join ${experiments} e on e.id = eoi.experiment_id
+        where eoi.image_id = ${digest}
+          and e.archived_at is not null
+          and e.pinned_version_id = mv.id
+      )
+  )`;
+  await db
+    .delete(inferenceOutcomes)
+    .where(
+      and(
+        eq(inferenceOutcomes.imageId, digest),
+        sql`${inferenceOutcomes.modelVersionId} in ${activeDishVersions}`,
+      ),
+    );
+  await db
+    .delete(inferenceTasks)
+    .where(
+      and(
+        eq(inferenceTasks.imageId, digest),
+        sql`${inferenceTasks.modelVersionId} in ${activeDishVersions}`,
+      ),
+    );
 }
