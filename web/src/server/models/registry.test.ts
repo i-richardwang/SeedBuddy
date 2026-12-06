@@ -19,6 +19,7 @@ import {
   createAnnotationRun,
 } from "../annotation-runs/public";
 import { createChangeset, storeAnnotation } from "../annotations/public";
+import { setExperimentVersionPin } from "../experiments/lifecycle";
 import { unassignObservationImage } from "../experiments/observation-images";
 import { deleteObservation } from "../experiments/public";
 import { collectImages } from "../images/public";
@@ -30,6 +31,7 @@ import {
   modelVersions,
   trainingSnapshots,
 } from "../infra/db/schema";
+import { versionOptions } from "../queries/model-options";
 import {
   contendedTest,
   testDatabaseUrl,
@@ -52,6 +54,8 @@ import {
   readModelVersion,
   registerModel,
   registerModelVersion,
+  restoreModelVersion,
+  retireModelVersion,
   setCurrentVersion,
   setModelSettings,
 } from "./registry";
@@ -431,3 +435,46 @@ test.each(["revision", "changeset", "annotation run", "dataset snapshot"])(
     );
   },
 );
+
+test("retirement preserves pins and delivery, fences new selections and restores eligibility", async () => {
+  const model = "retirement-test";
+  const current = await singleClassVersion(model, "current");
+  const candidate = await registerTrainedVersion(model, "candidate");
+  const ref = { model, version: candidate.id };
+  const db = await database();
+  const { experiment } = await observeImagesForModel(
+    "Historical pin",
+    ["historic"],
+    model,
+  );
+  await setExperimentVersionPin({
+    experiment: experiment.id,
+    versionId: candidate.id,
+  });
+  await expect(
+    retireModelVersion({ model, version: current.id }),
+  ).rejects.toThrow(/current/);
+  const retired = await retireModelVersion(ref);
+  expect(retired.retiredAt).toBeTruthy();
+  expect(retired.artifact).toEqual(candidate.artifact);
+  expect(await retireModelVersion(ref)).toEqual(retired);
+  expect(await versionOptions(model, db)).toEqual([{ id: current.id }]);
+  expect(
+    (
+      await setExperimentVersionPin({
+        experiment: experiment.id,
+        versionId: candidate.id,
+      })
+    ).pinnedVersionId,
+  ).toBe(candidate.id);
+  await setExperimentVersionPin({ experiment: experiment.id, versionId: null });
+  await expect(
+    setExperimentVersionPin({
+      experiment: experiment.id,
+      versionId: candidate.id,
+    }),
+  ).rejects.toThrow(/retired/);
+  await expect(setCurrentVersion(ref)).rejects.toThrow(/Restore/);
+  expect((await restoreModelVersion(ref)).retiredAt).toBeNull();
+  expect((await setCurrentVersion(ref)).id).toBe(candidate.id);
+});

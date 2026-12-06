@@ -37,6 +37,8 @@ export type ModelDetail<Review = unknown> = ModelHeader &
         training: TrainingReadiness;
         runs: TrainingRunOverview[];
         confirmed: number;
+        confirmedTrain: number;
+        validation: number;
         activeExperimentsCount: number;
       }
     | {

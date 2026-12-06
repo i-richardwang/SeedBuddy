@@ -15,6 +15,10 @@ export class ModelNameTakenError extends ConflictError {
 export class ModelUsageConflictError extends ConflictError {
   readonly code = "model_usage_conflict";
 }
+export class VersionLifecycleConflictError extends ConflictError {
+  readonly code = "version_lifecycle_conflict";
+}
+
 export class ClassInvalidError extends ValidationError {
   readonly code = "class_invalid";
 }

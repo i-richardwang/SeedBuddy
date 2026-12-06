@@ -34,7 +34,7 @@ export function prepareImagePreview(digest: string): Promise<boolean> {
           fit: "inside",
           withoutEnlargement: true,
         })
-        .avif({ quality: QUALITY })
+        .avif({ quality: QUALITY, effort: 0 })
         .toBuffer();
       await putImmutableBlob(key, preview);
       return true;

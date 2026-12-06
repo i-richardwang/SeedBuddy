@@ -1,11 +1,25 @@
 import { expect, test } from "bun:test";
 
 import { storeAnnotation } from "../annotations/documents";
-import { setExperimentVersionPin } from "../experiments/lifecycle";
+import {
+  appendChanges,
+  createChangeset,
+  submitChangeset,
+} from "../annotations/public";
+import {
+  archiveExperiment,
+  setExperimentVersionPin,
+} from "../experiments/lifecycle";
 import { createObservation } from "../experiments/observations";
-import { createModel, setCurrentVersion } from "../models/registry";
+import {
+  createModel,
+  retireModelVersion,
+  setCurrentVersion,
+} from "../models/registry";
 import { experimentObservationImageDetail } from "../queries/experiment-observation-image-detail";
+import { experimentProgressDetail } from "../queries/experiment-progress-detail";
 import { experimentRecordsDetail } from "../queries/experiment-records-detail";
+import { listExperimentOverviews } from "../queries/list-experiment-overviews";
 import {
   assignImages,
   createExperiment,
@@ -13,7 +27,10 @@ import {
   unitsOf,
 } from "../testing/experiments";
 import { countedImageResult, imageDigest } from "../testing/images";
-import { seedDetectionResult } from "../testing/inference";
+import {
+  seedDetectionResult,
+  seedInferenceTaskFailure,
+} from "../testing/inference";
 import { registerTrainedVersion, trainedVersion } from "../testing/models";
 import { ultralyticsWorker as worker } from "../testing/workers";
 
@@ -130,4 +147,91 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
     true,
   );
   expect((await cell()).annotationTally).toEqual({ rooted: 2 });
+});
+
+test("retired versions suppress failed task alerts, and archived experiments freeze progress and pending AI badges", async () => {
+  const version = await trainedVersion("exp-retired-freeze");
+  const experiment = await createExperiment({
+    modelId: version.modelId,
+    name: "Retired and frozen",
+    inoculatedOn: INOCULATED,
+  });
+  const units = await unitsOf(experiment.id);
+  const day = await createObservation({
+    experiment: experiment.id,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  await assignImages(experiment.id, day.id, units, {
+    "A-1": "retired-freeze-photo",
+  });
+  const digest = await imageDigest("retired-freeze-photo");
+  const cell = async () =>
+    (await experimentRecordsDetail(experiment.id))!.images[0]!;
+  const ref = {
+    experiment: experiment.id,
+    observationImage: (await cell()).id,
+  };
+  await setExperimentVersionPin({
+    experiment: experiment.id,
+    versionId: version.id,
+  });
+  await seedInferenceTaskFailure(
+    { versionId: version.id, digest },
+    "worker crashed",
+  );
+  expect((await cell()).state).toBe("failed");
+  expect((await experimentObservationImageDetail(ref))?.failure).toEqual({
+    digest,
+    versionId: version.id,
+    error: "worker crashed",
+  });
+
+  const runnable = await registerTrainedVersion(version.modelId, "yolo-v2");
+  await setCurrentVersion({ model: version.modelId, version: runnable.id });
+  await retireModelVersion({ model: version.modelId, version: version.id });
+  expect((await cell()).state).toBe("unread");
+  expect(await experimentObservationImageDetail(ref)).toMatchObject({
+    canInfer: false,
+    failure: null,
+  });
+
+  // Re-pin to the runnable version, add pending AI suggestion, then archive and verify strict freeze.
+  await setExperimentVersionPin({
+    experiment: experiment.id,
+    versionId: runnable.id,
+  });
+  const batch = await createChangeset(version.modelId, "Review", "agent");
+  await appendChanges(
+    batch.id,
+    digest,
+    null,
+    [
+      {
+        type: "add",
+        box: {
+          id: "b1",
+          class: "ungerminated",
+          bbox: { x: 1, y: 1, width: 5, height: 5 },
+        },
+      },
+    ],
+    "agent",
+  );
+  await submitChangeset(batch.id, "agent");
+  expect((await experimentProgressDetail(experiment.id))?.waiting).toBe(1);
+  expect(
+    (await listExperimentOverviews()).find(
+      (item) => item.experiment.id === experiment.id,
+    )?.pendingAiImages,
+  ).toBe(1);
+
+  await archiveExperiment({ experiment: experiment.id });
+  expect((await experimentProgressDetail(experiment.id))?.waiting).toBe(0);
+  expect((await cell()).state).toBe("unread");
+  expect(
+    (await listExperimentOverviews()).find(
+      (item) => item.experiment.id === experiment.id,
+    )?.pendingAiImages,
+  ).toBe(0);
 });

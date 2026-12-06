@@ -30,11 +30,20 @@ import {
   unlessChanged,
 } from "./unit-choice";
 
+const descriptions = {
+  contaminated: m.culture_desc_contaminated,
+  discarded: m.culture_desc_discarded,
+  missing: m.culture_desc_missing,
+  nonviable: m.culture_desc_nonviable,
+  harvested: m.culture_desc_harvested,
+} satisfies Record<CultureEventType, () => string>;
+
 const FORM_ID = "record-culture-event";
 
 export function RecordCultureEventDialog({
   experiment,
   choice,
+  defaultObservationId,
   observations,
   open,
   onClose,
@@ -42,6 +51,7 @@ export function RecordCultureEventDialog({
 }: {
   experiment: string;
   choice: UnitChoice;
+  defaultObservationId?: string;
   observations: ExperimentObservation[];
   open: boolean;
   onClose: () => void;
@@ -60,6 +70,7 @@ export function RecordCultureEventDialog({
       <CultureEventForm
         experiment={experiment}
         choice={choice}
+        defaultObservationId={defaultObservationId}
         observations={observations}
         action={action}
         onDone={onDone}
@@ -72,18 +83,22 @@ export function RecordCultureEventDialog({
 function CultureEventForm({
   experiment,
   choice,
+  defaultObservationId,
   observations,
   action,
   onDone,
 }: {
   experiment: string;
   choice: UnitChoice;
+  defaultObservationId?: string;
   observations: ExperimentObservation[];
   action: AsyncAction;
   onDone: () => void;
 }) {
   const [type, setType] = useState<CultureEventType>("contaminated");
-  const [observation, setObservation] = useState(observations.at(-1)!.id);
+  const [observation, setObservation] = useState(
+    defaultObservationId ?? observations.at(-1)!.id,
+  );
 
   return (
     <Form
@@ -110,7 +125,7 @@ function CultureEventForm({
                   title: m.culture_event_not_recorded(),
                   description: m.culture_event_units_changed(),
                 });
-              } else if (!("units" in choice)) {
+              } else if (!("units" in choice) || choice.units.length > 1) {
                 reportRecorded(result);
               }
               onDone();
@@ -119,7 +134,7 @@ function CultureEventForm({
         );
       }}
     >
-      <Form.Field label={m.status_label()}>
+      <Form.Field label={m.status_label()} desc={descriptions[type]()}>
         <Select
           disabled={action.busy}
           options={CULTURE_EVENT_TYPES.map((value) => ({

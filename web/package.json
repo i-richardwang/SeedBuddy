@@ -34,6 +34,8 @@
     "better-auth": "^1.7.7",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.2",
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.3",
     "lucide-react": "^1.38.0",
     "motion": "^13.1.1",
     "postgres": "^3.4.9",
@@ -42,7 +44,6 @@
     "recharts": "^3.10.1",
     "sharp": "0.35.4",
     "tailwind-merge": "^3.6.0",
-    "write-excel-file": "^4.1.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -59,7 +60,6 @@
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^6.1.0",
     "drizzle-kit": "^0.31.10",
-    "fflate": "^0.8.3",
     "happy-dom": "^20.14.0",
     "prettier": "^3.9.0",
     "tailwindcss": "^4.3.3",

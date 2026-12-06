@@ -1,7 +1,8 @@
 import { Link, linkOptions } from "@tanstack/react-router";
 import { Columns2, ImageOff } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
+import { sourceInstances } from "../../domain/annotation/readings";
 import type { ModelTag } from "../../domain/corpus/schema";
 import {
   analysisFrame,
@@ -9,9 +10,10 @@ import {
   unitAnalysis,
 } from "../../domain/experiments/analysis";
 import {
-  cellReading,
+  cellReadingFromImage,
   imageReview,
 } from "../../domain/experiments/cell-reading";
+import { unitIsOnBench } from "../../domain/experiments/culture-events";
 import type {
   ReviewState,
   UnitDetail,
@@ -37,10 +39,13 @@ import { StatusDot } from "../../ui/kit/Status";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
+import { countedClassesLabel } from "../../ui/model-names";
+import { formatRate } from "../../ui/numbers";
 import { Stepper } from "../../ui/Stepper";
 import { ShellActions } from "../../ui/shell/Shell";
 import {
   Workbench,
+  WorkbenchAlert,
   WorkbenchEmpty,
   WorkbenchFooter,
   WorkbenchInspector,
@@ -48,11 +53,14 @@ import {
   WorkbenchSectionSkeleton,
   WorkbenchSkeleton,
 } from "../../ui/shell/Workbench";
+import { ImageViewport } from "../../ui/viewport/ImageViewport";
+import { DetectionLayer } from "../annotation/box-layers";
 import {
   ImageSubject,
   ImageWorkbenchSkeleton,
 } from "../annotation/ImageWorkbench";
 import { useWorkbenchKeys } from "../annotation/keys";
+import { NoVersionAlert } from "../models/NoVersionAlert";
 import { CultureMenu } from "./CultureMenu";
 import {
   DayComparison,
@@ -60,10 +68,18 @@ import {
   DayCountsSection,
   referenceDay,
 } from "./DayComparison";
-import { imageReviewLabel, imageReviewTone, observationLabel } from "./labels";
+import { EnterManualReadingsDialog } from "./EnterManualReadingsDialog";
+import {
+  exclusionNote,
+  imageReviewLabel,
+  imageReviewTone,
+  observationLabel,
+} from "./labels";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
+import { UnitDayCount } from "./UnitDayCount";
 import { UnitMenu } from "./UnitMenu";
+import { UnitPhotoDialog } from "./UnitPhotoDialog";
 
 export function UnitWorkbench({
   series,
@@ -90,11 +106,12 @@ export function UnitWorkbench({
   useRouteRefresh(
     5000,
     shown !== null &&
-      ((shown.effectiveVersionId !== null &&
+      ((shown.canInfer &&
         shown.review.detection === null &&
-        shown.review.annotation === null &&
+        !shown.review.complete &&
         shown.failure === null) ||
-        shown.review.progress !== null),
+        shown.review.progress !== null ||
+        (shown.model.area === "dish" && shown.dish.status === "pending")),
   );
 
   const treatment = treatments.find((item) => item.id === unit.treatment)!;
@@ -105,11 +122,132 @@ export function UnitWorkbench({
   const observations = series.observations.map((item) => item.observation);
   const frame = analysisFrame(experiment, observations);
   const analysis = unitAnalysis(unit, series.observations, frame);
+  const active = experiment.archivedAt === null;
+  const at = series.observations.findIndex(
+    (item) => item.observation.id === series.observation,
+  );
+  const inView = series.observations[at];
+  const day = analysis.days[at];
+  const editable =
+    active &&
+    inView &&
+    unitIsOnBench(unit.events, observations, inView.observation);
+  const [dialog, setDialog] = useState<"manual" | "photo" | null>(null);
+  const close = () => setDialog(null);
+  const manualAction = editable && (
+    <Button size="small" onClick={() => setDialog("manual")}>
+      {inView.manual
+        ? m.unit_manual_edit()
+        : m.observation_menu_manual_readings()}
+    </Button>
+  );
+  const manualUnanswered = Boolean(
+    inView?.manual && day?.reading?.source !== "manual",
+  );
+  const reference = series.observations.find(
+    (item) => item.observation.id === compare,
+  );
+  const alerts = [
+    active && shown && !shown.canInfer && (
+      <NoVersionAlert key="no-version" model={experiment.modelId} />
+    ),
+    day?.reading?.source === "manual" && shown && (
+      <Alert
+        key="manual"
+        type="info"
+        title={m.unit_manual_override({ count: day.reading.count })}
+        action={manualAction}
+      />
+    ),
+    manualUnanswered && (
+      <Alert
+        key="unanswered"
+        type="warning"
+        title={m.experiment_cell_manual_unanswered()}
+        action={manualAction}
+      />
+    ),
+    !!day?.unfoundClasses.length && (
+      <Alert
+        key="classes"
+        type="warning"
+        title={m.experiment_cell_unfound({
+          classes: countedClassesLabel(day.unfoundClasses, experiment.modelId),
+        })}
+        action={manualAction}
+      />
+    ),
+    day?.exclusion && (
+      <Alert
+        key="exclusion"
+        type="warning"
+        title={exclusionNote(day.exclusion)}
+        action={day.exclusion.reason === "unclear" ? manualAction : undefined}
+      />
+    ),
+    !reference && active && shown?.canInfer && shown.failure && (
+      <Alert
+        key="failure"
+        type="error"
+        title={m.unit_detection_failed()}
+        detail={shown.failure.error ?? undefined}
+        action={<RetryButton image={shown.ref} />}
+      />
+    ),
+  ].filter(Boolean);
+  const alert = alerts.length ? alerts : undefined;
+  const dialogs = editable && (
+    <>
+      <EnterManualReadingsDialog
+        modelId={experiment.modelId}
+        experiment={experiment.id}
+        observation={inView.observation}
+        treatments={[treatment]}
+        entry={{
+          treatment: treatment.id,
+          rows: [
+            {
+              unit,
+              manual: inView.manual,
+              photographed: cellReadingFromImage(
+                inView.image,
+                inView.observation,
+              ),
+            },
+          ],
+        }}
+        open={dialog === "manual"}
+        onClose={close}
+      />
+      <UnitPhotoDialog
+        experiment={experiment.id}
+        observation={inView.observation.id}
+        unit={unit.id}
+        open={dialog === "photo"}
+        onClose={close}
+      />
+    </>
+  );
   const facts = (
     <>
       <DescriptionsItem label={m.treatment_label()}>
         <TreatmentName treatment={treatment} />
       </DescriptionsItem>
+      {day && inView && (
+        <DescriptionsItem label={m.summary_measure_count()}>
+          <UnitDayCount
+            modelId={experiment.modelId}
+            cell={{ ...day, image: inView.image, manual: inView.manual }}
+          />
+        </DescriptionsItem>
+      )}
+      {day?.rate != null && (
+        <DescriptionsItem label={m.summary_measure_rate()}>
+          <Text as="span" type={day.rate > 1 ? "warning" : undefined}>
+            {formatRate(day.rate)} {day.rate > 1 && m.rate_anomaly()}
+          </Text>
+        </DescriptionsItem>
+      )}
       <DescriptionsItem label={m.unit_baseline()}>
         <UnitBaselineValue
           baseline={analysis.baseline}
@@ -120,18 +258,9 @@ export function UnitWorkbench({
   );
 
   const photographed = series.observations.filter((item) => item.image);
-  // Include the active observation even if empty; exclude `compare` to avoid self-comparison.
   const days = series.observations.filter(
-    (item) =>
-      (item.image ||
-        item.manual ||
-        item.observation.id === series.observation) &&
-      item.observation.id !== compare,
+    (item) => item.observation.id !== compare,
   );
-  const reference = series.observations.find(
-    (item) => item.observation.id === compare,
-  );
-
   const picturesOf = useCallback(
     (loaderData: unknown) => framedPictures(loaderData, compare),
     [compare],
@@ -178,7 +307,7 @@ export function UnitWorkbench({
           search: {
             observation,
             compare,
-            queue: pendingQueue ? "pending" : undefined,
+            queue: undefined,
           },
         });
   const neighbors = [
@@ -216,7 +345,7 @@ export function UnitWorkbench({
     c: toggleCompare,
   });
 
-  const menu = (
+  const menu = active && (
     <UnitMenu
       experiment={experiment.id}
       unit={unit}
@@ -227,6 +356,8 @@ export function UnitWorkbench({
       image={shown}
       tags={tags}
       table={table}
+      hasManual={Boolean(inView?.manual)}
+      onManualCount={editable ? () => setDialog("manual") : undefined}
     />
   );
   const steps = (
@@ -296,6 +427,8 @@ export function UnitWorkbench({
     <WorkbenchSection title={m.unit_culture_status()}>
       <div className="flex">
         <CultureMenu
+          readOnly={!active}
+          defaultObservationId={series.observation ?? undefined}
           experiment={experiment.id}
           unit={unit}
           observations={observations}
@@ -304,13 +437,12 @@ export function UnitWorkbench({
     </WorkbenchSection>
   );
 
-  const inView = series.observations.find(
-    (item) => item.observation.id === series.observation,
-  );
   if (reference) {
     return (
       <Workbench title={title}>
         {steps}
+        {dialogs}
+        {alert && <WorkbenchAlert>{alert}</WorkbenchAlert>}
         <ShellActions>{menu}</ShellActions>
         <WorkbenchInspector>
           <DayCountsSection
@@ -338,40 +470,69 @@ export function UnitWorkbench({
     );
   }
 
-  if (!shown) {
-    const counted = inView ? cellReading(inView, inView.observation) : null;
-    const missing = series.observation
-      ? {
-          title: m.unit_no_image_on_day(),
-          description: counted
-            ? m.unit_counted_on_day({ count: counted.count })
-            : m.unit_no_image_on_day_description(),
-        }
-      : {
-          title: m.unit_no_image(),
-          description: m.unit_no_image_description(),
-        };
+  if (!shown || !active) {
+    const image = inView?.image;
     return (
       <Workbench title={title}>
         {steps}
+        {dialogs}
         <ShellActions>{menu}</ShellActions>
-        <WorkbenchEmpty
-          icon={ImageOff}
-          title={missing.title}
-          description={missing.description}
-          action={
-            <Button
-              render={
-                <Link
-                  to="/experiments/$experiment"
-                  params={{ experiment: experiment.id }}
-                />
+        {alert && <WorkbenchAlert>{alert}</WorkbenchAlert>}
+        <WorkbenchInspector>
+          <WorkbenchSection title={m.details_label()}>
+            <Descriptions>{facts}</Descriptions>
+            {manualAction}
+            {editable && !image && (
+              <Button size="small" onClick={() => setDialog("photo")}>
+                {m.unit_add_photo()}
+              </Button>
+            )}
+          </WorkbenchSection>
+          {culture}
+        </WorkbenchInspector>
+        {shown && image ? (
+          <ImageViewport
+            image={image}
+            filename={shown.review.filename}
+            pending={pending}
+          >
+            <DetectionLayer
+              image={image}
+              classes={shown.model.classes}
+              instances={
+                sourceInstances(
+                  shown.review,
+                  shown.review.complete ? "review" : "detection",
+                ) ?? []
               }
-            >
-              {m.unit_open_experiment()}
-            </Button>
-          }
-        />
+            />
+          </ImageViewport>
+        ) : (
+          <WorkbenchEmpty
+            icon={ImageOff}
+            action={
+              !inView &&
+              active && (
+                <Button
+                  render={
+                    <Link
+                      to="/experiments/$experiment"
+                      params={{ experiment: experiment.id }}
+                    />
+                  }
+                >
+                  {m.observation_record()}
+                </Button>
+              )
+            }
+            title={m.unit_no_image_on_day()}
+            description={
+              inView?.manual && day?.reading
+                ? m.unit_counted_on_day({ count: day.reading.count })
+                : m.unit_no_image_on_day_description()
+            }
+          />
+        )}
       </Workbench>
     );
   }
@@ -379,10 +540,12 @@ export function UnitWorkbench({
   return (
     <Workbench title={title}>
       {steps}
+      {dialogs}
       <ImageSubject
         key={`${shown.model.id}:${shown.review.ref.digest}`}
         model={shown.model}
         review={shown.review}
+        dish={shown.dish}
         unclear={shown.unclear}
         onNext={
           pendingQueue
@@ -394,14 +557,7 @@ export function UnitWorkbench({
           queue: !!pendingQueue,
           menu,
           counted: shown.observation.countedClasses,
-          alert: shown.failure ? (
-            <Alert
-              type="error"
-              title={m.unit_detection_failed()}
-              detail={shown.failure.error}
-              action={<RetryButton image={shown.ref} />}
-            />
-          ) : undefined,
+          alert,
           sections: culture,
           facts,
         }}

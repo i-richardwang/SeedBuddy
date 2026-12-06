@@ -49,11 +49,11 @@
   "corpus_attach_tag": "Attach tag",
   "corpus_column_quality": "Quality",
   "corpus_detach_tag": "Detach tag",
-  "corpus_dish": "Dish located",
-  "corpus_dish_absent": "No dish located",
   "corpus_dish_label": "Dish detection",
   "corpus_empty_images": "No images yet",
-  "corpus_export": "Export archive",
+  "corpus_experiment_eligible": "Skips unclear photos and photos excluded by a culture event on the observation day.",
+  "corpus_export": "Export full corpus",
+  "corpus_export_tag": "Export tag “{tag}”",
   "corpus_from_experiment": "From experiment",
   "corpus_hero_images": [
     {
@@ -109,13 +109,16 @@
   "corpus_samples_tab": "Samples and annotations",
   "corpus_scope_hint": "Leave tags unselected to train on all confirmed samples.",
   "corpus_search": "Search file names",
+  "corpus_select_matching": "Select all {count} matching",
   "corpus_selection_count": "Selected samples ({count})",
   "corpus_split_locked": "This image was used for training and cannot enter validation.",
+  "corpus_split_result": "Split updated for {updated} samples · Skipped (locked or removed): {skipped}",
   "corpus_state_all": "All",
   "corpus_state_filter": "Filter by status",
   "corpus_tag_deleted": "Tag deleted; samples were kept",
   "corpus_tag_empty": "No sample tags yet",
   "corpus_tag_placeholder": "Enter tag name",
+  "corpus_tag_removal": "This tag will be removed from {count} samples. The samples stay in the corpus.",
   "corpus_tag_rename": "Rename tag",
   "corpus_tags": "Sample tags",
   "corpus_train_count": "Training split · {count}",
@@ -130,5 +133,7 @@
   "image_previous": "Previous image",
   "image_split": "Training split",
   "image_split_train": "Training subset",
-  "image_split_val": "Validation"
+  "image_split_val": "Validation",
+  "sample_inference_failed": "Inference failed",
+  "sample_retry_failed": "Could not retry inference"
 }

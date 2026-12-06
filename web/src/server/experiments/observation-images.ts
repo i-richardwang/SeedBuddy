@@ -16,6 +16,7 @@ import type {
   ObservationImageRef,
   ObservationRecord,
 } from "../../domain/experiments/schema";
+import { InferenceAttemptConflictError } from "../../domain/inference/errors";
 import { lockImage, markImagesUnclear } from "../images/public";
 import {
   effectiveExperimentVersion,
@@ -30,14 +31,14 @@ import {
   images,
   models,
 } from "../infra/db/schema";
-import { releasePlacedPhotos } from "../photos/public";
+import { addInboxPhoto, releasePlacedPhotos } from "../photos/public";
 import { createObservation } from "./observations";
 import {
+  assertExperimentActive,
   atImageObservation,
   atImageUnit,
   atObservationImage,
   listObservations,
-  lockExperiment,
   requireObservation,
   requireUnits,
 } from "./records";
@@ -73,21 +74,23 @@ export async function assignObservationImages(
     observation: observationId,
     images: assignments,
   } = value;
-  const unitIds = assignments.map((assignment) => assignment.unit);
-  if (new Set(unitIds).size !== unitIds.length) {
-    throw new ObservationImageConflictError(
-      "Two images cannot be assigned to the same unit",
-    );
-  }
-  const digests = [
-    ...new Set(assignments.map((assignment) => assignment.digest)),
-  ].sort();
-  if (digests.length !== assignments.length) {
-    throw new ObservationImageConflictError("The same image is assigned twice");
-  }
-
   return inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
+    const unitIds = assignments.map((assignment) => assignment.unit);
+    if (new Set(unitIds).size !== unitIds.length) {
+      throw new ObservationImageConflictError(
+        "Two images cannot be assigned to the same unit",
+      );
+    }
+    const digests = [
+      ...new Set(assignments.map((assignment) => assignment.digest)),
+    ].sort();
+    if (digests.length !== assignments.length) {
+      throw new ObservationImageConflictError(
+        "The same image is assigned twice",
+      );
+    }
+
     const observations = await listObservations(experimentId, db);
     const observation = requireObservation(observations, observationId);
     const units = await requireUnits(experimentId, unitIds, db);
@@ -179,20 +182,25 @@ export async function assignObservationImages(
 export async function unassignObservationImage(
   value: ObservationImageRef,
   db?: Executor,
+  inboxOwner?: string,
 ): Promise<void> {
   const { experiment: experimentId, observationImage: observationImageId } =
     value;
   await inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const [row] = await db
       .delete(experimentObservationImages)
       .where(atObservationImage(experimentId, observationImageId))
-      .returning({ id: experimentObservationImages.id });
+      .returning({
+        digest: experimentObservationImages.imageId,
+        filename: experimentObservationImages.filename,
+      });
     if (!row) {
       throw new ExperimentObservationImageNotFoundError(
         `Unknown observation image: ${observationImageId}`,
       );
     }
+    if (inboxOwner) await addInboxPhoto(inboxOwner, row, db);
   });
 }
 
@@ -201,6 +209,7 @@ export async function retryObservationImageAnalysis(
   db?: Executor,
 ): Promise<void> {
   await inTransaction(db, async (db) => {
+    await assertExperimentActive(ref.experiment, db);
     const [image] = await db
       .select({
         digest: experimentObservationImages.imageId,
@@ -218,7 +227,11 @@ export async function retryObservationImageAnalysis(
         `Unknown observation image: ${ref.observationImage}`,
       );
     }
-    if (!image.versionId) return;
+    if (!image.versionId) {
+      throw new InferenceAttemptConflictError(
+        "Experiment has no active model version to retry",
+      );
+    }
     await retryInferenceTask(
       {
         digest: image.digest,

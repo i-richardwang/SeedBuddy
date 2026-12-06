@@ -204,7 +204,7 @@ def test_single_lease_stops_on_refresh_failure(monkeypatch, failure) -> None:
             raise OSError("claim moved on")
 
     class Session:
-        def heartbeat(self) -> None:
+        def heartbeat(self, *, deadline=None) -> None:
             calls.append("heartbeat")
             if failure == "heartbeat":
                 raise OSError("session moved on")
@@ -226,3 +226,56 @@ def test_single_lease_stops_on_refresh_failure(monkeypatch, failure) -> None:
         if failure == "renew"
         else ["renew", "renew", "heartbeat"]
     )
+
+
+@pytest.mark.parametrize("step", ["renew", "heartbeat"])
+@pytest.mark.parametrize("network", [True, False])
+def test_lease_survives_a_transient_failure(monkeypatch, step, network):
+    monkeypatch.setattr(worker_session, "LEASE_REFRESH_SECONDS", 0.001)
+    monkeypatch.setattr(worker_session, "INITIAL_BACKOFF", 0.001)
+    recovered = threading.Event()
+    calls = 0
+
+    def operation(name):
+        nonlocal calls
+        if name == step:
+            calls += 1
+            if calls == 1:
+                if network:
+                    raise httpx.ConnectError("offline")
+                httpx.Response(
+                    503, request=httpx.Request("POST", "http://test")
+                ).raise_for_status()
+            recovered.set()
+
+    class Session:
+        def heartbeat(self, *, deadline=None):
+            operation("heartbeat")
+
+    with worker_session.keep_lease(
+        Session(),  # type: ignore[arg-type]
+        lambda: operation("renew"),
+        cancelled=lambda: False,
+    ) as lost:
+        assert recovered.wait(1)
+        assert not lost()
+
+
+@pytest.mark.parametrize("status", [401, 403, 409])
+def test_lease_refusal_fails_without_retry(status):
+    response = httpx.Response(status, request=httpx.Request("POST", "http://test"))
+    calls = 0
+
+    def renew():
+        nonlocal calls
+        calls += 1
+        worker_session.WorkerClient.require_current_session(response)
+
+    with (
+        pytest.raises(
+            worker_session.LeaseLostError if status == 409 else httpx.HTTPStatusError
+        ),
+        worker_session.keep_lease(None, renew, cancelled=lambda: False),  # type: ignore[arg-type]
+    ):
+        pytest.fail("Refused lease must not start work")
+    assert calls == 1

@@ -5,6 +5,16 @@ interface Messages {
   lang: string;
   phase(phase: Phase): string;
   device(device: WindowsTrainingDevice): string;
+  worker(name: string): string;
+  enrollFor(name: string): string;
+  mismatch: string;
+  keep: string;
+  pause: string;
+  retry: string;
+  retryNow: string;
+  logs: string;
+  cancel: string;
+  offline: string;
   noWorkbench: string;
   serve: string;
   open: string;
@@ -28,6 +38,17 @@ function brief(detail: string): string {
 
 const en: Messages = {
   lang: "en",
+  worker: (name) => `Worker: ${name}`,
+  enrollFor: (name) => `Enroll for ${name}`,
+  mismatch:
+    "This computer’s personal Worker belongs to another account. Enrolling again stops the current Worker and starts a new one.",
+  keep: "Keep current Worker",
+  pause: "Pause Worker",
+  retry: "Retry",
+  retryNow: "Retry now",
+  logs: "Open logs",
+  cancel: "Cancel",
+  offline: "Workbench is offline",
   device: ({ name, limitation }) =>
     limitation === "driver"
       ? "Training device: CPU · update the NVIDIA driver for GPU training"
@@ -80,6 +101,17 @@ const en: Messages = {
 
 const zh: Messages = {
   lang: "zh-CN",
+  worker: (name) => `计算节点：${name}`,
+  enrollFor: (name) => `为 ${name} 注册`,
+  mismatch:
+    "这台电脑的个人计算节点属于其他账户。重新注册会停止当前节点，并为当前账户启动新节点。",
+  keep: "保留当前节点",
+  pause: "暂停节点",
+  retry: "重试",
+  retryNow: "立即重试",
+  logs: "打开日志",
+  cancel: "取消",
+  offline: "工作台暂时离线",
   device: ({ name, limitation }) =>
     limitation === "driver"
       ? "训练设备：CPU（更新 NVIDIA 驱动可启用 GPU）"

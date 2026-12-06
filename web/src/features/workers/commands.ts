@@ -1,12 +1,32 @@
 import { getWorkerPackagePath } from "../../functions/workers";
 
-export async function readWorkerInstallCommand(): Promise<string | null> {
-  const packagePath = await getWorkerPackagePath();
-  return packagePath === null
-    ? null
-    : `uv tool install --reinstall 'seedctl[yolo] @ ${window.location.origin}${packagePath}'`;
+export type WorkerPlatform = "macOS" | "Linux (CUDA)" | "Windows";
+export async function readWorkerPackageUrl(): Promise<string | null> {
+  const path = await getWorkerPackagePath();
+  return path && new URL(path, window.location.origin).href;
 }
 
-export function workerSetupCommand(workerId: string): string {
-  return `seedctl worker setup ${workerId} --server ${window.location.origin}`;
+export function workerInstallCommand(
+  url: string,
+  platform: WorkerPlatform,
+): string {
+  const quote = platform === "Windows" ? '"' : "'";
+  const install =
+    platform === "macOS"
+      ? "uv tool install --reinstall"
+      : "uv tool install --reinstall --torch-backend=auto";
+  return `${install} ${quote}seedctl[yolo] @ ${url}${quote}`;
+}
+
+export function workerSetupCommand(
+  workerId: string,
+  platform: WorkerPlatform,
+): string {
+  const options =
+    platform === "macOS"
+      ? ""
+      : platform === "Linux (CUDA)"
+        ? " --no-service --device cuda"
+        : " --no-service";
+  return `seedctl worker setup ${workerId} --server ${window.location.origin}${options}`;
 }

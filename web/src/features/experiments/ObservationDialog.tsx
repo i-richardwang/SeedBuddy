@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import type { ObservationFrame } from "../../domain/experiments/read-model";
 import type {
   CalendarDay,
   ExperimentObservation,
@@ -12,6 +13,7 @@ import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { ObservationFields, type ObservationValue } from "./ObservationFields";
 
@@ -29,7 +31,7 @@ export function ObservationDialog({
   experiment: string;
   inoculatedOn: CalendarDay;
   model: Model;
-  observation: ExperimentObservation;
+  observation: ObservationFrame;
   observations: readonly ExperimentObservation[];
   open: boolean;
   onClose: () => void;
@@ -69,7 +71,7 @@ function EditObservationForm({
   experiment: string;
   inoculatedOn: CalendarDay;
   model: Model;
-  observation: ExperimentObservation;
+  observation: ObservationFrame;
   observations: readonly ExperimentObservation[];
   action: AsyncAction;
   onDone: () => void;
@@ -106,6 +108,12 @@ function EditObservationForm({
         model={model}
         disabled={action.busy}
       />
+      {observation.manualCoverage &&
+        value.countedClasses.some(
+          (name) =>
+            !observation.countedClasses.includes(name) &&
+            !observation.manualCoverage!.includes(name),
+        ) && <Alert type="warning" title={m.observation_manual_incomplete()} />}
     </Form>
   );
 }

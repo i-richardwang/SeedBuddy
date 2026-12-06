@@ -1,10 +1,4 @@
-import type { ReviewSource } from "../annotation/schema";
-import {
-  chosenClasses,
-  countClasses,
-  sameClasses,
-  type Tally,
-} from "../models/classes";
+import { chosenClasses, countClasses, sameClasses } from "../models/classes";
 import type { Model } from "../models/schema";
 import type {
   CellReading,
@@ -28,7 +22,7 @@ function cellKey(unit: string, observation: string): string {
 
 type PhotographEvidence = Pick<
   ObservationImageCell,
-  "annotationTally" | "detectionTally" | "detectionUnfound" | "unclear"
+  "annotationTally" | "detectionTally" | "detectionClasses" | "unclear"
 >;
 
 export interface DayEvidence {
@@ -68,38 +62,27 @@ export function imageReview(image: ObservationImageCell): ReviewState {
   return image.annotationTally ? "reviewed" : "unreviewed";
 }
 
-// Precedence: review > detection. Only detections carry unfound classes.
-function imageTally(image: PhotographEvidence | null | undefined): {
-  tally: Tally;
-  source: ReviewSource;
-  unfound: string[];
-} | null {
-  if (!image) return null;
-  if (image.annotationTally) {
-    return { tally: image.annotationTally, source: "review", unfound: [] };
-  }
-  if (image.detectionTally) {
-    return {
-      tally: image.detectionTally,
-      source: "detection",
-      unfound: image.detectionUnfound,
-    };
-  }
-  return null;
+export function unfoundClasses(
+  image: PhotographEvidence | null | undefined,
+  observation: Pick<ExperimentObservation, "countedClasses">,
+): string[] {
+  if (!image?.detectionTally || image.annotationTally) return [];
+  return observation.countedClasses.filter(
+    (name) => !image.detectionClasses.includes(name),
+  );
 }
 
 export function cellReadingFromImage(
   image: PhotographEvidence | null | undefined,
   observation: Pick<ExperimentObservation, "countedClasses">,
 ): CellReading | null {
-  const reading = imageTally(image);
-  return reading
-    ? {
-        count: countClasses(reading.tally, observation.countedClasses),
-        source: reading.source,
-        unfound: reading.unfound,
-      }
-    : null;
+  if (!image) return null;
+  const tally = image.annotationTally ?? image.detectionTally;
+  if (!tally || unfoundClasses(image, observation).length) return null;
+  return {
+    count: countClasses(tally, observation.countedClasses),
+    source: image.annotationTally ? "review" : "detection",
+  };
 }
 
 // Missing keys in a manual tally mean unanswered (not zero), so all countedClasses must be present.
@@ -115,7 +98,6 @@ function manualReading(
     ? {
         count: countClasses(manual.tally, observation.countedClasses),
         source: "manual",
-        unfound: [],
       }
     : null;
 }

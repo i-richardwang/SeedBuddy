@@ -16,7 +16,7 @@ async function row(digest: string) {
   )[0]!;
 }
 
-test("upload and canonical import persist the same analysis without preparing regional PNGs", async () => {
+test("upload defers previews and dish analysis; canonical import preserves completed analysis", async () => {
   const bytes = await sharp(
     Buffer.from(
       '<svg width="1000" height="1000" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><circle cx="500" cy="500" r="375" stroke="black" stroke-width="8" fill="none"/></svg>',
@@ -26,10 +26,14 @@ test("upload and canonical import persist the same analysis without preparing re
     .toBuffer();
   const canonical = await canonicalize(bytes);
   const first = await storeImage(bytes);
+  expect(await row(first.digest)).toMatchObject({
+    dishAnalysis: null,
+    dishAnalysisAttemptedAt: null,
+  });
+  await refreshImageAnalysis({ limit: 1000 });
   const stored = await row(first.digest);
   const analysis = stored.dishAnalysis;
   expect(stored.dishAnalysisAttemptedAt).toBeInstanceOf(Date);
-  expect(stored.dishAnalysisAttemptedAt).toEqual(stored.receivedAt);
   expect(first.digest).toBe(canonical.digest);
   expect(analysis?.recipe).toBe(DISH_RECIPE_ID);
   expect(analysis?.circle).not.toBeNull();
@@ -41,14 +45,6 @@ test("upload and canonical import persist the same analysis without preparing re
   expect((await row(first.digest)).dishAnalysisAttemptedAt).toEqual(
     stored.dishAnalysisAttemptedAt,
   );
-  await (
-    await database()
-  )
-    .update(images)
-    .set({ dishAnalysis: null })
-    .where(eq(images.id, first.digest));
-  await storeCanonicalImage(canonical.digest, canonical.bytes);
-  expect((await row(first.digest)).dishAnalysis).toEqual(analysis);
 });
 
 test("maintenance refreshes only unavailable or obsolete analysis, including successful no-candidate results", async () => {
@@ -63,6 +59,7 @@ test("maintenance refreshes only unavailable or obsolete analysis, including suc
     .png()
     .toBuffer();
   const image = await storeImage(source);
+  await refreshImageAnalysis({ limit: 1000 });
   const original = (await row(image.digest)).dishAnalysis;
   expect(original).toEqual({ recipe: DISH_RECIPE_ID, circle: null });
   await (
@@ -109,8 +106,5 @@ test("database analysis constraints distinguish unavailable metadata from comple
         .execute(),
     ).rejects.toThrow();
   }
-  expect((await row(image.digest)).dishAnalysis).toEqual({
-    recipe: DISH_RECIPE_ID,
-    circle: null,
-  });
+  expect((await row(image.digest)).dishAnalysis).toBeNull();
 });

@@ -45,20 +45,17 @@ function resolveActiveHref(pathname: string, items: readonly AppNavItem[]) {
 
 export function AppNav({
   groups,
-  secondary = [],
   items,
   pathname,
   renderLink,
 }: {
   groups: AppNavGroup[];
-  secondary?: AppNavItem[];
   items: AppNavItem[];
   pathname: string;
   renderLink: (props: AppNavLinkProps) => ReactNode;
 }) {
   const activeHref = resolveActiveHref(pathname, [
     ...items,
-    ...secondary,
     ...groups.flatMap((group) => group.items),
   ]);
   const link = (item: AppNavItem, iconSize: number) => (
@@ -94,7 +91,7 @@ export function AppNav({
             </span>
           </Collapsible.Trigger>
           <Collapsible.Panel className="ui-app-nav-group-panel">
-            <div className="ui-app-nav-group-content">
+            <div className="ui-app-nav-group-content max-h-80 overflow-y-auto">
               {group.items.length > 0 ? (
                 group.items.map((item) => link(item, 16))
               ) : (
@@ -104,7 +101,6 @@ export function AppNav({
           </Collapsible.Panel>
         </Collapsible.Root>
       ))}
-      {secondary.map((item) => link(item, 16))}
     </ScrollShadow>
   );
 }

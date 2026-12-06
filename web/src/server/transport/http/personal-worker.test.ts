@@ -7,7 +7,10 @@ import {
   enrollWorker,
   listEnrolledWorkers,
 } from "../../workers/public";
-import { handlePersonalWorkerEnrollment } from "./personal-worker";
+import {
+  handlePersonalWorkerEnrollment,
+  handlePersonalWorkerStatus,
+} from "./personal-worker";
 
 function enrollment(
   headers: Headers,
@@ -104,5 +107,44 @@ test("a request a page of another site could send is not read", async () => {
   expect(refused.status).toBe(400);
   expect(await listEnrolledWorkers(await database())).not.toContainEqual(
     expect.objectContaining({ workerId: "form-posted-laptop" }),
+  );
+});
+
+test("ownership follows the signed-in account and never caches identity", async () => {
+  const owner = await signInAs("member");
+  const other = await signInAs("member");
+  const workerId = "ownership-test";
+  await enrolled(owner.headers, workerId);
+  const status = (headers: Headers, query = `?workerId=${workerId}`) =>
+    handlePersonalWorkerStatus(
+      new Request(`http://localhost/api/personal-workers${query}`, { headers }),
+    );
+  expect((await status(new Headers())).status).toBe(401);
+  for (const account of [owner, other]) {
+    const response = await status(account.headers);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      userId: account.user.id,
+      userName: account.user.name,
+      workerId,
+      owned: account === owner,
+    });
+  }
+  expect(await (await status(owner.headers, "")).json()).toMatchObject({
+    workerId: null,
+    owned: false,
+  });
+});
+
+test("an account change during Desktop setup cannot enroll under the wrong account", async () => {
+  const expected = await signInAs("member");
+  const other = await signInAs("member");
+  const request = enrollment(other.headers, {
+    workerId: "changed-before-enrollment",
+  });
+  request.headers.set("X-Expected-Owner", expected.user.id);
+  expect((await handlePersonalWorkerEnrollment(request)).status).toBe(412);
+  expect(await listEnrolledWorkers(await database())).not.toContainEqual(
+    expect.objectContaining({ workerId: "changed-before-enrollment" }),
   );
 });

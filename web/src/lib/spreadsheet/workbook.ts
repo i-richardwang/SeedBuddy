@@ -17,6 +17,7 @@ type CellValue =
   | { readonly kind: "ratio"; readonly ratio: number };
 
 export interface CellStyle {
+  readonly note?: string;
   readonly strong?: boolean;
   readonly columns?: number;
   readonly rows?: number;
@@ -77,17 +78,6 @@ export interface Workbook {
 
 function tidy(text: string): string {
   return text.replace(/\s+/g, " ").trim();
-}
-
-const RESERVED = /[\\/?*[\]:]/g;
-const QUOTED_ENDS = /^'+|'+$/g;
-const MAX_SHEET_NAME = 31;
-
-/** Sanitizes to Excel sheet-name rules (<=31 chars, no range punctuation or outer apostrophes). */
-export function sheetName(name: string, fallback: string): string {
-  const spelled = tidy(name.replace(RESERVED, " ")).slice(0, MAX_SHEET_NAME);
-  const written = tidy(spelled.replace(QUOTED_ENDS, ""));
-  return written.length > 0 ? written : fallback;
 }
 
 const UNWRITABLE = /[\\/:*?"<>|\p{Cc}]/gu;

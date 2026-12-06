@@ -17,7 +17,7 @@ export const inferenceFailureSchema = z.strictObject({
 });
 export type InferenceFailure = z.infer<typeof inferenceFailureSchema>;
 export const inferenceTaskFailureSchema = inferenceTargetSchema.extend({
-  error: z.string(),
+  error: z.string().nullable(),
 });
 export const inferenceTaskSchema = inferenceTargetSchema.extend({
   status: z.enum(["queued", "running", "succeeded", "failed"]),

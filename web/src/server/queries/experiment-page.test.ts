@@ -6,14 +6,17 @@ import type {
 } from "../../domain/experiments/read-model";
 import { recordsSummary } from "../../domain/experiments/summary";
 import { updateUnit } from "../experiments/design";
+import { database } from "../infra/db/client";
 import {
   createExperiment,
   INOCULATED,
   observedTwice,
   unitsOf,
 } from "../testing/experiments";
+import { registerTrainedVersion, trainedVersion } from "../testing/models";
 import { experimentPage } from "./experiment-page";
 import { experimentRecordsDetail } from "./experiment-records-detail";
+import { versionOptions } from "./model-options";
 
 const PAGE = { treatment: null, page: 1, pageSize: 50 };
 
@@ -49,15 +52,18 @@ describe("the experiment's page", () => {
       ["B", 2],
     ]);
     expect(frame.hasRecords).toBe(true);
+    expect(frame.treatments.map((t) => t.hasRecords)).toEqual([true, true]);
     expect(frame.progress).toEqual({ photographs: 3, waiting: 2 });
     const day = (id: string) =>
       frame.observations.find((observation) => observation.id === id);
     expect(day(first.id)).toMatchObject({
+      manualCoverage: null,
       photographed: 3,
       available: 5,
       vacant: 2,
     });
     expect(day(second.id)).toMatchObject({
+      manualCoverage: [...second.countedClasses].sort(),
       photographed: 0,
       available: 4,
       vacant: 4,
@@ -162,4 +168,23 @@ describe("the experiment's page", () => {
       await experimentPage(crypto.randomUUID(), { tab: "treatments" }),
     ).toBeNull();
   });
+});
+
+test("version choices show newest first and break timestamp ties by descending ID", async () => {
+  const first = await trainedVersion("exp-option-order");
+  const next = await registerTrainedVersion(
+    first.modelId,
+    "a",
+    "image",
+    "2027-01-01T00:00:00Z",
+  );
+  const tie = await registerTrainedVersion(
+    first.modelId,
+    "z",
+    "image",
+    "2027-01-01T00:00:00Z",
+  );
+  expect(await versionOptions(first.modelId, await database())).toEqual(
+    [tie, next, first].map(({ id }) => ({ id })),
+  );
 });

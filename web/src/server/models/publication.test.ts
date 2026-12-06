@@ -9,7 +9,7 @@ import { ModelUploadNotFoundError } from "../../domain/models/errors";
 import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
 import { storeAnnotation } from "../annotations/public";
 import { addModelSamples, setSampleSplit } from "../corpus/public";
-import { blobExists } from "../infra/blobs/store";
+import { blobExists, putImmutableBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
 import {
   modelUploads,
@@ -70,7 +70,7 @@ async function model(name: string) {
   return createModel({ id: name, name, classes: ["seed"] });
 }
 
-test("local artifacts register idempotently with an offline record or changing the current version", async () => {
+test("local artifacts register idempotently with an offline record and preserve the current version", async () => {
   const m = await model("import-independent");
   const manifest = bundle();
   await expect(
@@ -197,6 +197,42 @@ test("only expired unregistered reservations are collected; renewal and committe
       .where(eq(modelUploads.id, renewed.uploadId)),
   ).toEqual([]);
   expect((await openModelWeights(v.id)).size).toBe(weights.length);
+});
+
+test("a late PUT for an expired reservation cannot supply its replacement", async () => {
+  const m = await model("late-model-weights");
+  const { uploadId } = await prepareModelUpload(m.id, bundle());
+  const db = await database();
+  const [expired] = await db
+    .update(modelUploads)
+    .set({ expiresAt: new Date(0) })
+    .where(eq(modelUploads.id, uploadId))
+    .returning();
+  await collectUnreferencedModelWeights();
+  expect((await prepareModelUpload(m.id, bundle())).uploadId).toBe(uploadId);
+  await putImmutableBlob(expired!.weightsKey, weights);
+  await expect(importModelUpload(uploadId)).rejects.toThrow(/Upload weights/);
+  await uploadModelWeights(uploadId, weights);
+  const version = await importModelUpload(uploadId);
+  expect(await collectUnreferencedModelWeights()).toContain(
+    expired!.weightsKey,
+  );
+  expect((await openModelWeights(version.id)).size).toBe(weights.length);
+});
+
+test("a legacy reservation with staged weights can register without a second upload", async () => {
+  const m = await model("legacy-staged-weights");
+  const { uploadId } = await prepareModelUpload(m.id, bundle());
+  const key = `model-artifacts/${uploadId}/${contentDigest(weights)}`;
+  await (
+    await database()
+  )
+    .update(modelUploads)
+    .set({ weightsKey: key })
+    .where(eq(modelUploads.id, uploadId));
+  await putImmutableBlob(key, weights);
+  const version = await importModelUpload(uploadId);
+  expect((await openModelWeights(version.id)).size).toBe(weights.length);
 });
 
 test("an unknown upload has its own typed refusal", async () => {

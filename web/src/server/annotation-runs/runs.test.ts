@@ -95,7 +95,7 @@ test("a run stays open between conversations, and any agent continues it by its 
   expect(await shown()).toEqual({ completed: 0, total: run.progress.total });
   const next = await nextAnnotationTask(request.ref);
   expect(next.taskId).toStartWith(`${run.id}/`);
-  expect(await nextAnnotationTask(request.ref)).toEqual(next);
+  expect((await nextAnnotationTask(request.ref)).taskId).not.toBe(next.taskId);
   await expect(createAnnotationRun(request)).rejects.toThrow("in progress");
   const preview = await savePreview(next.taskId, { instances: [] });
   await submitProposal(next.taskId, preview.proposalId);
@@ -140,6 +140,9 @@ test("dish runs freeze coverage and actual task totals while later model edits l
     },
   });
   const ref = { modelId: model.id, digest: (await storeImage(pixels)).digest };
+  await (
+    await import("../testing/images")
+  ).analyzedWithDish(ref.digest, { x: 500, y: 500, radius: 350 });
   const run = await createAnnotationRun({ ...request, ref });
   const before = await stored(run.id);
   expect(before.definition.coverage).not.toBeNull();
@@ -166,8 +169,42 @@ test("dish runs freeze coverage and actual task totals while later model edits l
   await cancelAnnotationRun(ref);
 });
 
+test("dish runs settle pending dish analysis on demand before freezing coverage", async () => {
+  const { request } = await setup("dish-settle-on-demand");
+  const { default: sharp } = await import("sharp");
+  const { storeImage } = await import("../images/public");
+  const pixels = await sharp(
+    Buffer.from(
+      '<svg width="1000" height="1000" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><circle cx="500" cy="500" r="350" stroke="black" stroke-width="8" fill="none"/></svg>',
+    ),
+  )
+    .png()
+    .toBuffer();
+  const model = await createModel({
+    id: crypto.randomUUID(),
+    name: "Dish settle",
+    classes: ["ungerminated", "germinated"],
+    area: "dish",
+    annotation: {
+      instructions: "Box each seed",
+      coreSize: 100,
+      halo: 32,
+      displayScale: 1,
+    },
+  });
+  const ref = { modelId: model.id, digest: (await storeImage(pixels)).digest };
+  const run = await createAnnotationRun({ ...request, ref });
+  const frozen = await stored(run.id);
+  expect(frozen.definition.coverage).not.toBeNull();
+  expect(run.progress.total).toBeLessThan(100);
+  await cancelAnnotationRun(ref);
+});
+
 test("starting a run never waits for image processing or creates regional evidence", async () => {
   const { request } = await setup("start-no-images");
+  await (
+    await import("../testing/images")
+  ).analyzedWithDish(request.ref.digest);
   const { processImage } = await import("../images/processing");
   const { listBlobs } = await import("../infra/blobs/store");
   const prefix = `image-regions/${request.ref.digest}/`;

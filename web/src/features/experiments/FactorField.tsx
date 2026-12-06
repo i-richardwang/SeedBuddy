@@ -2,8 +2,17 @@ import type { TreatmentFactor } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
+import { Text } from "../../ui/kit/Text";
 
 const EMPTY_FACTOR: TreatmentFactor = { name: "", level: "", unit: "" };
+
+export function incompleteFactor(factor: TreatmentFactor) {
+  const { name, level, unit } = factor;
+  return (
+    Boolean(name.trim() || level.trim() || unit.trim()) &&
+    (!name.trim() || !level.trim())
+  );
+}
 
 export function submittedFactor(
   factor: TreatmentFactor,
@@ -11,7 +20,7 @@ export function submittedFactor(
   const name = factor.name.trim();
   const level = factor.level.trim();
   const unit = factor.unit.trim();
-  if (!name || !level) return null;
+  if (!name && !level && !unit) return null;
   return { name, level, unit };
 }
 
@@ -50,6 +59,11 @@ export function FactorField({
           onValueChange={(unit) => onChange({ ...factor, unit })}
         />
       </Form.Field>
+      {incompleteFactor(factor) && (
+        <Text type="warning" role="alert">
+          {m.factor_incomplete()}
+        </Text>
+      )}
     </>
   );
 }

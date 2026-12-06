@@ -20,6 +20,7 @@ import {
   observationRefSchema,
   observationUpdateSchema,
   photoSlotsRequestSchema,
+  reopenExperimentSchema,
   replicateRequestSchema,
   treatmentRefSchema,
   treatmentRequestSchema,
@@ -181,8 +182,18 @@ export const updateObservationImages = createServerFn({ method: "POST" })
   );
 
 export const removeObservationImage = createServerFn({ method: "POST" })
-  .validator(observationImageRefSchema)
-  .handler(({ data }) => unassignObservationImage(data));
+  .validator(
+    observationImageRefSchema.extend({
+      returnToInbox: z.boolean().default(true),
+    }),
+  )
+  .handler(async ({ data }) =>
+    unassignObservationImage(
+      data,
+      undefined,
+      data.returnToInbox ? (await requireAccount()).id : undefined,
+    ),
+  );
 
 export const createImageAnalysisRetry = createServerFn({ method: "POST" })
   .validator(observationImageRefSchema)
@@ -195,7 +206,7 @@ export const archiveExperiment = createServerFn({ method: "POST" })
   .handler(({ data }) => archiveExperimentService(data));
 
 export const unarchiveExperiment = createServerFn({ method: "POST" })
-  .validator(experimentRefSchema)
+  .validator(reopenExperimentSchema)
   .handler(({ data }) => unarchiveExperimentService(data));
 
 export const setExperimentVersionPin = createServerFn({ method: "POST" })

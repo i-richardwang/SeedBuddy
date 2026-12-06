@@ -1,15 +1,17 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { AnnotationRef } from "../../domain/annotation/schema";
 import type { SampleFilters } from "../../domain/corpus/filters";
 import { imageSteps } from "../../domain/images/steps";
 import {
   annotationImageName,
-  pendingImageDigests,
+  pendingImageMembers,
   taskImageMembers,
 } from "../annotations/public";
 import { corpusNavigation } from "../corpus/public";
 import { atImageObservation, atImageUnit } from "../experiments/public";
+import { imageDishState } from "../images/public";
+import { runnableVersion, taskIsScheduled } from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -17,6 +19,7 @@ import {
   experiments,
   experimentUnits,
   images,
+  inferenceTasks,
   models,
   modelVersions,
 } from "../infra/db/schema";
@@ -39,11 +42,8 @@ export function annotationImage({
       steps = imageSteps(await taskImageMembers(modelId, task, db), digest);
       if (!steps) return null;
     } else if (queue) {
-      const members = await pendingImageDigests(modelId, db);
-      // Keep the just-settled image in position until the reviewer steps away.
-      if (!members.includes(digest)) members.push(digest);
       steps = imageSteps(
-        members.sort().map((digest) => ({ digest, pending: true })),
+        await pendingImageMembers(modelId, db, digest),
         digest,
       );
     }
@@ -88,7 +88,14 @@ export function annotationImage({
       .select({
         model: models,
         unclear: images.unclear,
+        width: images.width,
+        height: images.height,
+        dishAnalysis: images.dishAnalysis,
+        dishOverride: images.dishOverride,
         version: modelVersions.id,
+        runnable: runnableVersion(
+          sql`coalesce(${modelVersions.id}, ${models.currentVersionId})`,
+        ),
       })
       .from(models)
       .innerJoin(images, eq(images.id, ref.digest))
@@ -110,12 +117,42 @@ export function annotationImage({
       selectedVersionId ?? current,
     );
     if (!review) return null;
+    const { runnable } = binding;
+    const [inference] = runnable
+      ? await db
+          .select({
+            status: inferenceTasks.status,
+            error: inferenceTasks.error,
+          })
+          .from(inferenceTasks)
+          .where(
+            and(
+              taskIsScheduled,
+              eq(inferenceTasks.imageId, digest),
+              eq(inferenceTasks.modelVersionId, runnable),
+            ),
+          )
+      : [];
+    const waiting =
+      !!runnable &&
+      (inference
+        ? inference.status === "running" || inference.status === "queued"
+        : runnable === current &&
+          !!corpus &&
+          !review.complete &&
+          review.detection === null);
+
     return {
       review,
-      hasCurrentVersion: current !== null,
+      waiting,
+      failure:
+        runnable && inference?.status === "failed"
+          ? { versionId: runnable, error: inference.error }
+          : null,
       selectedVersionId,
       corpus,
       model: toModel(binding.model),
+      dish: imageDishState(binding),
       unclear: binding.unclear,
       queue: steps,
       provenance,

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, not, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, not, sql } from "drizzle-orm";
 
 import type { InferenceTarget } from "../../domain/inference/assignments";
 import { InferenceAttemptConflictError } from "../../domain/inference/errors";
@@ -12,13 +12,17 @@ import {
   transaction,
 } from "../infra/db/client";
 import {
+  experimentObservationImages,
+  experiments,
   inferenceAttempts,
+  inferenceOutcomes,
   inferenceTasks,
   modelVersions,
 } from "../infra/db/schema";
 import { leaseIsHeld } from "../workers/public";
 import { materializeInferenceDemand } from "./demand";
 import { INFERENCE_MAX_ATTEMPTS, retryDelaySeconds } from "./policy";
+import { runnableVersion, taskIsScheduled } from "./reading-sql";
 
 export type Task = typeof inferenceTasks.$inferSelect;
 export type Attempt = typeof inferenceAttempts.$inferSelect;
@@ -46,7 +50,7 @@ export async function lockInferenceTask(
   const [task] = await db
     .select()
     .from(inferenceTasks)
-    .where(taskKey(target))
+    .where(and(taskKey(target), taskIsScheduled))
     .for("update");
   if (!task)
     throw new InferenceAttemptConflictError("Inference task does not exist");
@@ -86,7 +90,7 @@ async function expireInferenceAttempts(
   at: Date,
 ): Promise<number> {
   const rows = await db
-    .select({ task: inferenceTasks, attempt: inferenceAttempts })
+    .select({ task: inferenceTasks })
     .from(inferenceTasks)
     .innerJoin(
       inferenceAttempts,
@@ -100,24 +104,20 @@ async function expireInferenceAttempts(
     .orderBy(asc(inferenceTasks.modelVersionId), asc(inferenceTasks.imageId))
     .for("update", { of: inferenceTasks, skipLocked: true });
   let expired = 0;
-  for (const row of rows) {
-    // Re-read after acquiring the task lock so a concurrent renewal is not misclassified as expired.
-    const target = {
-      digest: row.task.imageId,
-      versionId: row.task.modelVersionId,
-    };
-    const task = await lockInferenceTask(target, db);
-    if (task.status !== "running") continue;
+  for (const { task } of rows) {
+    // A renewal can commit between the candidate scan and acquisition of the task lock.
+    const target = { digest: task.imageId, versionId: task.modelVersionId };
     const [attempt] = await db
       .select()
       .from(inferenceAttempts)
-      .where(attemptKey(target, task.attempt));
-    if (attempt?.status !== "running") continue;
-    const [live] = await db
-      .select({ attempt: inferenceAttempts.attempt })
-      .from(inferenceAttempts)
-      .where(and(attemptKey(target, task.attempt), attemptIsActive(at)));
-    if (live) continue;
+      .where(
+        and(
+          attemptKey(target, task.attempt),
+          eq(inferenceAttempts.status, "running"),
+          not(attemptIsActive(at)),
+        ),
+      );
+    if (!attempt) continue;
     const code =
       attempt.deadlineAt <= at
         ? "timeout"
@@ -159,7 +159,7 @@ export async function readInferenceTask(target: InferenceTarget) {
     const [task] = await db
       .select()
       .from(inferenceTasks)
-      .where(taskKey(target));
+      .where(and(taskKey(target), taskIsScheduled));
     if (!task) return null;
     const attempts = await db
       .select()
@@ -201,7 +201,7 @@ export async function retryInferenceTask(
     const task = await lockInferenceTask(target, db);
     if (task.status !== "failed") return;
     const at = await operationTime(db);
-    await db
+    const updated = await db
       .update(inferenceTasks)
       .set({
         status: "queued",
@@ -210,11 +210,66 @@ export async function retryInferenceTask(
         finishedAt: null,
         error: null,
       })
-      .where(
-        and(
-          taskKey(target),
-          sql`exists (select 1 from ${modelVersions} where ${modelVersions.id} = ${target.versionId} and ${modelVersions.artifact} is not null)`,
-        ),
+      .where(and(taskKey(target), isNotNull(runnableVersion(target.versionId))))
+      .returning({ imageId: inferenceTasks.imageId });
+    if (updated.length === 0) {
+      throw new InferenceAttemptConflictError(
+        "Model version cannot run inference",
       );
+    }
   });
+}
+
+export async function invalidateActiveDishInference(
+  digest: string,
+  db: Executor,
+): Promise<void> {
+  const activeDishVersions = sql`(
+    select mv.id
+    from ${modelVersions} mv
+    where mv.artifact->'inference'->>'area' = 'dish'
+      and mv.retired_at is null
+      and not exists (
+        select 1
+        from ${experimentObservationImages} eoi
+        join ${experiments} e on e.id = eoi.experiment_id
+        where eoi.image_id = ${digest}
+          and e.archived_at is not null
+          and e.pinned_version_id = mv.id
+      )
+  )`;
+  // Workers lock the task before publishing. Take that lock before removing its result.
+  // With no finite availability the task cannot be claimed. Its attempt counter still
+  // fences delayed writes from this worker session when the next cycle starts.
+  await db
+    .update(inferenceTasks)
+    .set({
+      status: "queued",
+      attemptsInCycle: 0,
+      availableAt: sql`'infinity'::timestamptz`,
+      finishedAt: null,
+      error: null,
+    })
+    .where(
+      and(
+        eq(inferenceTasks.imageId, digest),
+        sql`${inferenceTasks.modelVersionId} in ${activeDishVersions}`,
+      ),
+    );
+  await db
+    .delete(inferenceAttempts)
+    .where(
+      and(
+        eq(inferenceAttempts.imageId, digest),
+        sql`${inferenceAttempts.modelVersionId} in (select model_version_id from inference_tasks where image_id=${digest} and not ${taskIsScheduled})`,
+      ),
+    );
+  await db
+    .delete(inferenceOutcomes)
+    .where(
+      and(
+        eq(inferenceOutcomes.imageId, digest),
+        sql`${inferenceOutcomes.modelVersionId} in ${activeDishVersions}`,
+      ),
+    );
 }

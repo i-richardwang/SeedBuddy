@@ -10,6 +10,7 @@ import { Form } from "../../ui/kit/Form";
 import {
   DesignField,
   type DesignRow,
+  incompleteDesign,
   initialDesign,
   submittedDesign,
 } from "./DesignField";
@@ -60,14 +61,17 @@ function NewExperimentSession({
       okText={m.experiment_start()}
       formId={FORM_ID}
       busy={action.busy}
-      okDisabled={!modelId || treatments.length === 0}
+      okDisabled={
+        !modelId || treatments.length === 0 || incompleteDesign(design)
+      }
       width="wide"
     >
       <Form
         id={FORM_ID}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!modelId || treatments.length === 0) return;
+          if (!modelId || treatments.length === 0 || incompleteDesign(design))
+            return;
           const form = new FormData(event.currentTarget);
           void action.run(
             () =>

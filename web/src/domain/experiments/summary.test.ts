@@ -171,7 +171,7 @@ describe("the summary by treatment", () => {
     expect(summaryCell(summary, "t", sown.id)!.count?.n).toBe(2);
     expect(summaryCell(summary, "t", grown.id)!.count?.n).toBe(3);
     expect(summaryCell(summary, "t", grown.id)!.rate?.n).toBe(2);
-    expect(summary.unrated).toEqual([{ id: "a", code: "T-1" }]);
+    expect(summary.unrated).toEqual([{ id: "a", code: "T-1", gap: "unclear" }]);
   });
 
   test("a unit that names another observation is rated against its count that day", () => {
@@ -197,8 +197,8 @@ describe("the summary by treatment", () => {
         ],
       }),
     );
-    expect(summaryCell(summary, "t", grown.id)!.rate?.n).toBe(3);
-    expect(summaryCell(summary, "t", grown.id)!.rate?.mean).toBe(0.75);
+    expect(summaryCell(summary, "t", grown.id)!.rate?.n).toBe(2);
+    expect(summaryCell(summary, "t", grown.id)!.rate?.mean).toBe(0.875);
     expect(summaryCell(summary, "t", sown.id)!.rate).toBeNull();
   });
 

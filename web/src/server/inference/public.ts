@@ -5,9 +5,16 @@ export {
   renewInferenceTask,
 } from "./attempts";
 export { unknownTrainingMembership, validationBenchmark } from "./benchmark";
-export { currentVersion, effectiveExperimentVersion } from "./reading-sql";
+export {
+  currentVersion,
+  effectiveExperimentVersion,
+  runnableVersion,
+  taskIsScheduled,
+  versionCanInfer,
+} from "./reading-sql";
 export {
   attemptIsActive,
+  invalidateActiveDishInference,
   maintainInferenceTasks,
   readInferenceTask,
   retryInferenceTask,

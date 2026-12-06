@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { reviewSchema } from "../annotation/readings";
 import { REVIEW_SOURCES } from "../annotation/schema";
+import { dishStateSchema } from "../images/coverage";
 import { imageDigestSchema } from "../images/schema";
 import { inferenceTaskFailureSchema } from "../inference/tasks";
 import { classNameSchema, tallySchema } from "../models/classes";
@@ -46,8 +47,8 @@ const observationImageCellSchema = z.strictObject({
   filename: z.string(),
   state: imageAnalysisStateSchema,
   detectionTally: tallySchema.nullable(),
-  // Model classes unsupported by the detecting version; empty when none or no detection.
-  detectionUnfound: z.array(classNameSchema),
+  // Version vocabulary also supports evaluating custom baselines using the first day’s classes.
+  detectionClasses: z.array(classNameSchema),
   hasPendingAi: z.boolean(),
   annotationTally: tallySchema.nullable(),
   error: z.string().nullable(),
@@ -118,7 +119,9 @@ const experimentObservationImageSchema = z.strictObject({
   observation: experimentObservationSchema,
   model: modelSchema,
   review: reviewSchema,
+  dish: dishStateSchema,
   effectiveVersionId: z.string().nullable(),
+  canInfer: z.boolean(),
   failure: inferenceTaskFailureSchema.nullable(),
   unclear: z.boolean(),
 });
@@ -159,7 +162,6 @@ export type ExperimentOverview = z.infer<typeof experimentOverviewSchema>;
 const cellReadingSchema = z.strictObject({
   count: z.int().min(0),
   source: z.enum([...REVIEW_SOURCES, "manual"]),
-  unfound: z.array(classNameSchema),
 });
 export type CellReading = z.infer<typeof cellReadingSchema>;
 
@@ -187,7 +189,7 @@ const treatmentDaySummarySchema = z.strictObject({
 
 export type TreatmentDaySummary = z.infer<typeof treatmentDaySummarySchema>;
 
-const baselineGapSchema = z.enum(["unread", "unclear", "event"]);
+const baselineGapSchema = z.enum(["unread", "unclear", "event", "zero"]);
 
 export type BaselineGap = z.infer<typeof baselineGapSchema>;
 
@@ -211,7 +213,13 @@ export type UnitBaseline = z.infer<typeof unitBaselineSchema>;
 export const experimentSummarySchema = z.strictObject({
   first: observationIdSchema.nullable(),
   // Units with an active rated day but no usable baseline.
-  unrated: z.array(z.strictObject({ id: unitIdSchema, code: unitCodeSchema })),
+  unrated: z.array(
+    z.strictObject({
+      id: unitIdSchema,
+      code: unitCodeSchema,
+      gap: baselineGapSchema,
+    }),
+  ),
   cells: z.array(treatmentDaySummarySchema),
 });
 
@@ -230,6 +238,7 @@ const cellManualSchema = manualReadingSchema.omit({
 const sheetCellSchema = z.strictObject({
   observation: observationIdSchema,
   reading: cellReadingSchema.nullable(),
+  unfoundClasses: z.array(classNameSchema),
   exclusion: exclusionSchema.nullable(),
   rate: z.number().nullable(),
   image: cellImageSchema.nullable(),
@@ -301,6 +310,7 @@ export const experimentSheetSchema = experimentDesignSchema.extend({
 export type ExperimentSheetDetail = z.infer<typeof experimentSheetSchema>;
 
 const treatmentFrameSchema = treatmentSchema.extend({
+  hasRecords: z.boolean(),
   units: z.int().min(0),
 });
 
@@ -308,6 +318,8 @@ export type TreatmentFrame = z.infer<typeof treatmentFrameSchema>;
 
 // available: units on bench this day; vacant: available units without a photo.
 const observationFrameSchema = experimentObservationSchema.extend({
+  // Classes answered by every manual reading, or null when no manual counts exist.
+  manualCoverage: z.array(classNameSchema).nullable(),
   photographed: z.int().min(0),
   available: z.int().min(0),
   vacant: z.int().min(0),

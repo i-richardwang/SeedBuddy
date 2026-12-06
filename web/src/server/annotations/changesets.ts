@@ -64,7 +64,16 @@ export async function createChangeset(
     );
   });
 }
-export async function observedBoxes(
+export async function cancelChangeset(changesetId: string, actor: string) {
+  await transaction(async (db) => {
+    const batch = await requireBatch(changesetId, db, true);
+    if (batch.actor !== actor || batch.frozen)
+      refuse("Only the author can cancel an open changeset");
+    await db.delete(batches).where(eq(batches.id, changesetId));
+  });
+}
+
+async function observedBoxes(
   ref: AnnotationRef,
   baseRevisionId: string | null,
   db: Executor,
@@ -209,6 +218,7 @@ export async function recordSweep(
     observed(result.document.instances),
     result.uncertainIds,
   );
+  if (definition.scope && !ops.length) return false;
   await db.insert(batches).values({
     id,
     modelId,
@@ -217,6 +227,7 @@ export async function recordSweep(
     createdAt: await operationTime(db),
   });
   await recordOps(id, ref, baseRevisionId, base, ops, !definition.scope, db);
+  return true;
 }
 
 /** Caller holds the image lock. Supersede frozen pending scans (all, except `exclude`, or just `only`). */
@@ -254,7 +265,7 @@ export async function settleFullScans(
     );
   await db
     .update(changesetImages)
-    .set({ scanStatus: "rejected" })
+    .set({ scanStatus: "superseded" })
     .where(
       and(
         eq(changesetImages.imageId, ref.digest),

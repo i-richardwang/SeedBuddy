@@ -20,7 +20,6 @@ const SEED_CLASSES = ["ungerminated", "germinated"];
 const unreviewed = (count: number) => ({
   count,
   source: "detection" as const,
-  unfound: [],
 });
 
 describe("what a cell reads", () => {
@@ -51,7 +50,6 @@ describe("what a cell reads", () => {
     expect(unitReading(cells, "dish", day7)).toEqual({
       count: 15,
       source: "review",
-      unfound: [],
     });
   });
 
@@ -69,7 +67,6 @@ describe("what a cell reads", () => {
     expect(unitReading(cells, "dish", day0)).toEqual({
       count: 20,
       source: "review",
-      unfound: [],
     });
   });
 
@@ -86,7 +83,6 @@ describe("what a cell reads", () => {
     expect(unitReading(cells, "dish", day0)).toEqual({
       count: 19,
       source: "detection",
-      unfound: [],
     });
   });
 
@@ -109,7 +105,6 @@ describe("what a count entered by hand reads", () => {
     expect(unitReading(cells, "dish", day7)).toEqual({
       count: 14,
       source: "manual",
-      unfound: [],
     });
   });
 
@@ -127,7 +122,6 @@ describe("what a count entered by hand reads", () => {
     expect(unitReading(cells, "dish", day0)).toEqual({
       count: 18,
       source: "manual",
-      unfound: [],
     });
     expect(cells.get("dish:day-1")?.image).not.toBeNull();
   });
@@ -140,7 +134,6 @@ describe("what a count entered by hand reads", () => {
     expect(unitReading(cells, "dish", day7)).toEqual({
       count: 14,
       source: "manual",
-      unfound: [],
     });
   });
 
@@ -176,7 +169,6 @@ describe("what a day's photograph reads", () => {
     expect(cellReadingFromImage(image, day7)).toEqual({
       count: 9,
       source: "detection",
-      unfound: [],
     });
   });
 
@@ -283,13 +275,22 @@ describe("what a number could not tell apart", () => {
   const day0 = observation(1);
   const detection = {
     detectionTally: { ungerminated: 12 },
-    detectionUnfound: ["empty", "dead"],
+    detectionClasses: ["ungerminated", "germinated"],
   };
 
   test("a number read by a version names the classes that version does not find", () => {
     expect(
       cellReadingFromImage(cell("dish", day0.id, detection), day0),
-    ).toEqual({ count: 12, source: "detection", unfound: ["empty", "dead"] });
+    ).toEqual({ count: 12, source: "detection" });
+  });
+
+  test("a missing counted class invalidates the whole photo reading", () => {
+    expect(
+      cellReadingFromImage(
+        cell("dish", day0.id, detection),
+        observation(1, ["ungerminated", "empty"]),
+      ),
+    ).toBeNull();
   });
 
   test("only confirmed annotations and manual counts override detector class limits", () => {
@@ -304,12 +305,10 @@ describe("what a number could not tell apart", () => {
     expect(cellReadingFromImage(pending, day0)).toEqual({
       count: 12,
       source: "detection",
-      unfound: ["empty", "dead"],
     });
     expect(cellReadingFromImage(reviewed, day0)).toEqual({
       count: 10,
       source: "review",
-      unfound: [],
     });
     const byHand = counted("dish", day0.id, { ungerminated: 9, germinated: 0 });
     expect(
@@ -317,6 +316,6 @@ describe("what a number could not tell apart", () => {
         { image: cell("dish", day0.id, detection), manual: byHand },
         day0,
       ),
-    ).toEqual({ count: 9, source: "manual", unfound: [] });
+    ).toEqual({ count: 9, source: "manual" });
   });
 });

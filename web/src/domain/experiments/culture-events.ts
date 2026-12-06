@@ -228,11 +228,23 @@ export function excludingEvent(
       (cultureEventIsTerminal(event.type) && ordinal < observation.ordinal);
     if (!excludes) return decided;
     if (!decided) return event;
-    return ordinal < eventOrdinal(decided, ordinals) ? event : decided;
+    const order = ordinal - eventOrdinal(decided, ordinals);
+    return order < 0 || (order === 0 && compareSameDay(event, decided) > 0)
+      ? event
+      : decided;
   }, null);
 }
 
-// Latest event by observation ordinal, breaking ties by recordedAt.
+function compareSameDay(a: CultureEvent, b: CultureEvent) {
+  return (
+    Number(cultureEventIsTerminal(a.type)) -
+      Number(cultureEventIsTerminal(b.type)) ||
+    a.recordedAt.localeCompare(b.recordedAt) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+// A terminal status takes precedence over other events recorded that day.
 export function latestCultureEvent(
   events: readonly CultureEvent[],
   ordinals: ObservationOrdinals,
@@ -242,6 +254,6 @@ export function latestCultureEvent(
     const byObservation =
       eventOrdinal(event, ordinals) - eventOrdinal(latest, ordinals);
     if (byObservation !== 0) return byObservation > 0 ? event : latest;
-    return event.recordedAt > latest.recordedAt ? event : latest;
+    return compareSameDay(event, latest) > 0 ? event : latest;
   }, null);
 }

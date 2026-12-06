@@ -5,7 +5,11 @@ import { issueApiKey } from "../../auth/api-keys";
 import { database } from "../../infra/db/client";
 import { createModel } from "../../models/public";
 import { readCurrentVersionId } from "../../models/registry";
-import { apiKeyHeaders, signInAs } from "../../testing/auth";
+import {
+  apiKeyHeaders,
+  authorizeMcpClient,
+  signInAs,
+} from "../../testing/auth";
 import { modernRequest, rpcMessage } from "../../testing/mcp";
 import { trainingBundle } from "../../testing/model-bundle";
 import { serveMcp } from "../mcp/server";
@@ -18,7 +22,7 @@ test("HTTP uploads and MCP registration share a candidate without creating train
     name: "HTTP import",
     classes: ["seed"],
   });
-  const { user } = await signInAs("member");
+  const { user, headers: browserHeaders } = await signInAs("member");
   const key = await issueApiKey(user.id, {
     name: "Model delivery",
     scopes: ["models"],
@@ -65,6 +69,24 @@ test("HTTP uploads and MCP registration share a candidate without creating train
     new Request("http://workbench/upload", { method: "PUT", body: weights }),
   );
   expect(unauthenticated.status).toBe(401);
+  for (const scope of ["models", "experiments"] as const) {
+    const { accessToken } = await authorizeMcpClient(browserHeaders, { scope });
+    const response = await serveModelWeightsUpload(
+      uploadId,
+      new Request(
+        `${process.env.BETTER_AUTH_URL}/api/agent/model-uploads/${uploadId}/weights`,
+        {
+          method: "PUT",
+          headers: {
+            authorization: `Bearer ${accessToken}`,
+            "content-length": String(weights.byteLength),
+          },
+          body: weights,
+        },
+      ),
+    );
+    expect(response.status).toBe(scope === "models" ? 200 : 403);
+  }
   const uploaded = await serveModelWeightsUpload(
     uploadId,
     new Request("http://workbench/upload", {
@@ -77,6 +99,19 @@ test("HTTP uploads and MCP registration share a candidate without creating train
     }),
   );
   expect(uploaded.status).toBe(200);
+  browserHeaders.set("content-length", String(weights.byteLength));
+  expect(
+    (
+      await serveModelWeightsUpload(
+        uploadId,
+        new Request("http://workbench/upload", {
+          method: "PUT",
+          headers: browserHeaders,
+          body: weights,
+        }),
+      )
+    ).status,
+  ).toBe(200);
   const response = await serveMcp(
     modernRequest(
       `${process.env.BETTER_AUTH_URL}/api/mcp`,

@@ -1,13 +1,18 @@
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 
 import { MAX_SOURCE_IMAGE_PIXELS } from "../../domain/images/canonical";
 import {
+  DISH_GEOMETRY,
   type DishAnalysis,
   type DishCircle,
+  type DishOverride,
+  type DishState,
   dishCoverage,
   dishThumbnail,
   type ImageCoverage,
 } from "../../domain/images/coverage";
+import { images } from "../infra/db/schema";
 import { detectDish } from "./dish";
 import { DISH_RECIPE_ID, type DishRequest } from "./dish-recipe";
 import type { CanonicalImage } from "./ingest";
@@ -66,7 +71,20 @@ export function resolveDishCoverage(image: {
   width: number;
   height: number;
   dishAnalysis: DishAnalysis | null;
+  dishOverride?: DishOverride | null;
 }): DishCoverageResolution {
+  if (image.dishOverride)
+    return {
+      coverage:
+        image.dishOverride.kind === "dish"
+          ? {
+              kind: "dish",
+              circle: image.dishOverride.circle,
+              margin: DISH_GEOMETRY.coverageMargin,
+            }
+          : null,
+      fallback: null,
+    };
   const analysis = image.dishAnalysis;
   if (!analysis) return { coverage: null, fallback: "pending" };
   if (analysis.recipe !== DISH_RECIPE_ID)
@@ -74,4 +92,27 @@ export function resolveDishCoverage(image: {
   if (!analysis.circle) return { coverage: null, fallback: "no-candidate" };
   const coverage = dishCoverage(image, analysis.circle);
   return { coverage, fallback: coverage ? null : "invalid-circle" };
+}
+
+export function dishFramingReadySql() {
+  return sql<boolean>`(${images.dishOverride} is not null or ${images.dishAnalysis}->>'recipe' is not distinct from ${DISH_RECIPE_ID})`;
+}
+
+export function imageDishState(
+  image: Parameters<typeof resolveDishCoverage>[0],
+): DishState {
+  const { coverage, fallback } = resolveDishCoverage(image);
+  return {
+    circle: coverage?.circle ?? null,
+    source: image.dishOverride ? "manual" : "auto",
+    status: image.dishOverride
+      ? coverage
+        ? "manual"
+        : "disabled"
+      : coverage
+        ? "detected"
+        : fallback === "pending" || fallback === "obsolete"
+          ? "pending"
+          : "absent",
+  };
 }

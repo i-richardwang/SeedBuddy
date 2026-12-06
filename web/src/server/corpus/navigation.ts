@@ -5,7 +5,7 @@ import {
   type SampleFilters,
 } from "../../domain/corpus/filters";
 import { imageSteps } from "../../domain/images/steps";
-import { resolveDishCoverage } from "../images/public";
+import { imageDishState } from "../images/public";
 import type { Executor } from "../infra/db/client";
 import { pendingImageStats } from "../infra/db/pending-annotations";
 import {
@@ -32,6 +32,7 @@ export async function corpusNavigation(
       width: images.width,
       height: images.height,
       dishAnalysis: images.dishAnalysis,
+      dishOverride: images.dishOverride,
       splitLocked: trainedWith(model, digest),
     })
     .from(modelSamples)
@@ -93,7 +94,7 @@ export async function corpusNavigation(
       filename: sample.filename,
       split: sample.split,
       splitLocked: sample.splitLocked,
-      dish: resolveDishCoverage(sample).coverage !== null,
+      dishStatus: imageDishState(sample).status,
       tags: assigned.map((t) => t.id),
     },
     tags: await listModelTags(model, db),

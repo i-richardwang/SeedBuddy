@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   type TrainingOverrides,
   type TrainingParameters,
-  trainingOverridesSchema,
+  trainingParametersSchema,
 } from "../../domain/training/parameters";
 import { m } from "../../paraglide/messages";
 import { parameterLabel } from "./labels";
@@ -65,7 +65,7 @@ export interface ParameterField {
 }
 
 // Derive numeric bounds from the Zod schema; only step/help UI metadata is defined here.
-const properties = z.toJSONSchema(trainingOverridesSchema).properties!;
+const properties = z.toJSONSchema(trainingParametersSchema).properties!;
 const FIELD_OPTIONS = {
   epochs: { step: 1, advanced: false },
   imgsz: { step: 32, advanced: false, help: m.parameter_imgsz_help },

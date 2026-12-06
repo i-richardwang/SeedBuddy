@@ -1,4 +1,4 @@
-import { and, count, eq, lt, or, sql } from "drizzle-orm";
+import { and, count, eq, exists, lt, or, sql } from "drizzle-orm";
 
 import type {
   ExperimentDesign,
@@ -15,6 +15,8 @@ import {
 } from "../experiments/public";
 import type { Executor } from "../infra/db/client";
 import {
+  experimentCultureEvents,
+  experimentManualReadings,
   experimentObservationImages,
   experimentObservations,
   experimentTreatments,
@@ -27,12 +29,15 @@ export async function experimentFrame(
   db: Executor,
 ): Promise<ExperimentFrame> {
   const { experiment, treatments, observations } = design;
-  const [sizes, photographs, left, [pending]] = await Promise.all([
-    countUnitsByTreatment(experiment.id, db),
-    countPhotographs(experiment.id, db),
-    countLeftBefore(experiment.id, db),
-    pendingExperimentPhotos(experiment, db).limit(1),
-  ]);
+  const [sizes, photographs, left, [pending], recorded, manualCoverage] =
+    await Promise.all([
+      countUnitsByTreatment(experiment.id, db),
+      countPhotographs(experiment.id, db),
+      countLeftBefore(experiment.id, db),
+      pendingExperimentPhotos(experiment, db).limit(1),
+      recordedTreatments(experiment.id, db),
+      manualClassCoverage(experiment.id, db),
+    ]);
   const units = [...sizes.values()].reduce((sum, size) => sum + size, 0);
   return {
     experiment,
@@ -44,6 +49,7 @@ export async function experimentFrame(
     firstPendingObservation: pending?.observation ?? null,
     treatments: treatments.map((treatment) => ({
       ...treatment,
+      hasRecords: recorded.has(treatment.id),
       units: sizes.get(treatment.id) ?? 0,
     })),
     observations: observations.map((observation) => {
@@ -51,6 +57,7 @@ export async function experimentFrame(
       const taken = photographs.byDay.get(observation.id) ?? 0;
       return {
         ...observation,
+        manualCoverage: manualCoverage.get(observation.id) ?? null,
         photographed: taken,
         available,
         vacant: available - taken,
@@ -59,6 +66,53 @@ export async function experimentFrame(
     hasRecords: observations.some((observation) => observation.hasRecords),
     progress: photographs.progress,
   };
+}
+
+async function recordedTreatments(experiment: string, db: Executor) {
+  const recorded = [
+    experimentManualReadings,
+    experimentCultureEvents,
+    experimentObservationImages,
+  ].map((table) =>
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(table)
+        .where(
+          and(
+            eq(table.experimentId, experimentUnits.experimentId),
+            eq(table.unitId, experimentUnits.id),
+          ),
+        ),
+    ),
+  );
+  const rows = await db
+    .selectDistinct({ id: experimentUnits.treatmentId })
+    .from(experimentUnits)
+    .where(and(eq(experimentUnits.experimentId, experiment), or(...recorded)));
+  return new Set(rows.map((row) => row.id));
+}
+
+async function manualClassCoverage(experiment: string, db: Executor) {
+  const manual = experimentManualReadings;
+  const rows = await db
+    .selectDistinct({
+      day: manual.observationId,
+      classes: sql<
+        string[]
+      >`array(select jsonb_object_keys(${manual.tally}) order by 1)`,
+    })
+    .from(manual)
+    .where(eq(manual.experimentId, experiment));
+  const coverage = new Map<string, string[]>();
+  for (const { day, classes } of rows) {
+    const previous = coverage.get(day);
+    coverage.set(
+      day,
+      previous ? previous.filter((name) => classes.includes(name)) : classes,
+    );
+  }
+  return coverage;
 }
 
 async function countLeftBefore(

@@ -47,3 +47,7 @@ export const attachTag = createServerFn({ method: "POST" })
 export const detachTag = createServerFn({ method: "POST" })
   .validator(tagSelectionSchema)
   .handler(({ data }) => corpus.tagModelSamples(data, false));
+
+export const setSamplesSplit = createServerFn({ method: "POST" })
+  .validator(sampleSelectionSchema.extend({ split: splitSchema.shape.split }))
+  .handler(({ data }) => corpus.setSamplesSplit(data));

@@ -8,7 +8,10 @@ export { findExperimentNames } from "./find-experiment-names";
 export { findImages } from "./find-images";
 export { findPlacedPhotos } from "./find-placed-photos";
 export { listExperimentOverviews } from "./list-experiment-overviews";
-export { listModelOverviews } from "./list-model-overviews";
+export {
+  listModelOverviews,
+  scopedTrainingCounts,
+} from "./list-model-overviews";
 export { listTrainingWorkerOverviews } from "./list-training-worker-overviews";
 export { manualEntryDetail } from "./manual-entry-detail";
 export { modelDetail } from "./model-detail";

@@ -20,6 +20,7 @@ import {
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
 import { Alert } from "../../ui/kit/Alert";
+import { Button } from "../../ui/kit/Button";
 import { Form } from "../../ui/kit/Form";
 import { InputNumber } from "../../ui/kit/Input";
 import { Select } from "../../ui/kit/Select";
@@ -197,6 +198,21 @@ function ManualReadingsForm({
       <Text as="p" size="sm" type="secondary">
         {m.manual_readings_description()}
       </Text>
+      {rows.length === 1 && rows[0]?.manual && (
+        <Button
+          size="small"
+          disabled={action.busy}
+          onClick={() => {
+            const unit = rows[0]!.unit.id;
+            setDrafts((previous) =>
+              new Map(previous).set(unit, manualReadingDraft(classes, null)),
+            );
+            setIncomplete((previous) => previous.filter((id) => id !== unit));
+          }}
+        >
+          {m.unit_manual_clear()}
+        </Button>
+      )}
       {incomplete.length > 0 ? (
         <Alert
           type="error"

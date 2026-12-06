@@ -1,4 +1,9 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  notFound,
+  retainSearchParams,
+} from "@tanstack/react-router";
 import { ChartLine, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -51,7 +56,11 @@ import {
 import { Timestamp } from "../../ui/Timestamp";
 
 export const Route = createFileRoute("/_workbench/models/$model_/runs/$runId")({
-  validateSearch: z.object({ version: resourceIdSchema.optional() }),
+  validateSearch: z.object({
+    version: resourceIdSchema.optional().catch(undefined),
+    tag: z.uuid().optional().catch(undefined),
+  }),
+  search: { middlewares: [retainSearchParams(["tag"])] },
   loader: async ({ params }) => {
     const detail = await getTrainingRecord({ data: params });
     if (!detail) throw notFound();
@@ -157,7 +166,7 @@ function History({
   children?: ReactNode;
 }) {
   const { run, epochs, model, outputs } = detail;
-  const { version } = Route.useSearch();
+  const { version, tag } = Route.useSearch();
   const output = outputs.find((item) => item.id === version) ?? outputs[0];
   const selected = output?.selectedEpoch;
   const best = bestEpoch(epochs);
@@ -174,7 +183,7 @@ function History({
           <Link
             to="/models/$model"
             params={{ model: detail.model.id }}
-            search={{ tab: "samples" }}
+            search={{ tab: "samples", tag }}
           />
         }
       >
@@ -206,6 +215,14 @@ function History({
       }
       meta={[
         scope,
+        detail.kind === "managed"
+          ? m.training_sent_by({ name: detail.senderName ?? m.deleted_user() })
+          : null,
+        (detail.snapshotArea ?? output?.area) === "dish"
+          ? m.version_area_dish()
+          : (detail.snapshotArea ?? output?.area) === "image"
+            ? m.version_area_image()
+            : null,
         run.recipe.baseModel.reference,
         m.training_runtime({
           framework: run.recipe.runtime.framework,
@@ -241,13 +258,19 @@ function History({
                   <Link
                     to="/models/$model"
                     params={{ model: model.id }}
-                    search={{ version: item.id }}
+                    search={{
+                      tab: "versions",
+                      version:
+                        item.id === detail.currentVersionId
+                          ? undefined
+                          : item.id,
+                    }}
                   />
                 ) : (
                   <Link
                     to="/models/$model/runs/$runId"
                     params={{ model: model.id, runId: run.id }}
-                    search={{ version: item.id }}
+                    search={{ version: item.id, tag }}
                   />
                 )
               }

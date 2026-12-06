@@ -22,8 +22,10 @@ import { TreatmentName } from "./TreatmentName";
 export function TreatmentsTable({
   experiment,
   treatments,
+  readOnly,
 }: {
   experiment: string;
+  readOnly: boolean;
   treatments: readonly TreatmentFrame[];
 }) {
   const [adding, setAdding] = useState(false);
@@ -33,9 +35,11 @@ export function TreatmentsTable({
         aria-label={m.treatments_label()}
         narrow="cards"
         toolbar={
-          <Button size="small" icon={Plus} onClick={() => setAdding(true)}>
-            {m.treatment_new()}
-          </Button>
+          !readOnly && (
+            <Button size="small" icon={Plus} onClick={() => setAdding(true)}>
+              {m.treatment_new()}
+            </Button>
+          )
         }
       >
         <TableHeader>
@@ -73,11 +77,13 @@ export function TreatmentsTable({
                   {formatCount(treatment.units)}
                 </TableCell>
                 <TableCell cellSlot="actions" className="text-end">
-                  <TreatmentMenu
-                    experiment={experiment}
-                    treatment={treatment}
-                    deletable={treatments.length > 1}
-                  />
+                  {!readOnly && (
+                    <TreatmentMenu
+                      experiment={experiment}
+                      treatment={treatment}
+                      deletable={treatments.length > 1 && !treatment.hasRecords}
+                    />
+                  )}
                 </TableCell>
               </TableRow>
             );

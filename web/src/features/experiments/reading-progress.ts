@@ -21,6 +21,6 @@ export function useReadingProgress(frame: ExperimentFrame): void {
     },
     progressKey(frame.progress),
     WAITING_REFRESH_MS,
-    frame.progress.waiting > 0,
+    frame.experiment.archivedAt === null && frame.progress.waiting > 0,
   );
 }

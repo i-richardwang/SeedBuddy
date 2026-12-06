@@ -12,8 +12,9 @@ export type WorkerPackage = WorkerPackageDescription;
 export class IncompatibleRuntime extends Error {}
 export const HOST_PROTOCOL = host.hostProtocol;
 export type Enrollment =
-  | { kind: "enrolled"; token: string }
+  | { kind: "enrolled"; token: string; ownerId?: string }
   | { kind: "signed-out" }
+  | { kind: "owner-changed" }
   | { kind: "taken" };
 const validPackage = new Ajv2020().compile<WorkerPackage>(schema);
 const ANSWER_MS = 10_000;
@@ -102,22 +103,59 @@ export async function enroll(
   server: string,
   workerName: string,
   signal: AbortSignal,
+  expectedOwnerId?: string,
 ): Promise<Enrollment> {
   const response = await fetch(`${server}/api/personal-workers`, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(expectedOwnerId && { "X-Expected-Owner": expectedOwnerId }),
+    },
     body: JSON.stringify({ workerId: workerName }),
     signal: within(ANSWER_MS, signal),
   });
   if (response.status === 401) return { kind: "signed-out" };
+  if (response.status === 412) return { kind: "owner-changed" };
   if (response.status === 409) return { kind: "taken" };
   if (!response.ok)
     throw new Error(
       `The workbench did not enroll this computer (${response.status})`,
     );
-  const { token } = await fieldsOf(response);
+  const { token, ownerId: enrolledOwner } = await fieldsOf(response);
   if (typeof token !== "string" || !token)
     throw new Error("The workbench enrolled this computer without a token");
-  return { kind: "enrolled", token };
+  return {
+    kind: "enrolled",
+    token,
+    ...(typeof enrolledOwner === "string" &&
+      enrolledOwner && { ownerId: enrolledOwner }),
+  };
+}
+
+export async function personalWorkerStatus(
+  fetch: Fetch,
+  server: string,
+  workerName: string,
+) {
+  const url = new URL("/api/personal-workers", server);
+  url.searchParams.set("workerId", workerName);
+  const response = await fetch(url.href, {
+    credentials: "include",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(ANSWER_MS),
+  });
+  if (response.status === 401) return null;
+  if (!response.ok)
+    throw new Error(`Worker ownership check failed (${response.status})`);
+  const { userId, userName, owned, workerId } = await fieldsOf(response);
+  if (
+    typeof userId !== "string" ||
+    typeof userName !== "string" ||
+    typeof owned !== "boolean" ||
+    workerId !== workerName
+  )
+    throw new Error("Invalid Worker ownership response");
+  return { userId, userName, owned };
 }

@@ -16,6 +16,7 @@ import {
   TERMINAL_CULTURE_EVENT_TYPES,
 } from "../../domain/experiments/culture-events";
 import {
+  ExperimentArchivedError,
   ExperimentNotFoundError,
   ObservationNotFoundError,
   TreatmentNotFoundError,
@@ -137,6 +138,18 @@ export async function lockExperiment(
     throw new ExperimentNotFoundError(`Unknown experiment: ${experimentId}`);
   }
   return toExperiment(locked);
+}
+
+export async function assertExperimentActive(
+  experimentId: string,
+  db: Executor,
+) {
+  const experiment = await lockExperiment(experimentId, db);
+  if (experiment.archivedAt !== null)
+    throw new ExperimentArchivedError(
+      "Reopen the experiment before editing its records",
+    );
+  return experiment;
 }
 
 export async function listTreatments(

@@ -34,6 +34,12 @@ async function assertBlobStoreContract(store: BlobStore): Promise<void> {
 
     await store.putImmutable(second, "beta");
     expect(await store.list(prefix)).toEqual([first, second]);
+    expect(await store.listEntries(prefix)).toEqual(
+      expect.arrayContaining([
+        { key: first, lastModified: expect.any(Date) },
+        { key: second, lastModified: expect.any(Date) },
+      ]),
+    );
     const opened = await store.open(second);
     expect(opened?.size).toBe(4);
     expect(opened && (await contents(opened.stream))).toBe("beta");

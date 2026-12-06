@@ -1,8 +1,10 @@
+import type { DishState } from "../images/coverage";
 import type { InboxPhotoInput } from "./schema";
 
 export interface InboxPhoto extends InboxPhotoInput {
   width: number;
   height: number;
+  addedAt: string;
   bytes: number;
-  dish: boolean;
+  dishStatus: DishState["status"];
 }

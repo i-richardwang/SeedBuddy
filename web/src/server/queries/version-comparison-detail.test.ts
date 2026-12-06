@@ -249,16 +249,15 @@ test("archiving before the first version freezes a null binding until reopening"
   await maintainInferenceTasks();
   const target = { digest: digests[0]!, versionId: first.id };
   expect(await readInferenceTask(target)).toBeNull();
-  await setExperimentVersionPin({ ...ref, versionId: candidate.id });
-  await expect(
-    setExperimentVersionPin({ ...ref, versionId: null }),
-  ).rejects.toThrow(
-    "Reopen an archived experiment before following the model default",
-  );
+  for (const versionId of [candidate.id, null]) {
+    await expect(
+      setExperimentVersionPin({ ...ref, versionId }),
+    ).rejects.toMatchObject({ code: "experiment_archived" });
+  }
   expect(
     await experimentPage(experiment.id, { tab: "treatments" }),
   ).toMatchObject({
-    frame: { effectiveVersionId: candidate.id, defaultVersionId: first.id },
+    frame: { effectiveVersionId: null, defaultVersionId: first.id },
   });
   await unarchiveExperiment(ref);
   await setExperimentVersionPin({ ...ref, versionId: null });

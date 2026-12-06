@@ -102,7 +102,7 @@ test("a photograph read by a version that finds fewer classes than its model nam
 
   expect(await photograph()).toMatchObject({
     state: "pending",
-    detectionUnfound: [],
+    detectionClasses: ["ungerminated"],
   });
   await seedDetectionResult(
     { versionId: baseline.id, digest: digest! },
@@ -112,7 +112,7 @@ test("a photograph read by a version that finds fewer classes than its model nam
   expect(await photograph()).toMatchObject({
     state: "analyzed",
     detectionTally: { ungerminated: 6 },
-    detectionUnfound: ["germinated", "empty", "dead"],
+    detectionClasses: ["ungerminated"],
   });
 
   const ref = { digest: digest!, modelId: baseline.modelId };
@@ -146,6 +146,9 @@ test("a photograph read by a version that finds fewer classes than its model nam
     annotation: { instances: [box] },
   });
   const partial = await photograph();
+  expect(
+    cellReadingFromImage(partial, { countedClasses: ["dead", "ungerminated"] }),
+  ).toBeNull();
   expect(partial.annotationTally).toBeNull();
   expect(imageReview(partial)).toBe("unreviewed");
   expect(
@@ -161,6 +164,6 @@ test("a photograph read by a version that finds fewer classes than its model nam
   );
   expect(await photograph()).toMatchObject({
     state: "analyzed",
-    detectionUnfound: [],
+    detectionClasses: trained.classes,
   });
 });

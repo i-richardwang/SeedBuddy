@@ -38,7 +38,7 @@ export function photograph(
     filename: `${unit}.jpg`,
     state: "analyzed",
     detectionTally: null,
-    detectionUnfound: [],
+    detectionClasses: SEED_DETECTOR.classes,
     hasPendingAi: false,
     annotationTally: null,
     error: null,

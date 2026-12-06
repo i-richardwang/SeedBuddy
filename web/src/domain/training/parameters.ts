@@ -58,6 +58,10 @@ export const trainingOverridesSchema = trainingParametersSchema
     warmup_epochs: true,
     nbs: true,
   })
+  .extend({
+    tile: sideSchema.nullable(),
+    nbs: trainingParametersSchema.shape.nbs.nullable(),
+  })
   .partial();
 
 export type TrainingOverrides = z.infer<typeof trainingOverridesSchema>;
@@ -68,7 +72,8 @@ export function effectiveOverrides(
 ): TrainingOverrides {
   return Object.fromEntries(
     Object.entries(overrides).filter(
-      ([key, value]) => value !== parameters[key as keyof TrainingOverrides],
+      ([key, value]) =>
+        value !== (parameters[key as keyof TrainingOverrides] ?? null),
     ),
   );
 }

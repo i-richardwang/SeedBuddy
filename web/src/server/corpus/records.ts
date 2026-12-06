@@ -1,13 +1,22 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, not, sql } from "drizzle-orm";
 
 import type { SampleOverview } from "../../domain/corpus/read-model";
 import type { ModelArea } from "../../domain/models/area";
-import { resolveDishCoverage } from "../images/public";
-import { currentVersion } from "../inference/public";
+import {
+  dishFramingReadySql,
+  imageDishState,
+  resolveDishCoverage,
+} from "../images/public";
+import {
+  currentVersion,
+  runnableVersion,
+  taskIsScheduled,
+} from "../inference/public";
 import { database, type Executor } from "../infra/db/client";
 import {
   annotations,
   images,
+  inferenceTasks,
   modelSamples,
   modelSampleTagItems,
 } from "../infra/db/schema";
@@ -23,6 +32,7 @@ const geometry = {
   width: images.width,
   height: images.height,
   dishAnalysis: images.dishAnalysis,
+  dishOverride: images.dishOverride,
 };
 const membershipFields = {
   splitLocked: trainedWith(modelSamples.modelId, modelSamples.imageId),
@@ -84,11 +94,11 @@ export async function listManifestRecords(
     )
     .where(scope(modelId, tagIds))
     .orderBy(...sampleOrder());
-  return rows.map(({ dishAnalysis, ...image }) => ({
+  return rows.map(({ dishAnalysis, dishOverride, ...image }) => ({
     ...image,
     coverage:
       area === "dish"
-        ? resolveDishCoverage({ ...image, dishAnalysis }).coverage
+        ? resolveDishCoverage({ ...image, dishAnalysis, dishOverride }).coverage
         : null,
   }));
 }
@@ -112,6 +122,7 @@ export async function listSampleOverviews(
             ...sampleFields,
             ...membershipFields,
             ...geometry,
+            inferenceStatus: inferenceTasks.status,
             complete: readings.complete,
             annotationCount: sql<
               number | null
@@ -125,6 +136,17 @@ export async function listSampleOverviews(
           })
           .from(modelSamples)
           .innerJoin(images, eq(images.id, modelSamples.imageId))
+          .leftJoin(
+            inferenceTasks,
+            and(
+              taskIsScheduled,
+              eq(inferenceTasks.imageId, modelSamples.imageId),
+              eq(
+                inferenceTasks.modelVersionId,
+                runnableVersion(currentVersion(modelSamples.modelId)),
+              ),
+            ),
+          )
           .$dynamic(),
       ),
     )
@@ -135,13 +157,14 @@ export async function listSampleOverviews(
       width,
       height,
       dishAnalysis,
+      dishOverride,
       complete,
       annotationCount,
       ...sample
     }) => ({
       ...sample,
-      dish:
-        resolveDishCoverage({ width, height, dishAnalysis }).coverage !== null,
+      dishStatus: imageDishState({ width, height, dishAnalysis, dishOverride })
+        .status,
       state: complete
         ? "reviewed"
         : annotationCount !== null
@@ -155,6 +178,21 @@ export async function listSampleOverviews(
       pendingAiInitial: annotationCount === null && sample.hasPendingScan,
     }),
   );
+}
+
+export async function listPendingReviewedDishDigests(
+  modelId: string,
+  db: Executor,
+  tagIds?: string[],
+): Promise<string[]> {
+  const rows = await db
+    .select({ digest: modelSamples.imageId })
+    .from(modelSamples)
+    .innerJoin(images, eq(images.id, modelSamples.imageId))
+    .innerJoin(annotations, confirmedAnnotation)
+    .where(and(scope(modelId, tagIds), not(dishFramingReadySql())))
+    .orderBy(asc(modelSamples.imageId));
+  return rows.map((row) => row.digest);
 }
 
 export async function listReviewedRecords(

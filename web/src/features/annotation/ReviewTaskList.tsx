@@ -107,7 +107,12 @@ export function ReviewTaskList({
                   </Flexbox>
                 </TableCell>
                 <TableCell cellLabel={m.batch_column_created()}>
-                  <Timestamp value={task.createdAt} />
+                  <Flexbox gap={2}>
+                    <Timestamp value={task.createdAt} />
+                    <Text size="sm" type="secondary">
+                      {task.actorName ?? m.deleted_user()}
+                    </Text>
+                  </Flexbox>
                 </TableCell>
                 <TableCell cellLabel={m.status_label()}>
                   <Status tone={state.tone}>{state.label()}</Status>

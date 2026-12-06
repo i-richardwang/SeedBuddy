@@ -21,11 +21,11 @@ import { experimentObservations, experimentUnits } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import { assertRecordsEndOffBench } from "./culture-events";
 import {
+  assertExperimentActive,
   atObservation,
   benchExits,
   listObservations,
   listUnits,
-  lockExperiment,
   requireObservation,
 } from "./records";
 
@@ -68,7 +68,7 @@ export async function createObservation(
 ): Promise<ExperimentObservation> {
   const { experiment: experimentId, observedOn, note, countedClasses } = value;
   return inTransaction(db, async (db) => {
-    const experiment = await lockExperiment(experimentId, db);
+    const experiment = await assertExperimentActive(experimentId, db);
     rejectBeforeInoculation(experiment, observedOn);
     await rejectSameDay(experimentId, observedOn, null, db);
     const model = await requireModel(experiment.modelId, db);
@@ -103,7 +103,7 @@ export async function updateObservation(
     countedClasses,
   } = value;
   return inTransaction(db, async (db) => {
-    const experiment = await lockExperiment(experimentId, db);
+    const experiment = await assertExperimentActive(experimentId, db);
     const previous = requireObservation(
       await listObservations(experimentId, db),
       observationId,
@@ -146,7 +146,7 @@ export async function deleteObservation(
 ): Promise<void> {
   const { experiment: experimentId, observation: observationId } = value;
   await inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const observation = requireObservation(
       await listObservations(experimentId, db),
       observationId,

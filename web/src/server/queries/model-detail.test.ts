@@ -3,11 +3,17 @@ import { expect, test } from "bun:test";
 import { instancesFromDetection } from "../../domain/annotation/detection";
 import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
 import type { TrainingWorkerOverview } from "../../domain/workers/read-model";
+import {
+  cancelAnnotationRun,
+  createAnnotationRun,
+} from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/documents";
 import { setSampleSplit } from "../corpus/public";
+import { recordCultureEvents } from "../experiments/public";
 import { readAnnotationReading } from "../readings/public";
 import { signInAs } from "../testing/auth";
 import { observeSamples } from "../testing/corpus";
+import { observeImages, unitsOf } from "../testing/experiments";
 import { imageDigest, resultFor } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { singleClassVersion } from "../testing/models";
@@ -173,4 +179,55 @@ test("the overview derives review progress and training readiness", async () => 
 
 test("the overview is absent for an unknown model", async () => {
   expect(await modelDetail("nowhere", account)).toBeNull();
+});
+
+test("review links a running observation image and fences cancellation against a replacement run", async () => {
+  const { version, digests } = await observeImages("review-running", [
+    "active-observation",
+  ]);
+  const ref = { modelId: version.modelId, digest: digests[0]! };
+  const start = () => createAnnotationRun({ ref, input: null, scope: null });
+  const review = async () =>
+    (await modelDetail(
+      ref.modelId,
+      account,
+      undefined,
+      "review",
+    ))!.activeRuns.filter((r) => r.digest === ref.digest);
+  const first = await start();
+  expect(await review()).toEqual([
+    {
+      id: first.id,
+      digest: ref.digest,
+      filename: "active-observation.jpg",
+      updatedAt: expect.any(String),
+      ...first.progress,
+    },
+  ]);
+  await cancelAnnotationRun(ref, first.id);
+  const replacement = await start();
+  await expect(cancelAnnotationRun(ref, first.id)).rejects.toThrow();
+  expect((await review())[0]?.id).toBe(replacement.id);
+  await cancelAnnotationRun(ref, replacement.id);
+  expect(await review()).toEqual([]);
+});
+
+test("samples tab keeps a normally harvested experiment eligible for import", async () => {
+  const version = await singleClassVersion("harvest-picker", "v1");
+  const observed = await observeImages(
+    "Harvested trial",
+    ["harvested-day-photo"],
+    version,
+  );
+  const units = await unitsOf(observed.experiment.id);
+  await recordCultureEvents({
+    experiment: observed.experiment.id,
+    observation: observed.observation.id,
+    units: [units.get("Test-1")!],
+    type: "harvested",
+  });
+  const tab = await modelDetail(version.modelId, account, undefined, "samples");
+  expect(tab?.experiments.map((item) => item.id)).toContain(
+    observed.experiment.id,
+  );
 });

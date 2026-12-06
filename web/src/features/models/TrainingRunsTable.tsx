@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "../../ui/kit/Table";
 import { TextLink } from "../../ui/kit/TextLink";
+import { Timestamp } from "../../ui/Timestamp";
 import { ResumeTrainingDialog } from "../training/ResumeTrainingDialog";
 import { useTrainingRunControl } from "../training/run-control";
 import { TrainingRunMenu } from "../training/TrainingRunMenu";
@@ -35,11 +36,12 @@ export function TrainingRunsTable({
   training: TrainingReadiness;
 }) {
   useRouteRefresh(10_000, training.active !== null);
-  const outputs = new Map<string, string[]>();
-  for (const { trainingRunId, version } of versions) {
+  const outputs = new Map<string, VersionOverview[]>();
+  for (const row of versions) {
+    const { trainingRunId } = row;
     if (!trainingRunId) continue;
     const ids = outputs.get(trainingRunId) ?? [];
-    ids.push(version.id);
+    ids.push(row);
     outputs.set(trainingRunId, ids);
   }
   return (
@@ -55,6 +57,8 @@ export function TrainingRunsTable({
       <TableHeader>
         <tr>
           <TableHead>{m.run_column_run()}</TableHead>
+          <TableHead>{m.exp_sort_created()}</TableHead>
+          <TableHead>{m.training_sender()}</TableHead>
           <TableHead>{m.training_run_kind()}</TableHead>
           <TableHead>{m.status_label()}</TableHead>
           <TableHead>{m.corpus_training_scope()}</TableHead>
@@ -83,6 +87,16 @@ export function TrainingRunsTable({
                 }
               />
             </TableCell>
+            <TableCell cellLabel={m.exp_sort_created()}>
+              <Timestamp value={entry.run.createdAt} />
+            </TableCell>
+            <TableCell cellLabel={m.training_sender()}>
+              {entry.kind === "managed" ? (
+                (entry.senderName ?? m.deleted_user())
+              ) : (
+                <Absent />
+              )}
+            </TableCell>
             <TableCell cellLabel={m.training_run_kind()}>
               {entry.kind === "managed"
                 ? m.training_managed()
@@ -90,7 +104,11 @@ export function TrainingRunsTable({
             </TableCell>
             <TableCell cellLabel={m.status_label()}>
               {entry.kind === "managed" ? (
-                <RunControl run={entry.run} training={training} />
+                <RunControl
+                  senderId={entry.senderId}
+                  run={entry.run}
+                  training={training}
+                />
               ) : (
                 <Status tone="success">{m.batch_state_done()}</Status>
               )}
@@ -99,6 +117,21 @@ export function TrainingRunsTable({
               {entry.kind === "managed"
                 ? entry.scopeLabel || m.corpus_all()
                 : entry.run.externalCorpus.description}
+              {Array.from(
+                new Set(
+                  entry.snapshotArea
+                    ? [entry.snapshotArea]
+                    : (outputs.get(entry.run.id) ?? []).flatMap(
+                        (row) => row.version.artifact?.inference.area ?? [],
+                      ),
+                ),
+              ).map((area) => (
+                <div key={area}>
+                  {area === "dish"
+                    ? m.version_area_dish()
+                    : m.version_area_image()}
+                </div>
+              ))}
             </TableCell>
             <TableCell cellLabel={m.parameter_epochs()} numeric>
               {m.progress_count({
@@ -108,11 +141,30 @@ export function TrainingRunsTable({
             </TableCell>
             <TableCell cellLabel={m.training_outputs()}>
               <Flexbox gap={4}>
-                {outputs
-                  .get(entry.run.id)
-                  ?.map((id) => <IdentifierName key={id} id={id} />) ?? (
-                  <Absent />
-                )}
+                {outputs.get(entry.run.id)?.map(({ version, current }) =>
+                  !current && version.artifact && !version.retiredAt ? (
+                    <IdentifierName
+                      key={version.id}
+                      id={version.id}
+                      render={
+                        <TextLink
+                          render={
+                            <Link
+                              to="/models/$model"
+                              params={{ model: version.modelId }}
+                              search={{
+                                tab: "versions",
+                                version: version.id,
+                              }}
+                            />
+                          }
+                        />
+                      }
+                    />
+                  ) : (
+                    <IdentifierName key={version.id} id={version.id} />
+                  ),
+                ) ?? <Absent />}
               </Flexbox>
             </TableCell>
           </TableRow>
@@ -122,9 +174,11 @@ export function TrainingRunsTable({
   );
 }
 function RunControl({
+  senderId,
   run,
   training,
 }: {
+  senderId: string | null;
   run: TrainingRun;
   training: TrainingReadiness;
 }) {
@@ -132,7 +186,10 @@ function RunControl({
     training.active && training.active.id !== run.id
       ? training.active.id
       : null;
-  const control = useTrainingRunControl({ run, blockedByRunId });
+  const control = useTrainingRunControl(
+    { run, senderId, blockedByRunId },
+    { poll: false },
+  );
   return (
     <>
       <TrainingRunMenu run={run} control={control} blocked={!!blockedByRunId} />

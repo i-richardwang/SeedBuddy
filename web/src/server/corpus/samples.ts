@@ -1,4 +1,17 @@
-import { and, asc, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  lt,
+  lte,
+  not,
+  notExists,
+  or,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
   CorpusNotFoundError,
@@ -9,6 +22,11 @@ import type {
   AddSamples,
   ObservationPhotographs,
 } from "../../domain/corpus/schema";
+import {
+  CULTURE_EVENT_TYPES,
+  cultureEventExcludesFromAnalysis,
+  TERMINAL_CULTURE_EVENT_TYPES,
+} from "../../domain/experiments/culture-events";
 import { ExperimentObservationImageNotFoundError } from "../../domain/experiments/errors";
 import type {
   ObservationImageRef,
@@ -22,7 +40,9 @@ import {
   operationTime,
 } from "../infra/db/client";
 import {
+  experimentCultureEvents,
   experimentObservationImages,
+  experimentObservations,
   experiments,
   images,
   modelSamples,
@@ -73,6 +93,63 @@ interface ObservedImage {
   digest: string;
   filename: string;
   modelId: string;
+}
+
+const excludingTypes = CULTURE_EVENT_TYPES.filter(
+  cultureEventExcludesFromAnalysis,
+);
+
+// Whole-experiment imports omit unclear images and observations excluded by culture events.
+export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
+  const cell = experimentObservationImages;
+  const photoObs = alias(experimentObservations, "photo_obs");
+  const eventObs = alias(experimentObservations, "event_obs");
+  return observedImages(db)
+    .innerJoin(images, eq(images.id, cell.imageId))
+    .innerJoin(
+      photoObs,
+      and(
+        eq(photoObs.experimentId, cell.experimentId),
+        eq(photoObs.id, cell.observationId),
+      ),
+    )
+    .where(
+      and(
+        experiment ? eq(cell.experimentId, experiment) : undefined,
+        eq(images.unclear, false),
+        notExists(
+          db
+            .select({ id: experimentCultureEvents.id })
+            .from(experimentCultureEvents)
+            .innerJoin(
+              eventObs,
+              and(
+                eq(eventObs.experimentId, experimentCultureEvents.experimentId),
+                eq(eventObs.id, experimentCultureEvents.observationId),
+              ),
+            )
+            .where(
+              and(
+                eq(experimentCultureEvents.experimentId, cell.experimentId),
+                eq(experimentCultureEvents.unitId, cell.unitId),
+                or(
+                  and(
+                    inArray(experimentCultureEvents.type, excludingTypes),
+                    lte(eventObs.observedOn, photoObs.observedOn),
+                  ),
+                  and(
+                    inArray(
+                      experimentCultureEvents.type,
+                      TERMINAL_CULTURE_EVENT_TYPES,
+                    ),
+                    lt(eventObs.observedOn, photoObs.observedOn),
+                  ),
+                ),
+              ),
+            ),
+        ),
+      ),
+    );
 }
 
 function observedImages(db: Executor) {
@@ -139,6 +216,12 @@ async function resolveObservedImages(
 }
 
 type Photo = { digest: string; filename: string; split?: ImageSplit };
+function isPhotoList(
+  source: AddSamples["images"],
+): source is Extract<AddSamples["images"], { digest: string }[]> {
+  return Array.isArray(source) && source.every((photo) => "digest" in photo);
+}
+
 // Callers hold the model lock and have validated the tags and locked image digests.
 export async function insertLockedSamples(
   model: string,
@@ -184,15 +267,19 @@ export async function insertLockedSamples(
     ...sides.map((row) => row.split),
     ...splits.values(),
   ]);
+  const singleNew = assigned.size === 0 && automatic.length === 1;
   for (const digest of automatic) {
     const bucket = Number.parseInt(digest.slice(0, 8), 16) % 5;
-    splits.set(digest, bucket === 0 ? "val" : "train");
+    const split = bucket === 0 ? "val" : "train";
+    splits.set(digest, split);
+    assigned.add(split);
   }
   const first = automatic.at(0),
     last = automatic.at(-1);
   if (last && !assigned.has("val")) splits.set(last, "val");
   // A new one-image corpus starts on the training side.
-  if (first && !assigned.has("train")) splits.set(first, "train");
+  if (first && (singleNew || !assigned.has("train")))
+    splits.set(first, "train");
   const created = await db
     .insert(modelSamples)
     .values(
@@ -221,15 +308,12 @@ export function addModelSamples(
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
     let photos: Photo[];
-    if (Array.isArray(source) && source.every((p): p is Photo => "digest" in p))
-      photos = source;
+    if (isPhotoList(source)) photos = source;
     else {
       const observed =
         !Array.isArray(source) && !("observation" in source)
-          ? await observedImages(db).where(
-              eq(experimentObservationImages.experimentId, source.experiment),
-            )
-          : await resolveObservedImages(source as ObservationPhotographs, db);
+          ? await eligibleExperimentPhotos(db, source.experiment)
+          : await resolveObservedImages(source, db);
       if (!observed.length)
         throw new ExperimentObservationImageNotFoundError(
           "The experiment holds no photographs",
@@ -292,21 +376,54 @@ export function setSampleSplit(
   db?: Executor,
 ) {
   return inTransaction(db, async (db) => {
-    await lockCorpus(model, db);
-    const condition = and(
-      eq(modelSamples.modelId, model),
-      eq(modelSamples.imageId, digest),
+    const { skipped } = await setSamplesSplit(
+      { model, digests: [digest], split },
+      db,
     );
-    const [sample] = await db
-      .select({ locked: trainedWith(model, digest) })
-      .from(modelSamples)
-      .where(condition);
-    if (!sample) throw new CorpusNotFoundError("Unknown sample");
-    if (split === "val" && sample.locked)
+    if (skipped) {
+      const exists = await db.$count(
+        modelSamples,
+        and(eq(modelSamples.modelId, model), eq(modelSamples.imageId, digest)),
+      );
+      if (!exists) throw new CorpusNotFoundError("Unknown sample");
       throw new SplitLockedError(
         "This image has already been used for training",
       );
-    await db.update(modelSamples).set({ split }).where(condition);
+    }
     return null;
+  });
+}
+
+export function setSamplesSplit(
+  {
+    model,
+    digests,
+    split,
+  }: {
+    model: string;
+    digests: string[];
+    split: ImageSplit;
+  },
+  executor?: Executor,
+) {
+  return inTransaction(executor, async (db) => {
+    await lockCorpus(model, db);
+    const updated = await db
+      .update(modelSamples)
+      .set({ split })
+      .where(
+        and(
+          eq(modelSamples.modelId, model),
+          inArray(modelSamples.imageId, digests),
+          split === "val"
+            ? not(trainedWith(model, modelSamples.imageId))
+            : undefined,
+        ),
+      )
+      .returning({ digest: modelSamples.imageId });
+    return {
+      updated: updated.length,
+      skipped: new Set(digests).size - updated.length,
+    };
   });
 }

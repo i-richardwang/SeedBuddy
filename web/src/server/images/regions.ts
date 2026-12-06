@@ -17,6 +17,7 @@ import {
   readBlob,
 } from "../infra/blobs/store";
 import { contentDigest } from "../infra/digest";
+import { DISH_RECIPE_ID } from "./dish-recipe";
 import { imageBlobKey, imageRegionsPrefix } from "./keys";
 import { processImage } from "./processing";
 
@@ -57,7 +58,7 @@ export function createImageEvidence(
         renderer: sharp.versions,
       }),
     );
-    return `${imageRegionsPrefix(image.digest)}${recipe}/`;
+    return `${imageRegionsPrefix(image.digest)}${DISH_RECIPE_ID}/${recipe}/`;
   }
   async function decode(image: ImageFrame) {
     const source = await store.read(imageBlobKey(image.digest));

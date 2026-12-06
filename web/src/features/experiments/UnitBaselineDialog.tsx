@@ -14,8 +14,7 @@ import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
 import { formatCount } from "../../ui/numbers";
-import { observationLabel } from "./labels";
-import { baselineGapLabel } from "./UnitBaseline";
+import { baselineGapLabel, observationLabel } from "./labels";
 import { choiceSelection, type UnitChoice, unlessChanged } from "./unit-choice";
 
 const FORM_ID = "unit-baseline";

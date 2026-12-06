@@ -15,9 +15,10 @@ const BUSINESS_ERROR_LABELS: ReadonlyMap<string, Label> = new Map<
   ["sample_split_locked", () => m.corpus_split_locked()],
   ["sample_model_mismatch", () => m.error_sample_model()],
   ["model_name_taken", () => m.error_model_id_taken()],
+  ["version_lifecycle_conflict", () => m.version_lifecycle_conflict()],
   ["model_usage_conflict", () => m.error_model_in_use()],
   ["experiment_observation_image_conflict", imageAlreadyUsed],
-  ["experiment_archived_pin", () => m.error_experiment_archived_pin()],
+  ["experiment_archived", () => m.error_experiment_archived()],
   ["tag_conflict", () => m.error_tag_conflict()],
   ["experiment_retired_pin", () => m.error_experiment_retired_pin()],
   ["experiment_model_conflict", () => m.error_experiment_model_locked()],
@@ -50,6 +51,7 @@ export function errorMessage(error: unknown): string {
     const label = BUSINESS_ERROR_LABELS.get(code)?.(details);
     if (label) return label;
     return {
+      forbidden: m.training_control_forbidden,
       not_found: m.error_not_found,
       conflict: m.error_conflict,
       invalid_request: m.error_invalid_request,

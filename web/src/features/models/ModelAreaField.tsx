@@ -7,16 +7,18 @@ export function ModelAreaField({
   value,
   onChange,
   disabled,
+  future = false,
 }: {
   value: ModelArea;
   onChange: (area: ModelArea) => void;
   disabled: boolean;
+  future?: boolean;
 }) {
   return (
     <Form.Field
       layout="horizontal"
       label={m.model_area_dish_label()}
-      desc={m.model_area_dish_description()}
+      desc={future ? m.model_area_future() : m.model_area_dish_description()}
     >
       <Switch
         checked={value === "dish"}

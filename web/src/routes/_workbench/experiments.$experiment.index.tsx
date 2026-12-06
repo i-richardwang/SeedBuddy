@@ -1,5 +1,6 @@
 import {
   createFileRoute,
+  getRouteApi,
   Link,
   notFound,
   redirect,
@@ -34,6 +35,7 @@ import {
   unitTableSearch,
   unitTableSizeSchema,
 } from "../../features/experiments/unit-table";
+import { NoVersionAlert } from "../../features/models/NoVersionAlert";
 import { getExperimentPage } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
@@ -49,6 +51,7 @@ import {
 } from "../../ui/kit/PageSkeleton";
 import { Tabs } from "../../ui/kit/Tabs";
 import { Tag } from "../../ui/kit/Tag";
+import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { modelName } from "../../ui/model-names";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
@@ -128,6 +131,8 @@ export const Route = createFileRoute("/_workbench/experiments/$experiment/")({
   component: ExperimentPage,
 });
 
+const workbench = getRouteApi("/_workbench");
+
 function ExperimentPage() {
   const { frame, models, versions, view } = Route.useLoaderData();
   const navigate = Route.useNavigate();
@@ -140,6 +145,13 @@ function ExperimentPage() {
       m.experiment_units_not_loaded(),
     );
   useReadingProgress(frame);
+  const active = experiment.archivedAt === null;
+  const { status } = workbench.useLoaderData();
+  const runnable = versions.some(
+    (version) => version.id === frame.effectiveVersionId,
+  );
+  const blocked = status.onlineWorkers <= status.busyTrainingWorkers;
+  const waiting = active && frame.progress.waiting > 0;
   const summaryEmpty =
     view.tab === "summary" &&
     !view.summary.cells.some((cell) => cell.count !== null);
@@ -169,7 +181,7 @@ function ExperimentPage() {
       ].filter(Boolean)}
       actions={
         <>
-          {!summaryEmpty ? (
+          {active && !summaryEmpty ? (
             <Button
               type="primary"
               icon={Plus}
@@ -190,7 +202,10 @@ function ExperimentPage() {
         </>
       }
     >
-      {frame.pendingAiImages > 0 &&
+      {experiment.notes && <Text>{experiment.notes}</Text>}
+      {!active && <Alert type="info" title={m.exp_readonly()} />}
+      {active &&
+        frame.pendingAiImages > 0 &&
         frame.firstPendingUnit &&
         frame.firstPendingObservation && (
           <Alert
@@ -220,6 +235,28 @@ function ExperimentPage() {
             }
           />
         )}
+      {active && !runnable && frame.progress.photographs > 0 && (
+        <NoVersionAlert model={experiment.modelId} />
+      )}
+      {waiting && runnable && (
+        <Alert
+          type={blocked ? "warning" : "info"}
+          title={
+            status.onlineWorkers === 0
+              ? m.experiment_waiting_offline()
+              : blocked
+                ? m.experiment_waiting_training()
+                : m.experiment_waiting_queued({ count: frame.progress.waiting })
+          }
+          action={
+            blocked && (
+              <Button size="small" render={<Link to="/workers" />}>
+                {m.workers_label()}
+              </Button>
+            )
+          }
+        />
+      )}
       <Tabs
         activeKey={view.tab}
         items={[
@@ -244,32 +281,50 @@ function ExperimentPage() {
         />
       ) : view.tab === "summary" ? (
         <TreatmentSummary
+          key={experiment.id}
+          experiment={experiment.id}
+          modelId={frame.model.id}
           treatments={treatments}
           observations={observations}
           summary={view.summary}
           empty={
             <EmptyPlace variant="outlined">
               <Empty
-                title={m.summary_empty()}
-                description={m.summary_empty_description()}
+                title={
+                  waiting ? m.experiment_cell_waiting() : m.summary_empty()
+                }
+                description={
+                  waiting
+                    ? m.summary_waiting({ count: frame.progress.waiting })
+                    : active
+                      ? m.summary_empty_description()
+                      : undefined
+                }
                 action={
-                  <Button
-                    type="primary"
-                    loading={recording.loading}
-                    onClick={record}
-                  >
-                    {m.observation_record()}
-                  </Button>
+                  active &&
+                  !waiting && (
+                    <Button
+                      type="primary"
+                      loading={recording.loading}
+                      onClick={record}
+                    >
+                      {m.observation_record()}
+                    </Button>
+                  )
                 }
               />
             </EmptyPlace>
           }
         />
       ) : (
-        <TreatmentsTable experiment={experiment.id} treatments={treatments} />
+        <TreatmentsTable
+          readOnly={!active}
+          experiment={experiment.id}
+          treatments={treatments}
+        />
       )}
 
-      {recording.last ? (
+      {active && recording.last ? (
         <RecordObservationDialog
           experiment={experiment.id}
           inoculatedOn={experiment.inoculatedOn}

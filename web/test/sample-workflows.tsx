@@ -43,6 +43,7 @@ mock.module("../src/functions/corpus", () => ({
   detachTag: remember("detach"),
   removeModelSamples: remember("remove"),
   setSampleSplit: remember("split"),
+  setSamplesSplit: remember("splits"),
   importCorpusManifest: remember("archive"),
 }));
 const { AddSamplesDialog } =
@@ -87,19 +88,20 @@ const images: SampleOverview[] = ["a", "b"].map((name) => ({
   filename: `${name}.jpg`,
   split: "train",
   splitLocked: false,
-  dish: false,
+  dishStatus: "absent",
   tags: [],
   state: "unread",
   detectionCount: null,
   pendingAiCount: 0,
   hasPendingScan: false,
   hasPendingAi: false,
+  inferenceStatus: null,
   pendingAiInitial: false,
   reviewCount: null,
   draftCount: null,
   unclear: false,
 }));
-function Samples() {
+function Samples({ rows = images }: { rows?: SampleOverview[] }) {
   const [filters, setFilters] = useState<SampleFilters>({});
   return (
     <CorpusTable
@@ -107,7 +109,7 @@ function Samples() {
       tags={tags}
       filters={filters}
       setFilters={setFilters}
-      images={images}
+      images={rows}
       hasCurrentVersion={false}
       empty={null}
     />
@@ -161,5 +163,43 @@ assert.deepEqual(
   })),
 );
 await pressKey("Escape");
+const pages = Array.from({ length: 21 }, (_, i) => ({
+  ...images[0]!,
+  digest: i.toString(16).padStart(64, "0"),
+  filename: `sample-${i}.jpg`,
+}));
+await render(<Samples key="paged" rows={pages} />);
+const labeled = (label: string) =>
+  body.querySelector(`[aria-label="${label}"]`);
+await press(labeled(m.ui_table_select_all()));
+assert.ok(button(m.corpus_select_matching({ count: 21 })));
+await press(labeled(m.ui_pagination_next()));
+assert.equal(labeled(m.corpus_selection_count({ count: 20 })), null);
+assert.equal(
+  labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
+  "false",
+);
+await press(labeled(m.ui_pagination_previous()));
+assert.equal(
+  labeled(pages[0]!.filename)?.getAttribute("aria-checked"),
+  "false",
+);
+await press(labeled(m.ui_table_select_all()));
+await press(button(m.corpus_select_matching({ count: 21 })));
+await press(labeled(m.ui_pagination_next()));
+assert.ok(labeled(m.corpus_selection_count({ count: 21 })));
+assert.equal(
+  labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
+  "true",
+);
+// Unchecking one row while acrossPages is active preserves the other 20 selected items.
+await press(labeled(pages[20]!.filename));
+assert.ok(labeled(m.corpus_selection_count({ count: 20 })));
+assert.equal(
+  labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
+  "false",
+);
+await press(labeled(m.ui_pagination_previous()));
+assert.equal(labeled(pages[0]!.filename)?.getAttribute("aria-checked"), "true");
 await unmount();
 console.log("Sample workflows passed");

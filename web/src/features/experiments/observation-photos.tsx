@@ -92,7 +92,7 @@ export function useObservationPhotos({
   const answered = placed.of(stored.map((photo) => photo.digest));
   const conflicts = photoConflicts(stored, answered.photos);
   const free = stored.filter((photo) => !conflicts.has(photo.id));
-  const chosen = matchPhotos(free, choices, vacantUnits);
+  const chosen = matchPhotos(free, choices, vacantUnits, units);
   const ready = free.flatMap((photo) => {
     const unit = chosen.get(photo.id);
     return unit
@@ -123,7 +123,9 @@ export function useObservationPhotos({
     },
     ready,
     unmatched,
-    vacant: vacantUnits.length - ready.length,
+    vacant: vacantUnits.filter(
+      (unit) => !ready.some((photo) => photo.unit === unit.id),
+    ).length,
     checkFailed: answered.failed,
     recheck: answered.retry,
     pending:
@@ -131,8 +133,7 @@ export function useObservationPhotos({
       onHand.failed ||
       answered.checking ||
       answered.failed ||
-      conflicts.size > 0 ||
-      unmatched > 0,
+      conflicts.size > 0,
   };
 }
 
@@ -198,9 +199,11 @@ function usePlacedPhotos(experiment: string) {
 }
 
 export function ObservationPhotosField({
+  allowPartial = false,
   photos,
   disabled,
 }: {
+  allowPartial?: boolean;
   photos: ObservationPhotos;
   disabled: boolean;
 }) {
@@ -220,9 +223,9 @@ export function ObservationPhotosField({
             <UnitChoice
               photo={photo}
               units={units}
+              assigned={assigned}
               unavailable={
                 new Set([
-                  ...assigned,
                   ...[...chosen]
                     .filter(([id]) => id !== photo.id)
                     .map(([, unit]) => unit),
@@ -256,8 +259,15 @@ export function ObservationPhotosField({
       ) : null}
       {photos.unmatched > 0 ? (
         <Alert
-          type="warning"
-          title={m.observation_photos_remaining({ count: photos.unmatched })}
+          type={allowPartial ? "info" : "warning"}
+          title={
+            allowPartial
+              ? m.observation_photos_remaining({
+                  count: photos.unmatched,
+                  matched: photos.ready.length,
+                })
+              : m.observation_photos_choose_units({ count: photos.unmatched })
+          }
           action={
             <Button
               size="small"
@@ -277,6 +287,7 @@ function matchPhotos(
   free: readonly StoredOnHand[],
   choices: Readonly<Record<number, string | null>>,
   vacantUnits: readonly PhotoUnit[],
+  units: readonly PhotoUnit[],
 ): Map<number, string> {
   const claimed = new Set(free.flatMap((photo) => choices[photo.id] ?? []));
   const codes = vacantUnits.map((unit) => unit.code);
@@ -284,7 +295,7 @@ function matchPhotos(
   for (const photo of free) {
     if (photo.id in choices) {
       const unit = choices[photo.id];
-      if (unit && vacantUnits.some((item) => item.id === unit)) {
+      if (unit && units.some((item) => item.id === unit)) {
         matched.set(photo.id, unit);
       }
       continue;
@@ -314,6 +325,7 @@ function ConflictTag({ conflict }: { conflict: PhotoConflict }) {
 function UnitChoice({
   photo,
   units,
+  assigned,
   unavailable,
   value,
   disabled,
@@ -321,6 +333,7 @@ function UnitChoice({
 }: {
   photo: PhotoOnHand;
   units: readonly PhotoUnit[];
+  assigned: ReadonlySet<string>;
   unavailable: ReadonlySet<string>;
   value: string | null;
   disabled: boolean;
@@ -337,7 +350,9 @@ function UnitChoice({
       disabled={disabled}
       placeholder={m.observation_photos_unmatched()}
       options={units.map((unit) => ({
-        label: unit.code,
+        label: assigned.has(unit.id)
+          ? m.observation_replace_unit({ code: unit.code })
+          : unit.code,
         value: unit.id,
         disabled: unavailable.has(unit.id),
       }))}

@@ -9,12 +9,19 @@ import {
   trainingPresetIdSchema,
 } from "../domain/training/recipes";
 import { trainingControlSchema } from "../domain/training/schema";
-import { trainingRecordDetail } from "../server/queries/public";
+import {
+  scopedTrainingCounts,
+  trainingRecordDetail,
+} from "../server/queries/public";
 import {
   controlTrainingRun,
   createTrainingRun as createTrainingRunService,
 } from "../server/training/public";
 import { requireAccount } from "./access";
+
+export const getTrainingCounts = createServerFn({ method: "GET" })
+  .validator(modelRefSchema.extend({ tags: z.array(z.uuid()) }))
+  .handler(({ data }) => scopedTrainingCounts(data.model, data.tags));
 
 export const getTrainingRecord = createServerFn({ method: "GET" })
   .validator(

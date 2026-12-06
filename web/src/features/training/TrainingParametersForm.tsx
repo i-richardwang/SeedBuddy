@@ -1,11 +1,13 @@
-import type {
-  TrainingOverrides,
-  TrainingParameters,
+import {
+  type TrainingOverrides,
+  type TrainingParameters,
+  trainingOverridesSchema,
 } from "../../domain/training/parameters";
 import { m } from "../../paraglide/messages";
 import { Button } from "../../ui/kit/Button";
 import { Form } from "../../ui/kit/Form";
 import { InputNumber } from "../../ui/kit/Input";
+import { Text } from "../../ui/kit/Text";
 import { unsetParameterLabel } from "./labels";
 import { PARAMETER_FIELDS, type ParameterField } from "./parameter-fields";
 
@@ -51,6 +53,7 @@ function ParametersGroup({
   collapsible?: boolean;
   fields: ParameterField[];
 }) {
+  const errors = trainingOverridesSchema.safeParse(overrides).error?.issues;
   const adjusted = fields.some((field) => overrides[field.key] !== undefined);
   return (
     <Form.Group
@@ -81,7 +84,11 @@ function ParametersGroup({
             desc={field.help?.()}
           >
             <InputNumber
-              value={overrides[field.key] ?? parameters[field.key] ?? null}
+              value={
+                field.key in overrides
+                  ? (overrides[field.key] ?? null)
+                  : (parameters[field.key] ?? null)
+              }
               placeholder={unsetParameterLabel(field.key)}
               min={field.min}
               max={field.max}
@@ -90,12 +97,25 @@ function ParametersGroup({
               disabled={disabled}
               onChange={(value) => {
                 const next = { ...overrides };
-                if (value === null || value === parameters[field.key])
+                if (
+                  value === null &&
+                  (field.key === "tile" || field.key === "nbs") &&
+                  parameters[field.key] !== undefined
+                )
+                  next[field.key] = null;
+                else if (value === null || value === parameters[field.key])
                   delete next[field.key];
                 else next[field.key] = value;
                 onChange(next);
               }}
             />
+            {errors?.some((issue) => issue.path[0] === field.key) && (
+              <Text type="error" size="sm">
+                {field.key === "imgsz" || field.key === "tile"
+                  ? m.training_size_step()
+                  : m.training_value_invalid()}
+              </Text>
+            )}
           </Form.Field>
         ))}
       </div>

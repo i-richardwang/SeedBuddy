@@ -2,6 +2,10 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { analysisFrame, baselineDays } from "../../domain/experiments/analysis";
+import {
+  latestCultureEvent,
+  observationOrdinals,
+} from "../../domain/experiments/culture-events";
 import type {
   ExperimentFrame,
   SheetRow,
@@ -24,8 +28,10 @@ import {
   TableSelectionCell,
   TableSelectionHead,
 } from "../../ui/kit/Table";
+import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
+import { cultureEventLabel } from "./labels";
 import { ObservationMenu } from "./ObservationMenu";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
@@ -50,6 +56,8 @@ export function UnitsTable({
   onPage: (change: UnitPageChange) => void;
 }) {
   const { experiment, treatments, observations } = frame;
+  const active = experiment.archivedAt === null;
+  const ordinals = observationOrdinals(observations);
   const { treatment, rows } = units;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // Snapshot total count when selecting across pages; server rejects bulk actions if count drifts.
@@ -128,20 +136,22 @@ export function UnitsTable({
       >
         <TableHeader>
           <tr>
-            <TableSelectionHead
-              fixed="start"
-              checked={every !== null || wholePage}
-              indeterminate={
-                every === null && onPageTicked.length > 0 && !wholePage
-              }
-              disabled={rows.length === 0}
-              onChange={(on) =>
-                tick(
-                  rows.map((row) => row.unit.id),
-                  on,
-                )
-              }
-            />
+            {active && (
+              <TableSelectionHead
+                fixed="start"
+                checked={every !== null || wholePage}
+                indeterminate={
+                  every === null && onPageTicked.length > 0 && !wholePage
+                }
+                disabled={rows.length === 0}
+                onChange={(on) =>
+                  tick(
+                    rows.map((row) => row.unit.id),
+                    on,
+                  )
+                }
+              />
+            )}
             <TableHead fixed="start" className="min-w-24">
               {m.experiment_column_unit()}
             </TableHead>
@@ -154,6 +164,7 @@ export function UnitsTable({
             {observations.map((observation) => (
               <TableHead key={observation.id} className="min-w-28">
                 <ObservationMenu
+                  readOnly={!active}
                   experiment={experiment.id}
                   inoculatedOn={experiment.inoculatedOn}
                   observation={observation}
@@ -167,7 +178,8 @@ export function UnitsTable({
           </tr>
         </TableHeader>
         <TableBody>
-          {every !== null || (wholePage && units.total > rows.length) ? (
+          {active &&
+          (every !== null || (wholePage && units.total > rows.length)) ? (
             <tr>
               <td colSpan={observations.length + 4}>
                 <EveryUnitNotice
@@ -182,6 +194,7 @@ export function UnitsTable({
           ) : null}
           {rows.map((row) => {
             const { unit, cells } = row;
+            const status = latestCultureEvent(unit.events, ordinals);
             const baseline = (
               <UnitBaselineValue
                 baseline={row.baseline}
@@ -196,22 +209,29 @@ export function UnitsTable({
                 data-state={selected ? "selected" : undefined}
                 clickable
               >
-                <TableSelectionCell
-                  fixed="start"
-                  aria-label={unit.code}
-                  checked={selected}
-                  onChange={(on) => tick([unit.id], on)}
-                />
+                {active && (
+                  <TableSelectionCell
+                    fixed="start"
+                    aria-label={unit.code}
+                    checked={selected}
+                    onChange={(on) => tick([unit.id], on)}
+                  />
+                )}
                 <TableCell fixed="start" cellSlot="title">
-                  <TextLink render={<Link {...unitLink(unit)} />}>
-                    {unit.code}
-                  </TextLink>
+                  <span className="inline-flex items-center gap-1.5">
+                    <TextLink render={<Link {...unitLink(unit)} />}>
+                      {unit.code}
+                    </TextLink>
+                    {status && (
+                      <Tag size="small">{cultureEventLabel(status.type)}</Tag>
+                    )}
+                  </span>
                 </TableCell>
                 <TableCell fixed="start">
                   {owner ? <TreatmentName treatment={owner} /> : null}
                 </TableCell>
                 <TableCell>
-                  {observations.length > 1 ? (
+                  {active && observations.length > 1 ? (
                     <TextLink
                       render={
                         <button
@@ -248,7 +268,7 @@ export function UnitsTable({
           })}
         </TableBody>
       </Table>
-      {baselineDialog.last ? (
+      {active && baselineDialog.last ? (
         <UnitBaselineDialog
           experiment={experiment.id}
           choice={{ units: [baselineDialog.last.value.unit] }}
@@ -260,13 +280,15 @@ export function UnitsTable({
         />
       ) : null}
       <div className="pointer-events-none sticky bottom-0 flex shrink-0 justify-center *:pointer-events-auto">
-        <UnitSelectionBar
-          experiment={experiment.id}
-          choice={choice}
-          treatments={treatments}
-          observations={observations}
-          onClear={clear}
-        />
+        {active && (
+          <UnitSelectionBar
+            experiment={experiment.id}
+            choice={choice}
+            treatments={treatments}
+            observations={observations}
+            onClear={clear}
+          />
+        )}
       </div>
     </>
   );

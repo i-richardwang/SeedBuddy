@@ -32,7 +32,11 @@ import { observeImages } from "../testing/experiments";
 import { analyzedWithDish, storeTexts } from "../testing/images";
 import { readAnnotation } from "../testing/records";
 import { readTask } from "./access";
-import { cancelAnnotationRun, createAnnotationRun } from "./runs";
+import {
+  cancelAnnotationRun,
+  createAnnotationRun,
+  expireStaleAnnotationRuns,
+} from "./runs";
 import { nextAnnotationTask, savePreview, submitProposal } from "./tasks";
 import {
   previewAnnotationTask,
@@ -580,6 +584,9 @@ test("a sweep retains its recorded empty base revision when the image is edited 
   expect((await readReadings(ref, await database()))?.pendingAi).toMatchObject([
     { changesetId: run.id, fullScan: true },
   ]);
+  expect(
+    (await readReadings(ref, await database()))?.pendingScan?.instances,
+  ).toEqual([later, ...detail.ops[0]!.delta.after]);
   await acceptPendingBatch(ref, run.id);
   expect((await readReadings(ref, await database()))?.pendingAi).toEqual([]);
   expect((await readAnnotationReading(ref)).review).toEqual([
@@ -619,6 +626,9 @@ test("automatic adoption leaves a conflicted full refit and its current draft in
     status: "pending",
     conflict: "source-changed",
   });
+  expect(
+    (await readReadings(ref, await database()))?.pendingScan?.instances,
+  ).toBeNull();
   const addition = detail.ops.find((row) => row.op.type === "add")!;
   expect(addition.status).toBe("pending");
   expect((await readAnnotation(ref))!.instances).toEqual([changed, added]);
@@ -694,4 +704,66 @@ test("an empty scan stays pending until explicit whole-image confirmation", asyn
     unconfirmedScans: 0,
     waitingImages: 0,
   });
+});
+
+test("concurrent claims prefer distinct regions, reuse oldest leases, and expire after five minutes", async () => {
+  const [digest] = await storeTexts(["lease-tasks"]);
+  const model = await createModel({
+    id: crypto.randomUUID(),
+    name: "Concurrent claims",
+    classes: ["seed"],
+    area: "image",
+    annotation: {
+      instructions: "Box seeds",
+      coreSize: 32,
+      halo: 4,
+      displayScale: 1,
+    },
+  });
+  const ref = { modelId: model.id, digest: digest! };
+  const run = await createAnnotationRun({ ref, input: null, scope: null });
+  const start = Date.now();
+  const claim = (offset: number) =>
+    nextAnnotationTask(ref, new Date(start + offset));
+  const [a, b] = await Promise.all([claim(0), claim(0)]);
+  expect(a.taskId).not.toBe(b.taskId);
+  expect(run.progress.total).toBe(4);
+  const c = await claim(10),
+    d = await claim(20);
+  expect(new Set([a, b, c, d].map((task) => task.taskId)).size).toBe(4);
+  const first = [a.taskId, b.taskId].sort()[0]!;
+  expect((await claim(30)).taskId).toBe(first);
+  // The oldest claim is now on the second task. Once all leases expire,
+  // the first task is again selected in stable task order.
+  expect((await claim(5 * 60_000 + 31)).taskId).toBe(first);
+  await cancelAnnotationRun(ref);
+});
+
+test("idle cleanup cancels only stale runs and discards their saved previews", async () => {
+  const stale = await setup("stale-annotation"),
+    active = await setup("active-annotation");
+  const { taskId } = await nextAnnotationTask(stale.ref);
+  await savePreview(taskId, { instances: [] });
+  const now = new Date();
+  const db = await database();
+  await db
+    .update(annotationRuns)
+    .set({ updatedAt: new Date(now.getTime() - 2 * 60 * 60_000) })
+    .where(eq(annotationRuns.id, stale.run.id));
+  expect(
+    await expireStaleAnnotationRuns(undefined, now),
+  ).toBeGreaterThanOrEqual(1);
+  expect(
+    await db.$count(
+      annotationPreviews,
+      eq(annotationPreviews.runId, stale.run.id),
+    ),
+  ).toBe(0);
+  await expect(nextAnnotationTask(stale.ref)).rejects.toThrow(
+    "No AI annotation run",
+  );
+  expect((await nextAnnotationTask(active.ref)).total).toBe(
+    active.run.progress.total,
+  );
+  await cancelAnnotationRun(active.ref);
 });

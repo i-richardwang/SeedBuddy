@@ -33,7 +33,7 @@ const dependencies: Record<string, readonly string[]> = {
     "photos",
     "infra",
   ],
-  training: ["annotations", "corpus", "models", "workers", "infra"],
+  training: ["annotations", "corpus", "images", "models", "workers", "infra"],
   agent: [
     "inference",
     "images",
@@ -74,7 +74,7 @@ const dependencies: Record<string, readonly string[]> = {
   maintenance: ["images", "training", "models"],
   infra: [],
   bootstrap: ["infra", "models"],
-  entry: ["bootstrap"],
+  entry: ["bootstrap", "images"],
 };
 
 const infrastructureEntries = new Set([

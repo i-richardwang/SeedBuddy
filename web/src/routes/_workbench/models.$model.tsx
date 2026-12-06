@@ -18,6 +18,7 @@ import { CorpusTable } from "../../features/corpus/CorpusTable";
 import { ManageTagsDialog } from "../../features/corpus/ManageTagsDialog";
 import { bindingLabel } from "../../features/experiments/copy";
 import { modelCrumbs } from "../../features/models/crumbs";
+import { ImportModelDialog } from "../../features/models/ImportModelDialog";
 import { versionSourceLabel } from "../../features/models/labels";
 import { ModelMenu } from "../../features/models/ModelMenu";
 import { ModelReview } from "../../features/models/ModelReview";
@@ -30,6 +31,7 @@ import { getModelDetail, getVersionComparison } from "../../functions/models";
 import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { documentTitle } from "../../ui/documentTitle";
+import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
@@ -123,14 +125,15 @@ function ModelPage() {
     filter,
     q,
   } = Route.useSearch();
-  const tag =
-    detail.tab === "samples"
-      ? detail.tags.find((t) => t.id === requestedTag)?.id
+  const selectedTag =
+    detail.tab === "samples" || detail.tab === "versions"
+      ? detail.tags.find((t) => t.id === requestedTag)
       : undefined;
+  const tag = selectedTag?.id;
   const navigate = Route.useNavigate();
-  const [dialog, setDialog] = useState<"train" | "samples" | "tags" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "import" | "train" | "samples" | "tags" | null
+  >(null);
   const close = () => setDialog(null);
   const versions = detail.tab === "versions" ? detail.versions : [];
   const compared = versions.find(
@@ -191,14 +194,45 @@ function ModelPage() {
             ]}
             aside={
               <TrainButton
-                reviewed={detail.confirmed}
+                confirmedTrain={detail.confirmedTrain}
+                validation={detail.validation}
                 training={detail.training}
                 onClick={() => setDialog("train")}
               />
             }
           />
 
-          <PageSection title={m.model_versions()}>
+          {!current && (
+            <Alert
+              type="info"
+              title={m.model_cold_start()}
+              action={
+                <Button
+                  size="small"
+                  render={
+                    <Link
+                      to="/models/$model"
+                      params={{ model: model.id }}
+                      search={{ tab: "samples" }}
+                    />
+                  }
+                >
+                  {m.corpus_samples_tab()}
+                </Button>
+              }
+            />
+          )}
+          {dialog === "import" && (
+            <ImportModelDialog model={model} onClose={close} />
+          )}
+          <PageSection
+            title={m.model_versions()}
+            extra={
+              <Button icon={Upload} onClick={() => setDialog("import")}>
+                {m.version_import_action()}
+              </Button>
+            }
+          >
             <VersionsTable versions={versions} />
           </PageSection>
           <PageSection title={m.training_runs_title()}>
@@ -241,7 +275,9 @@ function ModelPage() {
                     {
                       key: "archive",
                       icon: Download,
-                      label: m.corpus_export(),
+                      label: selectedTag
+                        ? m.corpus_export_tag({ tag: selectedTag.name })
+                        : m.corpus_export(),
                       href: `/models/${encodeURIComponent(model.id)}/archive${tag ? `?tag=${encodeURIComponent(tag)}` : ""}`,
                     },
                     {
@@ -353,7 +389,16 @@ function ModelPage() {
       />
 
       {tab === "samples" && dialog === "tags" && (
-        <ManageTagsDialog model={model.id} tags={detail.tags} onClose={close} />
+        <ManageTagsDialog
+          model={model.id}
+          tags={detail.tags.map((tag) => ({
+            ...tag,
+            count: detail.samples.filter((sample) =>
+              sample.tags.includes(tag.id),
+            ).length,
+          }))}
+          onClose={close}
+        />
       )}
       {tab === "samples" && dialog === "samples" && (
         <AddSamplesDialog
@@ -371,6 +416,8 @@ function ModelPage() {
             model: model.id,
             tags: detail.tags,
             training: detail.training,
+            confirmedTrain: detail.confirmedTrain,
+            validation: detail.validation,
             trainingPresets: TRAINING_PRESETS,
             defaultTrainingPresetId: DEFAULT_TRAINING_PRESET_ID,
           }}

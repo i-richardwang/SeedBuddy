@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Search, SearchX } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { ExperimentOverview } from "../../domain/experiments/read-model";
 import { m } from "../../paraglide/messages";
@@ -11,6 +11,7 @@ import { Empty } from "../../ui/kit/Empty";
 import { Icon } from "../../ui/kit/Icon";
 import { Input } from "../../ui/kit/Input";
 import { Pagination } from "../../ui/kit/Pagination";
+import { Select } from "../../ui/kit/Select";
 import {
   Table,
   TableBody,
@@ -19,14 +20,21 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Tag } from "../../ui/kit/Tag";
 import { TextLink } from "../../ui/kit/TextLink";
 import { modelName } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { bindingLabel, joinFacts } from "./copy";
 
-function searchable({ experiment }: ExperimentOverview): string {
+export function experimentSearchText({
+  experiment,
+  model,
+}: ExperimentOverview): string {
   return [
     experiment.name,
+    model.name,
+    modelName(model),
+    experiment.notes,
     experiment.plantMaterial,
     experiment.explantType,
     experiment.baseMedium,
@@ -40,10 +48,24 @@ export function ExperimentsTable({
   experiments: ExperimentOverview[];
   empty: ReactNode;
 }) {
-  const { query, setQuery, matches, shown, pagination } = usePagedSearch(
-    experiments,
-    { text: searchable },
+  const [sort, setSort] = useState<"created" | "observed">("created");
+  const models = new Map(
+    experiments.map((item) => [item.model.id, modelName(item.model)]),
   );
+  const sorted = [...experiments].sort(
+    (a, b) =>
+      (sort === "observed"
+        ? (b.lastObservedOn ?? "").localeCompare(a.lastObservedOn ?? "")
+        : 0) ||
+      b.experiment.createdAt.localeCompare(a.experiment.createdAt) ||
+      a.experiment.id.localeCompare(b.experiment.id),
+  );
+  const { query, setQuery, matches, shown, pagination, filter, setFilter } =
+    usePagedSearch<ExperimentOverview, string | null>(sorted, {
+      text: experimentSearchText,
+      initialFilter: null,
+      accepts: (item, model) => !model || item.model.id === model,
+    });
 
   return (
     <Table
@@ -51,18 +73,42 @@ export function ExperimentsTable({
       narrow="cards"
       toolbar={
         experiments.length > 0 ? (
-          <Input
-            aria-label={m.experiments_search()}
-            className="w-48"
-            placeholder={m.experiments_search()}
-            prefix={<Icon icon={Search} size={14} />}
-            size="small"
-            type="search"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-            }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label={m.experiments_search()}
+              className="w-48"
+              placeholder={m.experiments_search()}
+              prefix={<Icon icon={Search} size={14} />}
+              size="small"
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+            />
+            <Select
+              aria-label={m.model_label()}
+              placeholder={m.exp_all_models()}
+              size="small"
+              allowClear
+              value={filter}
+              options={[...models].map(([value, label]) => ({ value, label }))}
+              onChange={setFilter}
+            />
+            <Select
+              aria-label={m.exp_sort()}
+              size="small"
+              value={sort}
+              options={[
+                { value: "created", label: m.exp_sort_created() },
+                {
+                  value: "observed",
+                  label: m.experiment_column_last_observed(),
+                },
+              ]}
+              onChange={setSort}
+            />
+          </div>
         ) : undefined
       }
       footer={pagination ? <Pagination {...pagination} /> : undefined}
@@ -107,6 +153,7 @@ export function ExperimentsTable({
             units,
             observations,
             lastObservedOn,
+            pendingAiImages,
           }) => {
             const material = joinFacts(
               [experiment.plantMaterial, experiment.explantType].filter(
@@ -116,17 +163,24 @@ export function ExperimentsTable({
             return (
               <TableRow key={experiment.id} clickable>
                 <TableCell cellSlot="title">
-                  <TextLink
-                    className="block max-w-80 truncate"
-                    render={
-                      <Link
-                        to="/experiments/$experiment"
-                        params={{ experiment: experiment.id }}
-                      />
-                    }
-                  >
-                    {experiment.name}
-                  </TextLink>
+                  <span className="inline-flex max-w-full items-center gap-2">
+                    <TextLink
+                      className="block max-w-80 truncate"
+                      render={
+                        <Link
+                          to="/experiments/$experiment"
+                          params={{ experiment: experiment.id }}
+                        />
+                      }
+                    >
+                      {experiment.name}
+                    </TextLink>
+                    {experiment.archivedAt === null && pendingAiImages > 0 && (
+                      <Tag size="small" color="warning">
+                        {m.model_pending_images({ count: pendingAiImages })}
+                      </Tag>
+                    )}
+                  </span>
                 </TableCell>
                 <TableCell cellLabel={m.model_label()}>
                   {joinFacts([

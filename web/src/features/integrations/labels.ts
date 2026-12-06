@@ -10,3 +10,13 @@ const API_SCOPE_LABELS = {
 export function apiScopeLabel(value: ApiScope): string {
   return API_SCOPE_LABELS[value]();
 }
+
+const descriptions = {
+  annotation: m.api_scope_annotation_detail,
+  experiments: m.api_scope_experiments_detail,
+  models: m.api_scope_models_detail,
+} satisfies Record<ApiScope, () => string>;
+
+export function apiScopeDescription(scope: ApiScope) {
+  return descriptions[scope]();
+}

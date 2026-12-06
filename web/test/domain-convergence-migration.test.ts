@@ -21,6 +21,7 @@ import { addModelSamples, setSampleSplit } from "../src/server/corpus/samples";
 import { setExperimentVersionPin } from "../src/server/experiments/lifecycle";
 import type { Executor } from "../src/server/infra/db/client";
 import { connect } from "../src/server/infra/db/connection";
+import { modelVersions as modelVersionsCheck } from "../src/server/infra/db/schema";
 import { experimentDesign } from "../src/server/queries/experiment-design";
 import { experimentRecords } from "../src/server/queries/experiment-records";
 import { versionOptions } from "../src/server/queries/model-options";
@@ -500,14 +501,19 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
         null::text as pinned_version_id, null::timestamptz as archived_at from public.experiments e`);
         await tx.execute(sql`create temp view images as select i.*,
         exists(select from public.unclear_images u where u.image_id=i.id) as unclear from public.images i`);
+        await tx.execute(
+          sql`create temp view model_versions as select v.*, null::timestamptz as retired_at from public.model_versions v`,
+        );
         const reading = await historicalReading(exp, tx);
-        await tx.execute(sql`drop view pg_temp.experiments, pg_temp.images`);
+        await tx.execute(
+          sql`drop view pg_temp.experiments, pg_temp.images, pg_temp.model_versions`,
+        );
         expect(reading.reading).toMatchObject({
           source: "detection",
           count: 1,
         });
         const sheet = reading.workbook.sheets[0]!;
-        expect(sheet.rows[sheet.stickyRows]!.at(-1)).toEqual({
+        expect(sheet.rows[sheet.stickyRows]!.at(-2)).toEqual({
           kind: "count",
           count: 1,
         });
@@ -517,6 +523,50 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
       applyConvergence((s) => tx.execute(sql.raw(s))),
     );
 
+    // Exercise the populated 0022 boundary before using current application readers.
+    const legacyVersions = await db.execute(
+      sql`select id, created_at, artifact is null as retired from model_versions order by id`,
+    );
+    const integrity = await Bun.file(
+      "drizzle/0023_product_integrity.sql",
+    ).text();
+    await db.transaction(async (tx) => {
+      for (const statement of integrity.split("--> statement-breakpoint"))
+        if (statement.trim()) await tx.execute(sql.raw(statement));
+    });
+    expect(
+      await db.execute(
+        sql`select id, created_at, retired_at is not null as retired from model_versions order by id`,
+      ),
+    ).toEqual(legacyVersions);
+    const indexes = await db
+      .select({
+        name: sql<string>`indexname`,
+        definition: sql<string>`indexdef`,
+      })
+      .from(sql`pg_indexes`)
+      .where(sql`schemaname = 'public'`);
+    const definitions = new Map(
+      indexes.map((index) => [index.name, index.definition]),
+    );
+    for (const [index, columns] of Object.entries({
+      changesets_model_frozen_created_idx: "model_id, frozen, created_at",
+      changeset_images_image_idx: "image_id",
+      changeset_ops_changeset_idx: "changeset_id",
+      changeset_ops_revision_idx: "applied_revision_id",
+      annotations_model_idx: "model_id",
+      annotation_revisions_model_idx: "model_id",
+      annotation_revisions_changeset_idx: "changeset_id",
+      training_jobs_worker_idx: "worker_id",
+      model_uploads_expiry_idx: "expires_at",
+      model_versions_weights_idx: "weights_key",
+    }))
+      expect(definitions.get(index)).toContain(`(${columns})`);
+    const wrong = await db
+      .select({ id: modelVersionsCheck.id })
+      .from(modelVersionsCheck)
+      .where(sql`artifact is null and retired_at is distinct from created_at`);
+    expect(wrong).toHaveLength(0);
     const { installBuiltinModels, toModelVersion } =
       await import("../src/server/models/registry");
     await installBuiltinModels(db);
@@ -808,23 +858,27 @@ for (const populated of [false, true]) {
   const condition = populated
     ? "a populated 0021 database"
     : "a fresh database";
-  test(`0022 upgrades ${condition} in PGlite`, () =>
+  test(`0022 and 0023 upgrade ${condition} in PGlite`, () =>
     verifyFullUpgrade("pglite://", populated));
-  const url = process.env.SEEDBUDDY_TEST_DATABASE_URL;
-  test.skipIf(!url)(`0022 upgrades ${condition} in PostgreSQL`, async () => {
-    const name = `convergence_${crypto.randomUUID().replaceAll("-", "")}`;
-    const admin = postgres(url!, { max: 1, onnotice: () => {} });
-    try {
-      await admin`create database ${admin(name)}`;
+  const url =
+    process.env.TEST_DATABASE_URL ?? process.env.SEEDBUDDY_TEST_DATABASE_URL;
+  test.skipIf(!url)(
+    `0022 and 0023 upgrade ${condition} in PostgreSQL`,
+    async () => {
+      const name = `convergence_${crypto.randomUUID().replaceAll("-", "")}`;
+      const admin = postgres(url!, { max: 1, onnotice: () => {} });
       try {
-        const target = new URL(url!);
-        target.pathname = `/${name}`;
-        await verifyFullUpgrade(target.href, populated);
+        await admin`create database ${admin(name)}`;
+        try {
+          const target = new URL(url!);
+          target.pathname = `/${name}`;
+          await verifyFullUpgrade(target.href, populated);
+        } finally {
+          await admin`drop database ${admin(name)}`;
+        }
       } finally {
-        await admin`drop database ${admin(name)}`;
+        await admin.end();
       }
-    } finally {
-      await admin.end();
-    }
-  });
+    },
+  );
 }

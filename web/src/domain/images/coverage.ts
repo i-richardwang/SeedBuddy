@@ -36,6 +36,18 @@ export const dishCircleSchema = z.strictObject({
 });
 export type DishCircle = z.infer<typeof dishCircleSchema>;
 
+export const dishOverrideSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("full") }),
+  z.strictObject({ kind: z.literal("dish"), circle: dishCircleSchema }),
+]);
+export type DishOverride = z.infer<typeof dishOverrideSchema>;
+export const dishStateSchema = z.strictObject({
+  circle: dishCircleSchema.nullable(),
+  source: z.enum(["auto", "manual"]),
+  status: z.enum(["detected", "absent", "pending", "manual", "disabled"]),
+});
+export type DishState = z.infer<typeof dishStateSchema>;
+
 // Dish circle with fractional radius margin; frozen per run, snapshot, or task.
 export const imageCoverageSchema = z.strictObject({
   kind: z.literal("dish"),

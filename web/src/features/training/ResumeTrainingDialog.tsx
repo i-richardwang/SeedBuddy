@@ -8,6 +8,7 @@ import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
@@ -109,6 +110,9 @@ function ResumeTrainingForm({
           disabled={action.busy || from === "saved"}
         />
       </Form.Field>
+      {workerId === null && !workers.some((w) => w.online && !w.personal) && (
+        <Alert type="warning" title={m.training_worker_unavailable()} />
+      )}
       {from === "saved" && saved && (
         <Text size="sm" type="secondary">
           {m.training_worker_resume_local({ worker: saved.workerId })}

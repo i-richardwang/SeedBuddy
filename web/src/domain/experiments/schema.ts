@@ -185,6 +185,11 @@ export const experimentRefSchema = z.strictObject({
   experiment: experimentIdSchema,
 });
 
+export const reopenExperimentSchema = experimentRefSchema.extend({
+  followDefault: z.boolean().optional(),
+});
+export type ReopenExperiment = z.infer<typeof reopenExperimentSchema>;
+
 export const experimentVersionPinSchema = experimentRefSchema.extend({
   versionId: resourceIdSchema.nullable(),
 });

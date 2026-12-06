@@ -22,8 +22,12 @@ mock.module("@tanstack/react-router", () => ({
   ),
 }));
 let receipt: string | undefined;
+let cancelled: unknown;
 mock.module("../src/functions/changesets", () => ({
   acceptClearSuggestions: async () => ({ accepted: 3, skipped: 2 }),
+  cancelReviewRun: async ({ data }: { data: unknown }) => {
+    cancelled = data;
+  },
   revertChangeset: async () => {},
 }));
 mock.module("../src/ui/kit/Toast", () => ({
@@ -38,6 +42,16 @@ await render(
   <>
     <ModelReview
       model={SEED_DETECTOR}
+      activeRuns={[
+        {
+          id: "active-run",
+          digest: "b".repeat(64),
+          filename: "active.jpg",
+          updatedAt: "2026-01-01T00:00:00Z",
+          completed: 1,
+          total: 3,
+        },
+      ]}
       task={null}
       tasks={[]}
       images={[
@@ -56,13 +70,23 @@ await render(
     <ModalHost />
   </>,
 );
+assert.ok(body.textContent.includes("active.jpg"));
+await press(button(m.ai_run_cancel()));
+const confirmCancel = Array.from(
+  byRole("dialog").at(-1)!.querySelectorAll("button"),
+).find((b) => b.textContent === m.ai_run_cancel());
+await press(confirmCancel);
+assert.deepEqual(cancelled, {
+  runId: "active-run",
+  ref: { modelId: SEED_DETECTOR.id, digest: "b".repeat(64) },
+});
 const start = Array.from(body.querySelectorAll("a")).find(
   (link) => link.textContent === m.ai_start_review(),
 );
 assert.deepEqual(JSON.parse(start!.dataset.search!), { queue: "pending" });
 await press(button(m.ai_accept_clear()));
 await press(
-  Array.from(byRole("dialog")[0]!.querySelectorAll("button")).find(
+  Array.from(byRole("dialog").at(-1)!.querySelectorAll("button")).find(
     (b) => b.textContent === m.ai_accept_clear(),
   ),
 );
@@ -80,6 +104,7 @@ const versions: VersionOverview[] = ["first", "second"].map((id) => ({
   version: {
     id,
     modelId,
+    retiredAt: createdAt,
     createdAt,
     classes: ["seed"],
     source: { kind: "retired", definition: id },
@@ -96,6 +121,9 @@ await render(
         {
           kind: "offline",
           completed: 2,
+          senderId: null,
+          senderName: null,
+          snapshotArea: null,
           run: {
             id: "outside-run",
             kind: "offline",

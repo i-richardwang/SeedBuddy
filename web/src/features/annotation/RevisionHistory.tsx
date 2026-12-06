@@ -139,6 +139,11 @@ export function RevisionHistory({
             {rows.map((row) => {
               const current = row.id === head;
               const previewing = row.id === previewId;
+              const actor =
+                row.actorName ??
+                (row.source === "human" || row.source === "revert"
+                  ? m.deleted_user()
+                  : null);
               const fromAi = row.source === "human" && !!row.changesetId;
               const meta = fromAi
                 ? { label: m.annotation_history_ai, icon: Sparkles }
@@ -186,9 +191,9 @@ export function RevisionHistory({
                         <Timestamp value={row.createdAt} />
                       </Text>
                     </Flexbox>
-                    {(row.actorName || row.changesetTitle) && (
+                    {(actor || row.changesetTitle) && (
                       <Text size="sm" type="secondary">
-                        {[row.actorName, row.changesetTitle]
+                        {[actor, row.changesetTitle]
                           .filter(Boolean)
                           .join(" · ")}
                       </Text>

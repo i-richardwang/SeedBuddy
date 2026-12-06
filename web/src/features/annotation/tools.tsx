@@ -1,4 +1,12 @@
-import { Hash, Redo2, ScanSearch, Square, Trash2, Undo2 } from "lucide-react";
+import {
+  Circle,
+  Hash,
+  Redo2,
+  ScanSearch,
+  Square,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 
 import {
   classColor,
@@ -101,7 +109,12 @@ export function EditTools({
   );
 }
 
-const LAYER_ICONS = { boxes: Square, ids: Hash, checks: ScanSearch } as const;
+const LAYER_ICONS = {
+  dish: Circle,
+  boxes: Square,
+  ids: Hash,
+  checks: ScanSearch,
+} as const;
 
 export function LayerControls({
   available,

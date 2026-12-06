@@ -247,7 +247,7 @@ def test_list_reports_each_profile(tmp_path, monkeypatch, capsys) -> None:
 
     assert main(["worker", "list"]) == 0
 
-    assert capsys.readouterr().out == ("trainer\tnever started\tnot loaded\tcpu\n")
+    assert capsys.readouterr().out == ("trainer\tnever started\tnot loaded\tauto\n")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="launchd services are for macOS")
@@ -301,3 +301,14 @@ def test_run_says_whether_a_program_hosts_the_process(
 
     assert main(["worker", "run", "trainer", *arguments]) == 0
     assert runs == [("trainer", hosted)]
+
+
+def test_remove_command_confirms_profile_name(monkeypatch, capsys):
+    from seedctl.cli import main
+    from seedctl.worker.host import command
+
+    removed = []
+    monkeypatch.setattr(command, "remove_profile", removed.append)
+    assert main(["worker", "remove", "laptop"]) == 0
+    assert removed == ["laptop"]
+    assert "removed worker profile: laptop" in capsys.readouterr().out

@@ -406,7 +406,7 @@ def test_lease_refresh_failure_cancels_training_and_surfaces_lease_loss(
             if self.renew_calls > 1:
                 raise OSError("connection lost")
 
-        def heartbeat(self) -> None:
+        def heartbeat(self, *, deadline=None) -> None:
             return None
 
     monkeypatch.setattr(worker_session, "LEASE_REFRESH_SECONDS", 0.001)

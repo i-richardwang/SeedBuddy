@@ -17,9 +17,9 @@ import {
 import { experimentManualReadings } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import {
+  assertExperimentActive,
   listManualReadings,
   listObservations,
-  lockExperiment,
   requireObservation,
   requireUnits,
 } from "./records";
@@ -59,7 +59,7 @@ export async function recordManualReadings(
     readings: entries,
   } = value;
   return inTransaction(db, async (db) => {
-    const experiment = await lockExperiment(experimentId, db);
+    const experiment = await assertExperimentActive(experimentId, db);
     const observations = await listObservations(experimentId, db);
     const observation = requireObservation(observations, observationId);
     const model = await requireModel(experiment.modelId, db);

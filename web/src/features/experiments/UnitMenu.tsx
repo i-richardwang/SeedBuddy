@@ -4,6 +4,7 @@ import {
   ImageMinus,
   ImageUp,
   Pencil,
+  PencilLine,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -27,12 +28,14 @@ import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
+import { Checkbox } from "../../ui/kit/Checkbox";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
+import { Flexbox } from "../../ui/kit/Flex";
 import { toast } from "../../ui/kit/Toast";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
-import { ReplaceObservationImageDialog } from "./ReplaceObservationImageDialog";
 import { UnitBaselineDialog } from "./UnitBaselineDialog";
 import { UnitDialog } from "./UnitDialog";
+import { UnitPhotoDialog } from "./UnitPhotoDialog";
 import { unitTableSearch } from "./unit-table";
 
 type Action = "replace" | "edit" | "baseline" | "corpus";
@@ -47,6 +50,8 @@ export function UnitMenu({
   image,
   tags,
   table,
+  hasManual = false,
+  onManualCount,
 }: {
   experiment: string;
   unit: Unit;
@@ -57,6 +62,8 @@ export function UnitMenu({
   image: ExperimentObservationImageDetail | null;
   tags: ModelTag[];
   table: UnitPageRequest;
+  hasManual?: boolean;
+  onManualCount?: () => void;
 }) {
   const confirmDestructive = useConfirmDestructive();
   const navigateAfterWrite = useNavigateAfterWrite();
@@ -76,6 +83,16 @@ export function UnitMenu({
       icon: FolderPlus,
       label: m.corpus_add_menu(),
       onClick: () => setOpen("corpus"),
+    });
+  }
+  if (onManualCount) {
+    items.push({
+      key: "manual",
+      icon: PencilLine,
+      label: hasManual
+        ? m.unit_manual_edit()
+        : m.observation_menu_manual_readings(),
+      onClick: onManualCount,
     });
   }
   items.push({
@@ -99,20 +116,33 @@ export function UnitMenu({
       icon: ImageMinus,
       danger: true,
       label: m.unit_menu_unmatch(),
-      onClick: () =>
+      onClick: () => {
+        let returnToInbox = true;
         confirmDestructive({
           title: m.unit_unmatch_title({
             file: image.review.filename,
             code: unit.code,
           }),
-          content: m.unit_unmatch_note(),
+          content: (
+            <Flexbox gap={12}>
+              <p>{m.unit_unmatch_note()}</p>
+              <ReturnToInbox
+                onChange={(value) => {
+                  returnToInbox = value;
+                }}
+              />
+            </Flexbox>
+          ),
           confirmLabel: m.unit_unmatch(),
           failure: m.unit_photo_not_unmatched(),
           onConfirm: async () => {
-            await removeObservationImage({ data: image.ref });
+            await removeObservationImage({
+              data: { ...image.ref, returnToInbox },
+            });
           },
           onSuccess: () => toast.success(m.unit_photo_unmatched()),
-        }),
+        });
+      },
     });
   }
   if (canRemove) {
@@ -168,8 +198,11 @@ export function UnitMenu({
 
       {image ? (
         <>
-          <ReplaceObservationImageDialog
-            image={image}
+          <UnitPhotoDialog
+            experiment={experiment}
+            observation={image.observation.id}
+            unit={unit.id}
+            filename={image.review.filename}
             open={open === "replace"}
             onClose={close}
           />
@@ -183,5 +216,20 @@ export function UnitMenu({
         </>
       ) : null}
     </>
+  );
+}
+
+function ReturnToInbox({ onChange }: { onChange: (value: boolean) => void }) {
+  const [checked, setChecked] = useState(true);
+  return (
+    <Checkbox
+      checked={checked}
+      onChange={(value) => {
+        setChecked(value);
+        onChange(value);
+      }}
+    >
+      {m.unit_return_inbox()}
+    </Checkbox>
   );
 }

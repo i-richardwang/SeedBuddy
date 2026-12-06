@@ -44,6 +44,9 @@ const HOME = "/experiments";
 
 interface ShellStatus {
   onlineWorkers: number;
+  busyTrainingWorkers: number;
+  queuedInference: number;
+  failedInference: number;
   activeTrainingRuns: number;
   pendingAiImages: number;
   unplacedPhotos: number;
@@ -57,6 +60,12 @@ function places(status: ShellStatus): AppNavItem[] {
       count: status.pendingAiImages,
       icon: Network,
       label: m.models_label(),
+    },
+    {
+      href: "/photos",
+      icon: Camera,
+      label: m.photo_inbox(),
+      count: status.unplacedPhotos,
     },
   ];
 }
@@ -165,23 +174,37 @@ export function Shell({
   onInspectorCollapsedChange: (collapsed: boolean) => void;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const {
+    onlineWorkers,
+    busyTrainingWorkers,
+    failedInference,
+    queuedInference,
+  } = status;
+  const blocked = busyTrainingWorkers >= onlineWorkers;
   const compute =
-    status.onlineWorkers > 0
-      ? status.activeTrainingRuns > 0
+    onlineWorkers > 0 && blocked
+      ? m.compute_training_paused()
+      : busyTrainingWorkers > 0
         ? m.compute_status({
-            online: status.onlineWorkers,
-            training: status.activeTrainingRuns,
+            online: onlineWorkers,
+            training: busyTrainingWorkers,
           })
-        : m.compute_online({ online: status.onlineWorkers })
-      : status.activeTrainingRuns > 0
-        ? m.compute_offline_training({ training: status.activeTrainingRuns })
-        : m.compute_offline();
+        : m.compute_online({ online: onlineWorkers });
+  const computeDetail =
+    queuedInference > 0 || failedInference > 0
+      ? [
+          compute,
+          m.compute_tasks({ queued: queuedInference, failed: failedInference }),
+        ].join(" · ")
+      : compute;
   const computeTone =
-    status.onlineWorkers > 0
-      ? status.activeTrainingRuns > 0
-        ? "info"
-        : "success"
-      : "neutral";
+    failedInference || (blocked && queuedInference)
+      ? "warning"
+      : onlineWorkers
+        ? busyTrainingWorkers
+          ? "info"
+          : "success"
+        : "neutral";
   const settings = settingsPlaces(user);
   const inSettings = settings.some((item) =>
     matchesNavPath(pathname, item.href),
@@ -224,18 +247,6 @@ export function Shell({
           navigation={
             <AppNav
               items={inSettings ? settings : places(status)}
-              secondary={
-                inSettings
-                  ? []
-                  : [
-                      {
-                        href: "/photos",
-                        icon: Camera,
-                        label: m.photo_inbox(),
-                        count: status.unplacedPhotos,
-                      },
-                    ]
-              }
               groups={inSettings ? [] : [experimentGroup(experiments)]}
               pathname={pathname}
               renderLink={routerLink}
@@ -246,8 +257,8 @@ export function Shell({
               <Button
                 type="text"
                 size="small"
-                title={compute}
-                aria-label={compute}
+                title={computeDetail}
+                aria-label={computeDetail}
                 className="min-w-0"
                 render={<Link to="/workers" />}
               >

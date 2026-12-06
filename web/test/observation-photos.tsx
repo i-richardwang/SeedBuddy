@@ -42,7 +42,8 @@ const placing = {
       width: 100,
       height: 80,
       bytes: 100,
-      dish: false,
+      dishStatus: "absent" as const,
+      addedAt: "2026-09-01T00:00:00Z",
     },
   ],
 };
@@ -81,8 +82,9 @@ for (const kind of ["record", "add"] as const) {
   );
   await press(button(m.inbox_choose()));
   await press(
-    await waitFor(() => body.querySelector('[role="menuitem"]'), "inbox opens"),
+    await waitFor(() => button(m.ui_table_select_all()), "inbox opens"),
   );
+  await press(button(m.inbox_take_all({ count: 1 })));
   const form = body.querySelector("form")!;
   const submit = () =>
     act(async () => {

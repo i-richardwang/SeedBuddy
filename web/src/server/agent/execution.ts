@@ -6,7 +6,7 @@ import type { AgentOperation } from "./definition";
 import { agentOperations } from "./operations";
 
 export type AgentFailureCode =
-  "invalid_request" | "not_found" | "conflict" | "internal_error";
+  "forbidden" | "invalid_request" | "not_found" | "conflict" | "internal_error";
 
 export type AgentCallResult =
   | { ok: true; output: unknown }
@@ -31,10 +31,7 @@ function prepareOperation(
 ): PreparedOperation | AgentCallResult {
   const operation = registry.get(name);
   if (!operation) {
-    return failure(
-      "not_found",
-      `Unknown operation: ${name}. Known operations: ${[...registry.keys()].join(", ")}`,
-    );
+    return failure("not_found", "Unknown operation");
   }
   const parsed = operation.input.safeParse(input);
   return parsed.success

@@ -1,4 +1,10 @@
-import { EyeOff, ImageIcon, PencilLine, Sparkles } from "lucide-react";
+import {
+  EyeOff,
+  ImageIcon,
+  PencilLine,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import type { ReactElement } from "react";
 
 import type { SheetCell } from "../../domain/experiments/read-model";
@@ -9,11 +15,10 @@ import { Icon } from "../../ui/kit/Icon";
 import { Status } from "../../ui/kit/Status";
 import { Text } from "../../ui/kit/Text";
 import { Tooltip } from "../../ui/kit/Tooltip";
-import { formatList } from "../../ui/lists";
-import { classLabel } from "../../ui/model-names";
+import { countedClassesLabel } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { sampleStateLabel } from "../corpus/labels";
-import { exclusionNote } from "./labels";
+import { exclusionLabel, exclusionNote } from "./labels";
 
 export function UnitDayCount({
   modelId,
@@ -21,13 +26,34 @@ export function UnitDayCount({
   link = (content) => content,
 }: {
   modelId: string;
-  cell: Pick<SheetCell, "reading" | "exclusion" | "image" | "manual">;
+  cell: Pick<
+    SheetCell,
+    "reading" | "unfoundClasses" | "exclusion" | "image" | "manual"
+  >;
   link?: (content: ReactElement) => ReactElement;
 }) {
-  if (!cell.image && !cell.manual) return <Absent />;
   const { image, manual, reading, exclusion } = cell;
+  if (!image && !manual)
+    return exclusion
+      ? explain(
+          [exclusionNote(exclusion)],
+          link(<Status tone="warning">{exclusionLabel(exclusion)}</Status>),
+        )
+      : link(<Absent />);
+  const warning = cell.unfoundClasses.length
+    ? m.experiment_cell_unfound({
+        classes: countedClassesLabel(cell.unfoundClasses, modelId),
+      })
+    : manual && reading?.source !== "manual"
+      ? m.experiment_cell_manual_unanswered()
+      : null;
+  const indicator = warning && (
+    <Icon icon={TriangleAlert} size={14} aria-label={warning} />
+  );
   // Flag manual counts that no longer match the observation's counted classes.
   const notes: string[] = [
+    ...(exclusion ? [exclusionNote(exclusion)] : []),
+    ...(cell.unfoundClasses.length && warning ? [warning] : []),
     ...(image?.hasPendingAi ? [m.ai_pending_tooltip()] : []),
     ...(image?.unclear ? [m.unclear_photo()] : []),
     ...(manual && reading?.source !== "manual"
@@ -41,16 +67,6 @@ export function UnitDayCount({
     else if (reading.source !== "review") {
       notes.push(m.to_review_label());
     }
-    if (reading.unfound.length > 0) {
-      notes.push(
-        m.experiment_cell_unfound({
-          classes: formatList(
-            reading.unfound.map((name) => classLabel(name, modelId)),
-          ),
-        }),
-      );
-    }
-    if (exclusion) notes.push(exclusionNote(exclusion));
     return explain(
       notes,
       link(
@@ -64,6 +80,7 @@ export function UnitDayCount({
           )}
         >
           {formatCount(reading.count)}
+          {indicator}
           {reading.source === "manual" ? (
             <Icon
               icon={PencilLine}
@@ -79,21 +96,15 @@ export function UnitDayCount({
       ),
     );
   }
-  if (!image) {
+  if (warning || !image)
     return explain(
       notes,
       link(
         <Text as="span" type="warning">
-          <Icon
-            icon={PencilLine}
-            size={14}
-            aria-label={m.experiment_cell_manual_unanswered()}
-            className="align-middle"
-          />
+          {indicator}
         </Text>,
       ),
     );
-  }
   if (image.state === "failed") {
     return explain(
       [...notes, ...(image.error ? [image.error] : [])],

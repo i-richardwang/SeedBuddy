@@ -91,7 +91,11 @@ export const trainingOperations = [
       const history = await readTrainingHistory({ runId });
       if (!history)
         throw new TrainingRunNotFoundError(`Unknown training run: ${runId}`);
-      const { epochs, outputs } = history;
+      const { epochs } = history;
+      const outputs = history.outputs.map(({ id, selectedEpoch }) => ({
+        id,
+        selectedEpoch,
+      }));
       return history.kind === "managed"
         ? { ...history.run, epochs, outputs, scopeLabel: history.scopeLabel }
         : { ...history.run, epochs, outputs };

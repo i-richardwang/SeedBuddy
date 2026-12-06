@@ -88,6 +88,9 @@
   "training_cancel_confirm": "Cancel training",
   "training_cancel_note": "Its finished epochs stay readable, but the run can't be continued.",
   "training_cancel_title": "Cancel {run}?",
+  "training_control_forbidden": "Only the sender or an administrator can pause or cancel this run.",
+  "training_counts_failed": "Could not load the sample counts. Select the scope again to retry.",
+  "training_counts_loading": "Loading sample counts…",
   "training_curves": "Curves",
   "training_dialog_title": "Train a new version",
   "training_failed_title": "Training failed",
@@ -105,6 +108,8 @@
   "training_menu_pause": "Pause training",
   "training_menu_resume": "Continue training…",
   "training_menu_retry": "Retry training…",
+  "training_need_train": "Confirm at least one training image in Samples.",
+  "training_need_val": "Confirm at least one validation image in Samples.",
   "training_no_epoch_measurements": "No epoch measurements recorded",
   "training_not_cancelled": "Training not cancelled",
   "training_not_continued": "Training not continued",
@@ -127,14 +132,6 @@
   "training_queued": "Training run queued",
   "training_recorded_epochs": "Recorded epochs",
   "training_refused_active": "Training is already active for this model.",
-  "training_refused_reviewed": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "Review at least {formattedCount} images first"
-      }
-    }
-  ],
   "training_restore_preset": "Restore preset values",
   "training_resume": "Continue training",
   "training_resume_from": "Start from",
@@ -155,7 +152,12 @@
   "training_runs_empty": "No training runs yet",
   "training_runs_title": "Training runs",
   "training_runtime": "{framework} {version}",
+  "training_scope_counts": "Confirmed in this scope · Training {train} · Validation {val}",
+  "training_scope_required": "Both splits need at least one confirmed image.",
   "training_selected_epoch": "Version {version} uses epoch {epoch}",
+  "training_sender": "Sender",
+  "training_sent_by": "Sent by {name}",
+  "training_size_step": "Enter a multiple of 32.",
   "training_stall_move": "Pause it, then continue on another Worker.",
   "training_stall_no_progress": [
     {
@@ -169,7 +171,7 @@
     }
   ],
   "training_stall_reconnect": "The run waits for it to reconnect, or pause it and continue on another Worker.",
-  "training_stall_takeover": "The next available Worker will take it over.",
+  "training_value_invalid": "Enter a value within the displayed limits.",
   "training_view_record": "View training record",
   "training_waiting_auto": "Waiting for an available Worker",
   "training_waiting_first_epoch": "Waiting for the first epoch",

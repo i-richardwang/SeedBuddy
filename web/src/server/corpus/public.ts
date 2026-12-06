@@ -2,10 +2,18 @@ export { corpusArchive } from "./archive";
 export { corpusNavigation } from "./navigation";
 export {
   listCorpusSamples,
+  listPendingReviewedDishDigests,
   listReviewedRecords,
   listSampleOverviews,
 } from "./records";
-export { addModelSamples, removeModelSamples, setSampleSplit } from "./samples";
+export {
+  addModelSamples,
+  eligibleExperimentPhotos,
+  removeModelSamples,
+  setSampleSplit,
+  setSamplesSplit,
+  withTags,
+} from "./samples";
 export {
   createModelTag,
   deleteModelTag,

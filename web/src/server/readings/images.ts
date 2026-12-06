@@ -1,6 +1,7 @@
 import { and, eq, exists, type SQLWrapper, sql } from "drizzle-orm";
 import { alias, type PgSelect } from "drizzle-orm/pg-core";
 
+import { projectScan } from "../../domain/annotation/changesets";
 import {
   annotationReading,
   type ImageReadings,
@@ -14,7 +15,6 @@ import type { AnnotationProgress } from "../../domain/annotation-runs/schema";
 import type { DetectionResult } from "../../domain/detection/schema";
 import { ImageNotFoundError } from "../../domain/images/errors";
 import type { Tally } from "../../domain/models/classes";
-import { scanProposal } from "../annotations/public";
 import { currentVersion } from "../inference/public";
 import { type Executor, snapshot } from "../infra/db/client";
 import {
@@ -167,7 +167,13 @@ export async function readReadings(
       ? {
           changesetId: scan.changesetId,
           initial: !row.annotation,
-          instances: await scanProposal(ref, scan, db),
+          instances: projectScan(
+            row.annotation?.instances ?? [],
+            ops
+              .filter((op) => op.changesetId === scan.changesetId)
+              .map((op) => op.delta),
+            "human",
+          ),
         }
       : null,
   };

@@ -1,11 +1,19 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
+import type { AnnotationRef } from "../../domain/annotation/schema";
 import {
   AnnotationRunConflictError,
   AnnotationRunNotFoundError,
 } from "../../domain/annotation-runs/errors";
 import { database, type Executor } from "../infra/db/client";
 import { annotationRuns, annotationTasks } from "../infra/db/schema";
+
+export const inProgress = (ref: AnnotationRef) =>
+  and(
+    eq(annotationRuns.imageId, ref.digest),
+    eq(annotationRuns.modelId, ref.modelId),
+    eq(annotationRuns.status, "running"),
+  );
 
 async function findTask(taskId: string, db: Executor, lock: boolean) {
   const query = db

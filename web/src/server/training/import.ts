@@ -11,6 +11,7 @@ import type {
 import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { modelVersions } from "../infra/db/schema";
 import {
+  legacyUploadDigest,
   lockCorpus,
   lockOfflineRecord,
   registerUploadedModel,
@@ -19,13 +20,15 @@ import { saveTrainingEpochs } from "./epochs";
 
 type VersionTarget = Extract<RecordImport["target"], { kind: "version" }>;
 
-export function importModelUpload(
+export async function importModelUpload(
   uploadId: string,
   history?: TrainingHistoryBatch,
 ) {
+  const legacy = await legacyUploadDigest(uploadId);
   return transaction(async (db) => {
     const version = await registerUploadedModel(
       uploadId,
+      legacy,
       history?.runId,
       await operationTime(db),
       db,
@@ -68,11 +71,7 @@ async function versionRecord(
     throw new TrainingArtifactInvalidError(
       "Choose an imported version of this model",
     );
-  if (
-    target.runId &&
-    version.trainingRecordId &&
-    target.runId !== version.trainingRecordId
-  )
+  if (target.runId && target.runId !== version.trainingRecordId)
     throw new TrainingRunConflictError(
       "Version already belongs to another run",
     );

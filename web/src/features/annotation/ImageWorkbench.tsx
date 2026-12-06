@@ -7,6 +7,7 @@ import {
   sourceInstances,
 } from "../../domain/annotation/readings";
 import type { AnnotationInstance } from "../../domain/annotation/schema";
+import type { DishCircle, DishState } from "../../domain/images/coverage";
 import { tally } from "../../domain/models/classes";
 import type { Model } from "../../domain/models/schema";
 import { rejectScan } from "../../functions/changesets";
@@ -20,6 +21,7 @@ import { Button } from "../../ui/kit/Button";
 import { DescriptionsSkeleton } from "../../ui/kit/Descriptions";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Form } from "../../ui/kit/Form";
+import { confirmModal } from "../../ui/kit/Modal";
 import { StatisticHeroSkeleton } from "../../ui/kit/Statistic";
 import { Status } from "../../ui/kit/Status";
 import { Switch } from "../../ui/kit/Switch";
@@ -48,6 +50,7 @@ import {
   EditableBoxLayer,
   SuggestionLayer,
 } from "./box-layers";
+import { DishControls, DishLayer } from "./DishFraming";
 import { HoldBeforeButton } from "./HoldBeforeButton";
 import { ChecksSection, CountsSection, DetailsSection } from "./inspector";
 import {
@@ -58,7 +61,7 @@ import {
 } from "./keys";
 import { standingStatus } from "./labels";
 import type { LayerKey } from "./layers";
-import { setEditLocked, useEditLocked } from "./lock";
+import { useEditLocked } from "./lock";
 import { RevisionHistory } from "./RevisionHistory";
 import { SuggestionReview, suggestionRegion } from "./SuggestionReview";
 import { useImageSession } from "./session";
@@ -69,6 +72,7 @@ interface ImageSubjectProps {
   model: Model;
   review: Review;
   unclear: boolean;
+  dish: DishState;
   onNext?: () => unknown;
   stepping?: boolean;
   compareDetection?: boolean;
@@ -116,23 +120,18 @@ export function ImageWorkbenchSkeleton({
 const NOTHING_DRAWN: ReadonlySet<LayerKey> = new Set();
 
 const BOXES_ONLY = new Set<LayerKey>(["boxes"]);
-function primaryCommand(confirm: boolean, dirty: boolean, next: boolean) {
-  if (confirm) return "confirm";
-  if (dirty) return "save";
-  if (next) return "next";
-}
-
 export function ImageSubject({
   model,
   review,
   unclear,
+  dish,
   onNext,
   stepping = false,
   compareDetection = false,
   context = {},
 }: ImageSubjectProps) {
   const [layers, setLayers] = useState<ReadonlySet<LayerKey>>(
-    () => new Set(["boxes", "checks"]),
+    () => new Set(["boxes", "checks", "dish"]),
   );
   const [detecting, setDetecting] = useState(compareDetection);
   const [requestedDetection, setRequestedDetection] =
@@ -141,6 +140,7 @@ export function ImageSubject({
     setRequestedDetection(compareDetection);
     setDetecting(compareDetection);
   }
+  const [circle, setCircle] = useState<DishCircle | null>(null);
   const [history, setHistory] = useState(false);
   const [preview, setPreview] = useState<{
     id: string;
@@ -163,7 +163,9 @@ export function ImageSubject({
   const [comparing, setComparing] = useState(false);
   const extraPatches = review.pendingAi.filter((row) => !row.fullScan);
   const pending = review.pendingAi.length > 0 || review.pendingScan !== null;
-  const locked = useEditLocked(!pending && review.annotation !== null);
+  const [locked, setEditLocked] = useEditLocked(
+    !pending && review.annotation !== null,
+  );
   const focused = !scan
     ? review.pendingAi.find((row) => row.id === visit?.id)
     : undefined;
@@ -174,7 +176,7 @@ export function ImageSubject({
   const session = useImageSession({
     review,
     model,
-    locked: locked || history || (redraw && comparing),
+    locked: locked || circle !== null || history || (redraw && comparing),
     reviewing: !!focused,
   });
   const { standing, saving, instances } = session;
@@ -189,22 +191,26 @@ export function ImageSubject({
     (compare ? (review.annotation?.instances ?? []) : instances);
   const showingBefore = before && !!focused;
   const revealImage = useRevealWorkbenchImage();
-  const flagged = new Map(
-    review.pendingAi
-      .filter(
-        (row) =>
-          row.changesetId === review.pendingScan?.changesetId &&
-          (row.op.type === "flag" || row.op.uncertain),
-      )
-      .flatMap((row) =>
-        row.delta.after.map((box) => [box.id, canonicalJson(box)] as const),
-      ),
+  const drawnBoxes = new Map(
+    instances.map((box) => [box.id, canonicalJson(box)]),
   );
   const checks = scanDraft
-    ? instances.filter(
-        (box) =>
-          flagged.has(box.id) && flagged.get(box.id) === canonicalJson(box),
-      )
+    ? review.pendingAi.flatMap((row) => {
+        if (
+          row.changesetId !== scan?.changesetId ||
+          !(row.op.uncertain || row.op.type === "flag")
+        )
+          return [];
+        if (
+          row.delta.after.length &&
+          !row.delta.after.some(
+            (box) => drawnBoxes.get(box.id) === canonicalJson(box),
+          )
+        )
+          return [];
+        const bbox = suggestionRegion(row);
+        return bbox ? [{ id: row.id, bbox, reason: row.op.reason }] : [];
+      })
     : [];
   const checkAt = checks.findIndex((box) => box.id === visit?.id);
   const region = focused ? suggestionRegion(focused) : checks[checkAt]?.bbox;
@@ -227,7 +233,7 @@ export function ImageSubject({
   };
 
   const dirty = standing === "edited";
-  const ready = !history && !busy && !session.conflict && !compare;
+  const ready = !circle && !history && !busy && !session.conflict && !compare;
   const unverified = !review.complete;
   const status = standingStatus(standing);
   const detections = sourceInstances(review, "detection");
@@ -243,6 +249,18 @@ export function ImageSubject({
       await onNext?.();
   };
   const save = () => confirm();
+  const saveDraft = () => {
+    if (!scanDraft) {
+      void save();
+      return;
+    }
+    confirmModal({
+      title: m.annotation_save_draft(),
+      content: m.ai_scan_draft_conversion(),
+      okText: m.annotation_save_draft(),
+      onOk: () => save(),
+    });
+  };
   const confirmWhole = () => confirm(true);
   const rejectWholeScan = () =>
     confirmDestructive({
@@ -268,7 +286,7 @@ export function ImageSubject({
       },
     });
   const loadDetections = () => {
-    if (!ready || !detections) return;
+    if (!ready || locked || !detections) return;
     if (!review.annotation && !scan && !dirty) {
       session.loadDetection(detections);
       return;
@@ -284,28 +302,32 @@ export function ImageSubject({
       invalidate: false,
     });
   };
-  const command = primaryCommand(
-    unverified || scanDraft,
-    dirty,
-    !!onNext && !pending,
-  );
-  const actions = { confirm: confirmWhole, save, next: onNext };
-  const primary = command && actions[command];
+  const needsConfirm = unverified || scanDraft;
+  const needsSave = !needsConfirm && dirty;
+  const primary = needsConfirm
+    ? confirmWhole
+    : needsSave
+      ? save
+      : !pending
+        ? onNext
+        : undefined;
   const enabled = ready && !scanMissing;
-  const label =
-    command === "confirm"
-      ? scanDraft
-        ? context.queue && onNext && extraPatches.length === 0
-          ? m.ai_confirm_next()
-          : m.ai_adopt_confirm()
-        : m.annotation_save_confirm()
-      : command === "save"
-        ? m.save_action()
-        : m.annotation_next_unreviewed();
+  const label = needsConfirm
+    ? scanDraft
+      ? context.queue && onNext && extraPatches.length === 0
+        ? m.ai_confirm_next()
+        : m.ai_adopt_confirm()
+      : m.annotation_save_confirm()
+    : needsSave
+      ? m.save_action()
+      : m.annotation_next_unreviewed();
   useWorkbenchKeys({
-    Enter: enabled && !focused && command !== "save" ? primary : undefined,
+    Enter: enabled && !focused && !needsSave ? primary : undefined,
   });
-  useSaveKey(enabled && command !== "next" ? primary : undefined);
+
+  useSaveKey(
+    enabled && (unverified || dirty || scanDraft) ? saveDraft : undefined,
+  );
 
   return (
     <>
@@ -314,14 +336,34 @@ export function ImageSubject({
       </WorkbenchStatus>
       <ShellActions>
         {standing === "edited" ? (
-          <Button type="text" disabled={busy} onClick={session.discard}>
+          <Button
+            type="text"
+            disabled={busy}
+            onClick={() =>
+              confirmDestructive({
+                title: m.annotation_discard_confirm(),
+                content: m.annotation_discard_description(),
+                confirmLabel: m.annotation_discard(),
+                failure: m.annotation_not_discarded(),
+                onConfirm: session.discard,
+                invalidate: false,
+              })
+            }
+          >
             {m.annotation_discard_edits()}
           </Button>
         ) : null}
-        {dirty && unverified ? (
-          <Button type="text" disabled={!ready} onClick={save}>
-            {m.annotation_save_draft()}
-          </Button>
+        {needsConfirm && (dirty || scanDraft) ? (
+          <Tooltip hotkey="mod+s" placement="bottom">
+            <Button
+              type="text"
+              loading={saving}
+              disabled={!enabled}
+              onClick={saveDraft}
+            >
+              {m.annotation_save_draft()}
+            </Button>
+          </Tooltip>
         ) : null}
         {context.actions}
         {scan ? (
@@ -330,10 +372,7 @@ export function ImageSubject({
           </Button>
         ) : null}
         {primary ? (
-          <Tooltip
-            hotkey={command === "save" ? "mod+s" : "enter"}
-            placement="bottom"
-          >
+          <Tooltip hotkey={needsSave ? "mod+s" : "enter"} placement="bottom">
             <Button
               type="primary"
               loading={saving}
@@ -389,6 +428,11 @@ export function ImageSubject({
           />
         </WorkbenchAlert>
       ) : null}
+      {scanMissing && (
+        <WorkbenchAlert>
+          <Alert type="warning" title={m.ai_scan_conflict()} />
+        </WorkbenchAlert>
+      )}
       {session.conflict ? (
         <WorkbenchAlert>
           <Alert
@@ -411,7 +455,7 @@ export function ImageSubject({
       ) : null}
       <WorkbenchToolbar
         label={m.annotation_tools()}
-        inert={busy || history || compare}
+        inert={busy || history || compare || !!circle}
       >
         <ToolbarButton
           render={
@@ -449,6 +493,7 @@ export function ImageSubject({
         <CountsSection
           modelId={model.id}
           classes={model.classes}
+          title={context.counted ? m.unit_canvas_count() : undefined}
           counted={context.counted ?? model.classes}
           counts={tally(shownInstances)}
         >
@@ -472,7 +517,7 @@ export function ImageSubject({
                 size="small"
                 icon={Download}
                 type={review.annotation || scan ? "dashed" : "default"}
-                disabled={!ready}
+                disabled={!ready || locked}
                 onClick={loadDetections}
               >
                 {m.annotation_load_detection()}
@@ -488,6 +533,10 @@ export function ImageSubject({
         <ChecksSection
           review={review}
           checks={checks.length}
+          reason={
+            checks[checkAt]?.reason ??
+            (checks.length === 1 ? checks[0]?.reason : undefined)
+          }
           proposed={scanDraft ? instances.length : undefined}
           at={checkAt < 0 ? null : checkAt}
           onStep={stepCheck}
@@ -513,10 +562,20 @@ export function ImageSubject({
             }
             before={showingBefore}
             onBefore={setBefore}
-            disabled={dirty || saving || !!session.conflict}
+            dirty={dirty}
+            disabled={saving || history || !!circle || !!session.conflict}
             action={decision}
           />
         ) : null}
+        {model.area === "dish" && (
+          <DishControls
+            image={review}
+            dish={dish}
+            circle={circle}
+            onCircle={setCircle}
+            disabled={busy || history || !!session.conflict}
+          />
+        )}
         {context.sections}
         <UnclearSection digest={review.ref.digest} unclear={unclear} />
         <DetailsSection review={review} facts={context.facts} />
@@ -532,9 +591,12 @@ export function ImageSubject({
         pending={stepping}
         controls={
           <LayerControls
-            available={
-              scanDraft ? ["boxes", "ids", "checks"] : ["boxes", "ids"]
-            }
+            available={[
+              "boxes",
+              "ids",
+              ...(scanDraft ? ["checks" as const] : []),
+              ...(model.area === "dish" ? ["dish" as const] : []),
+            ]}
             layers={layers}
             onLayersChange={setLayers}
           />
@@ -546,6 +608,7 @@ export function ImageSubject({
           instances={shownInstances}
           layers={preview || compare ? BOXES_ONLY : drawn}
           panning={
+            circle !== null ||
             session.panning ||
             busy ||
             history ||
@@ -587,6 +650,13 @@ export function ImageSubject({
             hideFocused={showingBefore}
           />
         ) : null}
+        {model.area === "dish" && (circle || drawn.has("dish")) && (
+          <DishLayer
+            image={review}
+            circle={circle ?? dish.circle}
+            onChange={circle ? setCircle : undefined}
+          />
+        )}
         <ChecksLayer
           image={review}
           checks={checks}

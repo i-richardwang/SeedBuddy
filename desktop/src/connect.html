@@ -29,6 +29,9 @@
       p:empty {
         display: none;
       }
+      [hidden] {
+        display: none;
+      }
       #refused {
         color: #c0392b;
         opacity: 1;
@@ -67,6 +70,9 @@
       />
       <p id="refused" role="alert"></p>
       <button id="connect" type="submit"></button>
+      <button type="button" id="cancel" hidden></button>
+      <button type="button" id="retry" hidden></button>
+      <button type="button" id="change" hidden></button>
     </form>
     <script>
       // The app hands the page its words, and the address it last tried.
@@ -76,6 +82,16 @@
         const element = document.getElementById(id);
         if (element instanceof HTMLInputElement) element.value = value;
         else if (element) element.textContent = value;
+      }
+      const offline = words.has("retry");
+      for (const id of ["server", "connect"])
+        document.getElementById(id).hidden = offline;
+      for (const action of ["cancel", "retry", "change"]) {
+        const button = document.getElementById(action);
+        button.hidden = !words.has(action) || (offline && action === "cancel");
+        button.onclick = () => {
+          location.search = new URLSearchParams({ action }).toString();
+        };
       }
       // One address is tried at a time.
       document.querySelector("form").addEventListener("submit", () => {

@@ -1,7 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { CheckCheck, ListChecks, Play } from "lucide-react";
 
-import { acceptClearSuggestions } from "../../functions/changesets";
+import {
+  acceptClearSuggestions,
+  cancelReviewRun,
+} from "../../functions/changesets";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
@@ -21,6 +24,7 @@ import { Tag } from "../../ui/kit/Tag";
 import { TextLink } from "../../ui/kit/TextLink";
 import { toast } from "../../ui/kit/Toast";
 import { PageSection } from "../../ui/Page";
+import { Timestamp } from "../../ui/Timestamp";
 import { ReviewTask } from "../annotation/ReviewTask";
 import { ReviewTaskList } from "../annotation/ReviewTaskList";
 import type { ModelReviewData } from "../annotation/review-queue";
@@ -32,18 +36,27 @@ import {
 
 export function ModelReview({
   model,
+  activeRuns,
   tasks,
   images,
   task,
-}: Pick<ModelReviewData, "model" | "tasks" | "images" | "task">) {
+}: Pick<
+  ModelReviewData,
+  "model" | "activeRuns" | "tasks" | "images" | "task"
+>) {
   const confirm = useConfirmDestructive();
   const first = images[0];
-  useRouteRefresh(10_000);
+  useRouteRefresh(10_000, activeRuns.length > 0);
   const empty = (
     <Empty
       icon={ListChecks}
       title={m.batch_empty()}
       description={m.ai_empty_description()}
+      action={
+        <Button render={<Link to="/integrations" />}>
+          {m.ai_connect_agent()}
+        </Button>
+      }
     />
   );
   const acceptClear = () =>
@@ -63,6 +76,72 @@ export function ModelReview({
     });
   return (
     <>
+      {activeRuns.length > 0 && (
+        <PageSection title={m.ai_active_runs()}>
+          <Table narrow="cards" aria-label={m.ai_active_runs()}>
+            <TableHeader>
+              <tr>
+                <TableHead>{m.image_label()}</TableHead>
+                <TableHead>{m.ai_run_progress()}</TableHead>
+                <TableHead>{m.ai_run_updated()}</TableHead>
+                <TableHead className="w-28">
+                  <span className="sr-only">{m.column_actions()}</span>
+                </TableHead>
+              </tr>
+            </TableHeader>
+            <TableBody>
+              {activeRuns.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell cellSlot="title">
+                    <TextLink
+                      render={
+                        <Link
+                          to="/models/$model/images/$digest"
+                          params={{ model: model.id, digest: run.digest }}
+                        />
+                      }
+                    >
+                      {run.filename}
+                    </TextLink>
+                  </TableCell>
+                  <TableCell cellLabel={m.ai_run_progress()}>
+                    {m.progress_count(run)}
+                  </TableCell>
+                  <TableCell cellLabel={m.ai_run_updated()}>
+                    <Timestamp value={run.updatedAt} />
+                  </TableCell>
+                  <TableCell cellSlot="actions" className="text-end">
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      onClick={() =>
+                        confirm({
+                          title: m.ai_run_cancel_title({
+                            filename: run.filename,
+                          }),
+                          content: m.ai_run_cancel_detail(),
+                          confirmLabel: m.ai_run_cancel(),
+                          failure: m.ai_run_cancel_failed(),
+                          onConfirm: () =>
+                            cancelReviewRun({
+                              data: {
+                                ref: { modelId: model.id, digest: run.digest },
+                                runId: run.id,
+                              },
+                            }),
+                        })
+                      }
+                    >
+                      {m.ai_run_cancel()}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </PageSection>
+      )}
       <PageSection
         title={m.ai_pending_images_title({ count: images.length })}
         extra={

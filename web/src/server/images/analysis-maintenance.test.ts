@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { putImmutableBlob, removeBlob } from "../infra/blobs/store";
@@ -7,9 +7,15 @@ import { images } from "../infra/db/schema";
 import {
   createImageAnalysisRefresher,
   IMAGE_ANALYSIS_RETRY_MS,
+  refreshImageAnalysis,
 } from "./analysis-maintenance";
 import { DISH_RECIPE_ID } from "./dish-recipe";
 import { imageBlobKey } from "./keys";
+
+// The scheduler sees the entire database, including uploads from earlier tests.
+beforeAll(async () => {
+  while ((await refreshImageAnalysis({ limit: 100 })).examined === 100) {}
+});
 
 const inserted: string[] = [];
 let sequence = 0;
@@ -215,6 +221,34 @@ test("a late refresh preserves newer ingestion and reports the result as skipped
     skipped: 1,
   });
   expect((await row(id)).dishAnalysis).toEqual(newer);
+});
+
+test("manual framing settles an image even when a refresh is in flight", async () => {
+  const id = await fixture();
+  const refresh = createImageAnalysisRefresher(async () => {
+    await (
+      await database()
+    )
+      .update(images)
+      .set({ dishOverride: { kind: "full" } })
+      .where(eq(images.id, id));
+    return completed;
+  });
+  expect(await refresh({ limit: 1 })).toMatchObject({
+    examined: 1,
+    skipped: 1,
+  });
+  expect(await row(id)).toMatchObject({
+    dishAnalysis: null,
+    dishOverride: { kind: "full" },
+  });
+  await (
+    await database()
+  )
+    .update(images)
+    .set({ dishAnalysisAttemptedAt: null })
+    .where(eq(images.id, id));
+  expect(await refresh({ limit: 1 })).toMatchObject({ examined: 0 });
 });
 
 test("deletion during analysis is skipped while later results are persisted", async () => {

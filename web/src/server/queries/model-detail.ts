@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import type {
   ModelDetail,
@@ -8,13 +8,21 @@ import type {
   VersionOverview,
 } from "../../domain/models/read-model";
 import {
+  activeAnnotationRuns,
   changesetSummaries,
   changesetTask,
   pendingImageCount,
   pendingImageQueue,
 } from "../annotations/public";
-import { listModelTags, listSampleOverviews } from "../corpus/public";
-import { effectiveExperimentVersion } from "../inference/public";
+import {
+  eligibleExperimentPhotos,
+  listModelTags,
+  listSampleOverviews,
+} from "../corpus/public";
+import {
+  effectiveExperimentVersion,
+  runnableVersion,
+} from "../inference/public";
 import { type Executor, operationTime, snapshot } from "../infra/db/client";
 import {
   experimentObservations,
@@ -36,6 +44,7 @@ import { listTrainingRunOverviews } from "./list-training-run-overviews";
 import { reviewedSinceLastRun, trainingReadiness } from "./training-readiness";
 
 type LoadedModel = ModelDetail<{
+  activeRuns: Awaited<ReturnType<typeof activeAnnotationRuns>>;
   tasks: Awaited<ReturnType<typeof changesetSummaries>>;
   images: Awaited<ReturnType<typeof pendingImageQueue>>;
   task: Awaited<ReturnType<typeof changesetTask>>;
@@ -65,6 +74,7 @@ export async function modelDetail(
     const [row] = await db
       .select({
         model: models,
+        runnable: runnableVersion(models.currentVersionId),
         pendingImages: pendingImageCount(modelId, db),
         ...modelRecordCounts(models.id, db),
       })
@@ -79,12 +89,13 @@ export async function modelDetail(
       },
     };
     if (tab === "review") {
-      const [tasks, images, task] = await Promise.all([
+      const [activeRuns, tasks, images, task] = await Promise.all([
+        activeAnnotationRuns(modelId, db),
         changesetSummaries(modelId, db),
         pendingImageQueue(modelId, db),
         taskId ? changesetTask(modelId, taskId, db) : null,
       ]);
-      return { ...header, tab, tasks, images, task };
+      return { ...header, tab, activeRuns, tasks, images, task };
     }
     const experimentScope = eq(experiments.modelId, modelId);
     if (tab === "experiments") {
@@ -116,12 +127,21 @@ export async function modelDetail(
       listModelTags(modelId, db),
     ]);
     if (tab === "samples") {
+      const eligible = eligibleExperimentPhotos(db).as("eligible");
       const [samples, linked, newlyConfirmed] = await Promise.all([
         listSampleOverviews(modelId, db),
         db
           .select({ id: experiments.id, name: experiments.name })
           .from(experiments)
-          .where(experimentScope)
+          .where(
+            and(
+              experimentScope,
+              inArray(
+                experiments.id,
+                db.selectDistinct({ id: eligible.experimentId }).from(eligible),
+              ),
+            ),
+          )
           .orderBy(experiments.name),
         reviewedSinceLastRun(modelId, db),
       ]);
@@ -129,7 +149,7 @@ export async function modelDetail(
         ...header,
         tab,
         ...counts!,
-        currentVersionId: row.model.currentVersionId,
+        currentVersionId: row.runnable,
         tags,
         samples,
         experiments: linked,
@@ -158,7 +178,7 @@ export async function modelDetail(
       tags,
       runs,
       training,
-      confirmed: counts!.confirmed,
+      ...counts!,
       activeExperimentsCount,
     };
   });

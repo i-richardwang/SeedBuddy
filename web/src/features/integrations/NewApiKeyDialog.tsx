@@ -15,8 +15,9 @@ import { CheckboxGroup } from "../../ui/kit/Checkbox";
 import { Form } from "../../ui/kit/Form";
 import { Input } from "../../ui/kit/Input";
 import { Select } from "../../ui/kit/Select";
+import { Text } from "../../ui/kit/Text";
 import { RevealOnceDialog } from "../../ui/RevealOnceDialog";
-import { apiScopeLabel } from "./labels";
+import { apiScopeDescription, apiScopeLabel } from "./labels";
 
 const FORM_ID = "new-api-key";
 
@@ -140,7 +141,15 @@ function NewApiKeySession({
             disabled={action.busy}
             options={API_SCOPES.map((scope) => ({
               value: scope,
-              label: apiScopeLabel(scope),
+              label: (
+                <>
+                  {apiScopeLabel(scope)}
+                  <br />
+                  <Text as="span" size="sm" type="secondary">
+                    {apiScopeDescription(scope)}
+                  </Text>
+                </>
+              ),
             }))}
             onChange={(next) =>
               setScopes(API_SCOPES.filter((scope) => next.includes(scope)))

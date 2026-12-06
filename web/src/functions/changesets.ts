@@ -4,6 +4,7 @@ import { z } from "zod";
 import { annotationRefSchema } from "../domain/annotation/schema";
 import { resourceIdSchema } from "../domain/identifiers/schema";
 import { classNameSchema } from "../domain/models/classes";
+import { cancelAnnotationRun } from "../server/annotation-runs/public";
 import {
   adoptClearSuggestions,
   decideImageSuggestions,
@@ -11,6 +12,13 @@ import {
   revertChangeset as revertBatch,
 } from "../server/annotations/public";
 import { requireAccount } from "./access";
+
+export const cancelReviewRun = createServerFn({ method: "POST" })
+  .validator(z.strictObject({ ref: annotationRefSchema, runId: z.uuid() }))
+  .handler(async ({ data }) => {
+    await requireAccount();
+    await cancelAnnotationRun(data.ref, data.runId);
+  });
 
 export const revertChangeset = createServerFn({ method: "POST" })
   .validator(z.strictObject({ id: z.uuid() }))

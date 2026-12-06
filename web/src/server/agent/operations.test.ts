@@ -108,6 +108,7 @@ describe("agent operations", () => {
       "create-model",
       "prepare-model-upload",
       "register-model-upload",
+      "restore-model-version",
       "import-training-record",
       "start-training-run",
     ]);
@@ -139,6 +140,7 @@ describe("agent operations", () => {
       "update-model-settings",
       "delete-model",
       "use-model-version",
+      "retire-model-version",
       "control-training-run",
       "retry-inference-task",
     ]);
@@ -442,7 +444,6 @@ describe("agent operations", () => {
     expect(row.cells[0]!.reading).toEqual({
       count: 7,
       source: "manual",
-      unfound: [],
     });
 
     expect(

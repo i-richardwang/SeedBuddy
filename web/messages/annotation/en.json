@@ -7,10 +7,12 @@
   "ai_accept_image": "Accept all on this image",
   "ai_accept_none_toast": "No suggestions could be accepted automatically; review the remaining items",
   "ai_accept_partial_toast": "Accepted {applied} suggestions; skipped {skipped} needing attention",
+  "ai_active_runs": "Active annotation runs",
   "ai_adopt_confirm": "Accept and confirm image",
   "ai_bulk_result": "Accepted {accepted}, skipped {skipped}.",
   "ai_close_focus": "Close focus",
   "ai_confirm_next": "Confirm image and continue",
+  "ai_connect_agent": "Connect an annotation agent",
   "ai_decision_failed": "AI suggestion decision couldn't be saved",
   "ai_dismiss_flag": "Dismiss flag",
   "ai_empty_description": "Images awaiting review appear here after an AI scan or calibration finishes.",
@@ -27,11 +29,11 @@
         "local formattedCount = count: number",
         "local countPlural = count: plural"
       ],
-      "selectors": ["countPlural"],
       "match": {
         "countPlural=one": "{formattedCount} suggestion",
         "countPlural=other": "{formattedCount} suggestions"
-      }
+      },
+      "selectors": ["countPlural"]
     }
   ],
   "ai_pending_tag_count": "AI · {count}",
@@ -50,7 +52,15 @@
   "ai_revert_skipped_all": "No images were reverted because their annotations changed after acceptance",
   "ai_revert_task": "Revert accepted suggestions",
   "ai_revert_task_description": "Revert this task's accepted suggestions where the affected boxes have not changed since acceptance.",
+  "ai_run_cancel": "Cancel run",
+  "ai_run_cancel_detail": "This discards the regions accepted during this run.",
+  "ai_run_cancel_failed": "Could not cancel the annotation run",
+  "ai_run_cancel_title": "Cancel annotation for {filename}?",
+  "ai_run_progress": "Completed regions",
+  "ai_run_updated": "Last activity",
   "ai_save_edits_first": "Save or discard your canvas edits to continue.",
+  "ai_scan_conflict": "This scan conflicts with the current annotation. Reject it before running another scan.",
+  "ai_scan_draft_conversion": "Saving a draft closes this AI scan and keeps the canvas as a manual draft.",
   "ai_split_count": "Split into {count} boxes",
   "ai_start_review": "Start reviewing",
   "ai_suggestions_count": "AI suggestions ({count})",
@@ -138,11 +148,11 @@
         "local formattedCount = count: number",
         "local countPlural = count: plural"
       ],
-      "selectors": ["countPlural"],
       "match": {
         "countPlural=one": "{formattedCount} change decided",
         "countPlural=other": "{formattedCount} changes decided"
-      }
+      },
+      "selectors": ["countPlural"]
     }
   ],
   "batch_progress_open": [
@@ -174,11 +184,11 @@
         "local formattedCount = count: number",
         "local countPlural = count: plural"
       ],
-      "selectors": ["countPlural"],
       "match": {
         "countPlural=one": "{kind} · {formattedCount} image",
         "countPlural=other": "{kind} · {formattedCount} images"
-      }
+      },
+      "selectors": ["countPlural"]
     }
   ],
   "batch_update": "Edit box",
@@ -192,6 +202,16 @@
       }
     }
   ],
+  "dish_absent": "No dish detected",
+  "dish_adjust": "Adjust circle",
+  "dish_detected": "Dish detected",
+  "dish_disabled": "Full image selected",
+  "dish_failed": "Could not save dish framing",
+  "dish_framing": "Dish framing",
+  "dish_full": "Use full image",
+  "dish_manual": "Manual circle",
+  "dish_pending": "Awaiting automatic detection",
+  "dish_reset": "Re-detect automatically",
   "history_preview": "Preview revision",
   "history_preview_banner": "Viewing a past revision · read only",
   "history_preview_exit": "Exit preview"

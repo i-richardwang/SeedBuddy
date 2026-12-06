@@ -84,7 +84,11 @@ function AddPhotosSession({
           );
         }}
       >
-        <ObservationPhotosField photos={photos} disabled={action.busy} />
+        <ObservationPhotosField
+          allowPartial
+          photos={photos}
+          disabled={action.busy}
+        />
       </Form>
     </FormDialog>
   );

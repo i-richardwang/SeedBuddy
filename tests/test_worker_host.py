@@ -733,3 +733,17 @@ def test_host_commands_probe_and_update_only_the_selected_device(
     assert load_profile("trainer") == WorkerProfile(
         "https://example.test", "token", device="cuda:1"
     )
+
+
+def test_unconfigured_device_summary_and_removal(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEEDBUDDY_HOME", str(tmp_path))
+    monkeypatch.setattr(worker_host, "stop_service", lambda _: None)
+    monkeypatch.setattr(
+        worker_host, "launch_agent_path", lambda _: tmp_path / "agent.plist"
+    )
+    _profile("removable")
+    assert worker_host.profile_summary("removable").endswith("\tauto")
+    worker_host.remove_profile("removable")
+    assert not profile_directory("removable").exists()
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        worker_host.remove_profile("removable")

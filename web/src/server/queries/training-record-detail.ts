@@ -32,6 +32,7 @@ export async function trainingRecordDetail(
       currentVersionId: model.currentVersionId,
       epochs: history.epochs,
       outputs: history.outputs,
+      snapshotArea: history.snapshotArea,
     };
     if (history.kind === "offline")
       return { ...detail, kind: "offline", run: history.run };
@@ -42,6 +43,8 @@ export async function trainingRecordDetail(
       ...detail,
       kind: "managed",
       run,
+      senderId: history.senderId,
+      senderName: history.senderName,
       scopeLabel: history.scopeLabel,
       stall: trainingRunStall(run, {
         at,

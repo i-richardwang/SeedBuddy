@@ -9,12 +9,16 @@ import { httpFailure } from "./failure";
 
 type HttpFailureCode = AgentFailureCode | "unauthorized";
 
-const statusByFailure: Record<HttpFailureCode, 400 | 401 | 404 | 409 | 500> = {
+const statusByFailure: Record<
+  HttpFailureCode,
+  400 | 401 | 403 | 404 | 409 | 500
+> = {
   unauthorized: 401,
   invalid_request: 400,
   not_found: 404,
   conflict: 409,
   internal_error: 500,
+  forbidden: 403,
 };
 
 export function agentFailureResponse(
@@ -60,9 +64,9 @@ export async function serveAgentOperationCall(
 ): Promise<Response> {
   const op = agentOperations.get(operation);
   const key = await apiKeyPrincipal(request, ...(op?.scopes ?? []));
-  return key
-    ? handleAgentOperationCall(operation, request, key.user)
-    : agentKeyRefusal();
+  if (!key) return agentKeyRefusal();
+  if (!op) return agentFailureResponse("not_found", "Unknown operation");
+  return handleAgentOperationCall(operation, request, key.user);
 }
 
 export async function serveAgentInterface(request: Request): Promise<Response> {

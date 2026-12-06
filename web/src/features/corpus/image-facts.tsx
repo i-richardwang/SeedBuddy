@@ -14,6 +14,11 @@ export function ImageStatus({ image }: { image: SampleOverview }) {
   return (
     <Flexbox horizontal align="center" gap={6} wrap="wrap">
       <Status tone={sampleStateTone(state)}>{sampleStateLabel(state)}</Status>
+      {image.inferenceStatus === "failed" && (
+        <Tag size="small" color="warning">
+          {m.sample_inference_failed()}
+        </Tag>
+      )}
       {image.hasPendingAi ? (
         <Tag size="small" color="warning">
           {image.pendingAiInitial

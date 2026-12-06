@@ -40,6 +40,9 @@
   "api_key_scope_experiments": "Experiment records",
   "api_key_scope_models": "Models & training",
   "api_key_start": "{start}…",
+  "api_scope_annotation_detail": "Inspect images and propose annotation changes for review.",
+  "api_scope_experiments_detail": "Read and manage experiments, observations, and photos.",
+  "api_scope_models_detail": "Manage models, training samples, versions, and training runs.",
   "integrations_api_keys": "API keys",
   "integrations_mcp_clients": "MCP clients",
   "integrations_mcp_servers": "MCP server",
@@ -66,6 +69,6 @@
   "mcp_disconnected": "{name} disconnected",
   "mcp_empty": "No MCP clients yet",
   "mcp_empty_description": "Clients appear here once you add a server address and approve them.",
-  "mcp_empty_show_servers": "Show server addresses",
+  "mcp_empty_show_servers": "Show connection settings",
   "mcp_not_disconnected": "Client not disconnected"
 }

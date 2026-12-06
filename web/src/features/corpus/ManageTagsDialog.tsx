@@ -8,6 +8,7 @@ import {
   renameModelTag,
 } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
+import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Block } from "../../ui/kit/Block";
@@ -25,7 +26,7 @@ export function ManageTagsDialog({
   onClose,
 }: {
   model: string;
-  tags: ModelTag[];
+  tags: (ModelTag & { count: number })[];
   onClose: () => void;
 }) {
   const [creating, setCreating] = useState("");
@@ -60,21 +61,21 @@ export function ManageTagsDialog({
     );
   };
 
-  const remove = (tag: string) => {
-    void run(
-      () => deleteModelTag({ data: { model, tag } }),
-      m.corpus_update_failed(),
-      {
-        onSuccess: () => {
-          if (editingId === tag) {
-            setEditingId(null);
-            setEditingName("");
-          }
-          toast.success(m.corpus_tag_deleted());
-        },
+  const confirm = useConfirmDestructive();
+  const remove = (item: ModelTag & { count: number }) =>
+    confirm({
+      title: m.item_delete_title({ name: item.name }),
+      content: m.corpus_tag_removal({ count: item.count }),
+      confirmLabel: m.delete_action(),
+      failure: m.corpus_update_failed(),
+      onConfirm: async () => {
+        await deleteModelTag({ data: { model, tag: item.id } });
       },
-    );
-  };
+      onSuccess: () => {
+        setEditingId(null);
+        toast.success(m.corpus_tag_deleted());
+      },
+    });
 
   return (
     <Modal
@@ -164,7 +165,9 @@ export function ManageTagsDialog({
                       justify="space-between"
                       gap={8}
                     >
-                      <Text ellipsis>{item.name}</Text>
+                      <Text ellipsis>
+                        {item.name} ({item.count})
+                      </Text>
                       <Flexbox horizontal gap={4} align="center">
                         <ActionIcon
                           icon={Pencil}
@@ -181,7 +184,7 @@ export function ManageTagsDialog({
                           size="small"
                           title={m.delete_action()}
                           disabled={busy}
-                          onClick={() => remove(item.id)}
+                          onClick={() => remove(item)}
                         />
                       </Flexbox>
                     </Flexbox>

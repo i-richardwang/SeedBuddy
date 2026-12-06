@@ -3,34 +3,39 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import type { InboxPhotoInput } from "../../domain/photos/schema";
 import {
+  imageDishState,
   lockImage,
   requireStoredImage,
-  resolveDishCoverage,
 } from "../images/public";
 import {
   database,
   type Executor,
+  inTransaction,
   operationTime,
-  transaction,
 } from "../infra/db/client";
 import { images, photoInbox } from "../infra/db/schema";
 
 export async function addInboxPhoto(
   ownerId: string,
   { digest, filename }: InboxPhotoInput,
+  executor?: Executor,
 ) {
-  await transaction(async (db) => {
+  await inTransaction(executor, async (db) => {
     await lockImage(digest, db);
     await requireStoredImage(digest, db);
+    const addedAt = await operationTime(db);
     await db
       .insert(photoInbox)
       .values({
         ownerId,
         imageId: digest,
         filename,
-        addedAt: await operationTime(db),
+        addedAt,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [photoInbox.ownerId, photoInbox.imageId],
+        set: { filename, addedAt },
+      });
   });
 }
 
@@ -62,18 +67,22 @@ export async function listInboxPhotos(owner: string): Promise<InboxPhoto[]> {
     .select({
       digest: images.id,
       filename: photoInbox.filename,
+      addedAt: photoInbox.addedAt,
       width: images.width,
       height: images.height,
       bytes: images.bytes,
       dishAnalysis: images.dishAnalysis,
+      dishOverride: images.dishOverride,
     })
     .from(photoInbox)
     .innerJoin(images, eq(images.id, photoInbox.imageId))
     .where(eq(photoInbox.ownerId, owner));
   return rows
-    .map(({ dishAnalysis, ...photo }) => ({
+    .map(({ dishAnalysis, dishOverride, ...photo }) => ({
       ...photo,
-      dish: resolveDishCoverage({ ...photo, dishAnalysis }).coverage !== null,
+      addedAt: photo.addedAt.toISOString(),
+      dishStatus: imageDishState({ ...photo, dishAnalysis, dishOverride })
+        .status,
     }))
     .sort(
       (a, b) =>

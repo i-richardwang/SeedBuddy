@@ -1,6 +1,7 @@
 import "./image-analysis-runtime";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { expireStaleAnnotationRuns } from "../src/server/annotation-runs/public";
 import { bootstrap } from "../src/server/bootstrap";
 import { refreshImageAnalysis } from "../src/server/images/public";
 import { maintainInferenceTasks } from "../src/server/inference/public";
@@ -44,15 +45,22 @@ try {
       const expired = await maintainInferenceTasks();
       if (expired) console.log(`Recovered ${expired} inference attempt(s)`);
     }),
+    repeat("Annotation runs", 5 * 60_000, async () => {
+      const expired = await expireStaleAnnotationRuns();
+      if (expired) console.log(`Expired ${expired} idle annotation run(s)`);
+    }),
     repeat("Blob collection", 60 * 60 * 1000, async () => {
       console.log(collectionReport(await collectUnreferencedBlobs()));
     }),
-    repeat("Image analysis", 30 * 1000, async () => {
-      const result = await refreshImageAnalysis({
-        limit: 2,
-        signal: stop.signal,
-      });
-      if (result.examined) console.log("Image analysis", result);
+    repeat("Image analysis", 10 * 1000, async () => {
+      for (let batch = 0; batch < 5 && !stop.signal.aborted; batch++) {
+        const result = await refreshImageAnalysis({
+          limit: 20,
+          signal: stop.signal,
+        });
+        if (result.examined) console.log("Image analysis", result);
+        if (result.examined < 20) break;
+      }
     }),
   ]);
 } finally {

@@ -63,7 +63,7 @@ export const corpusOperations = [
       })),
   }),
   query({
-    scopes: ["models"],
+    scopes: ["models", "annotation"],
     name: "list-model-tags",
     description: "List tags on one model.",
     input: modelRefSchema,
@@ -71,7 +71,7 @@ export const corpusOperations = [
     handler: ({ model }) => listModelTags(model),
   }),
   query({
-    scopes: ["models"],
+    scopes: ["models", "annotation"],
     name: "list-model-samples",
     description:
       "List sample filenames, confirmed annotations, splits, historical locks and tag IDs.",

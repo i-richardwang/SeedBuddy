@@ -20,6 +20,8 @@ import {
   listModels,
   listModelVersions,
   prepareModelUpload,
+  restoreModelVersion,
+  retireModelVersion,
   setCurrentVersion,
   setModelSettings,
 } from "../models/public";
@@ -28,7 +30,7 @@ import { command, query } from "./definition";
 
 export const modelOperations = [
   query({
-    scopes: ["models"],
+    scopes: ["models", "annotation"],
     name: "list-models",
     description: "List all models and their declared classes.",
     input: z.strictObject({}),
@@ -82,7 +84,7 @@ export const modelOperations = [
     transaction: "service",
     name: "prepare-model-upload",
     description:
-      "Validate a model bundle and reserve an idempotent upload. Send weight bytes to uploadPath with a models-scoped API key, then call register-model-upload. Does not activate the model.",
+      "Validate a model bundle and reserve an idempotent upload. Send weight bytes to uploadPath with a models-scoped API key or OAuth bearer token, then call register-model-upload. Does not activate the model.",
     destructive: false,
     input: modelImportSchema,
     output: modelUploadSchema,
@@ -100,6 +102,27 @@ export const modelOperations = [
     }),
     output: modelVersionSchema,
     handler: ({ uploadId, history }) => importModelUpload(uploadId, history),
+  }),
+  command({
+    scopes: ["models"],
+    transaction: "operation",
+    name: "retire-model-version",
+    description:
+      "Retire a non-current version while preserving its historical readings.",
+    destructive: true,
+    input: modelVersionRefSchema,
+    output: modelVersionSchema,
+    handler: (input, db) => retireModelVersion(input, db),
+  }),
+  command({
+    scopes: ["models"],
+    transaction: "operation",
+    name: "restore-model-version",
+    description: "Restore a retired version with available weights.",
+    destructive: false,
+    input: modelVersionRefSchema,
+    output: modelVersionSchema,
+    handler: (input, db) => restoreModelVersion(input, db),
   }),
   command({
     scopes: ["models"],

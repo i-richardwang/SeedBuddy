@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { TrainingReadiness } from "../../domain/corpus/read-model";
 import type { ModelTag } from "../../domain/corpus/schema";
@@ -11,7 +11,7 @@ import type {
   TrainingPreset,
   TrainingPresetId,
 } from "../../domain/training/recipes";
-import { createTrainingRun } from "../../functions/training";
+import { createTrainingRun, getTrainingCounts } from "../../functions/training";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
@@ -31,6 +31,8 @@ import {
 const FORM_ID = "train";
 
 interface TrainingSet {
+  confirmedTrain: number;
+  validation: number;
   model: string;
   tags: ModelTag[];
   trainingPresets: readonly TrainingPreset[];
@@ -62,7 +64,15 @@ export function TrainDialog({
 }
 
 function TrainSession({
-  set: { model, tags, trainingPresets, defaultTrainingPresetId, training },
+  set: {
+    model,
+    confirmedTrain,
+    validation,
+    tags,
+    trainingPresets,
+    defaultTrainingPresetId,
+    training,
+  },
   open,
   onClose,
   afterClose,
@@ -85,13 +95,42 @@ function TrainSession({
         null),
   );
   const [scope, setScope] = useState<string[]>([]);
-  const valid = trainingOverridesSchema.safeParse(overrides).success;
+  const [scoped, setScoped] = useState<{
+    scope: string[];
+    counts: { confirmedTrain: number; validation: number } | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!scope.length) return;
+    let current = true;
+    void getTrainingCounts({ data: { model, tags: scope } }).then(
+      (counts) => {
+        if (current) setScoped({ scope, counts });
+      },
+      () => {
+        if (current) setScoped({ scope, counts: null });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [model, scope]);
+  const counts = !scope.length
+    ? { confirmedTrain, validation }
+    : scoped?.scope === scope
+      ? scoped.counts
+      : null;
+  const valid =
+    !!counts &&
+    counts.confirmedTrain > 0 &&
+    counts.validation > 0 &&
+    trainingOverridesSchema.safeParse(overrides).success;
   // Automatic assignment only schedules onto shared (non-personal) workers.
   const awaitsSharedWorker =
     targetWorkerId === null &&
     !training.workers.some((worker) => worker.online && !worker.personal);
 
   const submit = () => {
+    if (!valid) return;
     void action.run(
       () =>
         createTrainingRun({
@@ -152,6 +191,26 @@ function TrainSession({
             </Flexbox>
           </Form.Field>
         )}
+        <Alert
+          type={
+            counts?.confirmedTrain && counts.validation ? "info" : "warning"
+          }
+          title={
+            counts
+              ? m.training_scope_counts({
+                  train: counts.confirmedTrain,
+                  val: counts.validation,
+                })
+              : scoped?.scope === scope
+                ? m.training_counts_failed()
+                : m.training_counts_loading()
+          }
+          description={
+            counts && (!counts.confirmedTrain || !counts.validation)
+              ? m.training_scope_required()
+              : undefined
+          }
+        />
         <Form.Field
           label={m.training_preset()}
           desc={trainingPresetDescription(presetId)}

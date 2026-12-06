@@ -94,7 +94,11 @@ function ModelForm({
           disabled={busy}
         />
       </Form.Field>
-      <Form.Field label={m.model_classes_label()} required>
+      <Form.Field
+        label={m.model_classes_label()}
+        desc={m.model_fixed_identity()}
+        required
+      >
         <TextArea
           rows={3}
           value={classes}

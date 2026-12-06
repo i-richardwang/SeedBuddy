@@ -156,6 +156,19 @@ describe("unit event effects", () => {
     expect(excludingEvent([discarded], observations[0]!, ordinals)).toBeNull();
   });
 
+  test("same-day exclusions prefer terminal status, then latest entry time and ID", () => {
+    const contamination = event({
+      type: "contaminated",
+      recordedAt: "2026-08-30T00:00:00.000Z",
+    });
+    const left = event({ type: "discarded" });
+    const later = { ...left, recordedAt: "2026-08-29T00:00:00.000Z" };
+    const winner = { ...later, id: "ffffffff-ffff-4fff-8fff-ffffffffffff" };
+    const events = [contamination, left, later, winner];
+    for (const ordered of [events, [...events].reverse()])
+      expect(excludingEvent(ordered, observations[0]!, ordinals)).toBe(winner);
+  });
+
   test("current state follows observation time rather than entry time", () => {
     const laterObservation = event({
       id: "c5c4c280-6592-4de0-9193-f2677e7a3e31",

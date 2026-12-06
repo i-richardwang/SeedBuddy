@@ -3,6 +3,7 @@ import type {
   CultureEventType,
 } from "../../domain/experiments/culture-events";
 import type {
+  BaselineGap,
   Exclusion,
   ReviewState,
 } from "../../domain/experiments/read-model";
@@ -76,4 +77,15 @@ export function exclusionLabel(exclusion: Exclusion): string {
   return exclusion.reason === "event"
     ? cultureEventLabel(exclusion.event.type)
     : m.unclear_label();
+}
+
+const BASELINE_GAP_LABELS = {
+  zero: m.unit_baseline_gap_zero,
+  unread: m.unit_baseline_gap_unread,
+  unclear: m.unit_baseline_gap_unclear,
+  event: m.unit_baseline_gap_event,
+} as const satisfies Record<BaselineGap, () => string>;
+
+export function baselineGapLabel(gap: BaselineGap): string {
+  return BASELINE_GAP_LABELS[gap]();
 }

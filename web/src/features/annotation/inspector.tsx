@@ -24,19 +24,21 @@ export function CountsSection({
   classes,
   counted,
   counts,
+  title,
   children,
 }: {
   modelId: string;
   classes: string[];
   counted: readonly string[];
   counts: Tally;
+  title?: string;
   children?: ReactNode;
 }) {
   return (
     <WorkbenchSection>
       <StatisticHero
         size="compact"
-        title={m.counts_label()}
+        title={title ?? m.counts_label()}
         value={formatCount(countClasses(counts, counted))}
         facts={
           countsEveryClass(counted, classes)
@@ -76,12 +78,14 @@ export function CountsSection({
 export function ChecksSection({
   review,
   checks,
+  reason,
   proposed,
   at,
   onStep,
 }: {
   review: Review;
   checks: number;
+  reason?: string;
   proposed?: number;
   at: number | null;
   onStep: (index: number) => void;
@@ -104,6 +108,7 @@ export function ChecksSection({
           max={progress.total}
         />
       ) : null}
+      {reason && <Text size="sm">{reason}</Text>}
       {checks > 0 ? (
         <div className="flex items-center justify-between gap-3">
           <Text as="span" size="sm" type="secondary">

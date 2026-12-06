@@ -1,24 +1,11 @@
-import type {
-  BaselineGap,
-  UnitBaseline,
-} from "../../domain/experiments/read-model";
+import type { UnitBaseline } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
 import { Text } from "../../ui/kit/Text";
 import { Tooltip } from "../../ui/kit/Tooltip";
 import { formatCount } from "../../ui/numbers";
-import { observationLabel } from "./labels";
-
-const BASELINE_GAP_LABELS = {
-  unread: m.unit_baseline_gap_unread,
-  unclear: m.unit_baseline_gap_unclear,
-  event: m.unit_baseline_gap_event,
-} as const satisfies Record<BaselineGap, () => string>;
-
-export function baselineGapLabel(gap: BaselineGap): string {
-  return BASELINE_GAP_LABELS[gap]();
-}
+import { baselineGapLabel, observationLabel } from "./labels";
 
 export function UnitBaselineValue({
   baseline,
@@ -42,7 +29,7 @@ export function UnitBaselineValue({
         ? day
         : null;
   const notes = [
-    ...(wanted ? [m.unit_baseline_wanted()] : []),
+    ...(wanted && baseline.gap !== "zero" ? [m.unit_baseline_wanted()] : []),
     ...(named ? [m.unit_baseline_named({ day })] : []),
   ];
   const value = (

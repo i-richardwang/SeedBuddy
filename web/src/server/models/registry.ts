@@ -7,6 +7,7 @@ import {
   ModelNotFoundError,
   ModelUsageConflictError,
   ModelVersionNotFoundError,
+  VersionLifecycleConflictError,
 } from "../../domain/models/errors";
 import {
   DEFAULT_MODEL_ANNOTATION,
@@ -26,6 +27,7 @@ import {
   database,
   type Executor,
   inTransaction,
+  operationTime,
   single,
   transaction,
 } from "../infra/db/client";
@@ -52,6 +54,7 @@ export function toModelVersion(
     modelId: row.modelId,
     classes: row.classes,
     createdAt: row.createdAt.toISOString(),
+    retiredAt: row.retiredAt?.toISOString() ?? null,
     source: row.source,
     artifact: row.artifact,
   });
@@ -268,18 +271,60 @@ export async function setCurrentVersion(
   ref: ModelVersionRef,
 ): Promise<ModelVersion> {
   return transaction(async (db) => {
+    await lockCorpus(ref.model, db);
     const version = await readModelVersion(ref.version, db);
     if (!version?.artifact || version.modelId !== ref.model) {
       throw new ModelVersionNotFoundError(
         `${ref.model} has no version ${ref.version}`,
       );
     }
+    if (version.retiredAt)
+      throw new VersionLifecycleConflictError(
+        "Restore this version before making it current",
+      );
     await db
       .update(models)
       .set({ currentVersionId: version.id })
       .where(eq(models.id, ref.model));
     return version;
   });
+}
+
+async function changeRetirement(
+  ref: ModelVersionRef,
+  retire: boolean,
+  executor?: Executor,
+) {
+  return inTransaction(executor, async (db) => {
+    await lockCorpus(ref.model, db);
+    const version = await readModelVersion(ref.version, db);
+    if (!version || version.modelId !== ref.model)
+      throw new ModelVersionNotFoundError("Unknown model version");
+    if (retire && (await readCurrentVersionId(ref.model, db)) === ref.version)
+      throw new VersionLifecycleConflictError(
+        "Select another current version before retiring this version",
+      );
+    if (!retire && !version.artifact)
+      throw new VersionLifecycleConflictError(
+        "Restoration requires a model artifact",
+      );
+    if (Boolean(version.retiredAt) === retire) return version;
+    const updated = single(
+      await db
+        .update(modelVersions)
+        .set({ retiredAt: retire ? await operationTime(db) : null })
+        .where(eq(modelVersions.id, ref.version))
+        .returning(),
+      "model_versions",
+    );
+    return toModelVersion(updated);
+  });
+}
+export function retireModelVersion(ref: ModelVersionRef, db?: Executor) {
+  return changeRetirement(ref, true, db);
+}
+export function restoreModelVersion(ref: ModelVersionRef, db?: Executor) {
+  return changeRetirement(ref, false, db);
 }
 
 export async function listModels(db?: Executor): Promise<Model[]> {

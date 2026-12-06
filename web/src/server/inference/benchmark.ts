@@ -2,6 +2,7 @@ import { type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { modelVersions } from "../infra/db/schema";
+import { versionCanInfer } from "./reading-sql";
 
 interface MembershipSource {
   trainingRecordId: SQLWrapper;
@@ -26,7 +27,7 @@ export const validationBenchmark = sql`
   left join model_versions current on current.id=m.current_version_id
   join model_samples s on s.model_id=m.id and s.split='val'
   join annotations a on a.model_id=m.id and a.image_id=s.image_id and a.complete
-  where c.artifact is not null and m.current_version_id is distinct from c.id
+  where ${versionCanInfer(candidate)} and m.current_version_id is distinct from c.id
     and not ${trainedOn(candidate, sql`s.image_id`)}
     and not ${trainedOn(current, sql`s.image_id`)}
 `;

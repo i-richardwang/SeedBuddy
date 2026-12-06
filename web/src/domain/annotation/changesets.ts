@@ -72,6 +72,14 @@ export const semanticOpSchema = z.discriminatedUnion("type", [
     ),
 ]);
 export type SemanticOp = z.infer<typeof semanticOpSchema>;
+export const scanStatuses = [
+  "pending",
+  "confirmed",
+  "rejected",
+  "superseded",
+  "reverted",
+] as const;
+
 export const operationStatuses = [
   "pending",
   "applied",

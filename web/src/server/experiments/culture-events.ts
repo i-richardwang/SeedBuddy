@@ -30,8 +30,8 @@ import {
   experimentObservationImages,
 } from "../infra/db/schema";
 import {
+  assertExperimentActive,
   listObservations,
-  lockExperiment,
   type RecordScope,
   recordsIn,
   requireObservation,
@@ -47,7 +47,7 @@ export async function recordCultureEvents(
 ): Promise<CultureEventsResult> {
   return inTransaction(db, async (db) => {
     const experimentId = value.experiment;
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const observations = await listObservations(experimentId, db);
     const observation = requireObservation(observations, value.observation);
     const named = Array.isArray(value.units);
@@ -153,7 +153,7 @@ export async function deleteCultureEvent(
   db?: Executor,
 ): Promise<void> {
   await inTransaction(db, async (db) => {
-    await lockExperiment(experimentId, db);
+    await assertExperimentActive(experimentId, db);
     const [row] = await db
       .delete(experimentCultureEvents)
       .where(

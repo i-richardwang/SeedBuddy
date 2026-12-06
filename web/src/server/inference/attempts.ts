@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNotNull, lte } from "drizzle-orm";
+import { and, asc, eq, gt, lte } from "drizzle-orm";
 
 import type { DetectionResult } from "../../domain/detection/schema";
 import type { InferenceTarget } from "../../domain/inference/assignments";
@@ -34,6 +34,7 @@ import {
   INFERENCE_WORKER_COOLDOWN_SECONDS,
   inferenceBudgetSeconds,
 } from "./policy";
+import { versionCanInfer } from "./reading-sql";
 import {
   type Attempt,
   attemptIsActive,
@@ -53,6 +54,7 @@ async function taskCoverage(db: Executor, task: Task, version: ModelVersion) {
         width: images.width,
         height: images.height,
         dishAnalysis: images.dishAnalysis,
+        dishOverride: images.dishOverride,
       })
       .from(images)
       .where(eq(images.id, task.imageId)),
@@ -176,7 +178,7 @@ export async function claimInferenceTask(
         and(
           eq(inferenceTasks.status, "queued"),
           lte(inferenceTasks.availableAt, at),
-          isNotNull(modelVersions.artifact),
+          versionCanInfer(),
         ),
       )
       .orderBy(

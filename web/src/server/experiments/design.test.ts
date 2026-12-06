@@ -639,7 +639,7 @@ test("a unit takes its rates against the observation it names, until it names no
       ["A-2", grown.id],
     ]),
   );
-  expect(await rate()).toMatchObject({ n: 2, mean: 0.45 });
+  expect(await rate()).toMatchObject({ n: 1, mean: 0.5 });
 
   await expect(
     setUnitBaselines({

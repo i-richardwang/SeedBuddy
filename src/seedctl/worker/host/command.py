@@ -19,6 +19,7 @@ from seedctl.worker.host.operations import (
     preflight_profile,
     probe_device,
     profile_summary,
+    remove_profile,
     run_profile,
     tail_log,
 )
@@ -92,6 +93,12 @@ def _stop(args: argparse.Namespace) -> int:
     require_launchd()
     load_profile(args.profile)
     stop_service(args.profile)
+    return 0
+
+
+def _remove(args: argparse.Namespace) -> int:
+    remove_profile(args.profile)
+    print(f"removed worker profile: {args.profile}")
     return 0
 
 
@@ -182,6 +189,7 @@ def add_worker_commands(commands: SubparserCollection) -> None:
     listing = worker_commands.add_parser("list", help="List Worker profiles")
     listing.set_defaults(handler=_list)
     for action, help_text, handler in (
+        ("remove", "Unload the service and delete its local profile", _remove),
         ("status", "Show local process and service state", _status),
         ("start", "Install and start a Worker service", _start),
         ("stop", "Stop and unload a Worker service", _stop),

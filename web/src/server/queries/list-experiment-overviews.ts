@@ -43,7 +43,7 @@ async function queryExperimentOverviews(
       effectiveVersionId: effectiveExperimentVersion,
       pendingAiImages: db.$count(
         experimentObservationImages,
-        sql`${experimentObservationImages.experimentId} = ${outerExperimentId} and ${pendingImageStats(experimentObservationImages.imageId, experiments.modelId).hasPendingAi}`,
+        sql`${experiments.archivedAt} is null and ${experimentObservationImages.experimentId} = ${outerExperimentId} and ${pendingImageStats(experimentObservationImages.imageId, experiments.modelId).hasPendingAi}`,
       ),
       treatments: experimentChildCount(experimentTreatments),
       units: experimentChildCount(experimentUnits),
