@@ -8,3 +8,10 @@ test("a disabled option of a checkbox group holds its state", () =>
     ["checkboxGroup"],
     "kit checkboxGroup behaves",
   ));
+
+test("a block checkbox row toggles from anywhere on the row", () =>
+  expectIsolatedRun(
+    "test/kit.tsx",
+    ["checkboxRow"],
+    "kit checkboxRow behaves",
+  ));

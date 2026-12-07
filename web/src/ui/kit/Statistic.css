@@ -47,6 +47,12 @@
 .ui-statistic-hero-fact {
   font-size: var(--text-xs);
   color: var(--color-fg-tertiary);
+
+  & + &::before {
+    content: "·";
+    margin-inline-end: 8px;
+    color: var(--color-fg-quaternary);
+  }
 }
 
 .ui-statistic-hero[data-size="compact"] {
@@ -64,7 +70,8 @@
 
 .ui-statistic-hero-aside {
   flex: none;
-  inline-size: 280px;
+  inline-size: auto;
+  min-inline-size: 0;
 
   @variant max-mobile {
     inline-size: 100%;

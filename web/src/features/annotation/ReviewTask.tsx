@@ -6,6 +6,7 @@ import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { Button } from "../../ui/kit/Button";
 import { Flexbox } from "../../ui/kit/Flex";
+import { Status } from "../../ui/kit/Status";
 import {
   Table,
   TableBody,
@@ -101,7 +102,7 @@ export function ReviewTask({
           </Button>
         ) : null}
       </Flexbox>
-      <Table aria-label={m.corpus_images()} size="small" narrow="cards">
+      <Table aria-label={m.corpus_images()} size="small">
         <TableHeader>
           <tr>
             <TableHead>{m.image_label()}</TableHead>
@@ -113,10 +114,10 @@ export function ReviewTask({
             const pendingCount = counts.get(imageId) ?? 0;
             return (
               <TableRow key={imageId} clickable>
-                <TableCell cellSlot="title">
+                <TableCell cellSlot="title" className="w-full max-w-0">
                   <OverflowTooltip title={filename}>
                     <TextLink
-                      className="block max-w-64 truncate"
+                      className="block min-w-0 truncate"
                       render={
                         <Link
                           to="/models/$model/images/$digest"
@@ -134,9 +135,13 @@ export function ReviewTask({
                   numeric
                   className="whitespace-nowrap"
                 >
-                  {pendingCount === 0 && scanStatus === "pending"
-                    ? m.batch_progress_scan()
-                    : formatCount(pendingCount)}
+                  {pendingCount > 0 ? (
+                    formatCount(pendingCount)
+                  ) : scanStatus === "pending" ? (
+                    m.batch_progress_scan()
+                  ) : (
+                    <Status tone="success">{m.batch_state_done()}</Status>
+                  )}
                 </TableCell>
               </TableRow>
             );

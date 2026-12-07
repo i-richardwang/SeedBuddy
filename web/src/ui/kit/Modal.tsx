@@ -1,5 +1,4 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
 import { AnimatePresence, type MotionProps, motion } from "motion/react";
 import {
   type ReactNode,
@@ -11,6 +10,7 @@ import {
 
 import { m } from "../../paraglide/messages";
 import { Button } from "./Button";
+import { CloseButton } from "./CloseButton";
 import { cn } from "./cn";
 import {
   DialogPresenceBackdrop,
@@ -133,12 +133,7 @@ export function Modal({
           <div className="ui-modal-header">
             <Dialog.Title className="ui-modal-title">{title}</Dialog.Title>
             <div className="ui-modal-header-actions">
-              <Dialog.Close
-                aria-label={m.ui_close()}
-                className="ui-modal-close"
-              >
-                <X size={16} />
-              </Dialog.Close>
+              <Dialog.Close render={<CloseButton />} />
             </div>
           </div>
           {children != null && <ModalContent>{children}</ModalContent>}

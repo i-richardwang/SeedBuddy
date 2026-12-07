@@ -1,11 +1,21 @@
 import { X } from "lucide-react";
-import { type DragEvent, type ReactNode, useId, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type MouseEvent,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "./ActionIcon";
 import { Button } from "./Button";
 import { Icon, type IconProps } from "./Icon";
 import { Progress } from "./Progress";
+
+// Elements that own their click; the input is included so its synthetic click is not re-dispatched.
+const INTERACTIVE = "button, a, input, [role='button']";
 
 interface DropZoneProps {
   /** Passed to <input accept>; drag-and-drop files are not filtered. */
@@ -44,6 +54,16 @@ export function DropZone({
   };
   const holdsFiles = (event: DragEvent) =>
     Array.from(event.dataTransfer.types).includes("Files");
+  // The button stays the keyboard target; pointer clicks anywhere else on the area open the chooser too.
+  const chooseFromArea = (event: MouseEvent<HTMLElement>) => {
+    if (disabled) return;
+    const owner =
+      event.target instanceof Element
+        ? event.target.closest(INTERACTIVE)
+        : null;
+    if (owner && event.currentTarget.contains(owner)) return;
+    inputRef.current?.click();
+  };
 
   return (
     <div className="ui-drop-zone">
@@ -52,6 +72,7 @@ export function DropZone({
         className="ui-drop-zone-area"
         data-disabled={disabled ? "" : undefined}
         data-dragging={dragging ? "" : undefined}
+        onClick={chooseFromArea}
         onDragEnter={(event) => {
           if (disabled || !holdsFiles(event)) return;
           event.preventDefault();
@@ -77,7 +98,7 @@ export function DropZone({
         }}
       >
         <span aria-hidden className="ui-drop-zone-icon">
-          <Icon icon={icon} size={40} strokeWidth={1.5} />
+          <Icon icon={icon} size={24} strokeWidth={1.5} />
         </span>
         <div className="ui-drop-zone-text">
           <div className="ui-drop-zone-title" id={titleId}>

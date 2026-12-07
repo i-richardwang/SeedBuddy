@@ -1,10 +1,11 @@
 import {
   createFileRoute,
+  defaultStringifySearch,
   Link,
   linkOptions,
   notFound,
 } from "@tanstack/react-router";
-import { ArrowLeft, Copy, Trash2 } from "lucide-react";
+import { Copy, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 
@@ -20,6 +21,7 @@ import {
 } from "../../features/annotation/ImageWorkbench";
 import { useWorkbenchKeys } from "../../features/annotation/keys";
 import { imageReturnTarget } from "../../features/annotation/return-to-review";
+import type { ImageWorkbenchMenuControls } from "../../features/annotation/types";
 import { useRemoveSample } from "../../features/corpus/RemoveImageButton";
 import { SampleTags, SplitControl } from "../../features/corpus/SampleControls";
 import { modelCrumbs } from "../../features/models/crumbs";
@@ -49,16 +51,18 @@ const shownPictures = (data: unknown) => {
   return view ? [view.review.ref.digest] : [];
 };
 
+const imageSearchSchema = z.object({
+  ...sampleFiltersSchema.shape,
+  version: resourceIdSchema.optional().catch(undefined),
+  show: z.literal("detection").optional().catch(undefined),
+  task: z.uuid().optional().catch(undefined),
+  queue: z.literal("pending").optional().catch(undefined),
+});
+
 export const Route = createFileRoute(
   "/_workbench/models/$model_/images/$digest",
 )({
-  validateSearch: z.object({
-    ...sampleFiltersSchema.shape,
-    version: resourceIdSchema.optional().catch(undefined),
-    show: z.literal("detection").optional().catch(undefined),
-    task: z.uuid().optional().catch(undefined),
-    queue: z.literal("pending").optional().catch(undefined),
-  }),
+  validateSearch: imageSearchSchema,
   loaderDeps: ({ search }) => ({
     queue: search.queue,
     task: search.task,
@@ -81,9 +85,19 @@ export const Route = createFileRoute(
     return view;
   },
   staticData: {
-    crumbs: ({ loaderData }) => {
+    crumbs: ({ loaderData, search }) => {
       const view = loaderData as ImageView;
-      return [...modelCrumbs(view.model), { label: view.review.filename }];
+      const returnTarget = imageReturnTarget(
+        view.model.id,
+        search as z.infer<typeof imageSearchSchema>,
+      );
+      const query = defaultStringifySearch(returnTarget.search);
+      const [modelsCrumb, modelCrumb] = modelCrumbs(view.model);
+      return [
+        modelsCrumb!,
+        { ...modelCrumb!, href: `/models/${view.model.id}${query}` },
+        { label: view.review.filename },
+      ];
     },
   },
   head: ({ loaderData }) => ({
@@ -142,10 +156,15 @@ function AnnotationImage() {
       toast.error(m.ui_text_not_copied());
     }
   };
-  const imageMenu = (
+  const imageMenu = ({ disabled, extraItems }: ImageWorkbenchMenuControls) => (
     <PageMenu
+      variant="header"
+      disabled={disabled}
       label={m.item_actions({ name: view.review.filename })}
       items={[
+        ...(extraItems.length > 0
+          ? [...extraItems, { type: "divider" as const }]
+          : []),
         {
           key: "copy-id",
           icon: Copy,
@@ -231,20 +250,6 @@ function AnnotationImage() {
       stepping={pending}
       onNext={go(navigation?.nextPending)}
       context={{
-        back: (
-          <Button
-            size="small"
-            type="text"
-            icon={ArrowLeft}
-            render={<Link {...returnTarget} />}
-          >
-            {search.task
-              ? m.batch_return_review()
-              : view.queue
-                ? m.ai_pending_images_tab()
-                : m.corpus_samples_tab()}
-          </Button>
-        ),
         alert: contextAlert,
         queue: !!view.queue,
         menu: imageMenu,
@@ -316,8 +321,17 @@ function AnnotationImage() {
             }
           >
             <Stepper
-              previous={{ label: m.image_previous(), onClick: previous }}
-              next={{ label: m.image_next(), onClick: next }}
+              label={m.image_label()}
+              previous={{
+                label: m.image_previous(),
+                hotkey: "←",
+                onClick: previous,
+              }}
+              next={{
+                label: m.image_next(),
+                hotkey: "→",
+                onClick: next,
+              }}
             >
               {m.ui_step_position(navigation.position)}
             </Stepper>

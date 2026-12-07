@@ -2,7 +2,6 @@ import { ArrowBigUpIcon, Command, Delete } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 
 import { useClientValue } from "./clientValue";
-import { Center, Flexbox } from "./Flex";
 import { Icon } from "./Icon";
 
 interface HotkeyProps {
@@ -28,6 +27,8 @@ const splitKeys = (keys: string) =>
 
 const mappingKey = (isAppleDevice: boolean): Record<string, ReactNode> => ({
   backspace: isAppleDevice ? <Icon icon={Delete} /> : "Backspace",
+  enter: "↵",
+  esc: "Esc",
   mod: isAppleDevice ? <Icon icon={Command} size="0.95em" /> : "Ctrl",
   shift: isAppleDevice ? (
     <Icon icon={ArrowBigUpIcon} size="1.15em" strokeWidth={1.75} />
@@ -42,20 +43,20 @@ export function Hotkey({ compact, keys }: HotkeyProps) {
   const mapping = useMemo(() => mappingKey(isAppleDevice), [isAppleDevice]);
 
   return (
-    <Flexbox align="center" gap={4} horizontal>
+    <span className="ui-hotkey-group">
       {compact ? (
-        <Center as="kbd" className="ui-hotkey" gap={4} horizontal>
+        <kbd className="ui-hotkey">
           {keysGroup.map((key, index) => (
-            <div key={index}>{mapping[key] ?? key.toUpperCase()}</div>
+            <span key={index}>{mapping[key] ?? key.toUpperCase()}</span>
           ))}
-        </Center>
+        </kbd>
       ) : (
         keysGroup.map((key, index) => (
-          <Center as="kbd" className="ui-hotkey" key={index}>
+          <kbd className="ui-hotkey" key={index}>
             {mapping[key] ?? key.toUpperCase()}
-          </Center>
+          </kbd>
         ))
       )}
-    </Flexbox>
+    </span>
   );
 }

@@ -14,7 +14,7 @@ interface ParameterGroup {
   parameters: (keyof TrainingParameters)[];
 }
 
-export const PARAMETER_GROUPS: ParameterGroup[] = [
+export const PARAMETER_GROUPS = [
   {
     key: "training",
     title: m.parameter_group_training,
@@ -63,7 +63,7 @@ export const PARAMETER_GROUPS: ParameterGroup[] = [
       "deterministic",
     ],
   },
-];
+] satisfies [ParameterGroup, ...ParameterGroup[]];
 
 export interface ParameterField {
   key: keyof TrainingOverrides;

@@ -1,13 +1,23 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, use } from "react";
 
 import { cn } from "./cn";
 import { Skeleton } from "./Skeleton";
 
+const COLUMNS = {
+  2: "ui-descriptions-columns",
+  3: "ui-descriptions-columns ui-descriptions-columns-3",
+} as const;
+
+const Paired = createContext(false);
+
 export function Descriptions({
   children,
+  columns,
   justified,
 }: {
   children: ReactNode;
+  /** Maximum number of label–value pairs per row. */
+  columns?: keyof typeof COLUMNS;
   justified?: boolean;
 }) {
   return (
@@ -15,9 +25,10 @@ export function Descriptions({
       className={cn(
         "ui-descriptions",
         justified && "ui-descriptions-justified",
+        columns && COLUMNS[columns],
       )}
     >
-      {children}
+      <Paired value={columns !== undefined}>{children}</Paired>
     </dl>
   );
 }
@@ -29,11 +40,16 @@ export function DescriptionsItem({
   label: ReactNode;
   children: ReactNode;
 }) {
-  return (
+  const pair = (
     <>
       <dt className="ui-descriptions-label">{label}</dt>
       <dd className="ui-descriptions-value">{children}</dd>
     </>
+  );
+  return use(Paired) ? (
+    <div className="ui-descriptions-pair">{pair}</div>
+  ) : (
+    pair
   );
 }
 

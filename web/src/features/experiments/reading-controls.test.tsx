@@ -95,6 +95,16 @@ test("incomplete factors block design submission and identify the missing pair",
       renderToStaticMarkup(
         <FactorField factor={factor} disabled={false} onChange={() => {}} />,
       ),
+    ).not.toContain("Enter both");
+    expect(
+      renderToStaticMarkup(
+        <FactorField
+          factor={factor}
+          disabled={false}
+          showValidation
+          onChange={() => {}}
+        />,
+      ),
     ).toContain("Enter both");
   }
   const factor = { name: "BA", level: "1", unit: "mg/L" };

@@ -11,7 +11,7 @@ import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Button } from "../../ui/kit/Button";
 import { Drawer } from "../../ui/kit/Drawer";
-import { Empty } from "../../ui/kit/Empty";
+import { Empty, EmptyPlace } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Status } from "../../ui/kit/Status";
 import {
@@ -92,180 +92,191 @@ export function ModelReview({
         toast.success(m.ai_bulk_result(outcome));
       },
     });
+  const isAllEmpty =
+    images.length === 0 && tasks.length === 0 && activeRuns.length === 0;
   return (
     <>
-      {activeRuns.length > 0 && (
-        <PageSection title={m.ai_active_runs()}>
-          <Table narrow="cards" aria-label={m.ai_active_runs()}>
-            <TableHeader>
-              <tr>
-                <TableHead>{m.image_label()}</TableHead>
-                <TableHead>{m.ai_run_progress()}</TableHead>
-                <TableHead>{m.ai_run_updated()}</TableHead>
-                <TableHead className="w-28">
-                  <span className="sr-only">{m.column_actions()}</span>
-                </TableHead>
-              </tr>
-            </TableHeader>
-            <TableBody>
-              {activeRuns.map((run) => (
-                <TableRow key={run.id}>
-                  <TableCell cellSlot="title">
-                    <OverflowTooltip title={run.filename}>
-                      <TextLink
-                        className="block max-w-80 truncate"
-                        render={
-                          <Link
-                            to="/models/$model/images/$digest"
-                            params={{ model: model.id, digest: run.digest }}
-                          />
-                        }
+      {isAllEmpty ? (
+        <EmptyPlace variant="outlined">{empty}</EmptyPlace>
+      ) : (
+        <>
+          {activeRuns.length > 0 && (
+            <PageSection title={m.ai_active_runs()}>
+              <Table narrow="cards" aria-label={m.ai_active_runs()}>
+                <TableHeader>
+                  <tr>
+                    <TableHead>{m.image_label()}</TableHead>
+                    <TableHead>{m.ai_run_progress()}</TableHead>
+                    <TableHead>{m.ai_run_updated()}</TableHead>
+                    <TableHead className="w-28">
+                      <span className="sr-only">{m.column_actions()}</span>
+                    </TableHead>
+                  </tr>
+                </TableHeader>
+                <TableBody>
+                  {activeRuns.map((run) => (
+                    <TableRow key={run.id}>
+                      <TableCell cellSlot="title">
+                        <OverflowTooltip title={run.filename}>
+                          <TextLink
+                            className="block max-w-80 truncate"
+                            render={
+                              <Link
+                                to="/models/$model/images/$digest"
+                                params={{ model: model.id, digest: run.digest }}
+                              />
+                            }
+                          >
+                            {run.filename}
+                          </TextLink>
+                        </OverflowTooltip>
+                      </TableCell>
+                      <TableCell
+                        cellLabel={m.ai_run_progress()}
+                        className="whitespace-nowrap"
                       >
-                        {run.filename}
-                      </TextLink>
-                    </OverflowTooltip>
-                  </TableCell>
-                  <TableCell
-                    cellLabel={m.ai_run_progress()}
-                    className="whitespace-nowrap"
+                        {m.progress_count(run)}
+                      </TableCell>
+                      <TableCell
+                        cellLabel={m.ai_run_updated()}
+                        className="whitespace-nowrap"
+                      >
+                        <Timestamp value={run.updatedAt} />
+                      </TableCell>
+                      <TableCell cellSlot="actions" className="text-end">
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          onClick={() =>
+                            confirm({
+                              title: m.ai_run_cancel_title({
+                                filename: run.filename,
+                              }),
+                              content: m.ai_run_cancel_detail(),
+                              confirmLabel: m.ai_run_cancel(),
+                              failure: m.ai_run_cancel_failed(),
+                              onConfirm: () =>
+                                cancelReviewRun({
+                                  data: {
+                                    ref: {
+                                      modelId: model.id,
+                                      digest: run.digest,
+                                    },
+                                    runId: run.id,
+                                  },
+                                }),
+                            })
+                          }
+                        >
+                          {m.ai_run_cancel()}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </PageSection>
+          )}
+          <PageSection
+            title={m.ai_pending_images_title({ count: images.length })}
+            extra={
+              first ? (
+                <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                  <Button
+                    icon={CheckCheck}
+                    disabled={clearCount === 0}
+                    onClick={acceptClear}
                   >
-                    {m.progress_count(run)}
-                  </TableCell>
-                  <TableCell
-                    cellLabel={m.ai_run_updated()}
-                    className="whitespace-nowrap"
+                    {m.ai_accept_clear()}
+                  </Button>
+                  <Button
+                    type="primary"
+                    icon={Play}
+                    render={
+                      <Link
+                        to="/models/$model/images/$digest"
+                        params={{ model: model.id, digest: first.digest }}
+                        search={{ queue: "pending" }}
+                      />
+                    }
                   >
-                    <Timestamp value={run.updatedAt} />
-                  </TableCell>
-                  <TableCell cellSlot="actions" className="text-end">
-                    <Button
-                      size="small"
-                      type="text"
-                      danger
-                      onClick={() =>
-                        confirm({
-                          title: m.ai_run_cancel_title({
-                            filename: run.filename,
-                          }),
-                          content: m.ai_run_cancel_detail(),
-                          confirmLabel: m.ai_run_cancel(),
-                          failure: m.ai_run_cancel_failed(),
-                          onConfirm: () =>
-                            cancelReviewRun({
-                              data: {
-                                ref: { modelId: model.id, digest: run.digest },
-                                runId: run.id,
-                              },
-                            }),
-                        })
-                      }
-                    >
-                      {m.ai_run_cancel()}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </PageSection>
+                    {m.ai_start_review()}
+                  </Button>
+                </Flexbox>
+              ) : undefined
+            }
+          >
+            <Table
+              aria-label={m.ai_pending_images_tab()}
+              narrow="cards"
+              empty={first ? undefined : empty}
+            >
+              <TableHeader>
+                <tr>
+                  <TableHead>{m.image_label()}</TableHead>
+                  <TableHead>{m.status_label()}</TableHead>
+                  <TableHead>{m.ai_suggestions_label()}</TableHead>
+                </tr>
+              </TableHeader>
+              <TableBody>
+                {images.map((image) => (
+                  <TableRow key={image.digest} clickable>
+                    <TableCell cellSlot="title">
+                      <OverflowTooltip title={image.filename}>
+                        <TextLink
+                          className="block max-w-80 truncate"
+                          render={
+                            <Link
+                              to="/models/$model/images/$digest"
+                              params={{ model: model.id, digest: image.digest }}
+                              search={{ queue: "pending" }}
+                            />
+                          }
+                        >
+                          {image.filename}
+                        </TextLink>
+                      </OverflowTooltip>
+                    </TableCell>
+                    <TableCell cellLabel={m.status_label()}>
+                      <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                        <Status tone={sampleStateTone(image.state)}>
+                          {sampleStateLabel(image.state)}
+                        </Status>
+                        {image.validation ? (
+                          <Tag size="small" color="warning">
+                            {splitLabel("val")}
+                          </Tag>
+                        ) : null}
+                      </Flexbox>
+                    </TableCell>
+                    <TableCell cellLabel={m.ai_suggestions_label()}>
+                      {image.pendingAiCount === 0
+                        ? m.batch_progress_scan()
+                        : image.needsCheck > 0
+                          ? m.batch_progress_open({
+                              checks: image.needsCheck,
+                              certain: image.pendingAiCount - image.needsCheck,
+                            })
+                          : m.ai_pending_summary_clear({
+                              count: image.pendingAiCount,
+                            })}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </PageSection>
+          <PageSection title={m.ai_tasks_tab()}>
+            <ReviewTaskList
+              modelId={model.id}
+              tasks={tasks}
+              empty={<Empty icon={ListChecks} title={m.ai_tasks_empty()} />}
+              selectedTask={task?.summary.id}
+            />
+          </PageSection>
+        </>
       )}
-      <PageSection
-        title={m.ai_pending_images_title({ count: images.length })}
-        extra={
-          first ? (
-            <Flexbox horizontal align="center" gap={8} wrap="wrap">
-              <Button
-                icon={CheckCheck}
-                disabled={clearCount === 0}
-                onClick={acceptClear}
-              >
-                {m.ai_accept_clear()}
-              </Button>
-              <Button
-                type="primary"
-                icon={Play}
-                render={
-                  <Link
-                    to="/models/$model/images/$digest"
-                    params={{ model: model.id, digest: first.digest }}
-                    search={{ queue: "pending" }}
-                  />
-                }
-              >
-                {m.ai_start_review()}
-              </Button>
-            </Flexbox>
-          ) : undefined
-        }
-      >
-        <Table
-          aria-label={m.ai_pending_images_tab()}
-          narrow="cards"
-          empty={first ? undefined : empty}
-        >
-          <TableHeader>
-            <tr>
-              <TableHead>{m.image_label()}</TableHead>
-              <TableHead>{m.status_label()}</TableHead>
-              <TableHead>{m.ai_suggestions_label()}</TableHead>
-            </tr>
-          </TableHeader>
-          <TableBody>
-            {images.map((image) => (
-              <TableRow key={image.digest} clickable>
-                <TableCell cellSlot="title">
-                  <OverflowTooltip title={image.filename}>
-                    <TextLink
-                      className="block max-w-80 truncate"
-                      render={
-                        <Link
-                          to="/models/$model/images/$digest"
-                          params={{ model: model.id, digest: image.digest }}
-                          search={{ queue: "pending" }}
-                        />
-                      }
-                    >
-                      {image.filename}
-                    </TextLink>
-                  </OverflowTooltip>
-                </TableCell>
-                <TableCell cellLabel={m.status_label()}>
-                  <Flexbox horizontal align="center" gap={8} wrap="wrap">
-                    <Status tone={sampleStateTone(image.state)}>
-                      {sampleStateLabel(image.state)}
-                    </Status>
-                    {image.validation ? (
-                      <Tag size="small" color="warning">
-                        {splitLabel("val")}
-                      </Tag>
-                    ) : null}
-                  </Flexbox>
-                </TableCell>
-                <TableCell cellLabel={m.ai_suggestions_label()}>
-                  {image.pendingAiCount === 0
-                    ? m.batch_progress_scan()
-                    : image.needsCheck > 0
-                      ? m.batch_progress_open({
-                          checks: image.needsCheck,
-                          certain: image.pendingAiCount - image.needsCheck,
-                        })
-                      : m.ai_pending_summary_clear({
-                          count: image.pendingAiCount,
-                        })}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </PageSection>
-      <PageSection title={m.ai_tasks_tab()}>
-        <ReviewTaskList
-          modelId={model.id}
-          tasks={tasks}
-          empty={<Empty icon={ListChecks} title={m.ai_tasks_empty()} />}
-          selectedTask={task?.summary.id}
-        />
-      </PageSection>
       {shownTask ? (
         <Drawer
           open={task !== null}

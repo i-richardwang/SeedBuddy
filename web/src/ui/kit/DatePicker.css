@@ -33,9 +33,11 @@
   font-size: var(--text-base);
   line-height: var(--text-base--line-height);
   background: var(--color-elevated);
-  border: 1px solid var(--color-border-secondary);
+  border: none;
   border-radius: var(--radius-lg);
-  box-shadow: var(--elevation-md);
+  box-shadow:
+    var(--elevation-md),
+    0 0 0 1px var(--color-ring);
   outline: none;
   transform-origin: var(--transform-origin);
   transition:

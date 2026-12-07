@@ -5,10 +5,10 @@ import { InboxPhotosTable } from "../../features/photos/InboxPhotosTable";
 import { InboxUpload } from "../../features/photos/InboxUpload";
 import { getInboxPhotos, removePhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
-import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { documentTitle } from "../../ui/documentTitle";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { Button } from "../../ui/kit/Button";
 import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
 
@@ -40,27 +40,23 @@ function PhotosPage() {
       description={m.photos_description()}
       actions={
         photos.length > 0 ? (
-          <PageMenu
-            label={m.item_actions({ name: m.photos_label() })}
-            items={[
-              {
-                key: "clear",
-                icon: Trash2,
-                label: m.inbox_clear(),
-                danger: true,
-                onClick: () => {
-                  const digests = photos.map((photo) => photo.digest);
-                  confirm({
-                    title: m.inbox_clear_confirm({ count: digests.length }),
-                    content: m.inbox_clear_description(),
-                    confirmLabel: m.inbox_clear(),
-                    failure: m.inbox_remove_failed(),
-                    onConfirm: () => removePhotos({ data: { digests } }),
-                  });
-                },
-              },
-            ]}
-          />
+          <Button
+            danger
+            type="text"
+            icon={Trash2}
+            onClick={() => {
+              const digests = photos.map((photo) => photo.digest);
+              confirm({
+                title: m.inbox_clear_confirm({ count: digests.length }),
+                content: m.inbox_clear_description(),
+                confirmLabel: m.inbox_clear(),
+                failure: m.inbox_remove_failed(),
+                onConfirm: () => removePhotos({ data: { digests } }),
+              });
+            }}
+          >
+            {m.inbox_clear()}
+          </Button>
         ) : undefined
       }
     >

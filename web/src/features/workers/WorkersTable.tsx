@@ -8,9 +8,9 @@ import type { WorkerActivity } from "../../domain/workers/schema";
 import { removeWorker } from "../../functions/workers";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
-import { RowMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Status } from "../../ui/kit/Status";
 import {
   Table,
@@ -33,14 +33,17 @@ import {
 export function WorkersTable({
   workers,
   empty,
+  variant = "outlined",
 }: {
   workers: WorkerOverview[];
   empty: ReactNode;
+  variant?: "outlined" | "borderless";
 }) {
   useRouteRefresh(5000);
   return (
     <Table
       narrow="cards"
+      variant={variant}
       aria-label={m.workers_label()}
       empty={workers.length === 0 ? empty : undefined}
     >
@@ -93,39 +96,37 @@ function WorkerRow({ worker }: { worker: WorkerOverview }) {
         )}
       </TableCell>
       <TableCell cellSlot="actions" className="text-end">
-        {worker.removable ? <WorkerMenu workerId={worker.workerId} /> : null}
+        {worker.removable ? (
+          <RemoveWorkerAction workerId={worker.workerId} />
+        ) : null}
       </TableCell>
     </TableRow>
   );
 }
 
-function WorkerMenu({ workerId }: { workerId: string }) {
+function RemoveWorkerAction({ workerId }: { workerId: string }) {
   const confirmDestructive = useConfirmDestructive();
 
   return (
-    <RowMenu
-      label={m.item_actions({ name: workerId })}
-      items={[
-        {
-          key: "remove",
-          icon: Trash2,
-          label: m.worker_menu_remove(),
-          danger: true,
-          onClick: () =>
-            confirmDestructive({
-              title: m.worker_remove_title({ name: workerId }),
-              content: m.worker_remove_description(),
-              confirmLabel: m.worker_remove_confirm(),
-              failure: m.worker_not_removed(),
-              onConfirm: async () => {
-                await removeWorker({ data: { workerId } });
-              },
-              onSuccess: () => {
-                toast.success(m.worker_removed({ name: workerId }));
-              },
-            }),
-        },
-      ]}
+    <ActionIcon
+      icon={Trash2}
+      size="small"
+      danger
+      title={m.worker_remove_confirm()}
+      onClick={() =>
+        confirmDestructive({
+          title: m.worker_remove_title({ name: workerId }),
+          content: m.worker_remove_description(),
+          confirmLabel: m.worker_remove_confirm(),
+          failure: m.worker_not_removed(),
+          onConfirm: async () => {
+            await removeWorker({ data: { workerId } });
+          },
+          onSuccess: () => {
+            toast.success(m.worker_removed({ name: workerId }));
+          },
+        })
+      }
     />
   );
 }

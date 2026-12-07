@@ -5,6 +5,7 @@ import { act, useState } from "react";
 import {
   body,
   browser,
+  button,
   byRole,
   press,
   pressKey,
@@ -186,7 +187,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     const { Input } = await import("../src/ui/kit/Input");
     await render(
       <Form errors={{ email: "Already taken" }} onSubmit={() => {}}>
-        <Form.Field label="Name" name="name">
+        <Form.Field label="Name" name="name" hint="Shown in reports">
           <Input />
         </Form.Field>
         <Form.Field label="Email" name="email">
@@ -208,7 +209,11 @@ const scenarios: Record<string, () => Promise<void>> = {
         .join("");
     };
     assert.equal(errorOf("Email"), "Already taken");
-    assert.equal(errorOf("Name"), null, "other fields show no error");
+    assert.equal(
+      errorOf("Name"),
+      "Shown in reports",
+      "hint describes its field without adding an error",
+    );
   },
 
   async formGroup() {
@@ -281,11 +286,12 @@ const scenarios: Record<string, () => Promise<void>> = {
 
   async actionIcon() {
     const { ActionIcon } = await import("../src/ui/kit/ActionIcon");
-    const { Hash, Lock } = await import("lucide-react");
+    const { Hash, Lock, Trash2 } = await import("lucide-react");
     await render(
       <>
         <ActionIcon icon={Hash} title="Numbers" pressed />
         <ActionIcon icon={Lock} title="Lock editing" />
+        <ActionIcon icon={Trash2} title="Delete item" danger />
       </>,
     );
     const named = (label: string) =>
@@ -300,11 +306,207 @@ const scenarios: Record<string, () => Promise<void>> = {
       !named("Lock editing")?.hasAttribute("aria-pressed"),
       "a command is no toggle",
     );
+    assert.equal(
+      named("Lock editing")?.querySelector("svg")?.getAttribute("width"),
+      "16",
+      "default action icon uses middle 16px glyph",
+    );
+    const dangerButton = named("Delete item");
+    assert.ok(
+      dangerButton?.classList.contains("ui-action-icon-danger") &&
+        !dangerButton?.classList.contains("ui-button-danger"),
+      "danger action icon stays calm at rest and highlights only on interaction",
+    );
     await render(<ActionIcon icon={Hash} title="Numbers" pressed={false} />);
     assert.equal(
       named("Numbers")?.getAttribute("aria-pressed"),
       "false",
       "a toggle let go keeps its name and says it is off",
+    );
+  },
+
+  async sidePanelSection() {
+    const { SidePanelSection } = await import("../src/ui/kit/SidePanel");
+    await render(
+      <SidePanelSection title="Details" badge="2" collapsible>
+        <p>Hidden details</p>
+      </SidePanelSection>,
+    );
+    const trigger = body.querySelector("[aria-expanded]");
+    assert.ok(trigger, "collapsible side panel section renders a trigger");
+    assert.equal(
+      trigger.parentElement?.tagName,
+      "H2",
+      "the trigger sits in a heading, like a fixed section title",
+    );
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    assert.ok(
+      !body.textContent?.includes("Hidden details"),
+      "collapsed section hides its body",
+    );
+    await press(trigger);
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    assert.ok(
+      body.textContent?.includes("Hidden details"),
+      "opening reveals the section body",
+    );
+    await press(trigger);
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    await waitFor(
+      () => !body.textContent?.includes("Hidden details"),
+      "closing folds the section body away",
+    );
+  },
+
+  async sidePanelView() {
+    const { SidePanel, SidePanelSection } =
+      await import("../src/ui/kit/SidePanel");
+    const backs: string[] = [];
+    function Panel({ viewing }: { viewing: boolean }) {
+      const [draft, setDraft] = useState("kept");
+      return (
+        <SidePanel
+          open
+          title="Info"
+          view={
+            viewing
+              ? {
+                  title: "History",
+                  onBack: () => backs.push("back"),
+                  content: <p data-view="">Revisions</p>,
+                }
+              : null
+          }
+          onClose={() => {}}
+        >
+          <SidePanelSection title="Tags">
+            <input
+              data-draft=""
+              value={draft}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+            />
+          </SidePanelSection>
+        </SidePanel>
+      );
+    }
+    await render(<Panel viewing={false} />);
+    assert.equal(
+      body.querySelector("[data-view]"),
+      null,
+      "no view, no view body",
+    );
+    await render(<Panel viewing />);
+    const heading = Array.from(body.querySelectorAll("h2")).find(
+      (element) => element.textContent === "History",
+    );
+    assert.ok(heading, "the view names itself in the panel header");
+    assert.ok(body.querySelector("[data-view]"), "the view body shows");
+    const sections = body.querySelector("[data-draft]")?.closest("[hidden]");
+    assert.ok(sections, "the sections stay mounted but hidden under the view");
+    await press(body.querySelector('button[aria-label="Back"]'));
+    assert.deepEqual(backs, ["back"], "Back leaves the view");
+    await render(<Panel viewing={false} />);
+    assert.equal(
+      body.querySelector("[data-draft]")?.closest("[hidden]"),
+      null,
+      "leaving the view shows the sections again",
+    );
+    assert.equal(
+      (body.querySelector("[data-draft]") as unknown as HTMLInputElement | null)
+        ?.value,
+      "kept",
+      "section state survives the round trip",
+    );
+  },
+
+  async dropZone() {
+    const { DropZone } = await import("../src/ui/kit/DropZone");
+    const { Upload } = await import("lucide-react");
+    function Zone({ disabled }: { disabled: boolean }) {
+      return (
+        <DropZone
+          accept="image/*"
+          description="Up to 40 MB each"
+          disabled={disabled}
+          icon={Upload}
+          multiple
+          selectText="Choose files"
+          title="Drop photos"
+          onFiles={() => {}}
+        />
+      );
+    }
+    await render(<Zone disabled={false} />);
+    const input = body.querySelector(
+      ".ui-drop-zone-input",
+    ) as unknown as HTMLInputElement | null;
+    assert.ok(input, "the zone keeps a file input");
+    let opened = 0;
+    input.click = () => {
+      opened += 1;
+    };
+    const area = body.querySelector(".ui-drop-zone-description");
+    await act(async () => (area as unknown as HTMLElement).click());
+    assert.equal(
+      opened,
+      1,
+      "clicking the area outside the button opens the chooser",
+    );
+    await press(button("Choose files"));
+    assert.equal(opened, 2, "the button opens the chooser exactly once");
+    await render(<Zone disabled />);
+    await act(async () => (area as unknown as HTMLElement).click());
+    assert.equal(opened, 2, "a disabled zone ignores clicks");
+  },
+
+  async checkboxRow() {
+    const { Checkbox } = await import("../src/ui/kit/Checkbox");
+    const changes: boolean[] = [];
+    await render(
+      <Checkbox block checked={false} onChange={(on) => changes.push(on)}>
+        <span data-row-content="">
+          <span>IMG_0001.jpg</span>
+        </span>
+      </Checkbox>,
+    );
+    const row = body.querySelector("label");
+    assert.ok(row, "a block checkbox is one label row");
+    const content = body.querySelector("[data-row-content]")?.parentElement;
+    assert.equal(
+      content?.tagName,
+      "SPAN",
+      "row content stays phrasing so the label holds valid HTML",
+    );
+    assert.equal(
+      byRole("checkbox")[0]?.getAttribute("aria-labelledby"),
+      content?.id,
+      "the row content names the checkbox",
+    );
+    await press(body.querySelector("[data-row-content] span"));
+    assert.deepEqual(
+      changes,
+      [true],
+      "clicking anywhere on the row toggles it",
+    );
+  },
+
+  async disclosure() {
+    const { Disclosure } = await import("../src/ui/kit/Disclosure");
+    await render(
+      <Disclosure title="Parameters" description="As trained">
+        <p>epochs 100</p>
+      </Disclosure>,
+    );
+    const trigger = body.querySelector("[aria-expanded]");
+    assert.ok(trigger, "the heading is the trigger");
+    assert.equal(trigger.parentElement?.tagName, "H3");
+    assert.equal(body.querySelector("fieldset"), null, "no fieldset semantics");
+    assert.ok(!body.textContent?.includes("epochs 100"), "starts folded");
+    await press(trigger);
+    assert.ok(
+      body.textContent?.includes("epochs 100") &&
+        body.textContent.includes("As trained"),
+      "opening shows the detail and its description",
     );
   },
 };

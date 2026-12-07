@@ -1,14 +1,5 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "inbox_choose": "从照片收件箱选择",
-  "inbox_choose_count": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "从照片收件箱选择（{formattedCount}）"
-      }
-    }
-  ],
   "inbox_clear": "清空照片收件箱",
   "inbox_clear_confirm": [
     {
@@ -43,14 +34,8 @@
   ],
   "inbox_search": "搜索照片",
   "inbox_select_photo": "选择 {name}",
-  "inbox_take_all": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "添加所选的 {formattedCount} 张照片"
-      }
-    }
-  ],
+  "photo_source": "照片来源",
+  "photo_source_upload": "上传",
   "photos_description": "在此上传照片，供观测记录或模型样本库使用。只有你能看到自己的照片收件箱。",
   "photos_label": "照片收件箱"
 }

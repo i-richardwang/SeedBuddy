@@ -1,11 +1,19 @@
+/*
+ * Control surface contract (shared with Select.css; outlined ToggleGroup rests on the same border):
+ * light rests on --color-border and escalates to --color-primary-border on hover;
+ * dark rests on a borderless --color-fill-tertiary and escalates to --color-fill-secondary.
+ * Invalid and focus states always outrank hover.
+ */
 .ui-input {
+  --ui-input-padding-inline: 12px;
+
   cursor: text;
   display: inline-flex;
   gap: 8px;
   align-items: center;
   box-sizing: border-box;
   width: 100%;
-  padding-inline: 12px;
+  padding-inline: var(--ui-input-padding-inline);
   border-radius: var(--radius-md);
   font-size: var(--text-base);
   color: var(--color-fg);
@@ -27,7 +35,7 @@
   }
 }
 
-.ui-input:has([data-invalid]) {
+.ui-input:has([data-invalid], [aria-invalid="true"]) {
   border-color: var(--color-error);
 
   &:focus-within {
@@ -37,8 +45,9 @@
 }
 
 .ui-input-size-large {
+  --ui-input-padding-inline: 16px;
+
   height: 40px;
-  padding-inline: 16px;
   border-radius: var(--radius-md);
   font-size: var(--text-lg);
 }
@@ -48,28 +57,39 @@
 }
 
 .ui-input-size-small {
+  --ui-input-padding-inline: 8px;
+
   height: 28px;
-  padding-inline: 8px;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
 }
 
-/* :where() keeps scheme rules at single-class specificity so :focus-within and :has([data-invalid]) win. */
+/* :where() keeps scheme rules at single-class specificity so :focus-within and invalid states win; hover skips both. */
 :where(.dark) .ui-input {
   border: 1px solid transparent;
   background: var(--color-fill-tertiary);
 
-  &:hover:not(:focus-within, [data-disabled]) {
+  &:hover:not(
+      :focus-within,
+      [data-disabled],
+      :has(> .ui-input-input:disabled),
+      :has([data-invalid], [aria-invalid="true"])
+    ) {
     background: var(--color-fill-secondary);
   }
 }
 
 :where(:root:not(.dark)) .ui-input {
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--color-border);
   background: var(--color-container);
 
-  &:hover:not(:focus-within, [data-disabled]) {
-    border-color: var(--color-border);
+  &:hover:not(
+      :focus-within,
+      [data-disabled],
+      :has(> .ui-input-input:disabled),
+      :has([data-invalid], [aria-invalid="true"])
+    ) {
+    border-color: var(--color-primary-border);
   }
 }
 
@@ -118,13 +138,14 @@
   color: var(--color-fg-tertiary);
 }
 
+/* Bleed the stepper to the shell edge at every size so it never floats inside the end padding. */
 .ui-input-number-controls {
   display: flex;
   flex: none;
   flex-direction: column;
   align-self: stretch;
   width: 24px;
-  margin-inline-end: -8px;
+  margin-inline-end: calc(var(--ui-input-padding-inline) * -1);
   border-inline-start: 1px solid var(--color-border-secondary);
 }
 

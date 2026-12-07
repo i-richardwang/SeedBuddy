@@ -90,35 +90,6 @@
   ],
   "nav_account_menu": "Account menu",
   "nav_active_experiments": "Active experiments",
-  "nav_home": "Home",
-  "nav_models_pending_review": [
-    {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural",
-        "local formattedCount = count: number"
-      ],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{formattedCount} image waiting for review",
-        "countPlural=other": "{formattedCount} images waiting for review"
-      }
-    }
-  ],
-  "nav_photos_count": [
-    {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural",
-        "local formattedCount = count: number"
-      ],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{formattedCount} photo in photo inbox",
-        "countPlural=other": "{formattedCount} photos in photo inbox"
-      }
-    }
-  ],
   "nav_settings": "Settings",
   "new_password_label": "New password",
   "not_counted_label": "Not counted",

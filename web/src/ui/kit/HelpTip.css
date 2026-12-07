@@ -1,0 +1,29 @@
+/* Resets the button so text or an icon reads inline; the ring comes from the shared focus utility. */
+.ui-help-tip {
+  cursor: help;
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  white-space: nowrap;
+  color: var(--color-fg-tertiary);
+
+  background: none;
+
+  transition: color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    color: var(--color-fg-secondary);
+  }
+
+  @apply focus-ring;
+}

@@ -5,20 +5,17 @@ import type { TrainingReadiness } from "../../domain/corpus/read-model";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import { m } from "../../paraglide/messages";
 import { Button } from "../../ui/kit/Button";
-import { Flexbox } from "../../ui/kit/Flex";
 import { Text } from "../../ui/kit/Text";
-import { TextLink } from "../../ui/kit/TextLink";
+import { Tooltip } from "../../ui/kit/Tooltip";
 import { formatPercent } from "../../ui/numbers";
 import { TrainingRunState } from "./TrainingRunState";
 
 export function TrainButton({
-  modelId,
   confirmedTrain,
   validation,
   training,
   onClick,
 }: {
-  modelId?: string;
   confirmedTrain: number;
   validation: number;
   training: TrainingReadiness;
@@ -40,47 +37,27 @@ export function TrainButton({
         aria-label={m.training_open_active({ run: identifierLabel(active.id) })}
       >
         <TrainingRunState run={active} />
-        {active.state.status === "running"
-          ? formatPercent(active.state.progress)
-          : null}
+        {active.state.status === "running" ? (
+          <Text as="span" size="xs" weight="medium" className="tabular-nums">
+            {formatPercent(active.state.progress)}
+          </Text>
+        ) : null}
       </Button>
     );
   }
 
   const refusal = trainRefusal({ confirmedTrain, validation });
-  return (
-    <Flexbox horizontal align="center" gap={12} wrap="wrap">
-      <Button
-        type="primary"
-        icon={Play}
-        disabled={refusal !== null}
-        onClick={onClick}
-      >
-        {m.training_button()}
-      </Button>
-      {refusal ? (
-        <Text as="span" size="xs" type="secondary">
-          {refusal}
-          {modelId ? (
-            <>
-              {" "}
-              <TextLink
-                render={
-                  <Link
-                    to="/models/$model"
-                    params={{ model: modelId }}
-                    search={{ tab: "samples" }}
-                  />
-                }
-              >
-                {m.corpus_samples_tab()}
-              </TextLink>
-            </>
-          ) : null}
-        </Text>
-      ) : null}
-    </Flexbox>
+  const button = (
+    <Button
+      type="primary"
+      icon={Play}
+      disabled={refusal !== null}
+      onClick={onClick}
+    >
+      {m.training_button()}
+    </Button>
   );
+  return refusal ? <Tooltip title={refusal}>{button}</Tooltip> : button;
 }
 
 function trainRefusal({

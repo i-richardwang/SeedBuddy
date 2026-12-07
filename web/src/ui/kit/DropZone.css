@@ -31,6 +31,18 @@
     transition: border-color var(--duration-slow) var(--ease-out);
   }
 
+  &:not([data-disabled]) {
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-fill-tertiary);
+
+      &::before {
+        border-color: var(--color-primary-border);
+      }
+    }
+  }
+
   &[data-dragging] {
     background: var(--color-primary-bg);
 
@@ -48,7 +60,13 @@
 .ui-drop-zone-icon {
   display: flex;
   flex: none;
-  color: var(--color-primary);
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  color: var(--color-fg-secondary);
+  background: var(--color-fill-tertiary);
 }
 
 .ui-drop-zone-text {

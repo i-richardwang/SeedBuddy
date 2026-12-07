@@ -5,11 +5,10 @@ import {
   Info,
   type LucideIcon,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { m } from "../../paraglide/messages";
+import { CloseButton } from "./CloseButton";
 import { cn } from "./cn";
 import { defaultPortalContainer } from "./floating";
 import { Icon } from "./Icon";
@@ -61,11 +60,11 @@ export const toast = {
   warning: (input: ToastInput) => add("warning", input),
 };
 
-function CloseButton() {
+function ToastClose() {
   return (
-    <BaseToast.Close aria-label={m.ui_close()} className="ui-toast-close">
-      <X size={14} />
-    </BaseToast.Close>
+    <BaseToast.Close
+      render={<CloseButton className="ui-toast-close" size="small" />}
+    />
   );
 }
 
@@ -89,7 +88,7 @@ function ToastItem({ item }: { item: BaseToast.Root.ToastObject }) {
                   <BaseToast.Title className="ui-toast-title">
                     {item.title}
                   </BaseToast.Title>
-                  <CloseButton />
+                  <ToastClose />
                 </div>
                 <BaseToast.Description className="ui-toast-description">
                   {item.description}
@@ -105,7 +104,7 @@ function ToastItem({ item }: { item: BaseToast.Root.ToastObject }) {
                 >
                   {item.description}
                 </BaseToast.Description>
-                <CloseButton />
+                <ToastClose />
               </div>
             )}
           </div>

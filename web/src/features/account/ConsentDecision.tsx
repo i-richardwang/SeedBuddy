@@ -136,7 +136,7 @@ export function ConsentDecision({
         </Block>
         {client.scopes.length > 0 ? (
           <Flexbox gap={8}>
-            <Text as="span" size="lg" type="secondary">
+            <Text as="span" size="xs" weight="medium" type="tertiary">
               {m.consent_servers()}
             </Text>
             <Flexbox gap={4}>
@@ -162,13 +162,13 @@ export function ConsentDecision({
 
 export function ConsentDecisionSkeleton() {
   return (
-    <AuthPage
-      centered
-      hero={connection}
-      title={<Skeleton.Inline width="9em" />}
-      description={<Skeleton.Inline width="16em" />}
-      actions={
-        <PageSkeleton>
+    <PageSkeleton>
+      <AuthPage
+        centered
+        hero={connection}
+        title={<Skeleton.Inline width="9em" />}
+        description={<Skeleton.Inline width="16em" />}
+        actions={
           <Flexbox gap={12}>
             <Button block size="large" type="primary" disabled>
               {m.consent_allow()}
@@ -177,14 +177,14 @@ export function ConsentDecisionSkeleton() {
               {m.consent_deny()}
             </Button>
           </Flexbox>
-        </PageSkeleton>
-      }
-    >
-      <Flexbox aria-hidden gap={16}>
-        <Skeleton height={44} />
-        <Skeleton height={80} />
-      </Flexbox>
-    </AuthPage>
+        }
+      >
+        <Flexbox aria-hidden gap={16}>
+          <Skeleton height={44} />
+          <Skeleton height={80} />
+        </Flexbox>
+      </AuthPage>
+    </PageSkeleton>
   );
 }
 

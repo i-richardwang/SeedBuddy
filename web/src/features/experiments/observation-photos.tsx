@@ -28,8 +28,7 @@ import { Button } from "../../ui/kit/Button";
 import { Select } from "../../ui/kit/Select";
 import { Tag } from "../../ui/kit/Tag";
 import { Tooltip } from "../../ui/kit/Tooltip";
-import { InboxPicker } from "../photos/InboxPicker";
-import { ImageDropZone } from "../upload/ImageDropZone";
+import { PhotoSourceTabs } from "../photos/PhotoSourceTabs";
 import {
   type PhotoOnHand,
   type StoredOnHand,
@@ -211,15 +210,12 @@ export function ObservationPhotosField({
   const { onHand, units, assigned, conflicts, chosen } = photos;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex justify-end empty:hidden">
-        <InboxPicker inbox={photos.inbox} onHand={onHand} disabled={disabled} />
-      </div>
-      <ImageDropZone
-        photos={onHand.photos}
-        onUpload={onHand.upload}
-        onRemove={onHand.remove}
-        onRetry={onHand.retry}
+      <PhotoSourceTabs
+        label={m.photo_source()}
+        onHand={onHand}
+        multiple
         disabled={disabled}
+        inbox={photos.inbox}
         annotate={(photo) => {
           const conflict = conflicts.get(photo.id);
           if (conflict) return <ConflictTag conflict={conflict} />;

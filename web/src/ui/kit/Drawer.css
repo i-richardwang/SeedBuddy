@@ -14,9 +14,10 @@
 
   display: flex;
 
-  /* Clamp size on the popup rather than the panel so oversized widths stay anchored to the viewport edge. */
-  max-width: 100dvw;
-  max-height: 100dvh;
+  inline-size: var(--ui-drawer-width);
+
+  max-inline-size: 100dvi;
+  max-block-size: 100dvb;
   outline: none;
 }
 
@@ -41,8 +42,8 @@
   flex-direction: column;
 
   box-sizing: border-box;
-  min-width: 0;
-  min-height: 0;
+  min-inline-size: 0;
+  min-block-size: 0;
 
   background: var(--color-elevated);
 }
@@ -70,7 +71,7 @@
   align-items: center;
   justify-content: space-between;
 
-  min-height: 52px;
+  min-block-size: 52px;
   padding-block: 12px;
   padding-inline: 20px;
   border-block-end: 1px solid var(--color-border-secondary);
@@ -86,85 +87,68 @@
 }
 
 .ui-drawer-close {
-  display: flex;
-  flex: none;
   margin-inline-end: -4px;
-}
-
-.ui-drawer-close-button {
-  cursor: pointer;
-
-  position: relative;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-
-  color: var(--color-fg-tertiary);
-
-  background: transparent;
-  outline: none;
-
-  transition:
-    color var(--duration-base) var(--ease-soft),
-    background-color var(--duration-base) var(--ease-soft);
-
-  /* Expand hit area to 40x40px without affecting header layout. */
-  &::after {
-    content: "";
-    position: absolute;
-    inset: -4px;
-  }
-
-  &:hover {
-    color: var(--color-fg);
-    background: var(--color-fill-secondary);
-  }
-
-  @apply focus-ring;
-}
-
-.ui-drawer-close-floating {
-  position: absolute;
-  z-index: var(--z-index-raise);
-  inset-block-start: 12px;
-  inset-inline-end: 12px;
-
-  margin-inline-end: 0;
 }
 
 .ui-drawer-content {
   overflow: hidden auto;
   display: flex;
   flex: 1;
-  min-height: 0;
+  min-block-size: 0;
+}
+
+.ui-drawer-content-flush {
+  overflow: hidden;
 }
 
 /* align-self: flex-start avoids default flex stretch, which otherwise clips bottom padding on vertical overflow. */
 .ui-drawer-body-content {
+  --surface-gutter: 20px;
+
   display: flex;
   flex-direction: column;
   align-self: flex-start;
 
-  width: 100%;
-  min-height: 100%;
+  inline-size: 100%;
+  min-block-size: 100%;
   padding-block: 16px;
   padding-inline: 20px;
 }
 
-.ui-drawer-backdrop-preview {
-  background: transparent;
+.ui-drawer-body-flush {
+  --surface-gutter: 0px;
+
+  overflow: hidden;
+  align-self: stretch;
+  block-size: 100%;
+  padding: 0;
 }
 
+.ui-drawer-footer {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+
+  padding-block: 12px;
+  padding-inline: 20px;
+  border-block-start: 1px solid var(--color-border-secondary);
+}
+
+/* The preview sheet leaves the canvas available above it. */
 .ui-drawer-preview {
-  @variant max-mobile {
+  @variant max-laptop {
     inset-block-start: auto;
+    inset-inline: 0;
+    inline-size: 100%;
     block-size: 45dvh;
+
+    > .ui-drawer-panel {
+      border-inline: none;
+      border-block-start: 1px solid var(--color-border);
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      box-shadow: var(--elevation-lg);
+    }
   }
 }

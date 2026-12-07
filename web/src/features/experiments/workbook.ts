@@ -217,12 +217,11 @@ function summaryWorkbookSheet(
       ]);
     }
   }
-  rows.push([], [textCell(m.summary_note_statistics())]);
-  if (observations[0])
+  rows.push([], [textCell(m.workbook_note_statistics())]);
+  const first = summary.first === null ? undefined : days.get(summary.first);
+  if (first)
     rows.push([
-      textCell(
-        m.summary_note_rate({ day: formatDay(observations[0].observedOn) }),
-      ),
+      textCell(m.summary_note_rate({ day: formatDay(first.observedOn) })),
     ]);
   for (const unit of summary.unrated)
     rows.push([
@@ -327,7 +326,9 @@ function provenance(
       m.status_label(),
       textCell(
         experiment.archivedAt
-          ? `${m.exp_archived()} (${formatDay(experiment.archivedAt.slice(0, 10))})`
+          ? m.workbook_archived_on({
+              day: formatDay(experiment.archivedAt.slice(0, 10)),
+            })
           : m.exp_active(),
       ),
     ],

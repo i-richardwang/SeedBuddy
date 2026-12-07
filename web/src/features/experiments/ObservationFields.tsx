@@ -74,9 +74,13 @@ export function ObservationFields({
         <Form.Group
           collapsible
           defaultOpen={false}
-          title={m.observation_options_summary({
-            classes: countedClassesLabel(value.countedClasses, model.id),
-          })}
+          title={
+            model.classes.length < 2
+              ? m.note_label()
+              : m.observation_options_summary({
+                  classes: countedClassesLabel(value.countedClasses, model.id),
+                })
+          }
         >
           {options}
         </Form.Group>

@@ -25,18 +25,23 @@
     visibility: hidden;
   }
 
-  &[data-placement="top"] {
+  &[data-side="top"] {
     --ui-tooltip-translate-x: 0;
     --ui-tooltip-translate-y: var(--ui-tooltip-animation-translate);
   }
 
-  &[data-placement="bottom"] {
+  &[data-side="bottom"] {
     --ui-tooltip-translate-x: 0;
     --ui-tooltip-translate-y: calc(var(--ui-tooltip-animation-translate) * -1);
   }
 
-  &[data-placement="right"] {
+  &[data-side="right"] {
     --ui-tooltip-translate-x: calc(var(--ui-tooltip-animation-translate) * -1);
+    --ui-tooltip-translate-y: 0;
+  }
+
+  &[data-side="left"] {
+    --ui-tooltip-translate-x: var(--ui-tooltip-animation-translate);
     --ui-tooltip-translate-y: 0;
   }
 }

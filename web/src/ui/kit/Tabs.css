@@ -6,6 +6,19 @@
   width: 100%;
 }
 
+/* wrap-reverse keeps the tab list on the baseline beside the border and lifts extra onto its own row above when space runs out. */
+.ui-tabs-bar {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 8px 12px;
+  align-items: stretch;
+}
+
+.ui-tabs-bar,
+.ui-tabs-skeleton {
+  box-shadow: inset 0 -1px 0 var(--color-border-secondary);
+}
+
 .ui-tabs-list {
   position: relative;
 
@@ -14,13 +27,21 @@
   flex-wrap: nowrap;
   gap: 8px;
   align-items: center;
+  min-inline-size: 0;
 
   scrollbar-width: none;
-  box-shadow: inset 0 -1px 0 var(--color-border-secondary);
 
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+.ui-tabs-extra {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  margin-inline-start: auto;
 }
 
 .ui-tabs-indicator {
@@ -50,6 +71,7 @@
   }
 }
 
+/* Hover paints an inset pill on ::before so it never covers the indicator on the baseline. */
 .ui-tabs-tab {
   --focus-ring-offset: -2px;
 
@@ -81,22 +103,48 @@
   background: transparent;
   outline: none;
 
-  transition:
-    color var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out);
+  transition: color var(--duration-fast) var(--ease-out);
 
-  /* :not([data-disabled]) raises specificity so hover overrides [data-active] color. */
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset-block: 4px;
+    inset-inline: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    transition: background-color var(--duration-fast) var(--ease-out);
+  }
+
   &:hover:not([data-disabled]) {
     color: var(--color-fg);
+
+    &::before {
+      background: var(--color-fill-tertiary);
+    }
   }
 
   @apply focus-ring;
 
   &[data-active] {
-    color: var(--color-primary);
+    color: var(--color-fg);
+  }
+
+  &[data-disabled] {
+    cursor: not-allowed;
+    color: var(--color-fg-quaternary);
+    opacity: 0.5;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    transition-duration: 0s;
+    &,
+    &::before {
+      transition-duration: 0s;
+    }
   }
+}
+
+.ui-tabs-skeleton .ui-tabs-tab {
+  pointer-events: none;
+  cursor: default;
 }

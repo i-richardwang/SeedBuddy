@@ -143,12 +143,13 @@ mock.module("../src/features/annotation/ImageWorkbench", () => ({
   ImageSubject: ({
     context,
   }: {
-    context: { alert: ReactNode; facts: ReactNode };
+    context: { alert: ReactNode; facts: ReactNode; sections?: ReactNode };
   }) => (
     <>
       {context.alert !== undefined && (
         <div data-image-alerts>{context.alert}</div>
       )}
+      {context.sections}
       <dl>{context.facts}</dl>
     </>
   ),
@@ -323,7 +324,7 @@ assert.ok(
   ),
 );
 assert.ok(button(m.unit_add_photo()));
-assert.ok(button(m.observation_menu_manual_readings()));
+assert.ok(button(m.manual_readings_enter()));
 await press(button(m.unit_add_photo()));
 await waitFor(
   () =>
@@ -337,7 +338,7 @@ await show({
   experiment: { ...series.experiment, archivedAt: manual.recordedAt },
 });
 assert.equal(button(m.unit_add_photo()), undefined);
-assert.equal(button(m.observation_menu_manual_readings()), undefined);
+assert.equal(button(m.manual_readings_enter()), undefined);
 assert.ok(body.textContent.includes(treatment.name));
 
 const archived = {

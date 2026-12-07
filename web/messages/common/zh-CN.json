@@ -90,23 +90,6 @@
   ],
   "nav_account_menu": "账户菜单",
   "nav_active_experiments": "进行中的实验",
-  "nav_home": "首页",
-  "nav_models_pending_review": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "{formattedCount} 张图片待审阅"
-      }
-    }
-  ],
-  "nav_photos_count": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "照片收件箱中有 {formattedCount} 张照片"
-      }
-    }
-  ],
   "nav_settings": "设置",
   "new_password_label": "新密码",
   "not_counted_label": "未计数",

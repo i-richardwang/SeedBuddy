@@ -1,7 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "corpus_add_nothing_added": "Images not added",
-  "corpus_add_samples": "Add samples…",
+  "corpus_add_samples": "Add samples",
   "corpus_added_toast": [
     {
       "declarations": [
@@ -104,17 +104,35 @@
   "corpus_not_imported": "Archive import failed",
   "corpus_remove_selected": "Remove selected samples ({count})?",
   "corpus_remove_title": "Remove {file} from {model}?",
+  "corpus_sample_count": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} sample",
+        "countPlural=other": "{formattedCount} samples"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "corpus_sample_source": "Sample source",
   "corpus_samples": "Model samples",
   "corpus_samples_tab": "Samples",
   "corpus_scope_hint": "Leave tags unselected to train on all confirmed samples.",
   "corpus_search": "Search file names",
   "corpus_select_matching": "Select all {count} matching",
+  "corpus_selection": "Selected samples",
   "corpus_selection_count": "Selected samples ({count})",
+  "corpus_split_all_locked": "Every selected sample was used for training, so its split is fixed.",
   "corpus_split_locked": "This image was used for training and cannot enter validation.",
   "corpus_split_result": "Split updated for {updated} samples · Skipped (locked or removed): {skipped}",
+  "corpus_split_to": "Training split: {split}",
   "corpus_state_all": "All statuses",
   "corpus_state_filter": "Filter by status",
+  "corpus_state_pending_ai": "Has AI suggestions",
   "corpus_tag_deleted": "Tag deleted; samples were kept",
   "corpus_tag_empty": "No sample tags yet",
   "corpus_tag_placeholder": "Enter tag name",
@@ -123,7 +141,6 @@
   "corpus_tags": "Sample tags",
   "corpus_training_scope": "Training scope",
   "corpus_update_failed": "Could not update model samples",
-  "corpus_upload": "Upload",
   "corpus_versions_tab": "Versions",
   "corpus_wrong_model": "This archive belongs to model {model}.",
   "image_next": "Next image",

@@ -19,6 +19,7 @@ import {
 } from "../../functions/models";
 import { parseHttpJson } from "../../lib/http/json";
 import { m } from "../../paraglide/messages";
+import { formatList } from "../../ui/lists";
 
 const limits = new Map([
   ["bundle.json", MAX_MODEL_MANIFEST_BYTES],
@@ -108,7 +109,7 @@ export async function importModelBundle(
   const { bundle, weights, history } = await readModelBundle(files);
   if (!classesAmong(bundle.classes, model.classes))
     throw new Error(
-      m.version_import_classes({ classes: model.classes.join(", ") }),
+      m.version_import_classes({ classes: formatList(model.classes) }),
     );
   const { uploadId, uploadPath } = await prepareModelUpload({
     data: { model: model.id, bundle },

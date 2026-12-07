@@ -101,8 +101,13 @@
   }
 }
 
+/* Expand by focus-ring reach (compensated by inner padding) so overflow: hidden does not clip CloseButton's ring or hit area. */
 .ui-toast-content {
+  --ui-toast-reach: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+
   overflow: hidden;
+  margin: calc(-1 * var(--ui-toast-reach));
+  padding: var(--ui-toast-reach);
   transition: opacity var(--duration-slow);
 
   &[data-behind] {
@@ -170,33 +175,7 @@
   color: var(--color-fg);
 }
 
+/* Placement only; the control itself is CloseButton (small). */
 .ui-toast-close {
-  cursor: pointer;
-
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-
-  width: 20px;
-  height: 20px;
   margin-inline-start: auto;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-xs);
-
-  color: var(--color-fg-secondary);
-
-  background: transparent;
-
-  transition:
-    color var(--duration-base) var(--ease-out),
-    background-color var(--duration-base) var(--ease-out);
-
-  @apply focus-ring;
-
-  &:hover {
-    color: var(--color-fg);
-    background: var(--color-fill-secondary);
-  }
 }

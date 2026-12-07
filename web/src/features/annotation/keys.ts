@@ -103,7 +103,7 @@ export function useReviewKeys(handlers: {
       event.key === "Enter" &&
       (!focusedControl || focusedControl.hasAttribute("data-ai-suggestion"))
         ? handlers.accept
-        : event.key === "Backspace"
+        : event.key === "Backspace" || event.key === "Delete"
           ? handlers.reject
           : event.key === "["
             ? handlers.previous

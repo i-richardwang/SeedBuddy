@@ -9,6 +9,7 @@
   "account_preferences": "偏好",
   "account_profile": "个人资料",
   "account_session": "会话",
+  "account_session_current": "当前会话",
   "account_sign_out_description": "结束当前浏览器上的登录会话。",
   "consent_allow": "允许",
   "consent_deny": "拒绝",

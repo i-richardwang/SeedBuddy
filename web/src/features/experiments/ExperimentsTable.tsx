@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Pin, Search, SearchX } from "lucide-react";
+import { ArrowUpDown, Pin, Search, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ExperimentOverview } from "../../domain/experiments/read-model";
@@ -12,7 +12,6 @@ import { Icon } from "../../ui/kit/Icon";
 import { Input } from "../../ui/kit/Input";
 import { Pagination, paginates } from "../../ui/kit/Pagination";
 import { Select } from "../../ui/kit/Select";
-import { StatusDot } from "../../ui/kit/Status";
 import {
   Table,
   TableBody,
@@ -136,21 +135,31 @@ export function ExperimentsTable({
                 {m.clear_filters()}
               </Button>
             ) : null}
-            <Select<ExperimentSort>
-              aria-label={m.exp_sort()}
-              className="mobile:ms-auto"
-              popupWidth="content"
-              size="small"
-              value={sort}
-              options={[
-                { value: "created", label: m.exp_sort_created() },
-                {
-                  value: "observed",
-                  label: m.experiment_column_last_observed(),
-                },
-              ]}
-              onChange={(next) => onSearchChange({ sort: next, page: 1 })}
-            />
+            <div className="flex items-center gap-2 mobile:ms-auto">
+              <Text
+                as="span"
+                size="xs"
+                type="tertiary"
+                className="inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Icon icon={ArrowUpDown} size={14} />
+                <span className="max-mobile:hidden">{m.exp_sort_prefix()}</span>
+              </Text>
+              <Select<ExperimentSort>
+                aria-label={m.exp_sort()}
+                popupWidth="content"
+                size="small"
+                value={sort}
+                options={[
+                  { value: "created", label: m.exp_sort_created() },
+                  {
+                    value: "observed",
+                    label: m.experiment_column_last_observed(),
+                  },
+                ]}
+                onChange={(next) => onSearchChange({ sort: next, page: 1 })}
+              />
+            </div>
           </div>
         ) : undefined
       }
@@ -224,7 +233,7 @@ export function ExperimentsTable({
             return (
               <TableRow key={experiment.id} clickable>
                 <TableCell cellSlot="title">
-                  <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-col gap-1">
                     <div className="flex min-w-0 items-center gap-2">
                       <OverflowTooltip title={experiment.name}>
                         <TextLink
@@ -258,7 +267,7 @@ export function ExperimentsTable({
                           size="xs"
                           type="tertiary"
                           weight="regular"
-                          className="max-w-80 truncate"
+                          className="truncate"
                         >
                           {material}
                         </Text>
@@ -270,24 +279,31 @@ export function ExperimentsTable({
                   cellLabel={m.model_label()}
                   className="whitespace-nowrap"
                 >
-                  <span className="inline-flex max-w-full items-center gap-1.5">
+                  <span className="inline-flex max-w-full items-center gap-2">
                     <OverflowTooltip title={label}>
                       <span className="max-w-44 truncate">{label}</span>
                     </OverflowTooltip>
-                    {isPinned ? (
+                    {effectiveVersionId === null ? (
+                      <Tag size="small" color="warning" className="shrink-0">
+                        {m.exp_no_version()}
+                      </Tag>
+                    ) : isPinned ? (
                       <Tooltip
                         title={bindingLabel(
                           experiment.pinnedVersionId,
                           effectiveVersionId,
                         )}
                       >
-                        <Tag size="small" className="shrink-0">
+                        <Text
+                          as="span"
+                          size="xs"
+                          type="tertiary"
+                          className="inline-flex shrink-0 items-center gap-1"
+                        >
                           <Icon icon={Pin} size={12} />
                           {m.exp_pinned_short()}
-                        </Tag>
+                        </Text>
                       </Tooltip>
-                    ) : effectiveVersionId === null ? (
-                      <StatusDot tone="warning" label={m.exp_no_version()} />
                     ) : null}
                   </span>
                 </TableCell>

@@ -8,7 +8,7 @@
 
   min-block-size: 0;
   padding-block-end: 8px;
-  padding-inline: 4px;
+  padding-inline: 8px;
 }
 
 .ui-app-nav-places,
@@ -59,6 +59,11 @@
   white-space: nowrap;
 }
 
+.ui-app-nav-group-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-tertiary);
+}
+
 .ui-app-nav-group-indicator {
   display: flex;
   flex: none;
@@ -67,6 +72,7 @@
 
   inline-size: 18px;
   block-size: 18px;
+  margin-inline-start: auto;
 
   color: var(--color-fg-tertiary);
 

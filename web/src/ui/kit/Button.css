@@ -75,7 +75,8 @@
     background: var(--color-fill-tertiary);
   }
 
-  &:active:not(:disabled, [aria-disabled="true"]) {
+  &:active:not(:disabled, [aria-disabled="true"]),
+  &[data-popup-open]:not(:disabled, [aria-disabled="true"]) {
     background: var(--color-fill-secondary);
   }
 
@@ -83,6 +84,19 @@
     border-color: var(--color-primary-border);
     background: var(--color-primary-bg);
     color: var(--color-fg);
+  }
+}
+
+:where(.dark) .ui-button-variant-default {
+  background: var(--color-fill-tertiary);
+
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill-secondary);
+  }
+
+  &:active:not(:disabled, [aria-disabled="true"]),
+  &[data-popup-open]:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill);
   }
 }
 
@@ -133,10 +147,28 @@
     background: var(--color-fill-tertiary);
   }
 
+  &:active:not(:disabled, [aria-disabled="true"]),
+  &[data-popup-open]:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill-secondary);
+  }
+
   &[aria-pressed="true"] {
     border-color: var(--color-primary-border);
     background: var(--color-primary-bg);
     color: var(--color-fg);
+  }
+}
+
+:where(.dark) .ui-button-variant-dashed {
+  background: var(--color-fill-tertiary);
+
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill-secondary);
+  }
+
+  &:active:not(:disabled, [aria-disabled="true"]),
+  &[data-popup-open]:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill);
   }
 }
 
@@ -151,11 +183,13 @@
   }
 
   &:hover:not(:disabled, [aria-disabled="true"]) {
-    background: var(--color-fill-secondary);
+    background: var(--color-fill-tertiary);
   }
 
-  &[aria-pressed="true"] {
-    background: var(--color-fill);
+  &:active:not(:disabled, [aria-disabled="true"]),
+  &[aria-pressed="true"],
+  &[data-popup-open]:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-fill-secondary);
   }
 }
 
@@ -261,14 +295,14 @@
     opacity var(--duration-spinner-fade) var(--ease-snap);
 }
 
+.ui-button-spinner-slot-end {
+  margin-inline: calc(var(--ui-button-gap) * -1) 0;
+}
+
 .ui-button-spinner-slot-show {
   width: 12px;
   margin-inline: 0;
   opacity: 1;
-}
-
-.ui-button-spinner-slot-end {
-  margin-inline: calc(var(--ui-button-gap) * -1) 0;
 }
 
 .ui-button-spinner {

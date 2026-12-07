@@ -36,6 +36,7 @@ export function DayComparison({
   inView,
   observations,
   pending,
+  alert,
   onReferenceChange,
   onInViewChange,
 }: {
@@ -43,6 +44,7 @@ export function DayComparison({
   inView: UnitObservation | undefined;
   observations: readonly UnitObservation[];
   pending: boolean;
+  alert?: ReactNode;
   onReferenceChange: (observation: string) => void;
   onInViewChange: (observation: string) => void;
 }) {
@@ -60,7 +62,12 @@ export function DayComparison({
   return (
     <ComparisonFrame
       start={
-        <ComparedDay day={reference} link={link} pending={pending}>
+        <ComparedDay
+          day={reference}
+          link={link}
+          pending={pending}
+          showZoom={!inView?.image}
+        >
           <Select
             aria-label={m.unit_compare_reference()}
             block={false}
@@ -78,7 +85,7 @@ export function DayComparison({
       }
       end={
         inView ? (
-          <ComparedDay day={inView} link={link} pending={pending}>
+          <ComparedDay day={inView} link={link} pending={pending} alert={alert}>
             <Select
               aria-label={m.observation_list_label()}
               block={false}
@@ -94,7 +101,10 @@ export function DayComparison({
             />
           </ComparedDay>
         ) : (
-          <WorkbenchEmpty icon={ImageOff} title={m.unit_no_image_on_day()} />
+          <div className="relative flex min-h-0 flex-1">
+            {alert ? <ComparisonAlert>{alert}</ComparisonAlert> : null}
+            <WorkbenchEmpty icon={ImageOff} title={m.unit_no_image_on_day()} />
+          </div>
         )
       }
     />
@@ -161,8 +171,21 @@ function ComparisonFrame({ start, end }: { start: ReactNode; end: ReactNode }) {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {start}
       </div>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col border-t mobile:border-t-0 mobile:border-l">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col border-t mobile:border-t-0 mobile:border-s">
         {end}
+      </div>
+    </div>
+  );
+}
+
+function ComparisonAlert({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-alert-surface="floating"
+      className="pointer-events-none absolute inset-x-0 top-3 z-float flex justify-center px-3"
+    >
+      <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2">
+        {children}
       </div>
     </div>
   );
@@ -172,11 +195,15 @@ function ComparedDay({
   day,
   link,
   pending,
+  alert,
+  showZoom = true,
   children,
 }: {
   day: UnitObservation;
   link: ViewportLink;
   pending: boolean;
+  alert?: ReactNode;
+  showZoom?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -186,12 +213,14 @@ function ComparedDay({
         {day.image?.unclear ? <UnclearTag /> : null}
       </div>
       <div className="relative flex min-h-0 flex-1">
+        {alert ? <ComparisonAlert>{alert}</ComparisonAlert> : null}
         {day.image ? (
           <ImageViewport
             image={day.image}
             filename={day.image.filename}
             link={link}
             pending={pending}
+            showZoom={showZoom}
           />
         ) : (
           <WorkbenchEmpty icon={ImageOff} title={m.unit_no_image_on_day()} />

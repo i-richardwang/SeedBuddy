@@ -81,7 +81,12 @@ export function Empty({
           justify="center"
           variant="outlined"
         >
-          <Icon className="ui-empty-icon" icon={icon} size={32} />
+          <Icon
+            className="ui-empty-icon"
+            icon={icon}
+            size={24}
+            strokeWidth={1.5}
+          />
         </Block>
       ) : (
         <EmptyImage />

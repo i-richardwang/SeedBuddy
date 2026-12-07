@@ -37,7 +37,6 @@
   "integrations_new_key": "新建 API 密钥",
   "mcp_column_approved": "授权时间",
   "mcp_column_client": "客户端",
-  "mcp_column_servers": "可访问",
   "mcp_connect_client": "连接 MCP 客户端",
   "mcp_connect_dialog_description": "将本工作台的 MCP 地址添加到客户端，然后登录并批准所需权限。",
   "mcp_disconnect": "断开",

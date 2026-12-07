@@ -6,10 +6,13 @@
 @import "../ui/kit/Hotkey.css" layer(components);
 @import "../ui/kit/Button.css" layer(components);
 @import "../ui/kit/ActionIcon.css" layer(components);
+@import "../ui/kit/CloseButton.css" layer(components);
 @import "../ui/kit/Tooltip.css" layer(components);
+@import "../ui/kit/HelpTip.css" layer(components);
 @import "../ui/kit/Alert.css" layer(components);
 @import "../ui/kit/Block.css" layer(components);
 @import "../ui/kit/Descriptions.css" layer(components);
+@import "../ui/kit/Disclosure.css" layer(components);
 @import "../ui/kit/Empty.css" layer(components);
 @import "../ui/kit/Progress.css" layer(components);
 @import "../ui/kit/Skeleton.css" layer(components);
@@ -22,6 +25,7 @@
 @import "../ui/kit/Modal.css" layer(components);
 @import "../ui/kit/Toast.css" layer(components);
 @import "../ui/kit/Checkbox.css" layer(components);
+@import "../ui/kit/OptionRow.css" layer(components);
 @import "../ui/kit/Form.css" layer(components);
 @import "../ui/kit/Input.css" layer(components);
 @import "../ui/kit/Select.css" layer(components);
@@ -53,7 +57,7 @@
 @import "../ui/kit/Chart.css" layer(components);
 @import "../ui/kit/Table.css" layer(components);
 @import "../ui/kit/Pagination.css" layer(components);
-@import "../ui/kit/PreviewLayout.css" layer(components);
+@import "../ui/kit/PreviewThumb.css" layer(components);
 @import "../ui/kit/SidePanel.css" layer(components);
 
 /* Driven by `.dark` on `<html>`, set pre-paint by COLOR_SCHEME_SCRIPT in `__root.tsx`. */
@@ -135,11 +139,7 @@
   --color-canvas: #f8f8f8;
   --color-container: #ffffff;
   --color-elevated: #ffffff;
-  --color-container-secondary: color-mix(
-    in srgb,
-    var(--color-canvas) 50%,
-    var(--color-container)
-  );
+  --color-container-secondary: #f5f5f5;
   --color-spotlight: #1f1f1f;
   --color-spotlight-fg: #ffffff;
   --color-control-thumb: #ffffff;
@@ -153,9 +153,9 @@
   --color-fill-tertiary: rgba(0, 0, 0, 0.03);
   --color-fill-quaternary: rgba(0, 0, 0, 0.015);
   --color-fg: #080808;
-  --color-fg-secondary: #666666;
+  --color-fg-secondary: #525252;
   --color-fg-tertiary: #707070;
-  --color-fg-quaternary: #bbbbbb;
+  --color-fg-quaternary: #b5b5b5;
 
   --color-primary: #222222;
   --color-primary-hover: #333333;
@@ -165,8 +165,8 @@
   --color-primary-border: #aaaaaa;
 
   --color-success: #379d4a;
-  --color-success-text: #1f7a38;
-  --color-success-fill: rgba(31, 122, 56, 0.08);
+  --color-success-text: #1b7333;
+  --color-success-fill: rgba(27, 115, 51, 0.08);
   --color-brand: #3fae6a;
   --color-brand-deep: #167a52;
   --color-brand-fg: #ffffff;
@@ -204,12 +204,13 @@
   --color-canvas: #000000;
   --color-container: #0d0d0d;
   --color-elevated: #1a1a1a;
+  --color-container-secondary: #141414;
   --color-spotlight: #2b2b2b;
   --color-control-thumb: #e5e5e5;
   --color-mask-modal: rgba(0, 0, 0, 0.65);
   --color-mask-drawer: rgba(0, 0, 0, 0.65);
-  --color-border: #202020;
-  --color-border-secondary: #1a1a1a;
+  --color-border: rgba(255, 255, 255, 0.15);
+  --color-border-secondary: rgba(255, 255, 255, 0.09);
   --color-shadow: #000000;
   --color-fill: rgba(255, 255, 255, 0.16);
   --color-fill-secondary: rgba(255, 255, 255, 0.1);
@@ -223,13 +224,13 @@
   --color-primary: #eeeeee;
   --color-primary-hover: #ffffff;
   --color-primary-active: #cccccc;
-  --color-primary-bg: #111111;
+  --color-primary-bg: #242424;
   --color-primary-bg-hover: #333333;
   --color-primary-border: #666666;
 
-  --color-success: #c4f042;
-  --color-success-text: #8ce966;
-  --color-success-fill: rgba(140, 233, 102, 0.14);
+  --color-success: #4cc36b;
+  --color-success-text: #73db8b;
+  --color-success-fill: rgba(76, 195, 107, 0.14);
   --color-brand: #3fae6a;
   --color-brand-deep: #167a52;
   --color-warning: #ffb224;
@@ -315,8 +316,9 @@
     }
   }
 
-  /* Shell root uses `isolate`, so `raise` stays inside it; `popup` sits above the shell in body, and `toast` stays above open dialogs. */
+  /* Shell root uses `isolate`, so `raise` and `float` stay inside it; `popup` sits above the shell in body, and `toast` stays above open dialogs. */
   --z-index-raise: 1;
+  --z-index-float: 10;
   --z-index-popup: 50;
   --z-index-toast: 60;
 }
@@ -386,7 +388,7 @@
     vertical-align: baseline;
   }
 
-  /* Override Tailwind preflight: restore browser defaults on form controls, button padding, and inline SVG alignment. */
+  /* Override Tailwind preflight: form controls inherit page type and inline SVG keeps browser alignment; buttons keep preflight's zero padding, so every button states its own. */
   button,
   input,
   select,
@@ -397,10 +399,6 @@
     font-size: inherit;
     line-height: inherit;
     letter-spacing: revert;
-  }
-
-  button {
-    padding: revert;
   }
 
   svg {
@@ -438,10 +436,6 @@
   ) {
     @apply focus-ring;
   }
-
-  [aria-haspopup="menu"][data-popup-open] {
-    background: var(--color-fill-tertiary);
-  }
 }
 
 /* Horizontal bleed set by padded containers (Card, Modal, shell) so full-bleed children (e.g. tables) align text with surrounding content. */
@@ -463,6 +457,15 @@
 
 @utility focus-ring {
   &:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+    animation: var(--focus-ring-animation);
+  }
+}
+
+/* Frames a whole card whose stretched inner control holds keyboard focus; the control itself sets outline-none. */
+@utility focus-ring-within {
+  &:has(:focus-visible) {
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);
     animation: var(--focus-ring-animation);

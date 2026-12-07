@@ -123,11 +123,15 @@ function Box({
       />
       {ordinal !== undefined ? (
         <text
-          x={drawn.x}
-          y={drawn.y - 3 / scale}
+          x={drawn.y < 16 / scale ? drawn.x + 3 / scale : drawn.x}
+          y={drawn.y < 16 / scale ? drawn.y + 13 / scale : drawn.y - 3 / scale}
           fontSize={12 / scale}
           fontWeight={600}
           fill={color}
+          stroke="var(--color-spotlight)"
+          strokeWidth={3 / scale}
+          strokeLinejoin="round"
+          paintOrder="stroke"
           pointerEvents="none"
         >
           {ordinal}
@@ -448,14 +452,15 @@ export function DetectionLayer({
   instances: AnnotationInstance[];
 }) {
   return (
-    <Layer image={image} pointerEvents="none" opacity={0.78}>
+    <Layer image={image} pointerEvents="none">
       {instances.map(({ id, class: name, bbox }) => (
         <rect
           key={id}
           {...bbox}
           fill="none"
           stroke={classColor(classes, name).hex}
-          strokeWidth={2}
+          strokeWidth={LINE_WIDTH}
+          strokeOpacity={0.75}
           strokeDasharray="6 4"
           vectorEffect="non-scaling-stroke"
         />

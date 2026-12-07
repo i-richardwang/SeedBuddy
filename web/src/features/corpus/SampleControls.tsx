@@ -1,4 +1,4 @@
-import { Lock } from "lucide-react";
+import { ChevronDown, Lock } from "lucide-react";
 
 import type { SampleOverview } from "../../domain/corpus/read-model";
 import type { ModelTag } from "../../domain/corpus/schema";
@@ -12,7 +12,8 @@ import { Icon } from "../../ui/kit/Icon";
 import { Select } from "../../ui/kit/Select";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
-import { Tooltip } from "../../ui/kit/Tooltip";
+import { OverflowTooltip, Tooltip } from "../../ui/kit/Tooltip";
+import { formatList } from "../../ui/lists";
 import { splitLabel } from "./labels";
 
 export function SplitBadge({
@@ -47,6 +48,7 @@ export function SplitControl({
       aria-label={m.image_split()}
       size="small"
       variant="borderless"
+      flush="start"
       block={false}
       popupWidth="content"
       disabled={busy}
@@ -83,8 +85,8 @@ export function SampleTags({
   const { busy, run } = useAsyncAction();
   const active = tags.filter((t) => sample.tags.includes(t.id));
   if (!tags.length) return null;
-  const full = active.map((tag) => tag.name).join(", ");
-  return (
+  const full = formatList(active.map((tag) => tag.name));
+  const menu = (
     <DropdownMenu
       items={tags.map((tag) => ({
         type: "checkbox",
@@ -105,26 +107,39 @@ export function SampleTags({
       <Button
         size="small"
         type="text"
-        title={active.length > 0 ? full : undefined}
+        flush="start"
         aria-label={m.item_actions({ name: m.corpus_tags() })}
       >
-        {active.length === 0 ? (
-          <Text as="span" size="xs" type="tertiary">
-            {m.corpus_no_tag()}
-          </Text>
-        ) : active.length === 1 ? (
-          <Text as="span" size="xs" ellipsis className="max-w-36">
-            {active[0]!.name}
-          </Text>
-        ) : (
-          <Flexbox horizontal align="center" gap={4}>
-            <Text as="span" size="xs" ellipsis className="max-w-28">
-              {active[0]!.name}
+        <Flexbox as="span" horizontal align="center" gap={4}>
+          {active.length === 0 ? (
+            <Text as="span" size="xs" type="tertiary">
+              {m.corpus_no_tag()}
             </Text>
-            <Tag size="small">+{active.length - 1}</Tag>
-          </Flexbox>
-        )}
+          ) : active.length === 1 ? (
+            <OverflowTooltip title={full}>
+              <Text as="span" size="xs" ellipsis className="max-w-36">
+                {active[0]!.name}
+              </Text>
+            </OverflowTooltip>
+          ) : (
+            <>
+              <Text as="span" size="xs" ellipsis className="max-w-28">
+                {active[0]!.name}
+              </Text>
+              <Tag size="small">+{active.length - 1}</Tag>
+            </>
+          )}
+          <Text as="span" type="secondary" className="inline-flex flex-none">
+            <Icon icon={ChevronDown} size={14} />
+          </Text>
+        </Flexbox>
       </Button>
     </DropdownMenu>
+  );
+  // The trigger retains focus as the selection count changes.
+  return (
+    <Tooltip disabled={active.length < 2} title={full}>
+      <span className="inline-flex">{menu}</span>
+    </Tooltip>
   );
 }

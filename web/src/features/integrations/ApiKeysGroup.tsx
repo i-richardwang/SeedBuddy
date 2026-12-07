@@ -124,6 +124,7 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
         <ActionIcon
           icon={Trash2}
           size="small"
+          danger
           title={m.api_key_revoke()}
           onClick={() =>
             confirmDestructive({

@@ -27,6 +27,7 @@ export function InstallWorkerDialog({
       open={open}
       onClose={onClose}
       title={m.worker_install_title()}
+      width="wide"
       footer={null}
     >
       <WorkerCommands url={packageUrl} />
@@ -63,7 +64,9 @@ export function WorkerCommands({
           description={m.worker_install_command_description()}
         />
       ) : (
-        <Text type="secondary">{m.worker_install_unavailable()}</Text>
+        <Text size="xs" type="secondary">
+          {m.worker_install_unavailable()}
+        </Text>
       )}
       <CopyableCode
         value={workerSetupCommand(profile, platform)}
@@ -75,7 +78,9 @@ export function WorkerCommands({
         }
       />
       {platform === "macOS" ? (
-        <Text type="secondary">{m.worker_background()}</Text>
+        <Text size="xs" type="secondary">
+          {m.worker_background()}
+        </Text>
       ) : (
         <CopyableCode
           value={`seedctl worker run ${profile}`}

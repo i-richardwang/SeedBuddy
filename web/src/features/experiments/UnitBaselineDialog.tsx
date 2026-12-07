@@ -73,11 +73,7 @@ function UnitBaselineDialogSession({
       title={
         count > 1 ? m.unit_baseline_units_title({ count }) : m.unit_baseline()
       }
-      okText={
-        count > 1
-          ? m.unit_baseline_save_units({ count })
-          : m.unit_baseline_save_single()
-      }
+      okText={m.unit_baseline_save_single()}
       formId={FORM_ID}
       busy={action.busy}
     >

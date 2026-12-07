@@ -79,12 +79,17 @@ function RecordCultureEventSession({
   afterClose: () => void;
 }) {
   const action = useAsyncAction({ report: "inline" });
+  const count = choiceSize(choice);
   return (
     <FormDialog
       open={open}
       onClose={onClose}
       afterClose={afterClose}
-      title={m.culture_event_record_units({ count: choiceSize(choice) })}
+      title={
+        count === 1
+          ? m.culture_event_record()
+          : m.culture_event_record_units({ count })
+      }
       okText={m.culture_event_record_action()}
       formId={FORM_ID}
       busy={action.busy}
@@ -157,7 +162,7 @@ function CultureEventForm({
       }}
     >
       {action.error ? <Alert type="error" {...action.error} /> : null}
-      <Form.Field label={m.status_label()} desc={descriptions[type]()}>
+      <Form.Field label={m.status_label()} hint={descriptions[type]()}>
         <Select
           disabled={action.busy}
           options={CULTURE_EVENT_TYPES.map((value) => ({

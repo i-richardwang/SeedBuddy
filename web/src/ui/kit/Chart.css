@@ -27,6 +27,12 @@
   min-height: 0;
 }
 
+.ui-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .ui-chart-grid-lines {
   stroke: var(--color-border-secondary);
   stroke-width: 1;

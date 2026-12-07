@@ -9,6 +9,7 @@ import {
 } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
+import { DialogSession } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Block } from "../../ui/kit/Block";
@@ -19,17 +20,29 @@ import { Input } from "../../ui/kit/Input";
 import { Modal } from "../../ui/kit/Modal";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
-import { formatCount } from "../../ui/numbers";
 
-export function ManageTagsDialog({
-  model,
-  tags,
-  onClose,
-}: {
+interface ManageTagsDialogProps {
   model: string;
   tags: (ModelTag & { count: number })[];
+  open: boolean;
   onClose: () => void;
-}) {
+}
+
+export function ManageTagsDialog(props: ManageTagsDialogProps) {
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => <ManageTagsSession {...props} afterClose={afterClose} />}
+    </DialogSession>
+  );
+}
+
+function ManageTagsSession({
+  model,
+  tags,
+  open,
+  onClose,
+  afterClose,
+}: ManageTagsDialogProps & { afterClose: () => void }) {
   const [creating, setCreating] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -82,8 +95,9 @@ export function ManageTagsDialog({
 
   return (
     <Modal
-      open
+      open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.corpus_manage_tags()}
       busy={busy}
       footer={
@@ -187,7 +201,7 @@ export function ManageTagsDialog({
                             type="tertiary"
                             className="shrink-0 tabular-nums"
                           >
-                            {formatCount(item.count)}
+                            {m.corpus_sample_count({ count: item.count })}
                           </Text>
                         </Flexbox>
                         <Flexbox
@@ -206,12 +220,10 @@ export function ManageTagsDialog({
                               setEditingName(item.name);
                             }}
                           />
-                          <Button
-                            size="small"
-                            type="text"
-                            danger
+                          <ActionIcon
                             icon={Trash2}
-                            aria-label={m.delete_action()}
+                            size="small"
+                            danger
                             title={m.delete_action()}
                             disabled={busy}
                             onClick={() => remove(item)}

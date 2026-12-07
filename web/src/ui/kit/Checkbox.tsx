@@ -9,6 +9,8 @@ const MARK = { size: 12, strokeWidth: 3 };
 
 interface CheckboxProps {
   "aria-label"?: string;
+  /** Renders a full-width list row: the whole row toggles; its content is phrasing (spans) laid out as a block that truncates. */
+  block?: boolean;
   checked?: boolean;
   children?: ReactNode;
   disabled?: boolean;
@@ -45,10 +47,24 @@ function CheckboxBox({
   );
 }
 
-export function Checkbox({ children, ...rest }: CheckboxProps) {
+export function Checkbox({ block, children, ...rest }: CheckboxProps) {
   const textId = useId();
 
   if (!children) return <CheckboxBox {...rest} />;
+
+  if (block) {
+    return (
+      <label
+        className="ui-checkbox-row"
+        data-disabled={rest.disabled ? "" : undefined}
+      >
+        <CheckboxBox labelledBy={textId} {...rest} />
+        <span className="ui-checkbox-row-content" id={textId}>
+          {children}
+        </span>
+      </label>
+    );
+  }
 
   return (
     <label className="ui-checkbox-label">

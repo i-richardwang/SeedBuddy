@@ -30,8 +30,9 @@
   "user_suspend_body": "将在所有设备上退出登录，账户予以保留。",
   "user_suspend_confirm": "停用用户",
   "user_suspend_title": "停用 {name}？",
+  "users_accounts_heading": "用户账户",
   "users_new": "新建用户",
   "users_no_matches": "没有匹配的用户",
   "users_search": "搜索用户",
-  "users_you": "你"
+  "users_you": "当前"
 }

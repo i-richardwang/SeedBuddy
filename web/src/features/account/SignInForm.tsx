@@ -91,8 +91,9 @@ export function SignInForm({ destination }: { destination: string }) {
       title={m.login_password_heading()}
       description={email}
       actions={
-        <Text as="p" size="xs" type="secondary" className="text-center">
+        <div className="flex justify-center">
           <Button
+            size="small"
             type="text"
             disabled={busy}
             onClick={() => {
@@ -100,9 +101,11 @@ export function SignInForm({ destination }: { destination: string }) {
               setEmail(null);
             }}
           >
-            {m.login_back_to_email()}
+            <Text as="span" size="xs" type="secondary">
+              {m.login_back_to_email()}
+            </Text>
           </Button>
-        </Text>
+        </div>
       }
     >
       <Form

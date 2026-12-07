@@ -104,36 +104,6 @@
   margin-inline-end: -4px;
 }
 
-.ui-modal-close {
-  cursor: pointer;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-
-  color: var(--color-fg-tertiary);
-
-  background: transparent;
-  outline: none;
-
-  transition:
-    color var(--duration-base) var(--ease-soft),
-    background-color var(--duration-base) var(--ease-soft);
-
-  &:hover {
-    color: var(--color-fg);
-    background: var(--color-fill-secondary);
-  }
-
-  @apply focus-ring;
-}
-
 .ui-modal-content {
   --surface-gutter: 20px;
 
@@ -141,7 +111,7 @@
   flex: 1 1 auto;
 
   min-block-size: 0;
-  padding-block: 0 20px;
+  padding-block: 4px 20px;
   padding-inline: 20px;
 }
 

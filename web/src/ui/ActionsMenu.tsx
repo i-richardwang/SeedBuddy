@@ -26,10 +26,27 @@ export function RowMenu({
   );
 }
 
-export function PageMenu({ label, items }: ActionsMenuProps) {
+export function PageMenu({
+  label,
+  items,
+  variant = "page",
+  disabled,
+}: ActionsMenuProps & {
+  variant?: "page" | "header";
+  disabled?: boolean;
+}) {
   return (
-    <DropdownMenu items={items} align="end">
-      <Button icon={Ellipsis} aria-label={label} />
+    <DropdownMenu items={items} align="end" disabled={disabled}>
+      {variant === "header" ? (
+        <ActionIcon
+          icon={Ellipsis}
+          size="header"
+          disabled={disabled}
+          aria-label={label}
+        />
+      ) : (
+        <Button icon={Ellipsis} disabled={disabled} aria-label={label} />
+      )}
     </DropdownMenu>
   );
 }

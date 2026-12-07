@@ -1,8 +1,12 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, test } from "bun:test";
 
-const WEB_DIR = `${import.meta.dir}/..`;
+import {
+  cssBlocks,
+  readFiles,
+  sourcePaths,
+  stripComments,
+} from "./source-files";
+
 const THEME = "src/styles/app.css";
 
 // Runtime CSS custom properties injected by Base UI.
@@ -58,65 +62,21 @@ const COLOR_UTILITIES = [
   "inset-shadow",
 ];
 
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, "");
-}
-
-function read(paths: string[]): Map<string, string> {
-  return new Map(
-    paths.map((path) => [path, readFileSync(`${WEB_DIR}/${path}`, "utf8")]),
-  );
-}
-
-function glob(pattern: string): string[] {
-  return [...new Bun.Glob(pattern).scanSync({ cwd: WEB_DIR })]
-    .filter(
-      (path) =>
-        !path.startsWith("src/paraglide/") && path !== "src/routeTree.gen.ts",
-    )
-    .sort();
-}
-
-const css = read([THEME, ...glob("src/ui/kit/*.css")]);
-const scripts = read(glob("src/**/*.{ts,tsx}"));
+const css = readFiles([THEME, ...sourcePaths("src/ui/kit/*.css")]);
+const scripts = readFiles(sourcePaths("src/**/*.{ts,tsx}"));
 const theme = stripComments(css.get(THEME) ?? "");
 
-function blocks(source: string): { selector: string; body: string }[] {
-  const found: { selector: string; body: string }[] = [];
-  let depth = 0;
-  let start = 0;
-  let open = 0;
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index];
-    if (char === "{") {
-      if (depth === 0) open = index;
-      depth++;
-    } else if (char === "}") {
-      depth--;
-      if (depth === 0) {
-        found.push({
-          selector: source.slice(start, open).split(";").pop()?.trim() ?? "",
-          body: source.slice(open + 1, index),
-        });
-        start = index + 1;
-      }
-    } else if (char === ";" && depth === 0) {
-      start = index + 1;
-    }
-  }
-  return found;
-}
-
-// Skips Tailwind wildcard resets (e.g. --color-*: initial).
+// Skips Tailwind wildcard resets (e.g. --color-*: initial) and nested @-rules (e.g. @media (forced-colors: active)).
 function declarations(body: string): Map<string, string> {
+  const topLevel = body.replace(/@[^{]+\{[^{}]*\}/g, "");
   return new Map(
-    [...body.matchAll(/(--[\w-]+)\s*:\s*([^;]*);/g)].map(
+    [...topLevel.matchAll(/(--[\w-]+)\s*:\s*([^;]*);/g)].map(
       ([, name, value]) => [name ?? "", (value ?? "").trim()] as const,
     ),
   );
 }
 
-const themeBlocks = blocks(theme);
+const themeBlocks = cssBlocks(theme);
 const light = new Map<string, string>();
 const dark = new Map<string, string>();
 for (const { selector, body } of themeBlocks) {
@@ -166,7 +126,9 @@ function utilityUsed(prefixes: string[], name: string): boolean {
 
 function readByUtility(token: string): boolean {
   const match =
-    /^--(color|text|radius|breakpoint|ease|animate|font)-(.+)$/.exec(token);
+    /^--(color|text|radius|breakpoint|ease|animate|font|z-index)-(.+)$/.exec(
+      token,
+    );
   if (!match) return false;
   const [, namespace, name = ""] = match;
   switch (namespace) {
@@ -188,6 +150,8 @@ function readByUtility(token: string): boolean {
       return utilityUsed(["animate"], name);
     case "font":
       return utilityUsed(["font"], name);
+    case "z-index":
+      return utilityUsed(["z"], name);
     default:
       return false;
   }
@@ -217,7 +181,7 @@ describe("tokens", () => {
     const unread: string[] = [];
     for (const [path, source] of css) {
       if (path === THEME) continue;
-      for (const { body } of blocks(stripComments(source))) {
+      for (const { body } of cssBlocks(stripComments(source))) {
         for (const name of declarations(body).keys()) {
           if (!reads.has(name)) unread.push(`${path}: ${name}`);
         }
@@ -369,11 +333,50 @@ describe("tokens", () => {
     return parseColor(raw);
   };
 
-  test("semantic text and button tokens satisfy WCAG AA contrast in both light and dark themes", () => {
-    const textTokens = [
-      "--color-fg",
-      "--color-fg-secondary",
-      "--color-fg-tertiary",
+  const NEUTRAL_SURFACES = [
+    "--color-container",
+    "--color-container-secondary",
+    "--color-canvas",
+    "--color-elevated",
+  ] as const;
+
+  test("neutral text tokens satisfy WCAG AA on every neutral surface in both themes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      for (const surfaceToken of NEUTRAL_SURFACES) {
+        const surface = resolveColorToken(scheme, surfaceToken);
+        for (const token of [
+          "--color-fg",
+          "--color-fg-secondary",
+          "--color-fg-tertiary",
+        ] as const) {
+          const ratio = contrastRatio(
+            resolveColorToken(scheme, token),
+            surface,
+          );
+          expect(
+            ratio,
+            `${scheme} ${token} on ${surfaceToken} (${ratio.toFixed(2)}:1)`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  test("tertiary text stays a distinct step below secondary text in both themes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const ratio = contrastRatio(
+        resolveColorToken(scheme, "--color-fg-secondary"),
+        resolveColorToken(scheme, "--color-fg-tertiary"),
+      );
+      expect(
+        ratio,
+        `${scheme} --color-fg-secondary vs --color-fg-tertiary (${ratio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(1.25);
+    }
+  });
+
+  test("semantic status text, tinted surfaces and buttons satisfy WCAG AA contrast in both themes", () => {
+    const statusTokens = [
       "--color-success-text",
       "--color-warning-text",
       "--color-error-text",
@@ -390,7 +393,7 @@ describe("tokens", () => {
     for (const scheme of ["light", "dark"] as const) {
       const container = resolveColorToken(scheme, "--color-container");
 
-      for (const token of textTokens) {
+      for (const token of statusTokens) {
         const ratio = contrastRatio(
           resolveColorToken(scheme, token),
           container,
@@ -402,19 +405,42 @@ describe("tokens", () => {
       }
 
       for (const [fgToken, bgToken] of tintedPairs) {
-        const surface = compositeOver(
-          resolveColorToken(scheme, bgToken),
-          container,
-        );
-        const ratio = contrastRatio(
-          resolveColorToken(scheme, fgToken),
-          surface,
-        );
-        expect(
-          ratio,
-          `${scheme} ${fgToken} on ${bgToken} (${ratio.toFixed(2)}:1)`,
-        ).toBeGreaterThanOrEqual(4.5);
+        for (const baseToken of [
+          "--color-container",
+          "--color-container-secondary",
+        ] as const) {
+          const surface = compositeOver(
+            resolveColorToken(scheme, bgToken),
+            resolveColorToken(scheme, baseToken),
+          );
+          const ratio = contrastRatio(
+            resolveColorToken(scheme, fgToken),
+            surface,
+          );
+          expect(
+            ratio,
+            `${scheme} ${fgToken} on ${bgToken} over ${baseToken} (${ratio.toFixed(2)}:1)`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
       }
+
+      const primaryButtonRatio = contrastRatio(
+        resolveColorToken(scheme, "--color-canvas"),
+        resolveColorToken(scheme, "--color-primary"),
+      );
+      expect(
+        primaryButtonRatio,
+        `${scheme} --color-canvas on --color-primary (${primaryButtonRatio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      const selectedSurfaceRatio = contrastRatio(
+        resolveColorToken(scheme, "--color-primary-bg"),
+        container,
+      );
+      expect(
+        selectedSurfaceRatio,
+        `${scheme} --color-primary-bg on --color-container (${selectedSurfaceRatio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(1.08);
 
       const errorButtonRatio = contrastRatio(
         resolveColorToken(scheme, "--color-on-error"),
@@ -447,6 +473,27 @@ describe("tokens", () => {
           luminance(resolveColorToken(scheme, token)),
           `${scheme} ${token} should be dark`,
         ).toBeLessThan(0.05);
+      }
+    }
+  });
+
+  test("borders remain distinct from elevated and container surfaces in both light and dark themes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      for (const surfaceToken of [
+        "--color-elevated",
+        "--color-container",
+      ] as const) {
+        const surface = resolveColorToken(scheme, surfaceToken);
+        for (const token of ["--color-border", "--color-border-secondary"]) {
+          const ratio = contrastRatio(
+            resolveColorToken(scheme, token),
+            surface,
+          );
+          expect(
+            ratio,
+            `${scheme} ${token} on ${surfaceToken} (${ratio.toFixed(2)}:1)`,
+          ).toBeGreaterThan(1.08);
+        }
       }
     }
   });

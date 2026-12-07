@@ -52,6 +52,7 @@ export function EnrollWorkerDialog({
       </DialogSession>
       <RevealOnceDialog
         revealed={enrollment}
+        width="wide"
         title={m.worker_enroll_ready()}
         hint={m.worker_enroll_shown_once()}
         onClose={() => {
@@ -60,8 +61,8 @@ export function EnrollWorkerDialog({
       >
         {({ install, workerId, token }) => (
           <>
-            <WorkerCommands url={install} workerId={workerId} />
             <CopyableCode value={token} label={m.worker_enroll_token_label()} />
+            <WorkerCommands url={install} workerId={workerId} />
           </>
         )}
       </RevealOnceDialog>

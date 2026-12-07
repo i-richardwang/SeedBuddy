@@ -25,7 +25,7 @@
   "worker_column_activity": "Activity",
   "worker_column_seen": "Last seen",
   "worker_enroll": "Enroll worker",
-  "worker_enroll_name_description": "Letters, digits, dots, hyphens, and underscores, for example the worker’s name.",
+  "worker_enroll_name_description": "Start with a letter or digit; letters, digits, dots, hyphens, and underscores (for example, gpu-1).",
   "worker_enroll_name_invalid": "Start with a letter or digit and use only letters, digits, dots, hyphens, or underscores.",
   "worker_enroll_name_placeholder": "gpu-1",
   "worker_enroll_name_required": "Enter a worker name.",
@@ -42,7 +42,6 @@
   "worker_install_title": "Install the worker package",
   "worker_install_unavailable": "This workbench ships no worker package. Install seedctl from its source.",
   "worker_keep_terminal": "Keep the terminal open while the worker serves.",
-  "worker_menu_remove": "Remove worker…",
   "worker_never_seen": "Never connected",
   "worker_not_enrolled": "Could not enroll worker",
   "worker_not_removed": "Could not remove worker",
@@ -63,5 +62,6 @@
   "worker_systemd": "Keep the terminal open, or manage this command with systemd.",
   "workers_empty": "No workers enrolled yet",
   "workers_empty_description_admin": "Enroll a worker, then run the install and setup commands on it.",
-  "workers_empty_description_member": "Enroll your own computer, then run the install and setup commands on it. Administrators enroll the shared workers."
+  "workers_empty_description_member": "Enroll your own computer, then run the install and setup commands on it. Administrators enroll the shared workers.",
+  "workers_enrolled_heading": "Enrolled workers"
 }

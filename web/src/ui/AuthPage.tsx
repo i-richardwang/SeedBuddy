@@ -15,7 +15,7 @@ export function AuthPage(
         <div className="flex items-center gap-2">
           <LanguageMenu />
           <AuthLayoutSeparator />
-          <ColorSchemeMenu />
+          <ColorSchemeMenu size="middle" />
         </div>
       }
     />

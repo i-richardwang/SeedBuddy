@@ -76,9 +76,8 @@ export function DesignField({
   const [showFactors, setShowFactors] = useState(() =>
     rows.some((row) => submittedFactor(row.factor) !== null),
   );
-  const hasNamed = submittedDesign(rows).length > 0;
-  const example =
-    submittedDesign(rows)[0]?.name ?? m.treatment_name_placeholder();
+  const firstName = rows.find((row) => row.name.trim())?.name.trim();
+  const example = firstName ?? m.treatment_name_placeholder();
   const update = (index: number, row: Partial<DesignRow>) =>
     onChange(
       rows.map((item, at) => (at === index ? { ...item, ...row } : item)),
@@ -107,8 +106,8 @@ export function DesignField({
       }
     >
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col divide-y">
-          <div className="grid grid-cols-[0.625rem_minmax(0,1fr)_7rem_2rem] items-center gap-2 pb-1.5">
+        <div className="flex flex-col">
+          <div className="grid grid-cols-[0.5rem_minmax(0,1fr)_7rem_2rem] items-center gap-2 border-b pb-2">
             <Text
               aria-hidden
               size="xs"
@@ -126,64 +125,67 @@ export function DesignField({
               {m.treatment_replicates_label()}
             </Text>
           </div>
-          {rows.map((row, index) => {
-            const removeLabel = m.experiment_design_remove_treatment({
-              name: row.name || String(index + 1),
-            });
-            const missingName =
-              showValidation &&
-              !row.name.trim() &&
-              submittedFactor(row.factor) !== null;
-            return (
-              <div
-                key={row.id}
-                className="flex flex-col gap-2 py-2.5 first:pt-2 last:pb-0"
-              >
-                <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2">
-                  <TreatmentDot position={index + 1} />
-                  <Input
-                    aria-invalid={missingName || undefined}
-                    aria-label={m.name_label({ kind: "thing" })}
-                    disabled={disabled}
-                    placeholder={m.treatment_name_placeholder()}
-                    value={row.name}
-                    onValueChange={(name) => update(index, { name })}
-                  />
-                  <ReplicatesInput
-                    className="w-28"
-                    disabled={disabled}
-                    value={row.replicates}
-                    onChange={(replicates) => update(index, { replicates })}
-                  />
-                  <ActionIcon
-                    title={removeLabel}
-                    icon={X}
-                    size="middle"
-                    disabled={disabled || rows.length === 1}
-                    onClick={() =>
-                      onChange(rows.filter((_, at) => at !== index))
-                    }
-                  />
-                </div>
-                {missingName ? (
-                  <Text type="error" role="alert" size="xs" className="ps-5">
-                    {m.treatment_name_required()}
-                  </Text>
-                ) : null}
-                {factorsVisible ? (
-                  <div className="grid gap-2 ps-5 mobile:grid-cols-3">
-                    <FactorField
-                      factor={row.factor}
+          <div className="flex flex-col divide-y">
+            {rows.map((row, index) => {
+              const removeLabel = m.experiment_design_remove_treatment({
+                name: row.name || String(index + 1),
+              });
+              const missingName =
+                showValidation &&
+                !row.name.trim() &&
+                submittedFactor(row.factor) !== null;
+              return (
+                <div
+                  key={row.id}
+                  className="flex flex-col gap-2 py-2 last:pb-0"
+                >
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2">
+                    <TreatmentDot position={index + 1} />
+                    <Input
+                      aria-invalid={missingName || undefined}
+                      aria-label={m.name_label({ kind: "thing" })}
                       disabled={disabled}
-                      onChange={(factor) => update(index, { factor })}
+                      placeholder={m.treatment_name_placeholder()}
+                      value={row.name}
+                      onValueChange={(name) => update(index, { name })}
+                    />
+                    <ReplicatesInput
+                      className="w-28"
+                      disabled={disabled}
+                      value={row.replicates}
+                      onChange={(replicates) => update(index, { replicates })}
+                    />
+                    <ActionIcon
+                      title={removeLabel}
+                      icon={X}
+                      size="middle"
+                      disabled={disabled || rows.length === 1}
+                      onClick={() =>
+                        onChange(rows.filter((_, at) => at !== index))
+                      }
                     />
                   </div>
-                ) : null}
-              </div>
-            );
-          })}
+                  {missingName ? (
+                    <Text type="error" role="alert" size="xs" className="ps-4">
+                      {m.treatment_name_required()}
+                    </Text>
+                  ) : null}
+                  {factorsVisible ? (
+                    <div className="grid gap-2 ps-4 mobile:grid-cols-3">
+                      <FactorField
+                        factor={row.factor}
+                        disabled={disabled}
+                        showValidation={showValidation}
+                        onChange={(factor) => update(index, { factor })}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         </div>
-        {showValidation && !hasNamed ? (
+        {showValidation && firstName === undefined ? (
           <Text type="error" role="alert" size="xs">
             {m.experiment_design_required()}
           </Text>

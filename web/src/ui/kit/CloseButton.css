@@ -1,0 +1,53 @@
+/* The ::after inset widens the pointer target by 4px per side without changing layout. */
+.ui-close-button {
+  cursor: pointer;
+
+  position: relative;
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+
+  color: var(--color-fg-tertiary);
+
+  background: transparent;
+  outline: none;
+
+  transition:
+    color var(--duration-base) var(--ease-soft),
+    background-color var(--duration-base) var(--ease-soft);
+
+  @apply focus-ring;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+
+  &:hover {
+    color: var(--color-fg);
+    background: var(--color-fill-tertiary);
+  }
+
+  &:active {
+    color: var(--color-fg);
+    background: var(--color-fill-secondary);
+  }
+}
+
+.ui-close-button-middle {
+  width: 32px;
+  height: 32px;
+}
+
+.ui-close-button-small {
+  width: 24px;
+  height: 24px;
+}

@@ -30,12 +30,13 @@
     background: var(--color-primary);
   }
 
+  /* An opaque well keeps a held box readable on any surface, checked or not. */
   &[data-disabled] {
     cursor: not-allowed;
-    border-color: var(--color-fill);
-    color: var(--color-fg);
-    opacity: 0.25;
-    background: var(--color-fill);
+    border-color: var(--color-border);
+    color: var(--color-fg-secondary);
+    opacity: 0.55;
+    background: var(--color-container-secondary);
   }
 }
 
@@ -61,4 +62,36 @@
   display: flex;
   flex-flow: row wrap;
   gap: 12px;
+}
+
+/* Full-width list row: the label is the hit area, content is a shrinkable block so long text truncates. */
+.ui-checkbox-row {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 8px;
+  transition: background var(--duration-fast) var(--ease-out);
+
+  &:hover:not([data-disabled]) {
+    background: var(--color-fill-tertiary);
+  }
+
+  &[data-disabled] {
+    cursor: not-allowed;
+  }
+}
+
+.ui-checkbox-row-content {
+  display: block;
+  flex: 1;
+  min-inline-size: 0;
+
+  .ui-checkbox-row[data-disabled] > & {
+    opacity: 0.55;
+  }
 }

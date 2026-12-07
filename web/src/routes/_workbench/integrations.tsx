@@ -21,10 +21,10 @@ export const Route = createFileRoute("/_workbench/integrations")({
   pendingComponent: () => (
     <SettingsPageSkeleton>
       <SettingsGroupSkeleton>
-        <TableSkeleton rows={2} />
+        <TableSkeleton variant="borderless" rows={2} />
       </SettingsGroupSkeleton>
       <SettingsGroupSkeleton>
-        <TableSkeleton rows={2} />
+        <TableSkeleton variant="borderless" rows={2} />
       </SettingsGroupSkeleton>
     </SettingsPageSkeleton>
   ),

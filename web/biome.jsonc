@@ -59,7 +59,8 @@
     {
       // The calendar is the ARIA grid pattern: a table whose cells take focus while the table handles keys,
       // and the field around the trigger widens its pointer target while the trigger stays the keyboard path.
-      "includes": ["src/ui/kit/DatePicker.tsx"],
+      // The drop zone area does the same for its file button.
+      "includes": ["src/ui/kit/DatePicker.tsx", "src/ui/kit/DropZone.tsx"],
       "linter": {
         "rules": {
           "a11y": {

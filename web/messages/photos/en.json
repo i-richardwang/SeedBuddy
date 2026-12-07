@@ -1,14 +1,5 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "inbox_choose": "Choose from photo inbox",
-  "inbox_choose_count": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "Choose from photo inbox ({formattedCount})"
-      }
-    }
-  ],
   "inbox_clear": "Clear photo inbox",
   "inbox_clear_confirm": [
     {
@@ -55,20 +46,8 @@
   ],
   "inbox_search": "Search photos",
   "inbox_select_photo": "Select {name}",
-  "inbox_take_all": [
-    {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural",
-        "local formattedCount = count: number"
-      ],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "Add {formattedCount} selected photo",
-        "countPlural=other": "Add {formattedCount} selected photos"
-      }
-    }
-  ],
+  "photo_source": "Photo source",
+  "photo_source_upload": "Upload",
   "photos_description": "Upload photos here to use in an observation or a model corpus. Only your account can see your photo inbox.",
   "photos_label": "Photo inbox"
 }

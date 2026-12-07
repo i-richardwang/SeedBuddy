@@ -18,6 +18,9 @@ export function HoldBeforeButton({
       size="small"
       icon={Eye}
       aria-pressed={before}
+      className={
+        before ? "border-primary-border bg-primary-bg-hover" : undefined
+      }
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
         pointer.current = true;
