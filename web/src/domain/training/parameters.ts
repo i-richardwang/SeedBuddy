@@ -13,7 +13,7 @@ const OPTIMIZERS = [
 const sideSchema = z
   .int()
   .min(320)
-  .max(3072)
+  .max(6144)
   .multipleOf(32, "Image and tile sizes must be multiples of 32");
 
 export const trainingParametersSchema = z.strictObject({
@@ -26,13 +26,23 @@ export const trainingParametersSchema = z.strictObject({
   imgsz: sideSchema,
   // Square tile size in pixels; omitted or >= imgsz disables tiling.
   tile: sideSchema.optional(),
+  // Foreground-guided tile draws per training image per epoch (tiled runs only).
+  patches_per_image: z.int().min(1).max(64).optional(),
+  // Probability of anchoring a training tile around an annotated object vs random background.
+  foreground_sampling: z.number().min(0).max(1).optional(),
+  // Exact lossless 90/180/270-degree rotation on square training tiles.
+  rot90: z.boolean().optional(),
   optimizer: z.enum(OPTIMIZERS),
   lr0: z.number().min(0.00001).max(0.1),
+  cos_lr: z.boolean().optional(),
   warmup_epochs: z.number().min(0).max(10),
   mosaic: z.number().min(0).max(1),
+  close_mosaic: z.int().min(0).max(100).optional(),
   mixup: z.number().min(0).max(1),
   copy_paste: z.number().min(0).max(1),
   max_det: z.int().min(1).max(10000),
+  agnostic_nms: z.boolean().optional(),
+  val_interval: z.int().min(1).max(50).optional(),
   seed: z.int().min(0),
   deterministic: z.boolean(),
   scale: z.number().min(0).max(1).optional(),

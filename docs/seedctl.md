@@ -53,10 +53,13 @@ Use `--model` on every command in this group. Omit `--tag` for the whole corpus 
 
 ## Training and model delivery
 
-Local runs produce portable bundles containing `bundle.json`, `weights.pt` and `history.json`. Managed Workers send weight parts and a completion document containing `weights`, `inference`, `validation` and `selectedEpoch`. The server attaches the frozen recipe, snapshot and classes. Immutable YOLO26 presets live in `configs/yolo26/` (AdamW `lr=0.001`, Mosaic/MixUp/Copy-Paste disabled).
+Local runs produce portable bundles containing `bundle.json`, `weights.pt` and `history.json`. Managed Workers send weight parts and a completion document containing `weights`, `inference`, `validation` and `selectedEpoch`. The server attaches the frozen recipe, snapshot and classes. Immutable YOLO26 presets live in `configs/yolo26/`, covering whole-frame and tiled recipes up to native-resolution `4608` / `640` foreground-guided patches.
 
-- **MPS memory cap**: On macOS, `MPS_MEMORY_BOUNDS` caps PyTorch's Metal allocator to the recommended working set to prevent swap thrashing (OOM in epoch 1 halves batch size automatically; override with `PYTORCH_MPS_*_WATERMARK_RATIO`).
-- **Validation & pipeline constraints**: Validation scores full frames and calibrates best-F1 confidence. Multi-GPU training is unsupported. Set `inference.area` to `image` or `dish`.
+- **Device acceleration**:
+  - **Apple Silicon (`mps`)**: `MPS_MEMORY_BOUNDS` caps PyTorch's Metal allocator to the recommended working set (OOM in epoch 1 halves batch size; override with `PYTORCH_MPS_*_WATERMARK_RATIO`). Training enables native `bfloat16` autocast and overlaps CPU tile preparation with Metal execution via `ThreadedPrefetchLoader`.
+  - **NVIDIA (`cuda`)**: Training enables native Tensor Core AMP (`bf16` when natively supported, otherwise `fp16`), `channels_last` (NHWC) layout, and multi-worker DataLoaders (`workers ≤ min(8, cpu_count)`).
+- **Frame cache**: `StoredImageDataset` stores decoded, dish-cropped, scaled frames in `<dataset>/.seedctl-frame-cache` keyed by source identity, crop window, and resolution, reading tiles via `mmap_mode="r"` under a bounded disk budget.
+- **Validation & pipeline constraints**: Validation scores full frames and calibrates best-F1 confidence. `val_interval` skips intermediate validation epochs while always validating epoch 1, interval multiples, early-stopping boundaries, and the final tail; skipped epochs never overwrite `best.pt`. Multi-GPU training is unsupported. Set `inference.area` to `image` or `dish`.
 
 ### Dish framing
 
@@ -64,11 +67,11 @@ For `dish` models, snapshots and manifests freeze per-image dish crop windows (e
 
 ### Resolution and tiles
 
-Frames scale their longer edge to `imgsz` and slice into `tile × tile` windows when `tile < imgsz` (≥25% overlap). Each tile owns a non-overlapping core along overlap midlines; objects belong to the tile whose core holds their center (no cross-tile NMS; `max_det` applies per tile). Training samples random tiles; validation and inference reassemble full frames. Both `imageSize` and `tileSize` enter the artifact digest.
+Frames scale their longer edge to `imgsz` and slice into `tile × tile` windows when `tile < imgsz` (≥25% overlap). Each tile owns a non-overlapping core along overlap midlines; objects belong to the tile whose core holds their center (`max_det` applies per tile; `agnostic_nms` enables class-agnostic NMS). Tiled training supports `patches_per_image`, class-balanced `foreground_sampling`, and lossless square `rot90`. Tiled inference omits dish corners outside the dish circle and executes hardware-sized tile batches (`16` on MPS, up to `32` on CUDA). `imageSize`, `tileSize`, and `agnosticNms` (when enabled) enter the artifact digest.
 
 ### CLI commands
 
-Managed training takes a model ID in `model`, optional tag IDs in `tagIds`, and a complete `recipe`. Workers receive the frozen snapshot through protocol revision 4. For local training, supply the model ID in `model`, an optional tag name in `tag`, and the same `recipe`. Offline bundles declare training digests in `provenance.corpus.trainDigests`. Managed runs retain snapshot membership. Resuming a local run preserves its original corpus declaration and run ID.
+Managed training takes a model ID in `model`, optional tag IDs in `tagIds`, and a complete `recipe`. Workers receive the frozen snapshot through protocol revision 5. For local training, supply the model ID in `model`, an optional tag name in `tag`, and the same `recipe`. Offline bundles declare training digests in `provenance.corpus.trainDigests`. Managed runs retain snapshot membership. Resuming a local run preserves its original corpus declaration and run ID.
 
 ```bash
 # Local training & resume (input.json must match canonical spec + manifest)

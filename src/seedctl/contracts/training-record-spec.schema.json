@@ -50,14 +50,27 @@
             "imgsz": {
               "type": "integer",
               "minimum": 320,
-              "maximum": 3072,
+              "maximum": 6144,
               "multipleOf": 32
             },
             "tile": {
               "type": "integer",
               "minimum": 320,
-              "maximum": 3072,
+              "maximum": 6144,
               "multipleOf": 32
+            },
+            "patches_per_image": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "foreground_sampling": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "rot90": {
+              "type": "boolean"
             },
             "optimizer": {
               "type": "string",
@@ -76,6 +89,9 @@
               "minimum": 0.00001,
               "maximum": 0.1
             },
+            "cos_lr": {
+              "type": "boolean"
+            },
             "warmup_epochs": {
               "type": "number",
               "minimum": 0,
@@ -85,6 +101,11 @@
               "type": "number",
               "minimum": 0,
               "maximum": 1
+            },
+            "close_mosaic": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
             },
             "mixup": {
               "type": "number",
@@ -100,6 +121,14 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10000
+            },
+            "agnostic_nms": {
+              "type": "boolean"
+            },
+            "val_interval": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
             },
             "seed": {
               "type": "integer",

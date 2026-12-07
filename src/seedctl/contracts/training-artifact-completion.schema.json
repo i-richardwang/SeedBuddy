@@ -48,6 +48,9 @@
         "endToEnd": {
           "type": "boolean"
         },
+        "agnosticNms": {
+          "type": "boolean"
+        },
         "area": {
           "type": "string",
           "enum": [

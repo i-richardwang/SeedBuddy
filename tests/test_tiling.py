@@ -5,8 +5,9 @@ from itertools import pairwise
 import numpy as np
 import pytest
 
+from seedctl.contracts.coverage import ImageCoverage
 from seedctl.image_geometry.tiles import Tiling
-from seedctl.image_geometry.window import PixelWindow
+from seedctl.image_geometry.window import PixelWindow, coverage_window
 
 
 def test_a_frame_is_read_with_its_longer_side_at_the_resolution() -> None:
@@ -94,3 +95,21 @@ def test_training_draws_tiles_inside_the_frame() -> None:
         window = tiling.draw(100, 80)
         assert (window.width, window.height) == (64, 64)
         assert 0 <= window.x <= 36 and 0 <= window.y <= 16
+
+
+def test_tiles_for_dish_prunes_corners_outside_the_dish_circle() -> None:
+    coverage = ImageCoverage(x=150.0, y=150.0, radius=100.0, margin=0.15)
+    window = coverage_window(coverage, 300, 300)
+    tiling = Tiling(512, 64)
+    full = tiling.tiles(512, 512)
+    pruned = tiling.tiles_for_dish(512, 512, coverage, window)
+
+    assert len(pruned) < len(full)
+    # Dish center tile is always retained; extreme corners are pruned.
+    assert any(tile.owns(256.0, 256.0) for tile in pruned)
+    assert full[0] not in pruned
+    assert full[-1] not in pruned
+
+    # Single-tile whole-dish frames are never pruned.
+    whole = Tiling(512, 512)
+    assert whole.tiles_for_dish(512, 512, coverage, window) == whole.tiles(512, 512)

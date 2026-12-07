@@ -25,7 +25,19 @@ test("presets resolve independent recipes with explicit accumulation settings", 
   expect(
     resolveTrainingRecipe("yolo26s-whole-2048-v1", {}).parameters.batch,
   ).toBe(1);
-  expect(TRAINING_PRESETS.map((preset) => preset.id)).toHaveLength(3);
+  expect(TRAINING_PRESETS.map((preset) => preset.id)).toHaveLength(4);
+  const nativePatch = resolveTrainingRecipe("yolo26s-native-patch-v1", {});
+  expect(nativePatch.parameters).toMatchObject({
+    imgsz: 4608,
+    tile: 640,
+    batch: 16,
+    nbs: 32,
+    patches_per_image: 6,
+    foreground_sampling: 0.85,
+    rot90: true,
+    agnostic_nms: true,
+    val_interval: 3,
+  });
 });
 
 test("a tiled preset states the resolution and the tiles it reads through", () => {
@@ -76,14 +88,14 @@ test("only supplied editable values override a preset", () => {
   }
 });
 
-test("high-resolution recipes accept stride-aligned sizes up to 3072", () => {
-  for (const imgsz of [2560, 3072]) {
+test("high-resolution recipes accept stride-aligned sizes up to 6144", () => {
+  for (const imgsz of [2560, 3072, 4608, 6144]) {
     expect(
       resolveTrainingRecipe("yolo26s-whole-2048-v1", { imgsz }).parameters
         .imgsz,
     ).toBe(imgsz);
   }
-  for (const imgsz of [2561, 3104]) {
+  for (const imgsz of [2561, 6176]) {
     expect(() =>
       resolveTrainingRecipe("yolo26s-whole-2048-v1", { imgsz }),
     ).toThrow();

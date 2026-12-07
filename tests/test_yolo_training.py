@@ -284,6 +284,114 @@ def test_a_tiled_recipe_trains_on_tiles_and_publishes_both_sizes(
     assert (inference["imageSize"], inference["tileSize"]) == (768, 384)
 
 
+def test_native_patch_parameters_route_to_trainer_and_publish_agnostic_nms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    yolo = _checkpointing_yolo(monkeypatch)
+    model, digest = _base_model(tmp_path)
+
+    result = train_yolo_detector(
+        _dataset(tmp_path),
+        tmp_path / "run",
+        parameters={
+            **PARAMETERS,
+            "imgsz": 4608,
+            "tile": 640,
+            "patches_per_image": 6,
+            "foreground_sampling": 0.85,
+            "rot90": True,
+            "val_interval": 3,
+            "agnostic_nms": True,
+            "cos_lr": True,
+            "close_mosaic": 8,
+        },
+        model=model,
+        model_digest=digest,
+        runtime_version="8.4.131",
+        device="mps",
+        resume_required=False,
+    )
+
+    options = yolo.instances[0].train_options
+    assert _reading(options["trainer"]) == (
+        Trainer,
+        {
+            "tiling": Tiling(4608, 640),
+            "patches_per_image": 6,
+            "foreground_sampling": 0.85,
+            "rot90": True,
+            "val_interval": 3,
+        },
+    )
+    for stripped in (
+        "tile",
+        "patches_per_image",
+        "foreground_sampling",
+        "rot90",
+        "val_interval",
+    ):
+        assert stripped not in options
+    assert options["imgsz"] == 640
+    assert options["cos_lr"] is True
+    assert options["close_mosaic"] == 8
+    assert options["agnostic_nms"] is True
+    inference = json.loads(result.summary.read_text())["inference"]
+    assert inference["imageSize"] == 4608
+    assert inference["tileSize"] == 640
+    assert inference["agnosticNms"] is True
+
+
+def test_skipped_validation_epochs_do_not_advance_selected_epoch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FakeYolo:
+        def __init__(self, _source: str) -> None:
+            self.callbacks: dict[str, list[Callable[..., None]]] = {}
+            self.trainer = None
+
+        def add_callback(self, event: str, callback) -> None:
+            self.callbacks.setdefault(event, []).append(callback)
+
+        def train(self, **options: object) -> None:
+            save_dir = Path(str(options["project"])) / str(options["name"])
+            weights = save_dir / "weights"
+            weights.mkdir(parents=True)
+            (weights / "best.pt").write_bytes(b"weights")
+            # Epoch 1 validated (best); epoch 2 skipped (fitness=None); epoch 3 validated lower.
+            for epoch, fitness, best in ((1, 0.5, 0.5), (2, None, 0.5), (3, 0.4, 0.5)):
+                state = _trainer_after_epoch(epoch)
+                state.fitness = fitness
+                state.best_fitness = best
+                for callback in self.callbacks["on_model_save"]:
+                    callback(state)
+            self.trainer = SimpleNamespace(
+                save_dir=save_dir,
+                best=weights / "best.pt",
+                test_loader=SimpleNamespace(batch_size=4),
+                args=SimpleNamespace(imgsz=768, max_det=500, device="mps"),
+            )
+
+        def val(self, **_options: object) -> _Metrics:
+            return _Metrics()
+
+    monkeypatch.setattr(training, "load_yolo", lambda: FakeYolo)
+    monkeypatch.setattr(
+        "seedctl.detectors.ultralytics.runtime.version", lambda _: "8.4.131"
+    )
+    model, digest = _base_model(tmp_path)
+    result = train_yolo_detector(
+        _dataset(tmp_path),
+        tmp_path / "run",
+        parameters={**PARAMETERS, "val_interval": 3},
+        model=model,
+        model_digest=digest,
+        runtime_version="8.4.131",
+        device="mps",
+        resume_required=False,
+    )
+    assert result.context["selectedEpoch"] == 1
+
+
 def test_finished_training_left_behind_starts_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

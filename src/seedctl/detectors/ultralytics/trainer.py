@@ -1,5 +1,7 @@
 """Lazy-imported Ultralytics trainer and validator adapters for tiled stored-image datasets."""
 
+from __future__ import annotations
+
 from copy import copy
 from pathlib import Path
 from typing import Any, cast
@@ -10,20 +12,63 @@ from ultralytics.models.yolo.detect.train import DetectionTrainer
 from ultralytics.models.yolo.detect.val import DetectionValidator
 from ultralytics.utils.torch_utils import unwrap_model
 
-from seedctl.detectors.ultralytics.image_loading import stored_dataset
+from seedctl.detectors.ultralytics.hardware import (
+    HardwareProfile,
+    ThreadedPrefetchLoader,
+    hardware_profile,
+    mps_bf16_autocast_context,
+)
+from seedctl.detectors.ultralytics.image_loading import (
+    StoredImageDataset,
+    stored_dataset,
+)
 from seedctl.image_geometry.tiles import Tiling
+
+FRAME_CACHE_DIRNAME = ".seedctl-frame-cache"
+
+
+def _frame_cache_dir(img_path: Any, *, enabled: bool) -> Path | None:
+    if not enabled or not isinstance(img_path, (str, Path)):
+        return None
+    path = Path(img_path)
+    # Exported dataset layout is <dataset_root>/images/<split>.
+    if len(path.parents) >= 2 and path.parent.name == "images":
+        return path.parents[1] / FRAME_CACHE_DIRNAME
+    return None
 
 
 class StoredImageValidator(DetectionValidator):
     """Merge owned per-tile predictions and score each frame once all its tiles are processed."""
 
+    _use_frame_cache: bool = False
+    _datasets: list[StoredImageDataset] | None = None
+
     def __init__(self, *args, tiling: Tiling, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.tiling = tiling
         self._reads: dict[str, list[dict[str, torch.Tensor]]] = {}
+        self._use_frame_cache = True
+        self._datasets = []
+
+    def _close_datasets(self) -> None:
+        loader = getattr(self, "dataloader", None)
+        if loader is not None and hasattr(loader, "close"):
+            loader.close()
+        if self._datasets is None:
+            return
+        for dataset in self._datasets:
+            dataset.close()
+        self._datasets.clear()
+
+    def __call__(self, trainer=None, model=None):
+        try:
+            return super().__call__(trainer=trainer, model=model)
+        finally:
+            if trainer is None:
+                self._close_datasets()
 
     def build_dataset(self, img_path, mode="val", batch=None):
-        return stored_dataset(
+        dataset = stored_dataset(
             self.args,
             img_path,
             batch,
@@ -31,7 +76,11 @@ class StoredImageValidator(DetectionValidator):
             tiling=self.tiling,
             mode=mode,
             stride=self.stride,
+            frame_cache_dir=_frame_cache_dir(img_path, enabled=self._use_frame_cache),
         )
+        if self._datasets is not None:
+            self._datasets.append(dataset)
+        return dataset
 
     def init_metrics(self, model) -> None:
         super().init_metrics(model)
@@ -86,9 +135,84 @@ class StoredImageValidator(DetectionValidator):
 
 
 class StoredImageDetectionTrainer(DetectionTrainer):
-    def __init__(self, *args, tiling: Tiling, **kwargs) -> None:
+    """Hardware-aware DetectionTrainer for Mac (MPS) and NVIDIA (CUDA) stored-image datasets."""
+
+    _use_frame_cache: bool = False
+    _patches_per_image: int | None = None
+    _foreground_sampling: float = 0.0
+    _rot90: bool = False
+    _val_interval: int = 1
+    _hardware: HardwareProfile | None = None
+    _has_validated: bool = False
+    _datasets: list[StoredImageDataset] | None = None
+
+    def __init__(
+        self,
+        *args,
+        tiling: Tiling,
+        patches_per_image: int | None = None,
+        foreground_sampling: float = 0.0,
+        rot90: bool = False,
+        val_interval: int = 1,
+        **kwargs,
+    ) -> None:
         self.tiling = tiling
+        self._patches_per_image = patches_per_image
+        self._foreground_sampling = float(foreground_sampling)
+        self._rot90 = bool(rot90)
+        self._val_interval = max(1, int(val_interval))
+        self._use_frame_cache = True
+        self._hardware = None
+        self._has_validated = False
+        self._datasets = []
         super().__init__(*args, **kwargs)
+        self._configure_hardware()
+
+    @property
+    def hardware(self) -> HardwareProfile | None:
+        return self._hardware
+
+    def _configure_hardware(self) -> None:
+        device_spec = self.device.type if getattr(self, "device", None) else None
+        profile = hardware_profile(device_spec, tile_size=self.tiling.tile)
+        self._hardware = profile
+        amp_disabled = self.args.amp in {False, "fp32"}
+        if profile.device_type == "mps" and not amp_disabled:
+            self.args.amp = profile.amp
+        elif profile.device_type == "cuda":
+            if not amp_disabled and self.args.amp is True:
+                self.args.amp = profile.amp
+            if profile.channels_last:
+                self.args.channels_last = True
+            if self.args.workers > 0:
+                self.args.workers = min(int(self.args.workers), profile.workers)
+
+    def _use_mps_bf16(self) -> bool:
+        return (
+            self._hardware is not None
+            and self._hardware.uses_mps_bf16_autocast
+            and self.args.amp == "bf16"
+        )
+
+    def _close_datasets(self) -> None:
+        for name in ("train_loader", "test_loader"):
+            loader = getattr(self, name, None)
+            if loader is not None and hasattr(loader, "close"):
+                loader.close()
+        if self._datasets is not None:
+            for dataset in self._datasets:
+                dataset.close()
+            self._datasets.clear()
+        validator = getattr(self, "validator", None)
+        if isinstance(validator, StoredImageValidator):
+            validator._close_datasets()
+
+    def _do_train(self) -> None:
+        try:
+            with mps_bf16_autocast_context(self._use_mps_bf16()):
+                super()._do_train()
+        finally:
+            self._close_datasets()
 
     def check_resume(self, overrides):
         super().check_resume(overrides)
@@ -100,7 +224,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
     def build_dataset(self, img_path, mode="train", batch=None):
         model: Any = unwrap_model(cast(Any, self.model))
         stride = max(int(model.stride.max()), 32)
-        return stored_dataset(
+        dataset = stored_dataset(
             self.args,
             img_path,
             batch,
@@ -109,17 +233,53 @@ class StoredImageDetectionTrainer(DetectionTrainer):
             mode=mode,
             stride=stride,
             rect=mode == "val",
+            frame_cache_dir=_frame_cache_dir(img_path, enabled=self._use_frame_cache),
+            patches_per_image=self._patches_per_image,
+            foreground_sampling=self._foreground_sampling,
+            rot90=self._rot90,
         )
+        if self._datasets is not None:
+            self._datasets.append(dataset)
+        return dataset
 
     def get_dataloader(self, dataset_path, batch_size=16, rank=0, mode="train"):
         if mode == "val":
             batch_size = min(batch_size, self.train_loader.batch_size)
         loader = super().get_dataloader(dataset_path, batch_size, rank, mode)
+        if (
+            mode == "train"
+            and self._hardware is not None
+            and self._hardware.threaded_prefetch
+            and getattr(loader, "num_workers", 0) == 0
+        ):
+            loader = ThreadedPrefetchLoader(loader, max_prefetch=3)
         if mode == "val" and self.validator is not None:
             # OOM recovery rebuilds the pipeline but retains the validator.
             self.validator.dataloader = loader
             self.validator.args.batch = loader.batch_size
         return loader
+
+    def _should_validate(self) -> bool:
+        if self._val_interval <= 1 or not self._has_validated:
+            return True
+        current_epoch = int(self.epoch) + 1
+        total_epochs = int(self.args.epochs)
+        tail = max(5, self._val_interval)
+        stopper = getattr(self, "stopper", None)
+        return (
+            current_epoch == 1
+            or current_epoch % self._val_interval == 0
+            or current_epoch > total_epochs - tail
+            or bool(stopper is not None and stopper.possible_stop)
+        )
+
+    def validate(self):
+        if not self._should_validate():
+            # Returning fitness=None prevents EarlyStopping, best.pt, and selectedEpoch from treating skipped epochs as best.
+            return self.metrics, None
+        metrics, fitness = super().validate()
+        self._has_validated = True
+        return metrics, fitness
 
     def get_validator(self):
         validator = StoredImageValidator(

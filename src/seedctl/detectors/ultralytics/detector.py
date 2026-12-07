@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from importlib.metadata import version
@@ -23,9 +23,10 @@ from seedctl.detectors.contract import (
     RuntimeDescriptor,
     adapter_fingerprint,
 )
+from seedctl.detectors.ultralytics.hardware import hardware_profile
 from seedctl.detectors.ultralytics.runtime import load_yolo
 from seedctl.image_geometry import tiles
-from seedctl.image_geometry.tiles import Tiling
+from seedctl.image_geometry.tiles import Tile, Tiling
 from seedctl.image_geometry.window import PixelWindow, coverage_window
 from seedctl.io.image_io import read_image
 
@@ -39,6 +40,7 @@ class YoloInferenceSettings:
     end_to_end: bool
     area: ModelArea
     tile_size: int | None = None
+    agnostic_nms: bool = False
 
     def __post_init__(self) -> None:
         if self.area not in MODEL_AREAS:
@@ -53,6 +55,7 @@ class YoloInferenceSettings:
             document["endToEnd"],
             document["area"],
             document.get("tileSize"),
+            bool(document.get("agnosticNms", False)),
         )
 
     @property
@@ -69,6 +72,8 @@ class YoloInferenceSettings:
         }
         if self.tile_size is not None:
             settings["tileSize"] = self.tile_size
+        if self.agnostic_nms:
+            settings["agnosticNms"] = True
         return settings
 
     def digest_settings(self, *, legacy: bool) -> bytes:
@@ -165,9 +170,11 @@ class UltralyticsDetector:
             raise ValueError("An image version reads no dish coverage")
         return coverage_window(coverage, width, height)
 
-    def _read(self, pixels: np.ndarray) -> Iterator[tuple[str, float, BoundingBox]]:
+    def _predict_options(
+        self, source: np.ndarray | list[np.ndarray], *, batch: int | None = None
+    ) -> dict[str, object]:
         options: dict[str, object] = {
-            "source": pixels,
+            "source": source,
             "conf": self.settings.confidence,
             "imgsz": self.settings.tiling.tile,
             "max_det": self.settings.max_detections,
@@ -175,12 +182,17 @@ class UltralyticsDetector:
             "iou": YOLO_IOU,
             "verbose": False,
         }
+        if batch is not None:
+            options["batch"] = batch
+        if self.settings.agnostic_nms:
+            options["agnostic_nms"] = True
         if self.device is not None:
             options["device"] = self.device
-        results = self._predictor().predict(**options)
-        if len(results) != 1:
-            raise RuntimeError("YOLO must return exactly one result for one image")
-        result = results[0]
+        return options
+
+    def _decode_result(
+        self, result: Any, pixels: np.ndarray
+    ) -> Iterator[tuple[str, float, BoundingBox]]:
         if tuple(map(int, result.orig_shape)) != pixels.shape[:2]:
             raise RuntimeError("YOLO read an image of another size")
         if result.boxes is None:
@@ -215,6 +227,46 @@ class UltralyticsDetector:
                     BoundingBox(left, top, right - left, bottom - top),
                 )
 
+    def _read(self, pixels: np.ndarray) -> Iterator[tuple[str, float, BoundingBox]]:
+        results = self._predictor().predict(**self._predict_options(pixels))
+        if len(results) != 1:
+            raise RuntimeError("YOLO must return exactly one result for one image")
+        yield from self._decode_result(results[0], pixels)
+
+    def _read_batch(
+        self, tiles_pixels: Sequence[np.ndarray]
+    ) -> Iterator[Iterator[tuple[str, float, BoundingBox]]]:
+        if len(tiles_pixels) == 1:
+            yield self._read(tiles_pixels[0])
+            return
+        batch_list = list(tiles_pixels)
+        results = self._predictor().predict(
+            **self._predict_options(batch_list, batch=len(batch_list))
+        )
+        if len(results) != len(batch_list):
+            raise RuntimeError(
+                "YOLO must return exactly one result for each batched tile"
+            )
+        for result, pixels in zip(results, batch_list, strict=True):
+            yield self._decode_result(result, pixels)
+
+    def _predict_tiles(
+        self, frame: np.ndarray, planned_tiles: Sequence[Tile]
+    ) -> Iterator[tuple[Tile, Iterator[tuple[str, float, BoundingBox]]]]:
+        if len(planned_tiles) == 1:
+            tile = planned_tiles[0]
+            yield tile, self._read(tile.window.of(frame))
+            return
+        infer_batch = hardware_profile(
+            self.device, tile_size=self.settings.tiling.tile
+        ).infer_batch
+        for start in range(0, len(planned_tiles), infer_batch):
+            chunk = planned_tiles[start : start + infer_batch]
+            chunk_pixels = [
+                np.ascontiguousarray(tile.window.of(frame)) for tile in chunk
+            ]
+            yield from zip(chunk, self._read_batch(chunk_pixels), strict=True)
+
     def predict(
         self,
         image_path: Path,
@@ -225,12 +277,19 @@ class UltralyticsDetector:
         pixels = read_image(image_path)
         height, width = pixels.shape[:2]
         window = self._window(coverage, width, height)
-        frame = self.settings.tiling.scale(window.of(pixels))
+        tiling = self.settings.tiling
+        frame = tiling.scale(window.of(pixels))
         frame_height, frame_width = frame.shape[:2]
         scale_x, scale_y = frame_width / window.width, frame_height / window.height
-        instances = []
-        for tile in self.settings.tiling.tiles(frame_width, frame_height):
-            for class_name, score, found in self._read(tile.window.of(frame)):
+        planned_tiles = (
+            tiling.tiles_for_dish(frame_width, frame_height, coverage, window)
+            if coverage is not None
+            else tiling.tiles(frame_width, frame_height)
+        )
+
+        instances: list[DetectionInstance] = []
+        for tile, detections in self._predict_tiles(frame, planned_tiles):
+            for class_name, score, found in detections:
                 box = tile.window.restore(found)
                 if not tile.owns(box.x + box.width / 2, box.y + box.height / 2):
                     continue

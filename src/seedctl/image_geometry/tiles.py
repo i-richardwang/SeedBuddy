@@ -9,10 +9,13 @@ from typing import Any
 import cv2
 import numpy as np
 
+from seedctl.contracts.coverage import ImageCoverage
 from seedctl.image_geometry.window import PixelWindow
 
 # Minimum fractional overlap between adjacent tiles; objects up to this width fit whole.
 TILE_OVERLAP = 0.25
+# Dish radius multiplier used to prune corner tiles outside the dish circle.
+DISH_TILE_MARGIN = 1.08
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,11 @@ class Tile:
 
     def owns(self, x: Any, y: Any) -> Any:
         return self.core.holds(x, y)
+
+    def intersects_circle(self, cx: float, cy: float, radius: float) -> bool:
+        nearest_x = min(max(cx, float(self.core.x)), float(self.core.right))
+        nearest_y = min(max(cy, float(self.core.y)), float(self.core.bottom))
+        return math.hypot(nearest_x - cx, nearest_y - cy) <= radius
 
 
 def _spans(length: int, tile: int) -> list[tuple[int, int, int, int]]:
@@ -77,6 +85,22 @@ class Tiling:
             for y, tile_height, core_y, core_height in _spans(height, self.tile)
             for x, tile_width, core_x, core_width in _spans(width, self.tile)
         )
+
+    def tiles_for_dish(
+        self,
+        width: int,
+        height: int,
+        coverage: ImageCoverage,
+        window: PixelWindow,
+    ) -> tuple[Tile, ...]:
+        planned = self.tiles(width, height)
+        if len(planned) <= 1:
+            return planned
+        scale_x, scale_y = width / window.width, height / window.height
+        cx = (coverage.x - window.x) * scale_x
+        cy = (coverage.y - window.y) * scale_y
+        radius = coverage.radius * max(scale_x, scale_y) * DISH_TILE_MARGIN
+        return tuple(tile for tile in planned if tile.intersects_circle(cx, cy, radius))
 
     def passes(self, width: int, height: int) -> int:
         return math.ceil(width / self.tile) * math.ceil(height / self.tile)

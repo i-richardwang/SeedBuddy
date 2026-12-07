@@ -248,7 +248,7 @@ def test_local_training_produces_a_portable_bundle_once_and_refuses_changed_resu
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("size", [2560, 3072])
+@pytest.mark.parametrize("size", [2560, 3072, 4608, 6144])
 def test_high_resolution_bundle_roundtrips(tmp_path, size, recipe):
     weights = tmp_path / "last.pt"
     weights.write_bytes(b"high resolution weights")
@@ -257,7 +257,7 @@ def test_high_resolution_bundle_roundtrips(tmp_path, size, recipe):
     document["inference"]["imageSize"] = size
     target = write_bundle(weights, document, tmp_path / "bundle")
     assert read_bundle(target)[0] == document
-    document["training"]["parameters"]["imgsz"] = 3104
+    document["training"]["parameters"]["imgsz"] = 6176
     with pytest.raises(ValueError, match="imgsz"):
         validate_bundle(document, weights)
 

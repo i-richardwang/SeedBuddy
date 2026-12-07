@@ -110,13 +110,20 @@ const PARAMETER_LABELS = {
   nbs: m.parameter_nbs,
   imgsz: m.parameter_imgsz,
   tile: m.parameter_tile,
+  patches_per_image: m.parameter_patches_per_image,
+  foreground_sampling: m.parameter_foreground_sampling,
+  rot90: m.parameter_rot90,
   optimizer: m.parameter_optimizer,
   lr0: m.parameter_lr0,
+  cos_lr: m.parameter_cos_lr,
   warmup_epochs: m.parameter_warmup_epochs,
   mosaic: m.parameter_mosaic,
+  close_mosaic: m.parameter_close_mosaic,
   mixup: m.parameter_mixup,
   copy_paste: m.parameter_copy_paste,
   max_det: m.parameter_max_det,
+  agnostic_nms: m.parameter_agnostic_nms,
+  val_interval: m.parameter_val_interval,
   seed: m.parameter_seed,
   deterministic: m.parameter_deterministic,
   scale: m.parameter_scale,
@@ -134,9 +141,21 @@ export function parameterLabel(key: keyof TrainingParameters): string {
 }
 
 export function unsetParameterLabel(key: keyof TrainingParameters): string {
-  return key === "tile"
-    ? m.parameter_tile_unset()
-    : m.parameter_runtime_default();
+  switch (key) {
+    case "tile":
+      return m.parameter_tile_unset();
+    case "patches_per_image":
+      return m.parameter_patches_per_image_unset();
+    case "foreground_sampling":
+    case "rot90":
+    case "cos_lr":
+    case "agnostic_nms":
+      return m.parameter_off();
+    case "val_interval":
+      return m.parameter_val_interval_unset();
+    default:
+      return m.parameter_runtime_default();
+  }
 }
 
 const PRESET_PRESENTATION = {
@@ -151,6 +170,10 @@ const PRESET_PRESENTATION = {
   "yolo26s-tiled-3072-v1": {
     label: m.training_preset_tiled,
     description: m.training_preset_tiled_description,
+  },
+  "yolo26s-native-patch-v1": {
+    label: m.training_preset_native_patch,
+    description: m.training_preset_native_patch_description,
   },
 } as const satisfies Record<
   TrainingPresetId,

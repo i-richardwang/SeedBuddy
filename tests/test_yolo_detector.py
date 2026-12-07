@@ -40,13 +40,17 @@ def _fake_yolo(calls: list[dict[str, Any]], boxes: list[list[float]]) -> type:
         def predict(self, **options: object) -> list[object]:
             calls.append(options)
             source = options["source"]
-            assert isinstance(source, np.ndarray)
-            found = SimpleNamespace(
-                xyxy=_Tensor(boxes),
-                conf=_Tensor([0.9, 0.8, 0.7][: len(boxes)]),
-                cls=_Tensor([0.0, 1.0, 0.0][: len(boxes)]),
-            )
-            return [SimpleNamespace(orig_shape=source.shape[:2], boxes=found)]
+            items = source if isinstance(source, list) else [source]
+            results = []
+            for item in items:
+                assert isinstance(item, np.ndarray)
+                found = SimpleNamespace(
+                    xyxy=_Tensor(boxes),
+                    conf=_Tensor([0.9, 0.8, 0.7][: len(boxes)]),
+                    cls=_Tensor([0.0, 1.0, 0.0][: len(boxes)]),
+                )
+                results.append(SimpleNamespace(orig_shape=item.shape[:2], boxes=found))
+            return results
 
     return FakeYolo
 
@@ -181,14 +185,50 @@ def test_a_tiled_version_answers_once_for_what_neighbouring_tiles_both_find(
 
     result = detector.predict(_source(tmp_path, 100, 64), "c" * 64, producer, None)
 
-    # Tiles at x=0 and x=36 split ownership at x=50, dropping both overlapping detections.
-    assert [call["source"].shape for call in calls] == [(64, 64, 3)] * 2
-    assert {call["imgsz"] for call in calls} == {64}
+    # Tiles at x=0 and x=36 batch together and split ownership at x=50, dropping overlapping detections.
+    [call] = calls
+    assert [tile.shape for tile in call["source"]] == [(64, 64, 3)] * 2
+    assert call["batch"] == 2
+    assert call["imgsz"] == 64
     assert [astuple(instance.bbox) for instance in result.instances] == [
         (4.0, 4.0, 8.0, 8.0),
         (86.0, 4.0, 8.0, 8.0),
     ]
     assert [instance.instance_id for instance in result.instances] == ["0", "1"]
+
+
+def test_tiled_dish_inference_prunes_empty_corners_and_forwards_agnostic_nms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        ultralytics_module,
+        "load_yolo",
+        lambda: _fake_yolo(calls, [[10.0, 10.0, 20.0, 20.0]]),
+    )
+    detector = UltralyticsDetector(
+        _weights(tmp_path),
+        YoloInferenceSettings(
+            0.25, 512, 300, False, "dish", tile_size=64, agnostic_nms=True
+        ),
+        ("seed", "germinated"),
+        device="cpu",
+    )
+    producer = DetectionProducer(
+        "set.yolo-v2", detector.artifact_digest, detector.runtime
+    )
+    # Circle inside a 300x300 image scaled to 512x512 (9x9 grid): corner cores lie outside radius*1.08.
+    coverage = ImageCoverage(x=150.0, y=150.0, radius=100.0, margin=0.15)
+    detector.predict(_source(tmp_path, 300, 300), "d" * 64, producer, coverage)
+
+    full_grid = detector.settings.tiling.tiles(512, 512)
+    batched_tiles = sum(
+        len(call["source"]) if isinstance(call["source"], list) else 1 for call in calls
+    )
+    assert batched_tiles < len(full_grid)
+    assert all(call.get("agnostic_nms") is True for call in calls)
+    assert detector.settings.to_dict()["agnosticNms"] is True
+    assert b'"agnosticNms":true' in detector.settings.digest_settings(legacy=False)
 
 
 def test_image_version_refuses_a_frame(
