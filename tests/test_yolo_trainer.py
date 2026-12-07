@@ -529,12 +529,23 @@ def test_validated_mmap_frame_cache_writes_once_and_reuses_memmap(
     cached_files = list(cache_dir.glob("*.npy"))
     assert len(cached_files) == 1
     assert dataset._frame_cache is not None
-    assert isinstance(dataset._frame_cache._mmaps[dataset.im_files[0]], np.memmap)
+    mapped = dataset._frame_cache._mmaps[dataset.im_files[0]]
+    assert isinstance(mapped, np.memmap)
+    assert first.base is None
     # Pickling drops live mmap handles cleanly for CUDA multi-worker DataLoaders.
     restored = pickle.loads(pickle.dumps(dataset))
     assert restored._frame_cache is not None
     assert restored._frame_cache._mmaps == {}
     second = restored.get_image_and_label(0)["img"]
+    assert np.array_equal(first, second)
+    # Closing releases underlying mmap handles immediately (required for Windows file moves/deletes).
+    restored_mapped: Any = restored._frame_cache._mmaps[restored.im_files[0]]
+    mapped_any: Any = mapped
+    dataset.close()
+    restored.close()
+    assert mapped_any._mmap is not None and mapped_any._mmap.closed
+    assert restored_mapped._mmap is not None and restored_mapped._mmap.closed
+    assert dataset._frame_cache._mmaps == {}
     assert np.array_equal(first, second)
 
 

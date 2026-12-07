@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import mmap
 import os
 import random
 from collections.abc import Callable
@@ -37,6 +38,24 @@ def rot90_boxes_xywh(boxes: np.ndarray, k: int) -> np.ndarray:
     return np.stack((1.0 - cy, cx, bh, bw), axis=1).astype(np.float32)
 
 
+def _close_memmap(array: np.ndarray) -> None:
+    """Close the underlying mmap file handle so Windows releases directory/file locks immediately."""
+    seen: set[int] = set()
+    current: Any = array
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        mapping = getattr(current, "_mmap", None)
+        if isinstance(mapping, mmap.mmap):
+            if not mapping.closed:
+                mapping.close()
+            return
+        if isinstance(current, mmap.mmap):
+            if not current.closed:
+                current.close()
+            return
+        current = getattr(current, "base", None)
+
+
 class _MmapFrameCache:
     """Content-keyed read-only .npy memory-map cache bounded by total disk bytes."""
 
@@ -57,6 +76,11 @@ class _MmapFrameCache:
             "_budget_exceeded": False,
         }
 
+    def close(self) -> None:
+        for array in self._mmaps.values():
+            _close_memmap(array)
+        self._mmaps.clear()
+
     def _entry_path(self, identity: str) -> Path:
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
         return self._directory / f"{digest}.npy"
@@ -70,6 +94,14 @@ class _MmapFrameCache:
             )
         return self._disk_bytes
 
+    def _open_mapped(self, file: str, cache_path: Path) -> np.ndarray | None:
+        try:
+            mapped = np.load(cache_path, mmap_mode="r")
+        except Exception:  # noqa: BLE001 - corrupt or locked entry falls through safely
+            return None
+        self._mmaps[file] = mapped
+        return mapped
+
     def load(
         self, file: str, identity: str, build: Callable[[], np.ndarray]
     ) -> np.ndarray | None:
@@ -79,18 +111,20 @@ class _MmapFrameCache:
 
         cache_path = self._entry_path(identity)
         if cache_path.is_file():
-            try:
-                mapped = np.load(cache_path, mmap_mode="r")
-                self._mmaps[file] = mapped
+            mapped = self._open_mapped(file, cache_path)
+            if mapped is not None:
                 return mapped
-            except Exception:  # noqa: BLE001 - corrupt entry falls through to rebuild
+            try:
                 cache_path.unlink(missing_ok=True)
                 self._disk_bytes = None
+            except OSError:
+                pass
 
         if self._budget_exceeded:
             return None
 
         pixels = np.ascontiguousarray(build())
+        temp_path: Path | None = None
         try:
             self._directory.mkdir(parents=True, exist_ok=True)
             if self._used_bytes() + pixels.nbytes > self._max_bytes:
@@ -101,11 +135,18 @@ class _MmapFrameCache:
                 np.save(stream, pixels)
             written = temp_path.stat().st_size
             os.replace(temp_path, cache_path)
+            temp_path = None
             self._disk_bytes = (self._disk_bytes or 0) + written
-            mapped = np.load(cache_path, mmap_mode="r")
-            self._mmaps[file] = mapped
-            return mapped
+            mapped = self._open_mapped(file, cache_path)
+            return mapped if mapped is not None else pixels
         except OSError:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+            # Another worker may have published and memory-mapped the same immutable file first.
+            if cache_path.is_file():
+                mapped = self._open_mapped(file, cache_path)
+                if mapped is not None:
+                    return mapped
             self._budget_exceeded = True
             return pixels
 
@@ -140,6 +181,11 @@ class StoredImageDataset(YOLODataset):
         state = self.__dict__.copy()
         state["_latest"] = None
         return state
+
+    def close(self) -> None:
+        if self._frame_cache is not None:
+            self._frame_cache.close()
+        self._latest = None
 
     def get_labels(self) -> list[dict]:
         first = Path(self.im_files[0])
@@ -319,7 +365,8 @@ class StoredImageDataset(YOLODataset):
             xywh = np.zeros((0, 4), dtype=np.float32)
             cls = np.zeros((0, 1), dtype=np.float32)
 
-        patch = np.ascontiguousarray(window.of(frame))
+        # Always copy out of mmap-backed frames so closing cache handles cannot invalidate samples.
+        patch = np.array(window.of(frame), copy=True, order="C")
         if self._rot90 and self.augment and window.width == window.height:
             steps = random.randint(0, 3)
             if steps:

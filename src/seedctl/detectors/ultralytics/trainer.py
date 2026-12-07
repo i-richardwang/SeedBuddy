@@ -18,7 +18,10 @@ from seedctl.detectors.ultralytics.hardware import (
     hardware_profile,
     mps_bf16_autocast_context,
 )
-from seedctl.detectors.ultralytics.image_loading import stored_dataset
+from seedctl.detectors.ultralytics.image_loading import (
+    StoredImageDataset,
+    stored_dataset,
+)
 from seedctl.image_geometry.tiles import Tiling
 
 FRAME_CACHE_DIRNAME = ".seedctl-frame-cache"
@@ -38,15 +41,34 @@ class StoredImageValidator(DetectionValidator):
     """Merge owned per-tile predictions and score each frame once all its tiles are processed."""
 
     _use_frame_cache: bool = False
+    _datasets: list[StoredImageDataset] | None = None
 
     def __init__(self, *args, tiling: Tiling, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.tiling = tiling
         self._reads: dict[str, list[dict[str, torch.Tensor]]] = {}
         self._use_frame_cache = True
+        self._datasets = []
+
+    def _close_datasets(self) -> None:
+        loader = getattr(self, "dataloader", None)
+        if loader is not None and hasattr(loader, "close"):
+            loader.close()
+        if self._datasets is None:
+            return
+        for dataset in self._datasets:
+            dataset.close()
+        self._datasets.clear()
+
+    def __call__(self, trainer=None, model=None):
+        try:
+            return super().__call__(trainer=trainer, model=model)
+        finally:
+            if trainer is None:
+                self._close_datasets()
 
     def build_dataset(self, img_path, mode="val", batch=None):
-        return stored_dataset(
+        dataset = stored_dataset(
             self.args,
             img_path,
             batch,
@@ -56,6 +78,9 @@ class StoredImageValidator(DetectionValidator):
             stride=self.stride,
             frame_cache_dir=_frame_cache_dir(img_path, enabled=self._use_frame_cache),
         )
+        if self._datasets is not None:
+            self._datasets.append(dataset)
+        return dataset
 
     def init_metrics(self, model) -> None:
         super().init_metrics(model)
@@ -119,6 +144,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
     _val_interval: int = 1
     _hardware: HardwareProfile | None = None
     _has_validated: bool = False
+    _datasets: list[StoredImageDataset] | None = None
 
     def __init__(
         self,
@@ -138,6 +164,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
         self._use_frame_cache = True
         self._hardware = None
         self._has_validated = False
+        self._datasets = []
         super().__init__(*args, **kwargs)
         self._configure_hardware()
 
@@ -167,9 +194,25 @@ class StoredImageDetectionTrainer(DetectionTrainer):
             and self.args.amp == "bf16"
         )
 
+    def _close_datasets(self) -> None:
+        for name in ("train_loader", "test_loader"):
+            loader = getattr(self, name, None)
+            if loader is not None and hasattr(loader, "close"):
+                loader.close()
+        if self._datasets is not None:
+            for dataset in self._datasets:
+                dataset.close()
+            self._datasets.clear()
+        validator = getattr(self, "validator", None)
+        if isinstance(validator, StoredImageValidator):
+            validator._close_datasets()
+
     def _do_train(self) -> None:
-        with mps_bf16_autocast_context(self._use_mps_bf16()):
-            super()._do_train()
+        try:
+            with mps_bf16_autocast_context(self._use_mps_bf16()):
+                super()._do_train()
+        finally:
+            self._close_datasets()
 
     def check_resume(self, overrides):
         super().check_resume(overrides)
@@ -181,7 +224,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
     def build_dataset(self, img_path, mode="train", batch=None):
         model: Any = unwrap_model(cast(Any, self.model))
         stride = max(int(model.stride.max()), 32)
-        return stored_dataset(
+        dataset = stored_dataset(
             self.args,
             img_path,
             batch,
@@ -195,6 +238,9 @@ class StoredImageDetectionTrainer(DetectionTrainer):
             foreground_sampling=self._foreground_sampling,
             rot90=self._rot90,
         )
+        if self._datasets is not None:
+            self._datasets.append(dataset)
+        return dataset
 
     def get_dataloader(self, dataset_path, batch_size=16, rank=0, mode="train"):
         if mode == "val":
