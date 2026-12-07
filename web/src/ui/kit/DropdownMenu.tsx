@@ -60,7 +60,7 @@ function renderItems(items: DropdownItem[]) {
                 <Icon icon={Check} />
               </Menu.CheckboxItemIndicator>
             </span>
-            {item.label}
+            <span className="ui-dropdown-menu-label">{item.label}</span>
           </span>
         </Menu.CheckboxItem>
       );
@@ -126,7 +126,6 @@ export function DropdownMenu({
 }: DropdownMenuProps) {
   return (
     <Menu.Root modal={false} disabled={disabled}>
-      {/* Omit ui-* class on trigger; open styling uses [aria-haspopup="menu"][data-popup-open] in app.css. */}
       <Menu.Trigger
         nativeButton={resolveNativeButton(children)}
         render={triggerRender(children)}

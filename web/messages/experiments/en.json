@@ -1,6 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "corpus_add_menu": "Add to model corpus",
+  "corpus_add_menu_item": "Add to model corpus…",
   "culture_desc_contaminated": "Exclude this and later observations. The unit stays on the bench.",
   "culture_desc_discarded": "Exclude this and later observations. The unit leaves the bench after this day.",
   "culture_desc_harvested": "Include this day, then remove the unit from the bench and later statistics.",
@@ -76,6 +77,7 @@
   "exp_reopen": "Reopen experiment",
   "exp_reopened_toast": "Experiment reopened",
   "exp_resume_default": "Resume following model default",
+  "exp_resume_default_unavailable": "Resume following model default ({reason})",
   "exp_review_pending": [
     {
       "declarations": [
@@ -92,12 +94,13 @@
   ],
   "exp_sort": "Sort experiments",
   "exp_sort_created": "Created",
-  "exp_tab_count": "{label} ({count})",
+  "exp_sort_prefix": "Sort",
   "exp_version_column": "Model version",
   "exp_version_option": "Version {number} · {version}",
   "exp_version_option_default": "Version {number} · {version} (default)",
   "exp_version_option_retired": "Retired version · {version}",
   "exp_version_settings": "Version settings…",
+  "exp_version_settings_title": "Version settings",
   "experiment_cell_excluded_event": "{event}: excluded from analysis at this observation",
   "experiment_cell_excluded_unclear": "The photo is unclear, so this observation is out of the analysis",
   "experiment_cell_manual": "Entered by hand",
@@ -109,6 +112,7 @@
   "experiment_column_last_observed": "Last observed",
   "experiment_column_observations": "Observation days",
   "experiment_column_unit": "Unit",
+  "experiment_counts_unclear_enabled": "Unclear photos included in statistics",
   "experiment_delete": "Delete experiment",
   "experiment_design_add_factors": "Add factor levels",
   "experiment_design_add_treatment": "Add treatment",
@@ -137,20 +141,6 @@
   "experiment_model_fixed": "The model is fixed once observations are recorded.",
   "experiment_model_no_version_hint": "Photos can be uploaded now and will be counted once a version is published.",
   "experiment_move_units": "Change treatment",
-  "experiment_move_units_action": [
-    {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural",
-        "local formattedCount = count: number"
-      ],
-      "match": {
-        "countPlural=one": "Move {formattedCount} unit",
-        "countPlural=other": "Move {formattedCount} units"
-      },
-      "selectors": ["countPlural"]
-    }
-  ],
   "experiment_move_units_title": [
     {
       "declarations": [
@@ -187,7 +177,6 @@
       }
     }
   ],
-  "experiment_selection_clear": "Clear selection",
   "experiment_selection_count": [
     {
       "declarations": [
@@ -224,7 +213,9 @@
   "history_review_action": "Review photos",
   "manual_readings_column_photograph": "From photo",
   "manual_readings_description": "Manual counts override photo readings for this day. Leave a unit blank to clear it.",
+  "manual_readings_enter": "Enter counts",
   "manual_readings_field": "{unit}: {class}",
+  "manual_readings_from_photo": "From photo: {count}",
   "manual_readings_incomplete": "Fill in every class of {units}, or leave them empty",
   "manual_readings_label": "Manual counts",
   "manual_readings_not_saved": "Counts not saved",
@@ -234,9 +225,11 @@
   "observation_before_inoculation": "An observation can't come before inoculation",
   "observation_counted_classes_description": "Each cell shows how many of the chosen classes its photo holds",
   "observation_counted_classes_label": "Counted classes",
+  "observation_counted_classes_value": "Counted classes: {classes}",
   "observation_date_label": "Observation date",
   "observation_day_taken": "This day already has an observation",
   "observation_delete": "Delete observation",
+  "observation_detail_label": "Observation details",
   "observation_edit": "Edit observation",
   "observation_heading": "{day} · {question}",
   "observation_label": "Observation",
@@ -306,14 +299,14 @@
   "observation_replace_unit": "{code} (assigned · replace)",
   "rate_anomaly": "Above 100%",
   "summary_chart_day": "Observation day",
-  "summary_chart_title": "{measure} by treatment, mean ± SD",
+  "summary_chart_title": "{measure} by treatment (mean ± SD)",
   "summary_column_mean": "Mean",
   "summary_column_n": "n",
   "summary_column_sd": "SD",
   "summary_column_se": "SE",
   "summary_empty": "Nothing to summarise yet",
   "summary_empty_description": "Once a day's photos are read or its counts entered, each treatment is summarised here.",
-  "summary_longitudinal": "{measure} by observation · mean ± SD",
+  "summary_longitudinal": "{measure} by observation (mean ± SD)",
   "summary_mean_sd": "{mean} ± {sd}",
   "summary_measure_count": "Count",
   "summary_measure_rate": "Rate",
@@ -326,7 +319,10 @@
     }
   ],
   "summary_note_rate": "Divide the day’s count by the unit’s baseline count, using the classes from the first observation ({day}) for the denominator. Rates begin after the selected baseline.",
-  "summary_note_statistics": "Mean is the arithmetic mean of the n contributing units. SD is the sample standard deviation and SE is SD divided by √n. Both are blank for a single unit.",
+  "summary_note_statistics": "Mean is the arithmetic mean of the n contributing units. SD is the sample standard deviation and is blank for a single unit.",
+  "summary_notes_label": "Statistics notes",
+  "summary_rate_baseline_day": "Rates are not computed on the baseline day",
+  "summary_rate_none_on_day": "No treatment has a rate on this day",
   "summary_tooltip_mean": "Mean ± SD",
   "summary_unrated_count": [
     {
@@ -367,6 +363,7 @@
       "selectors": ["countPlural"]
     }
   ],
+  "treatment_current_label": "Current treatment",
   "treatment_delete": "Delete treatment",
   "treatment_delete_note": "Its units are deleted with it.",
   "treatment_edit": "Edit {name}",
@@ -387,25 +384,6 @@
   "treatment_replicates_not_added": "Replicates not added",
   "treatment_unit_label": "Measurement unit",
   "treatment_unit_placeholder": "mg/L",
-  "treatments_toolbar_summary": [
-    {
-      "declarations": [
-        "input treatments",
-        "input units",
-        "local treatmentPlural = treatments: plural",
-        "local unitPlural = units: plural",
-        "local formattedTreatments = treatments: number",
-        "local formattedUnits = units: number"
-      ],
-      "match": {
-        "treatmentPlural=one, unitPlural=one": "{formattedTreatments} treatment · {formattedUnits} unit",
-        "treatmentPlural=one, unitPlural=other": "{formattedTreatments} treatment · {formattedUnits} units",
-        "treatmentPlural=other, unitPlural=one": "{formattedTreatments} treatments · {formattedUnits} unit",
-        "treatmentPlural=other, unitPlural=other": "{formattedTreatments} treatments · {formattedUnits} units"
-      },
-      "selectors": ["treatmentPlural", "unitPlural"]
-    }
-  ],
   "unit_add_photo": "Add photo",
   "unit_baseline": "Rate baseline",
   "unit_baseline_column": "Baseline",
@@ -422,15 +400,8 @@
   "unit_baseline_not_saved": "Rate baseline not saved",
   "unit_baseline_option": "{day} · {detail}",
   "unit_baseline_save_single": "Update baseline",
-  "unit_baseline_save_units": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "Update baseline for {formattedCount} units"
-      }
-    }
-  ],
   "unit_baseline_saved": "Rate baseline updated",
+  "unit_baseline_set_tooltip": "Set rate baseline",
   "unit_baseline_units_title": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -457,9 +428,11 @@
   "unit_delete": "Delete unit",
   "unit_detection_failed": "Counting failed",
   "unit_edit": "Edit unit",
+  "unit_go_to_experiment": "Go to experiment",
   "unit_image_not_replaced": "Photo not replaced",
   "unit_manual_clear": "Clear manual count",
-  "unit_manual_edit": "Edit or clear manual count",
+  "unit_manual_edit": "Edit manual count",
+  "unit_manual_edit_menu": "Edit manual count…",
   "unit_manual_override": "This observation uses the manual count of {count}. Editing boxes does not change the experiment count.",
   "unit_menu_delete": "Delete unit…",
   "unit_menu_edit": "Edit unit…",
@@ -482,6 +455,9 @@
   "unit_replace_heading": "Replace {file}",
   "unit_retry": "Count again",
   "unit_return_inbox": "Return photo to my inbox",
+  "unit_selection_need_observation": "Record an observation day first",
+  "unit_selection_need_two_observations": "Requires at least 2 observation days",
+  "unit_selection_need_two_treatments": "Requires at least 2 treatments",
   "unit_steps": "Units and observation days",
   "unit_title": "Unit {code} of {experiment}",
   "unit_unmatch": "Unmatch",
@@ -495,11 +471,15 @@
       }
     }
   ],
+  "unit_unreviewed_tooltip": "Other units needing review on this observation day",
+  "unit_unreviewed_tooltip_treatment": "Other units in this treatment needing review on this observation day",
+  "workbook_archived_on": "Archived ({day})",
   "workbook_custom_baseline": "Custom baseline date",
   "workbook_detection": "Unreviewed detection",
   "workbook_excluded": "Excluded",
   "workbook_exported": "Exported on",
   "workbook_included": "Included",
+  "workbook_note_statistics": "Mean is the arithmetic mean of the n contributing units. SD is the sample standard deviation and SE the standard error of the mean (SD ÷ √n); both are blank for a single unit.",
   "workbook_rates": "Rates",
   "workbook_records": "Records",
   "workbook_treatment_note": "Treatment note"

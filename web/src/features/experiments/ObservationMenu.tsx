@@ -1,11 +1,4 @@
-import {
-  FolderPlus,
-  Images,
-  Info,
-  Pencil,
-  PencilLine,
-  Trash2,
-} from "lucide-react";
+import { FolderPlus, Images, Pencil, PencilLine, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type { ModelTag } from "../../domain/corpus/schema";
@@ -22,11 +15,9 @@ import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import type { ShownDialog } from "../../ui/hooks/useDialog";
 import { useLoadedDialog } from "../../ui/hooks/useLoadedDialog";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
-import { Icon } from "../../ui/kit/Icon";
+import { HelpTip } from "../../ui/kit/HelpTip";
 import { TableHeadMenu } from "../../ui/kit/Table";
-import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
-import { Tooltip } from "../../ui/kit/Tooltip";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
 import { AddPhotosDialog } from "./AddPhotosDialog";
 import { observationQuestion } from "./copy";
@@ -88,26 +79,20 @@ export function ObservationMenu({
 
   const hasDetail = Boolean(question || observation.note.trim());
   const detailIcon = hasDetail ? (
-    <Tooltip
+    <HelpTip
+      size={12}
+      label={m.observation_detail_label()}
       title={
         <span className="flex max-w-xs flex-col gap-1 whitespace-pre-wrap">
           {question ? (
             <span>
-              {m.observation_counted_classes_label()}: {question}
+              {m.observation_counted_classes_value({ classes: question })}
             </span>
           ) : null}
           {observation.note.trim() ? <span>{observation.note}</span> : null}
         </span>
       }
-    >
-      <Text
-        as="span"
-        type="tertiary"
-        className="inline-flex shrink-0 items-center"
-      >
-        <Icon icon={Info} size={12} />
-      </Text>
-    </Tooltip>
+    />
   ) : null;
 
   if (readOnly) {
@@ -137,7 +122,7 @@ export function ObservationMenu({
     items.push({
       key: "corpus",
       icon: FolderPlus,
-      label: m.corpus_add_menu(),
+      label: m.corpus_add_menu_item(),
       onClick: addToCorpus,
     });
   }

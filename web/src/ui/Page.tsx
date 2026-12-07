@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import type { IconProps } from "./kit/Icon";
 import { PageHeader } from "./kit/PageHeader";
 import { PageHeaderSkeleton, PageSkeleton } from "./kit/PageSkeleton";
-import { type Preview, PreviewLayout } from "./kit/PreviewLayout";
 import { SectionHeader } from "./kit/SectionHeader";
 import { Skeleton } from "./kit/Skeleton";
 import { ShellTrail } from "./shell/Shell";
@@ -18,7 +17,6 @@ export function Page({
   status,
   meta,
   actions,
-  preview,
   wide = false,
   children,
 }: {
@@ -28,11 +26,10 @@ export function Page({
   status?: ReactNode;
   meta?: ReactNode[];
   actions?: ReactNode;
-  preview?: Preview | null;
   wide?: boolean;
   children: ReactNode;
 }) {
-  const column = (
+  return (
     <div className={wide ? WIDE_COLUMN : COLUMN}>
       <ShellTrail />
       <PageHeader
@@ -45,11 +42,6 @@ export function Page({
       />
       {children}
     </div>
-  );
-  return preview === undefined ? (
-    column
-  ) : (
-    <PreviewLayout preview={preview}>{column}</PreviewLayout>
   );
 }
 
@@ -93,23 +85,19 @@ export function PageSectionSkeleton({ children }: { children: ReactNode }) {
   );
 }
 
-const SETTINGS_COLUMN = "mx-auto flex w-full max-w-5xl flex-col gap-9 pb-26";
+const SETTINGS_COLUMN =
+  "mx-auto flex w-full max-w-5xl flex-col gap-6 pb-12 max-mobile:gap-4";
 
 export function SettingsPage({
   title,
-  actions,
   children,
 }: {
   title: string;
-  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className={SETTINGS_COLUMN}>
-      <div className="flex flex-col gap-6 pt-3">
-        <PageHeader title={title} actions={actions} />
-        <hr className="border-border-secondary" />
-      </div>
+      <PageHeader title={title} />
       {children}
     </div>
   );
@@ -119,10 +107,7 @@ export function SettingsPageSkeleton({ children }: { children: ReactNode }) {
   return (
     <PageSkeleton>
       <div className={SETTINGS_COLUMN}>
-        <div aria-hidden className="flex flex-col gap-6 pt-3">
-          <PageHeaderSkeleton />
-          <hr className="border-border-secondary" />
-        </div>
+        <PageHeaderSkeleton />
         {children}
       </div>
     </PageSkeleton>

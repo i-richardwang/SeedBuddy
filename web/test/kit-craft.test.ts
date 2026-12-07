@@ -1,45 +1,26 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, test } from "bun:test";
+import { parse } from "@babel/parser";
+import traverse, { type NodePath } from "@babel/traverse";
+import type { JSXElement } from "@babel/types";
 
-const WEB_DIR = `${import.meta.dir}/..`;
+import {
+  cssBlocks,
+  readFiles,
+  sourcePaths,
+  stripComments,
+} from "./source-files";
+
 const THEME = "src/styles/app.css";
 const SCROLL_SHADOW = "src/ui/kit/ScrollShadow.css";
 
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, "");
-}
-
-function readFiles(paths: string[]): Map<string, string> {
-  return new Map(
-    paths.map((path) => [path, readFileSync(`${WEB_DIR}/${path}`, "utf8")]),
-  );
-}
-
-const kitPaths = [
-  ...new Bun.Glob("src/ui/kit/*.css").scanSync({ cwd: WEB_DIR }),
-].sort();
-const kitCss = readFiles(kitPaths);
-const themeSource = stripComments(readFileSync(`${WEB_DIR}/${THEME}`, "utf8"));
+const kitCss = readFiles(sourcePaths("src/ui/kit/*.css"));
+const themeSource = stripComments(readFiles([THEME]).get(THEME)!);
+const components = readFiles(
+  sourcePaths("src/**/*.tsx").filter((path) => !path.endsWith(".test.tsx")),
+);
 
 function lineNumber(source: string, index: number): number {
   return source.slice(0, index).split("\n").length;
-}
-
-function extractLayerBase(source: string): string {
-  const start = source.indexOf("@layer base");
-  if (start === -1) return "";
-  const open = source.indexOf("{", start);
-  if (open === -1) return "";
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}") {
-      depth--;
-      if (depth === 0) return source.slice(open + 1, i);
-    }
-  }
-  return "";
 }
 
 describe("kit craft guardrails", () => {
@@ -147,7 +128,7 @@ describe("kit craft guardrails", () => {
     expect(violations).toEqual([]);
   });
 
-  test("all --duration-* tokens and kit CSS transition durations are <= 300ms", () => {
+  test("motion tokens and kit transitions stay within 300 ms", () => {
     const violations: string[] = [];
     const toMs = (amount: number, unit: string) =>
       unit === "s" ? amount * 1000 : amount;
@@ -166,11 +147,11 @@ describe("kit craft guardrails", () => {
         /\btransition(?:-duration)?\s*:\s*([^;]+);/g,
       )) {
         const value = decl[1] ?? "";
-        for (const dur of value.matchAll(/\b([\d.]+)(m?s)\b/g)) {
+        for (const dur of value.matchAll(/(?:^|[^\w.])(\d*\.?\d+)(m?s)\b/g)) {
           const ms = toMs(Number(dur[1]), dur[2] ?? "ms");
           if (ms > 300) {
             violations.push(
-              `${path}:${lineNumber(source, decl.index ?? 0)}: transition duration ${dur[0]} (> 300ms)`,
+              `${path}:${lineNumber(source, decl.index ?? 0)}: transition duration ${dur[1]}${dur[2]} (> 300ms)`,
             );
           }
         }
@@ -193,7 +174,9 @@ describe("kit craft guardrails", () => {
   });
 
   test("app.css @layer base contains zero !important overrides", () => {
-    const baseBody = extractLayerBase(themeSource);
+    const baseBody =
+      cssBlocks(themeSource).find((block) => block.selector === "@layer base")
+        ?.body ?? "";
     expect(baseBody.length).toBeGreaterThan(0);
     expect(baseBody).not.toMatch(/!important/);
   });
@@ -216,4 +199,142 @@ describe("kit craft guardrails", () => {
     }
     expect(violations).toEqual([]);
   });
+
+  test("every component follows the 4px spacing grid", () => {
+    expect(offGridSpacing(components)).toEqual([]);
+  });
+
+  test("the spacing check reads numeric props and class tokens, not prose", () => {
+    const fixture = new Map([
+      [
+        "src/features/fixture.tsx",
+        [
+          'const a = <Flexbox gap={6} padding={8} className="gap-1.5 mt-2" />;',
+          'const b = <Flexbox gap={12} className="sm:px-0.5 p-4" />;',
+          'const c = <Text>{"Spend 2.5 hours"}</Text>;',
+        ].join("\n"),
+      ],
+    ]);
+    expect(offGridSpacing(fixture)).toEqual([
+      'src/features/fixture.tsx:1: off-4px spacing "gap={6}"',
+      'src/features/fixture.tsx:1: off-4px spacing "gap-1.5"',
+      'src/features/fixture.tsx:2: off-4px spacing "sm:px-0.5"',
+    ]);
+  });
+
+  test("no Form.Group renders inside a WorkbenchSection", () => {
+    expect(formGroupsInWorkbenchSections(components)).toEqual([]);
+  });
+
+  test("the Form.Group check follows JSX ancestry, not file order", () => {
+    const fixture = new Map([
+      [
+        "src/features/fixture.tsx",
+        [
+          "const siblings = (",
+          "  <>",
+          "    <WorkbenchSection title={a}>{b}</WorkbenchSection>",
+          "    <Form.Group title={c}>{d}</Form.Group>",
+          "  </>",
+          ");",
+          "const nested = (",
+          "  <WorkbenchSection title={a}>",
+          "    <div>",
+          "      <Form.Group title={c}>{d}</Form.Group>",
+          "    </div>",
+          "  </WorkbenchSection>",
+          ");",
+        ].join("\n"),
+      ],
+    ]);
+    expect(formGroupsInWorkbenchSections(fixture)).toEqual([
+      "src/features/fixture.tsx:10: Form.Group nested inside WorkbenchSection (use WorkbenchSection collapsible)",
+    ]);
+  });
 });
+
+function syntax(source: string) {
+  return parse(source, {
+    sourceType: "module",
+    plugins: ["typescript", "jsx"],
+  });
+}
+
+// The toolbar's 2px gap is the kit's one sub-grid gap: it keeps icon buttons reading as one group.
+const SUB_GRID_ALLOWED = new Set(["src/ui/kit/Toolbar.tsx:gap={2}"]);
+const SPACING_PROPS = new Set(["gap", "padding"]);
+const OFF_GRID_UTILITY =
+  /^(?:[\w-]+:)*-?(?:gap(?:-[xy])?|p[xytrblse]?|m[xytrblse]?|space-[xy])-\d*\.5$/;
+
+function offGridSpacing(sources: ReadonlyMap<string, string>): string[] {
+  const violations: string[] = [];
+  for (const [path, source] of sources) {
+    const report = (line: number | undefined, found: string) => {
+      if (SUB_GRID_ALLOWED.has(`${path}:${found}`)) return;
+      violations.push(`${path}:${line ?? 0}: off-4px spacing "${found}"`);
+    };
+    const classTokens = (text: string, line: number | undefined) => {
+      for (const token of text.split(/\s+/)) {
+        if (OFF_GRID_UTILITY.test(token)) report(line, token);
+      }
+    };
+    traverse(syntax(source), {
+      JSXAttribute(ref) {
+        const { name, value } = ref.node;
+        if (name.type !== "JSXIdentifier" || !SPACING_PROPS.has(name.name))
+          return;
+        if (
+          value?.type === "JSXExpressionContainer" &&
+          value.expression.type === "NumericLiteral" &&
+          value.expression.value % 4 !== 0
+        )
+          report(
+            ref.node.loc?.start.line,
+            `${name.name}={${value.expression.value}}`,
+          );
+      },
+      StringLiteral(ref) {
+        if (ref.parentPath.isImportDeclaration()) return;
+        classTokens(ref.node.value, ref.node.loc?.start.line);
+      },
+      TemplateElement(ref) {
+        classTokens(ref.node.value.cooked ?? "", ref.node.loc?.start.line);
+      },
+    });
+  }
+  return violations;
+}
+
+function elementName(element: JSXElement): string {
+  const name = element.openingElement.name;
+  if (name.type === "JSXIdentifier") return name.name;
+  if (
+    name.type === "JSXMemberExpression" &&
+    name.object.type === "JSXIdentifier"
+  )
+    return `${name.object.name}.${name.property.name}`;
+  return "";
+}
+
+function formGroupsInWorkbenchSections(
+  sources: ReadonlyMap<string, string>,
+): string[] {
+  const violations: string[] = [];
+  for (const [path, source] of sources) {
+    traverse(syntax(source), {
+      JSXElement(ref) {
+        if (elementName(ref.node) !== "Form.Group") return;
+        const section = ref.findParent(
+          (parent: NodePath) =>
+            parent.isJSXElement() &&
+            elementName(parent.node) === "WorkbenchSection",
+        );
+        if (section)
+          violations.push(
+            `${path}:${ref.node.loc?.start.line ?? 0}: Form.Group nested inside WorkbenchSection (use WorkbenchSection collapsible)`,
+          );
+      },
+    });
+  }
+  return violations;
+}

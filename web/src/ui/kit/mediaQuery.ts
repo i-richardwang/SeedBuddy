@@ -29,12 +29,17 @@ export const prefersReducedMotion = createMediaQueryStore(
   () => "(prefers-reduced-motion: reduce)",
 );
 
-const belowLaptop = createMediaQueryStore(() => {
-  const width = getComputedStyle(document.documentElement)
-    .getPropertyValue("--breakpoint-laptop")
-    .trim();
-  return width ? `(width < ${width})` : "";
-});
+function belowBreakpoint(token: "--breakpoint-laptop" | "--breakpoint-mobile") {
+  return createMediaQueryStore(() => {
+    const width = getComputedStyle(document.documentElement)
+      .getPropertyValue(token)
+      .trim();
+    return width ? `(width < ${width})` : "";
+  });
+}
+
+const belowLaptop = belowBreakpoint("--breakpoint-laptop");
+const belowMobile = belowBreakpoint("--breakpoint-mobile");
 
 // Return false for the server snapshot to avoid hydration mismatches.
 function useMediaQuery(store: MediaQueryStore) {
@@ -43,4 +48,9 @@ function useMediaQuery(store: MediaQueryStore) {
 
 export function useIsCompact() {
   return useMediaQuery(belowLaptop);
+}
+
+/** Matches the `max-mobile:` variant (phone widths). */
+export function useIsMobile() {
+  return useMediaQuery(belowMobile);
 }

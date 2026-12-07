@@ -17,7 +17,7 @@ import { Flexbox } from "../../ui/kit/Flex";
 import { Icon } from "../../ui/kit/Icon";
 import { Input } from "../../ui/kit/Input";
 import { Pagination } from "../../ui/kit/Pagination";
-import { PreviewThumb } from "../../ui/kit/PreviewLayout";
+import { PreviewThumb } from "../../ui/kit/PreviewThumb";
 import { Select } from "../../ui/kit/Select";
 import {
   Table,
@@ -65,6 +65,7 @@ export function CorpusTable({
   images: SampleOverview[];
 }) {
   const splitAction = useAsyncAction();
+  const [busyDigest, setBusyDigest] = useState<string | null>(null);
   const removeSample = useRemoveSample(model);
   const pendingDish =
     model.area === "dish" &&
@@ -152,7 +153,7 @@ export function CorpusTable({
                   { value: "all", label: m.corpus_state_all() },
                   { value: "reviewed", label: m.reviewed_label() },
                   { value: "unreviewed", label: m.to_review_label() },
-                  { value: "pendingAi", label: m.ai_suggestions_label() },
+                  { value: "pendingAi", label: m.corpus_state_pending_ai() },
                 ]}
                 onChange={(next) =>
                   change({
@@ -280,11 +281,16 @@ export function CorpusTable({
                   onChange={(on) => tick([image.digest], on)}
                 />
                 <TableCell cellSlot="title">
-                  <Flexbox horizontal align="center" gap={10}>
+                  <Flexbox
+                    horizontal
+                    align="center"
+                    gap={8}
+                    className="min-w-0 flex-1"
+                  >
                     <PreviewThumb src={previewSrc(image.digest)} alt="" />
                     <OverflowTooltip title={image.filename}>
                       <TextLink
-                        className="block max-w-80 truncate"
+                        className="block min-w-0 max-w-80 truncate"
                         render={
                           <Link
                             to="/models/$model/images/$digest"
@@ -313,7 +319,7 @@ export function CorpusTable({
                   </TableCell>
                 ) : null}
                 <TableCell cellLabel={m.corpus_column_quality()}>
-                  <Flexbox horizontal align="center" gap={6} wrap="wrap">
+                  <Flexbox horizontal align="center" gap={4} wrap="wrap">
                     {dishException ? (
                       <DishStatusTag status={image.dishStatus} />
                     ) : null}
@@ -328,25 +334,31 @@ export function CorpusTable({
                 <TableCell cellSlot="actions" className="text-end">
                   <RowMenu
                     label={m.item_actions({ name: image.filename })}
-                    busy={splitAction.busy}
+                    busy={busyDigest === image.digest}
                     items={[
                       {
                         key: "split",
                         icon: ArrowLeftRight,
-                        label: `${m.image_split()}: ${splitLabel(otherSplit)}`,
+                        label: m.corpus_split_to({
+                          split: splitLabel(otherSplit),
+                        }),
                         disabled: image.splitLocked || splitAction.busy,
-                        onClick: () =>
-                          void splitAction.run(
-                            () =>
-                              setSampleSplit({
-                                data: {
-                                  model: model.id,
-                                  digest: image.digest,
-                                  split: otherSplit,
-                                },
-                              }),
-                            m.corpus_update_failed(),
-                          ),
+                        onClick: () => {
+                          setBusyDigest(image.digest);
+                          void splitAction
+                            .run(
+                              () =>
+                                setSampleSplit({
+                                  data: {
+                                    model: model.id,
+                                    digest: image.digest,
+                                    split: otherSplit,
+                                  },
+                                }),
+                              m.corpus_update_failed(),
+                            )
+                            .finally(() => setBusyDigest(null));
+                        },
                       },
                       { type: "divider" },
                       {
@@ -364,31 +376,27 @@ export function CorpusTable({
           })}
         </TableBody>
       </Table>
-      {selected.length > 0 && (
-        <div className="pointer-events-none sticky bottom-3 z-raise flex shrink-0 justify-center *:pointer-events-auto">
-          <SampleSelectionBar
-            model={model.id}
-            tags={tags}
-            digests={selected}
-            allLocked={selectedRows.every((image) => image.splitLocked)}
-            selectAllMatching={
-              allShown && !acrossPages && matches.length > shown.length
-                ? {
-                    count: matches.length,
-                    onSelect: () => {
-                      setChecked(new Set(matches.map((image) => image.digest)));
-                      setAcrossPages(true);
-                    },
-                  }
-                : undefined
-            }
-            clear={() => {
-              setAcrossPages(false);
-              setChecked(new Set());
-            }}
-          />
-        </div>
-      )}
+      <SampleSelectionBar
+        model={model.id}
+        tags={tags}
+        digests={selected}
+        allLocked={selectedRows.every((image) => image.splitLocked)}
+        selectAllMatching={
+          allShown && !acrossPages && matches.length > shown.length
+            ? {
+                count: matches.length,
+                onSelect: () => {
+                  setChecked(new Set(matches.map((image) => image.digest)));
+                  setAcrossPages(true);
+                },
+              }
+            : undefined
+        }
+        clear={() => {
+          setAcrossPages(false);
+          setChecked(new Set());
+        }}
+      />
     </>
   );
 }

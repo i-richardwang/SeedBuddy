@@ -7,11 +7,11 @@ export function SectionHeader({
   title,
 }: {
   extra?: ReactNode;
-  level?: 2 | 3;
+  level?: 2 | 3 | 4;
   size?: "default" | "compact";
   title: ReactNode;
 }) {
-  const Heading = level === 3 ? "h3" : "h2";
+  const Heading = `h${level}` as const;
   return (
     <header className="ui-section-header" data-size={size}>
       <div className="ui-section-header-copy">

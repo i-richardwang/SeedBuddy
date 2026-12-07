@@ -97,6 +97,7 @@ function TreatmentForm({
   const [factor, setFactor] = useState(factorDraft(treatment?.factor ?? null));
   const [note, setNote] = useState(treatment?.note ?? "");
   const [replicates, setReplicates] = useState(DEFAULT_REPLICATES);
+  const [attempted, setAttempted] = useState(false);
   const creating = treatment === null;
   const failureTitle = creating
     ? m.treatment_not_added()
@@ -107,6 +108,7 @@ function TreatmentForm({
       id={FORM_ID}
       onSubmit={(event) => {
         event.preventDefault();
+        setAttempted(true);
         if (
           incompleteFactor(factor) ||
           !treatmentNameSchema.safeParse(name).success
@@ -159,10 +161,11 @@ function TreatmentForm({
           onChange={setReplicates}
         />
       ) : null}
-      <div className="grid gap-2 mobile:grid-cols-3">
+      <div className="grid gap-4 mobile:grid-cols-3">
         <FactorField
           disabled={action.busy}
           factor={factor}
+          showValidation={attempted}
           onChange={setFactor}
         />
       </div>

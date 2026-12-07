@@ -1,15 +1,24 @@
 .ui-toolbar {
   position: relative;
-  border: 1px solid var(--color-border-secondary);
+  overflow-x: auto;
+  max-width: 100%;
+  border: none;
   border-radius: var(--radius-md);
-  background: var(--color-container);
-  box-shadow: var(--elevation-sm);
+  background: var(--color-elevated);
+  box-shadow:
+    var(--elevation-sm),
+    0 0 0 1px var(--color-ring);
+  transition: opacity var(--duration-fast) var(--ease-out);
+
+  &[inert] {
+    opacity: 0.45;
+  }
 }
 
 .ui-toolbar-separator {
   flex: none;
   width: 1px;
   height: 16px;
-  margin-inline: 4px;
+  margin-inline: 2px;
   background: var(--color-border-secondary);
 }

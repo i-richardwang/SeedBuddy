@@ -54,7 +54,7 @@ import {
   TableSkeleton,
   TabsSkeleton,
 } from "../../ui/kit/PageSkeleton";
-import { Status, StatusDot } from "../../ui/kit/Status";
+import { Status } from "../../ui/kit/Status";
 import { Tabs } from "../../ui/kit/Tabs";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
@@ -232,7 +232,7 @@ function ExperimentPage() {
       icon={Beaker}
       status={!active ? <Tag>{m.exp_archived()}</Tag> : undefined}
       meta={[
-        <span key="model" className="inline-flex items-center gap-1.5">
+        <span key="model" className="inline-flex items-center gap-2">
           <Tooltip title={versionSummary}>
             <TextLink
               render={
@@ -245,15 +245,22 @@ function ExperimentPage() {
               {modelName(frame.model)}
             </TextLink>
           </Tooltip>
-          {isPinned ? (
+          {frame.effectiveVersionId === null ? (
+            <Tag size="small" color="warning">
+              {m.exp_no_version()}
+            </Tag>
+          ) : isPinned ? (
             <Tooltip title={versionSummary}>
-              <Tag size="small">
+              <Text
+                as="span"
+                size="xs"
+                type="tertiary"
+                className="inline-flex items-center gap-1"
+              >
                 <Icon icon={Pin} size={12} />
                 {m.exp_pinned_short()}
-              </Tag>
+              </Text>
             </Tooltip>
-          ) : frame.effectiveVersionId === null ? (
-            <StatusDot tone="warning" label={m.exp_no_version()} />
           ) : null}
         </span>,
         m.experiment_meta_inoculated({
@@ -302,35 +309,40 @@ function ExperimentPage() {
         />
       ) : null}
       {topBanner}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs
-          activeKey={view.tab}
-          items={[
-            {
-              key: "units",
-              label: m.exp_tab_count({
-                label: m.units_label(),
-                count: formatCount(totalUnits),
-              }),
-            },
-            { key: "summary", label: m.experiment_summary() },
-            {
-              key: "treatments",
-              label: m.exp_tab_count({
-                label: m.treatments_label(),
-                count: formatCount(treatments.length),
-              }),
-            },
-          ]}
-          // Reset units-tab params (treatment, page, size) when switching tabs.
-          onChange={(tab) => void navigate({ search: { tab }, replace: true })}
-        />
-        {waiting && runnable && !blocked ? (
-          <Status tone="info">
-            {m.experiment_waiting_queued({ count: frame.progress.waiting })}
-          </Status>
-        ) : null}
-      </div>
+      <Tabs
+        aria-label={experiment.name}
+        activeKey={view.tab}
+        extra={
+          waiting && runnable && !blocked ? (
+            <Status tone="info">
+              {m.experiment_waiting_queued({ count: frame.progress.waiting })}
+            </Status>
+          ) : null
+        }
+        items={[
+          {
+            key: "units",
+            label: (
+              <>
+                {m.units_label()}
+                <Tag size="small">{formatCount(totalUnits)}</Tag>
+              </>
+            ),
+          },
+          { key: "summary", label: m.experiment_summary() },
+          {
+            key: "treatments",
+            label: (
+              <>
+                {m.treatments_label()}
+                <Tag size="small">{formatCount(treatments.length)}</Tag>
+              </>
+            ),
+          },
+        ]}
+        // Reset units-tab params (treatment, page, size) when switching tabs.
+        onChange={(tab) => void navigate({ search: { tab }, replace: true })}
+      />
       {view.tab === "units" ? (
         <UnitsTable
           key={experiment.id}
@@ -420,10 +432,15 @@ function ExperimentDetailsDisclosure({
   const preview =
     trimmedNotes.split(/\r?\n/)[0] ||
     [explantType, baseMedium].filter(Boolean).join(" · ") ||
-    m.experiment_field_counts_unclear();
+    m.experiment_counts_unclear_enabled();
   return (
     <Block variant="filled" className="px-3 py-2" gap={8}>
-      <div className="flex min-w-0 items-center justify-between gap-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 border-0 bg-transparent p-0 text-start"
+        onClick={onToggle}
+      >
         <Text
           as="span"
           size="xs"
@@ -433,19 +450,18 @@ function ExperimentDetailsDisclosure({
         >
           {open ? m.details_label() : preview}
         </Text>
-        <Button
-          type="text"
-          size="small"
-          icon={open ? ChevronUp : ChevronDown}
-          iconPosition="end"
-          className="shrink-0"
-          onClick={onToggle}
+        <Text
+          as="span"
+          size="xs"
+          type="tertiary"
+          className="inline-flex shrink-0 items-center gap-1"
         >
-          {open ? m.exp_notes_collapse() : m.exp_notes_expand()}
-        </Button>
-      </div>
+          <span>{open ? m.exp_notes_collapse() : m.exp_notes_expand()}</span>
+          <Icon icon={open ? ChevronUp : ChevronDown} size={14} />
+        </Text>
+      </button>
       {open ? (
-        <div className="flex flex-col gap-3 border-t pt-2.5">
+        <div className="flex flex-col gap-3 border-t pt-3">
           {trimmedNotes ? (
             <Text
               as="p"

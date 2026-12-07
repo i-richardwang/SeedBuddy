@@ -1,9 +1,8 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
 import { AnimatePresence, type MotionProps, motion } from "motion/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
-import { m } from "../../paraglide/messages";
+import { CloseButton } from "./CloseButton";
 import { cn } from "./cn";
 import {
   DialogPresenceBackdrop,
@@ -63,7 +62,7 @@ function DrawerPopup({
         POPUP_PLACEMENT[placement],
         previewing && "ui-drawer-preview",
       )}
-      style={{ width }}
+      style={{ "--ui-drawer-width": `${width}px` } as CSSProperties}
     >
       <AnimatePresence onExitComplete={onExitComplete}>
         {open ? (
@@ -82,79 +81,83 @@ function DrawerPopup({
 
 type DrawerProps = {
   children: ReactNode;
+  footer?: ReactNode;
   onClose: () => void;
   open: boolean;
   placement?: DrawerPlacement;
-  previewing?: boolean;
   width: number;
 } & (
   | {
       "aria-label": string;
-      noHeader: true;
+      flush: true;
+      previewing?: boolean;
       title?: never;
     }
   | {
       "aria-label"?: never;
-      noHeader?: false;
+      flush?: false;
+      previewing?: never;
       title: ReactNode;
     }
 );
 
 export function Drawer({
   "aria-label": ariaLabel,
+  flush = false,
+  footer,
   open,
   placement = "right",
   previewing = false,
   width,
   title,
-  noHeader,
   onClose,
   children,
 }: DrawerProps) {
-  const closeNode = (
-    <div
-      className={cn("ui-drawer-close", noHeader && "ui-drawer-close-floating")}
-    >
-      <Dialog.Close
-        aria-label={m.ui_close()}
-        className="ui-drawer-close-button"
-      >
-        <X size={16} />
-      </Dialog.Close>
-    </div>
-  );
-
   return (
     <DialogPresenceRoot
+      disablePointerDismissal={previewing}
+      modal={!previewing}
       onOpenChange={(nextOpen) => {
         if (open && !nextOpen) onClose();
       }}
       open={open}
     >
       <Dialog.Portal container={defaultPortalContainer()}>
-        <DialogPresenceBackdrop
-          className={cn(
-            "ui-drawer-backdrop",
-            previewing && "ui-drawer-backdrop-preview",
-          )}
-        />
+        {previewing ? null : (
+          <DialogPresenceBackdrop className="ui-drawer-backdrop" />
+        )}
         <DrawerPopup
           previewing={previewing}
           aria-label={ariaLabel}
           placement={placement}
           width={width}
         >
-          {noHeader ? (
-            closeNode
-          ) : (
+          {flush ? null : (
             <div className="ui-drawer-header">
               <Dialog.Title className="ui-drawer-title">{title}</Dialog.Title>
-              {closeNode}
+              <Dialog.Close
+                render={<CloseButton className="ui-drawer-close" />}
+              />
             </div>
           )}
-          <div className="ui-drawer-content">
-            <div className="ui-drawer-body-content">{children}</div>
+          <div
+            className={cn(
+              "ui-drawer-content",
+              flush && "ui-drawer-content-flush",
+            )}
+          >
+            <div
+              className={cn(
+                "ui-drawer-body-content",
+                flush && "ui-drawer-body-flush",
+              )}
+            >
+              {children}
+            </div>
           </div>
+          {footer != null ? (
+            <div className="ui-drawer-footer">{footer}</div>
+          ) : null}
         </DrawerPopup>
       </Dialog.Portal>
     </DialogPresenceRoot>

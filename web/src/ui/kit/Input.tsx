@@ -125,22 +125,26 @@ interface InputNumberProps extends Omit<
   className?: string;
   onChange: (value: number | null) => void;
   placeholder?: string;
+  size?: InputSize;
 }
 
 export function InputNumber({
+  "aria-invalid": ariaInvalid,
   "aria-label": ariaLabel,
   className,
   onChange,
   placeholder,
+  size = "middle",
   ...props
 }: InputNumberProps) {
   return (
     <NumberField.Root
-      className={cn(shellClass("middle"), className)}
+      className={cn(shellClass(size), className)}
       onValueChange={onChange}
       {...props}
     >
       <NumberField.Input
+        aria-invalid={ariaInvalid}
         aria-label={ariaLabel}
         className="ui-input-input ui-input-number-input"
         placeholder={placeholder}

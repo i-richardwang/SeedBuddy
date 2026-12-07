@@ -1,44 +1,55 @@
 # Interface
 
-UI primitives live in `web/src/ui/kit/` (built on Base UI). Component `.css` files (`ui-*` classes) sit in the CSS `components` cascade layer so caller layout utilities override without specificity hacks.
+SeedBuddy pages compose primitives from `web/src/ui/kit/`. The kit owns control semantics, keyboard behavior, focus, motion, and visual states. Features own the workflow, its data, and the accessible names that describe it.
 
 ## Tokens and the page environment
 
-`web/src/styles/app.css` clears Tailwind's default palette, type scale, radii, shadows, easings, breakpoints, and animations so only semantic tokens exist:
-- **Colors**: `fg`, `canvas` / `container` / `elevated` / `spotlight`, `fill`, `border`, `primary`, status tones (with dedicated WCAG AA `-text` variants), brand greens, and `--color-chart-1`..`--color-chart-8`, redefined under `.dark` on `<html>` (set pre-paint).
-- **Type scale**: `12 / 14 / 16 / 20 / 24 / 28` (`xs` / `base` / `lg` / `xl` / `2xl` / `3xl`; no `13px` `--text-sm`).
-- **Exception**: Annotation class colors live as hex in `web/src/domain/models/classes.ts` (shared with server rendering and exports).
-- **Breakpoints**: Only `mobile:` (`--breakpoint-mobile`) and `laptop:` (`--breakpoint-laptop`, also read in JS via `useIsCompact`).
-- **Static names & craft**: Never concatenate token names dynamically. `web/test/tokens.test.ts` enforces zero unused tokens, zero undefined variables, full dark-mode coverage, dark shadow/mask polarity, WCAG AA (≥ 4.5:1) contrast for semantic text, tinted surfaces, danger buttons (`--color-on-error` on `--color-error`), and tooltips in both themes, and no dynamic names. `web/test/kit-craft.test.ts` guards `src/ui/kit/*.css` against raw colors, raw font sizes/radii, synthetic `bold`/`italic`, `transition: all`, `--duration-*` tokens and kit transition durations > 300 ms, `overflow-wrap: anywhere`, `@layer base !important`, and `fg` tokens used on borders or backgrounds.
+`web/src/styles/app.css` defines the Tailwind v4 theme. Kit styles live in the `components` cascade layer. Callers can adjust layout with utilities.
 
-## Pages and interaction ownership
+- Use the system font stack and the 12, 14, 16, 20, 24 and 28 px type scale. Use `Text` and kit headings for typography.
+- Choose semantic tokens for text, surfaces, borders, elevation and status. Use chart tokens for data series. Annotation class colors come from `web/src/domain/models/classes.ts` so the editor, image rendering and exports agree.
+- Set the color scheme on `html` before paint. Primary, secondary and tertiary text meet 4.5:1 contrast on neutral surfaces in both themes. Status text, danger actions and tooltip content also meet that threshold on their respective backgrounds.
+- Use a 4 px spacing grid. Closely grouped toolbar icons use a 2 px gap. Use the `mobile` and `laptop` breakpoints in CSS and their matching media-query hooks for interaction changes. The first client render matches the server markup.
+- Use static token names. Feature code uses kit components for surfaces and layout utilities for positioning. Base UI imports belong in the kit. The annotation box layer and image viewport own inline geometry.
 
-- **Page frames**: `Page` (documents/lists, centered `max-w-7xl` by default or `wide` for wide matrix tables), `Workbench` (edge-to-edge inspection/editing; `useStep` keeps the frame mounted while preloading adjacent subjects), and `SettingsPage` (`max-width: 1024px`).
-- **Data & mutations**: Pending routes render shape-matched skeletons after 200 ms. Polling skips ticks during navigation and refreshes tabs hidden ≥5 min. Mutations go through `useAsyncAction` (global error toasts by default, or `{ report: "inline" }` for modal forms) / `useConfirmDestructive` (auto-invalidating the active route unless `invalidate: false`); writes that navigate use `useNavigateAfterWrite`.
-- **Viewport**: `ImageViewport` preserves one transform across edits, resolves effective scale before wheel anchoring, and shares relative coordinates across linked viewports.
-- **Annotation workbench**: Whole-image scans open as editable candidates. Hold V on a redraw to inspect the canonical boxes and counts. Release V to resume saving, confirming or rejecting the redraw. Enter confirms the image. Mod+S saves work and leaves an unverified image as a draft. Saving a scan as a draft closes its overlay. Click empty canvas to place a box, drag to draw its extent, or press Escape to clear selection. Calibration suggestions have individual decisions. Selecting a historical revision previews its boxes read-only before restore. Closing history returns to the draft. The default review queue lists each pending image once.
-- **Experiments**. Active and archived experiments have separate list views. The experiment header links its recognition model and shows its effective version. Model pages link back to experiments and preview the impact of changing the default. The list can filter by model and sort by creation or last observation. The unit matrix filters by treatment or search query before server pagination, displays event status on empty days, and marks incomplete manual or detector coverage. Every observation day opens in the inspector, with manual entry and photo assignment available on eligible active days. Manual overrides and exclusions are visible beside the image. The summary switches between counts and rates and shows treatment means and sample SD across observations. Archived experiments keep browsing and workbook export available. Reopening a pinned experiment offers the choice to follow the model default or retain the pin.
-- **Model tabs**. Versions and training lists published versions and training runs in separate tables. Import version accepts a ZIP or the manifest, weights and optional history files together. Make current enables automatic counting, and replacing an existing default previews impact in the version comparison drawer. Training shows confirmed training and validation counts for the selected tags. Review shows pending AI suggestions, task history in a detail drawer, and active runs. Each active run links to its image and shows region progress, last activity, and an action to cancel the run after confirmation. Review polls every ten seconds while a run is active. The empty queue links to Integrations. The training table shares one refresh timer across rows. In Samples and annotations, use Add samples to upload photos, select a linked experiment or import a ZIP archive. Filter by split, review state, tag or filename. Image navigation preserves those filters. Select rows to change tags, assign a split, or remove samples together. Split changes report how many samples changed and how many were locked or removed. The tag manager shows sample counts and asks for confirmation before removing a tag. The sample actions menu exports the current tag or the whole archive. Linked experiments shows version bindings and lifecycle status.
-- **Sample workbench**. Open a sample at `/models/$model/images/$digest`. The inspector edits tags and splits. An image used for training stays locked to training. The `tag` parameter limits navigation, `show=detection` opens the overlay, `version=<id>` selects detections from that model version and `queue=pending` steps through pending AI reviews. Returning opens the originating review task, the pending queue, or the filtered Samples tab, in that order.
+## Frames and navigation
 
-Photo Inbox appears above the scrollable experiment group in the workbench sidebar. The observation picker searches the signed-in user’s photos by filename and supports selecting multiple photos. Unit matching tries an exact filename stem, then a unique suffix, then a unique prefix. Removing a photo from a unit offers to return it to the acting user’s inbox.
+| Frame | Responsibility |
+| --- | --- |
+| `Page` | Centers document and list content at `max-w-7xl`. The wide variant accommodates matrices. |
+| `SettingsPage` | Groups account and administrative controls in a column up to 1024 px wide. |
+| `Workbench` | Keeps the subject, navigation and inspector mounted while `useStep` preloads adjacent subjects. |
 
-Integrations exposes the workbench MCP address and copyable Claude Code and Codex commands inside the “Connect MCP client” dialog alongside connected MCP clients and API keys. The API key dialog and OAuth consent screen explain each permission, and consent displays the signed-in account with a switch-account path. If the client requests no supported permissions, the consent screen explains how to reconnect and leaves Deny available.
+The sidebar links experiments, models and the photo inbox. Its compute indicator links to Workers and summarizes availability, queued inference and failures. Nested pages contribute breadcrumbs. Workbench commands share the page menu through `ImageWorkbenchMenuControls`.
 
-The sidebar compute indicator links to Workers and shows queued or failed inference alongside worker availability. Workers offers installation and enrollment commands tailored to macOS, Linux with CUDA, and Windows. Training shows the sender and target worker. Desktop offers retry and change-workbench actions when the saved address is offline, with worker status and logs available from the tray.
+An inspector sits beside the subject on desktop and opens in a drawer on compact screens. A tool such as revision history mounts a `WorkbenchSideView`. Back returns to the underlying inspector with its section state intact. While previewing a revision on compact screens, a nonmodal bottom sheet leaves the canvas available for inspection.
 
 ## Composition
 
-Outside `web/src/ui/kit/`, `bun run architecture:check` (`web/scripts/composition.ts`) rejects:
-- Direct `@base-ui/react` imports
-- Typography (`text-*`, `font-*`) or surface (`rounded-*`, `shadow-*`) utilities — use `Text` and kit components
-- Stock Tailwind breakpoints (`sm:`..`2xl:`) or raw `px`/`#hex` arbitrary values
-- Inline `style` props (allowed only in `box-layers.tsx` and `ImageViewport.tsx`)
+- **Forms.** Use `Form.Group` for related editable fields and `Disclosure` for read-only details. Group the inspector with `WorkbenchSection`. Inputs, selects and outlined toggle groups use a resting border in light mode and a filled surface in dark mode. Focus and validation take priority over hover.
+- **Selection.** Use a full-row `Checkbox` for independent choices and a named group of `OptionRow` radios for one choice. Tables with multiple bulk actions use `SelectionBar`. Its sticky anchor preserves page geometry. On phones each action has a named icon. On larger screens actions have visible labels and disabled actions can explain their constraint.
+- **Overlays.** `CloseButton` provides the shared dismiss control with a 40 px target on panels and dialogs. Use `HelpTip` for short explanations reachable by keyboard. Form dialogs mount a fresh session when opened and retain the form while a write is pending. `RevealOnceDialog` displays a one-time secret and invalidates on close.
+- **Async states.** Pending routes show shape-matched skeletons after 200 ms. Polling skips navigation and refreshes tabs returning after five minutes away. Use `useAsyncAction` for writes and inline error reporting for modal forms. Persistent problems use `Alert` with error details available on demand. A success toast is appropriate when the result is outside the current view.
+- **Destructive actions.** `useConfirmDestructive` confirms the target and invalidates the active route by default. Use `useNavigateAfterWrite` for writes that navigate.
 
-Conventions:
-- **Feedback**: Use success toasts only when the result is not visible in place. Persistent states use `Alert` (raw errors folded in `detail`). Irreversible actions require `useConfirmDestructive` (toggling an image's unclear flag applies immediately).
-- **Dialogs**: Input dialogs use `FormDialog` (undismissible while `busy`, fresh mount on open); one-time secrets use `RevealOnceDialog` and invalidate on close.
-- **i18n**: All copy goes through Paraglide (`web/messages/`, parameterized messages only; `web/test/product-words.test.ts` blocks code identifiers). Format values with `formatList`, `numbers.ts`, `Day` (timezone-invariant), `Timestamp` (UTC until hydration), and `formatAge`.
-  - Chinese copy: 姓名 (person) vs 名称 (resource), 训练划分 (training split) vs 训练子集 (training subset), 培养状态 (culture status), 已确认 (confirmed), 草稿 (draft), AI 建议 (pending suggestions).
+## Workflow contracts
 
-Verify UI changes with `make check-web`, light/dark themes, mobile width, and pending/empty/error states (SSR markup must match the first client frame; reduced motion preserves spinners).
+**Photos and samples.** Upload and Photo inbox share one tab strip and one list of staged photos. The inbox supports filename search. A single-photo dialog replaces the current choice. Multi-photo dialogs retain picks across tabs. Unit matching tries an exact filename stem, a unique suffix, then a unique prefix. A removed unit photo can return to the acting user's inbox. A sample workbench opens at `/models/$model/images/$digest`. The `tag`, `show=detection`, `version` and `queue=pending` search parameters preserve review context in shareable links. Back returns to the originating task, pending queue or filtered Samples tab.
+
+**Annotation.** `ImageViewport` preserves the transform across edits and uses relative coordinates for linked views. A whole-image scan opens as an editable candidate. Hold V to compare a redraw with canonical boxes and counts. Enter confirms the image. Mod+S saves a draft. Click or drag empty canvas to place a box and press Escape to clear selection. Calibration suggestions have individual decisions. Historical revisions are read-only until restored.
+
+**Experiments.** Active and archived experiments have separate views. Treatment and search filters apply before unit pagination. The inspector shows manual overrides, exclusions and incomplete coverage beside the image. Treatment charts share a rate axis and show means with sample standard deviation. Archived experiments support browsing and workbook export. Reopening a pinned experiment presents the choice to keep its pin or follow the model default.
+
+**Models.** Versions and training runs have separate tables. Before replacing a default version, show the impact on linked experiments. Sample tags can change in bulk and trained samples retain their split. Tag removal preserves the samples. Review lists each pending image once and polls every ten seconds while a run is active. Active runs link to their image, progress and cancellation action.
+
+**Account and integrations.** The connection dialog provides the workbench MCP address and copyable client commands. API key creation and OAuth consent explain the permissions requested. Consent identifies the signed-in account and offers account switching. A request with no supported permissions offers reconnection guidance and a Deny action.
+
+**Workers.** Installation and enrollment commands match the selected platform. Training identifies the sender and target worker. The desktop app provides worker status and logs in the tray, and offers retry and change-workbench actions when the saved address is offline.
+
+## Language and verification
+
+Keep user-facing copy in the owning Paraglide message bundle under `web/messages/`. Parameterize counts and use locale-aware number and list formatters. Render calendar dates with `Day` and instants with `Timestamp`, which uses UTC until hydration. A trailing ellipsis identifies a command that opens another interaction. Give the resulting dialog and confirmation button their own labels.
+
+Chinese copy distinguishes 姓名 for a person from 名称 for a resource, and 训练划分 for a split from 训练子集 for a training subset. Use 培养状态, 已确认, 草稿 and AI 建议 for the corresponding workflow states.
+
+`make check-web` verifies composition, tokens, kit conventions, message consistency and behavior. Check the light and dark schemes, compact layouts, keyboard focus, reduced motion and pending, empty and error states when reviewing a visual change.

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { analysisFrame, baselineDays } from "../../domain/experiments/analysis";
 import {
+  cultureEventExcludesFromAnalysis,
   latestCultureEvent,
   observationOrdinals,
 } from "../../domain/experiments/culture-events";
@@ -461,7 +462,10 @@ export function UnitsTable({
           !serverQuery &&
           (every !== null || (wholePage && units.total > rows.length)) ? (
             <tr>
-              <td colSpan={colSpan}>
+              <td
+                colSpan={colSpan}
+                className="border-b bg-primary-bg px-4 py-2"
+              >
                 <EveryUnitNotice
                   pageUnits={rows.length}
                   every={every}
@@ -480,6 +484,9 @@ export function UnitsTable({
                 compact
                 baseline={row.baseline}
                 observations={observations}
+                onClick={
+                  active ? () => baselineDialog.show("row", row) : undefined
+                }
               />
             );
             const owner = treatmentOf.get(unit.treatment);
@@ -503,7 +510,7 @@ export function UnitsTable({
                   cellSlot="title"
                   className="whitespace-nowrap"
                 >
-                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
                     <OverflowTooltip title={unit.code}>
                       <TextLink
                         className="max-w-36 shrink-0 truncate whitespace-nowrap"
@@ -513,37 +520,25 @@ export function UnitsTable({
                       </TextLink>
                     </OverflowTooltip>
                     {status && (
-                      <Tag size="small" className="shrink-0">
+                      <Tag
+                        size="small"
+                        color={
+                          cultureEventExcludesFromAnalysis(status.type)
+                            ? "warning"
+                            : undefined
+                        }
+                        className="shrink-0"
+                      >
                         {cultureEventLabel(status.type)}
                       </Tag>
                     )}
                   </span>
                 </TableCell>
                 <TableCell className="max-w-48">
-                  {owner ? (
-                    <span className="block max-w-48">
-                      <TreatmentName treatment={owner} />
-                    </span>
-                  ) : null}
+                  {owner ? <TreatmentName treatment={owner} /> : null}
                 </TableCell>
                 {showBaseline ? (
-                  <TableCell numeric>
-                    {active ? (
-                      <TextLink
-                        className="inline-flex w-full items-center justify-end"
-                        render={
-                          <button
-                            type="button"
-                            onClick={() => baselineDialog.show("row", row)}
-                          />
-                        }
-                      >
-                        {baseline}
-                      </TextLink>
-                    ) : (
-                      baseline
-                    )}
-                  </TableCell>
+                  <TableCell numeric>{baseline}</TableCell>
                 ) : null}
                 {cells.map((cell) => (
                   <TableCell key={cell.observation} numeric>
@@ -621,7 +616,7 @@ function EveryUnitNotice({
   onClear: () => void;
 }) {
   return (
-    <div className="sticky start-0 flex w-max items-center gap-2 px-2 py-1.5">
+    <div className="sticky start-4 flex w-max items-center gap-2">
       <Text as="span" size="xs" type="secondary">
         {every === null
           ? m.experiment_selection_count({ count: pageUnits })
@@ -634,7 +629,7 @@ function EveryUnitNotice({
       >
         {every === null
           ? m.experiment_select_all_units({ count: total })
-          : m.experiment_selection_clear()}
+          : m.ui_selection_clear()}
       </Button>
     </div>
   );

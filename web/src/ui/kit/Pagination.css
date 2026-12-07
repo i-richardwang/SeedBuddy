@@ -1,6 +1,8 @@
 .ui-pagination {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  column-gap: 4px;
   align-items: center;
   justify-content: flex-end;
 }
@@ -8,6 +10,7 @@
 .ui-pagination-item {
   cursor: pointer;
 
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -48,9 +51,14 @@
     color: var(--color-fg-quaternary);
   }
 
+  /* Grow the touch target, not the box, so page buttons stay level with the gap glyphs and the small page-size Select. */
   @variant max-mobile {
-    min-inline-size: 36px;
-    block-size: 36px;
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: -4px;
+      inset-inline: -2px;
+    }
   }
 }
 

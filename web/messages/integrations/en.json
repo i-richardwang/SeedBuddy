@@ -37,7 +37,6 @@
   "integrations_new_key": "New API key",
   "mcp_column_approved": "Approved",
   "mcp_column_client": "Client",
-  "mcp_column_servers": "Access",
   "mcp_connect_client": "Connect MCP client",
   "mcp_connect_dialog_description": "Add this workbench MCP address to your client, then sign in and approve the requested access.",
   "mcp_disconnect": "Disconnect",

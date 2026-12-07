@@ -52,6 +52,8 @@ export function UnitMenu({
   table,
   hasManual = false,
   onManualCount,
+  disabled = false,
+  extraItems = [],
 }: {
   experiment: string;
   unit: Unit;
@@ -64,13 +66,18 @@ export function UnitMenu({
   table: UnitPageRequest;
   hasManual?: boolean;
   onManualCount?: () => void;
+  /** Holds the menu while the workbench saves or decides. */
+  disabled?: boolean;
+  /** Workbench actions folded into this menu; they lead, divided from the unit's own items. */
+  extraItems?: DropdownItem[];
 }) {
   const confirmDestructive = useConfirmDestructive();
   const navigateAfterWrite = useNavigateAfterWrite();
   const [open, setOpen] = useState<Action | null>(null);
   const close = () => setOpen(null);
 
-  const items: DropdownItem[] = [];
+  const items: DropdownItem[] =
+    extraItems.length > 0 ? [...extraItems, { type: "divider" }] : [];
   if (image) {
     items.push({
       key: "replace",
@@ -81,7 +88,7 @@ export function UnitMenu({
     items.push({
       key: "corpus",
       icon: FolderPlus,
-      label: m.corpus_add_menu(),
+      label: m.corpus_add_menu_item(),
       onClick: () => setOpen("corpus"),
     });
   }
@@ -90,7 +97,7 @@ export function UnitMenu({
       key: "manual",
       icon: PencilLine,
       label: hasManual
-        ? m.unit_manual_edit()
+        ? m.unit_manual_edit_menu()
         : m.observation_menu_manual_readings(),
       onClick: onManualCount,
     });
@@ -174,7 +181,12 @@ export function UnitMenu({
 
   return (
     <>
-      <PageMenu label={m.item_actions({ name: unit.code })} items={items} />
+      <PageMenu
+        variant="header"
+        disabled={disabled}
+        label={m.item_actions({ name: unit.code })}
+        items={items}
+      />
 
       <UnitDialog
         experiment={experiment}

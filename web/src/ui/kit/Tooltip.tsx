@@ -58,8 +58,9 @@ export function Tooltip({
   if (title == null && !hotkey) return children;
 
   const child = children as ReactElement<Record<string, unknown>>;
-  // Preserve the child's id when it is itself a popup trigger (aria-haspopup).
+  // Preserve the child's id only when Tooltip merges directly onto a popup trigger (not when wrapping a disabled control).
   const popupTriggerId =
+    !child.props.disabled &&
     child.props["aria-haspopup"] !== undefined &&
     typeof child.props.id === "string"
       ? child.props.id
@@ -96,7 +97,6 @@ export function Tooltip({
       <BaseTooltip.Portal container={defaultPortalContainer()}>
         <BaseTooltip.Positioner
           className="ui-tooltip-positioner"
-          data-placement={placement}
           side={placement}
           sideOffset={6}
         >
@@ -174,7 +174,6 @@ export function TooltipGroup({ children }: { children: ReactNode }) {
             <BaseTooltip.Portal container={defaultPortalContainer()}>
               <BaseTooltip.Positioner
                 className="ui-tooltip-positioner"
-                data-placement={placement}
                 side={placement}
                 sideOffset={6}
               >

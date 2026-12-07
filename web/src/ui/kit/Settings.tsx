@@ -6,16 +6,14 @@ import { Skeleton } from "./Skeleton";
 export function SettingsGroup({
   children,
   extra,
-  id,
   title,
 }: {
   children: ReactNode;
   extra?: ReactNode;
-  id?: string;
   title: string;
 }) {
   return (
-    <section className="ui-settings-group" id={id}>
+    <section className="ui-settings-group">
       <div className="ui-settings-group-header">
         <SectionHeader title={title} extra={extra} />
       </div>
@@ -26,15 +24,20 @@ export function SettingsGroup({
 
 export function SettingsRow({
   children,
+  description,
   label,
 }: {
   children: ReactNode;
+  description?: ReactNode;
   label: ReactNode;
 }) {
   return (
     <div className="ui-settings-row">
       <div className="ui-settings-row-label">
         <span className="ui-settings-row-title">{label}</span>
+        {description != null ? (
+          <span className="ui-settings-row-description">{description}</span>
+        ) : null}
       </div>
       <div className="ui-settings-row-control">{children}</div>
     </div>
@@ -65,31 +68,13 @@ export function SettingsValueRow({
   );
 }
 
-export function SettingsGroupSkeleton({
-  children,
-  rows = 2,
-}: {
-  children?: ReactNode;
-  rows?: number;
-}) {
+export function SettingsGroupSkeleton({ children }: { children: ReactNode }) {
   return (
     <div aria-hidden className="ui-settings-group">
       <div className="ui-settings-group-header">
         <Skeleton.Text size="lg" width="8em" />
       </div>
-      <div className="ui-settings-group-panel">
-        {children ??
-          Array.from({ length: rows }, (_, index) => (
-            <div className="ui-settings-row" key={index}>
-              <div className="ui-settings-row-label">
-                <Skeleton.Text width="5em" />
-              </div>
-              <div className="ui-settings-row-control">
-                <Skeleton.Text width="10em" />
-              </div>
-            </div>
-          ))}
-      </div>
+      <div className="ui-settings-group-panel">{children}</div>
     </div>
   );
 }

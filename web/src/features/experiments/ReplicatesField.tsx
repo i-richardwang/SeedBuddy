@@ -38,7 +38,7 @@ export function ReplicatesField(props: {
   onChange: (value: number) => void;
 }) {
   return (
-    <Form.Field label={m.treatment_replicates_label()}>
+    <Form.Field label={m.treatment_replicates_label()} required>
       <ReplicatesInput {...props} />
     </Form.Field>
   );

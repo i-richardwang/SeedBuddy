@@ -195,6 +195,9 @@ function ManualReadingsForm({
 
   const sole = singleUnit ? rows[0] : undefined;
   const soleDraft = sole ? (drafts.get(sole.unit.id) ?? {}) : undefined;
+  const soleHasDraft = soleDraft
+    ? classes.some((name) => soleDraft[name] != null)
+    : false;
 
   return (
     <Form
@@ -252,12 +255,13 @@ function ManualReadingsForm({
                   type="tertiary"
                   className="tabular-nums"
                 >
-                  {m.manual_readings_column_photograph()}:{" "}
-                  {formatCount(sole.photographed.count)}
+                  {m.manual_readings_from_photo({
+                    count: formatCount(sole.photographed.count),
+                  })}
                 </Text>
               ) : null}
             </div>
-            {sole.manual ? (
+            {soleHasDraft ? (
               <Button
                 type="text"
                 size="small"
@@ -286,6 +290,11 @@ function ManualReadingsForm({
               label={classLabel(name, modelId)}
             >
               <InputNumber
+                aria-invalid={
+                  incompleteSet.has(sole.unit.id) && soleDraft[name] == null
+                    ? true
+                    : undefined
+                }
                 aria-label={m.manual_readings_field({
                   unit: sole.unit.code,
                   class: classLabel(name, modelId),
@@ -359,11 +368,15 @@ function ManualReadingsForm({
                   {classes.map((name) => (
                     <TableCell key={name}>
                       <InputNumber
+                        aria-invalid={
+                          hasIssue && draft[name] == null ? true : undefined
+                        }
                         aria-label={m.manual_readings_field({
                           unit: unit.code,
                           class: classLabel(name, modelId),
                         })}
                         className="w-24"
+                        size="small"
                         min={0}
                         step={1}
                         disabled={action.busy}

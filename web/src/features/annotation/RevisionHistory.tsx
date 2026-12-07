@@ -17,17 +17,19 @@ import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
-import { Drawer } from "../../ui/kit/Drawer";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Icon } from "../../ui/kit/Icon";
+import { useIsCompact } from "../../ui/kit/mediaQuery";
 import { Skeleton } from "../../ui/kit/Skeleton";
 import { Status } from "../../ui/kit/Status";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
 import { formatCount } from "../../ui/numbers";
+import { WorkbenchSideView } from "../../ui/shell/Workbench";
 import { Timestamp } from "../../ui/Timestamp";
+import { isOwnedKey } from "./keys";
 
 const SOURCE = {
   human: { label: m.annotation_history_human, icon: User },
@@ -54,10 +56,12 @@ export function RevisionHistory({
   onClose: () => void;
   onRestore: () => void;
 }) {
+  const compact = useIsCompact();
   const [rows, setRows] =
     useState<Awaited<ReturnType<typeof getAnnotationHistory>>>();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
   const action = useAsyncAction();
   const previewAction = useAsyncAction();
   const confirm = useConfirmDestructive();
@@ -68,19 +72,53 @@ export function RevisionHistory({
     },
     [],
   );
+  // Ending a preview invalidates outstanding revision reads.
+  useEffect(() => {
+    if (previewId !== null) return;
+    request.current++;
+    setPreviewingId(null);
+  }, [previewId]);
+  // Desktop Escape leaves the preview first, then history. The compact drawer owns Escape.
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      compact ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.key !== "Escape" ||
+      isOwnedKey(event.target)
+    )
+      return;
+    event.preventDefault();
+    if (previewId !== null) {
+      onPreview(null);
+    } else {
+      onClose();
+    }
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onEscape(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
   const select = async (id: string) => {
     const token = ++request.current;
     if (id === previewId) {
+      setPreviewingId(null);
       onPreview(null);
       return;
     }
-    const result = await previewAction.run(
-      () => getAnnotationRevision({ data: { ...reference, revisionId: id } }),
-      m.annotation_history_load_failed(),
-      { invalidate: false },
-    );
-    if (token === request.current && result.ok && result.value)
-      onPreview({ id, instances: result.value.instances });
+    setPreviewingId(id);
+    try {
+      const result = await previewAction.run(
+        () => getAnnotationRevision({ data: { ...reference, revisionId: id } }),
+        m.annotation_history_load_failed(),
+        { invalidate: false },
+      );
+      if (token === request.current && result.ok && result.value)
+        onPreview({ id, instances: result.value.instances });
+    } finally {
+      if (token === request.current) setPreviewingId(null);
+    }
   };
   const load = useEffectEvent(async () => {
     const result = await action.run(
@@ -96,12 +134,10 @@ export function RevisionHistory({
   }, [attempt]);
 
   return (
-    <Drawer
-      open
-      previewing={previewId !== null}
-      width={420}
+    <WorkbenchSideView
       title={m.annotation_history()}
-      onClose={onClose}
+      previewing={previewId !== null}
+      onBack={onClose}
     >
       <Flexbox gap={12}>
         {dirty ? (
@@ -140,6 +176,7 @@ export function RevisionHistory({
             {rows.map((row) => {
               const current = row.id === head;
               const previewing = row.id === previewId;
+              const loadingPreview = previewingId === row.id;
               const actor =
                 row.actorName ??
                 (row.source === "human" || row.source === "revert"
@@ -155,7 +192,11 @@ export function RevisionHistory({
                     variant={previewing ? "outlined" : "filled"}
                     padding={12}
                     gap={8}
-                    className={previewing ? "border-primary-border" : undefined}
+                    className={
+                      previewing
+                        ? "border-primary-border"
+                        : "border border-transparent"
+                    }
                   >
                     <Flexbox
                       horizontal
@@ -173,9 +214,16 @@ export function RevisionHistory({
                         </Text>
                         <Text weight="medium">{meta.label()}</Text>
                         {current ? (
-                          <Status tone="success">
-                            {m.annotation_history_current()}
-                          </Status>
+                          <>
+                            <Status tone={row.complete ? "success" : "warning"}>
+                              {m.annotation_history_current()}
+                            </Status>
+                            {!row.complete ? (
+                              <Tag size="small" color="warning">
+                                {m.annotation_draft_label()}
+                              </Tag>
+                            ) : null}
+                          </>
                         ) : (
                           <Tag size="small">
                             {row.complete
@@ -202,7 +250,9 @@ export function RevisionHistory({
                         type="secondary"
                         className="tabular-nums"
                       >
-                        {m.boxes_label()}: {formatCount(row.boxCount)}
+                        {m.annotation_history_boxes({
+                          count: formatCount(row.boxCount),
+                        })}
                       </Text>
                       {row.addedCount > 0 ? (
                         <Text
@@ -241,7 +291,8 @@ export function RevisionHistory({
                           size="small"
                           type={previewing ? "primary" : "default"}
                           aria-pressed={previewing}
-                          disabled={previewAction.busy}
+                          loading={loadingPreview}
+                          disabled={previewingId !== null && !loadingPreview}
                           onClick={() => void select(row.id)}
                         >
                           {previewing
@@ -252,7 +303,7 @@ export function RevisionHistory({
                           size="small"
                           type="text"
                           icon={RotateCcw}
-                          disabled={dirty || previewAction.busy}
+                          disabled={dirty || previewingId !== null}
                           onClick={() =>
                             confirm({
                               title: m.annotation_history_restore(),
@@ -300,6 +351,6 @@ export function RevisionHistory({
           </ol>
         )}
       </Flexbox>
-    </Drawer>
+    </WorkbenchSideView>
   );
 }

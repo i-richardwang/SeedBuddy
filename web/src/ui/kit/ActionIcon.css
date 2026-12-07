@@ -5,22 +5,30 @@
     color: var(--color-fg-tertiary);
   }
 
-  &&:hover {
-    color: var(--color-fg-secondary);
-  }
-
-  &&:active {
+  &&:hover:not(:disabled, [aria-disabled="true"]) {
     color: var(--color-fg);
+    background: var(--color-fill-tertiary);
   }
 
-  &&[aria-pressed="true"] {
+  &&:active:not(:disabled, [aria-disabled="true"]),
+  &&[aria-pressed="true"],
+  &&[data-popup-open] {
     color: var(--color-fg);
     background: var(--color-fill-secondary);
   }
 
-  &&[aria-pressed="true"]:hover {
+  &&[aria-pressed="true"]:hover:not(:disabled, [aria-disabled="true"]),
+  &&[data-popup-open]:hover:not(:disabled, [aria-disabled="true"]) {
     color: var(--color-fg);
     background: var(--color-fill);
+  }
+}
+
+.ui-action-icon-danger {
+  &&:hover:not(:disabled, [aria-disabled="true"]),
+  &&:active:not(:disabled, [aria-disabled="true"]) {
+    color: var(--color-error-text);
+    background: var(--color-error-bg);
   }
 }
 
@@ -35,14 +43,6 @@
     width: 28px;
     height: 28px;
     border-radius: var(--radius-sm);
-  }
-}
-
-.ui-action-icon-bar {
-  && {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-md);
   }
 }
 

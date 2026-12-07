@@ -40,6 +40,12 @@ const ICON_ONLY = {
   large: "ui-button-icon-only-large",
 } as const;
 
+const ICON_SIZE = {
+  small: 14,
+  middle: 16,
+  large: 18,
+} as const;
+
 const TAP = { scale: 0.98 };
 const TAP_SPRING = { damping: 26, mass: 0.6, stiffness: 600 };
 
@@ -117,12 +123,14 @@ export function Button({
           <span className="ui-button-spinner" />
         </span>
         {icon && !loading ? (
-          <span className="ui-button-icon-box">{resolveIcon(icon)}</span>
+          <span className="ui-button-icon-box">
+            {resolveIcon(icon, ICON_SIZE[size])}
+          </span>
         ) : null}
         {children}
       </>
     ),
-    disabled: render ? undefined : disabled,
+    ...(render ? undefined : { disabled, type: htmlType }),
     onClick: (event: MouseEvent<HTMLButtonElement>) => {
       if (interactionDisabled) {
         event.preventDefault();
@@ -130,7 +138,6 @@ export function Button({
       }
       onClick?.(event);
     },
-    type: render ? undefined : htmlType,
   };
 
   return useRender({

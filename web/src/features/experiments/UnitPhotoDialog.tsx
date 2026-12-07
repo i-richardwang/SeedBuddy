@@ -4,8 +4,7 @@ import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Alert } from "../../ui/kit/Alert";
 import { Form } from "../../ui/kit/Form";
-import { LoadInboxPicker } from "../photos/InboxPicker";
-import { ImageDropZone } from "../upload/ImageDropZone";
+import { PhotoSourceTabs } from "../photos/PhotoSourceTabs";
 import { storedOnHand } from "../upload/photos-on-hand";
 import { usePhotosOnHand } from "../upload/usePhotosOnHand";
 
@@ -90,20 +89,11 @@ function UnitPhotoSession({
         }}
       >
         {action.error ? <Alert type="error" {...action.error} /> : null}
-        <div className="flex justify-end empty:hidden">
-          <LoadInboxPicker
-            onHand={onHand}
-            disabled={action.busy || onHand.photos.length > 0}
-            multiple={false}
-          />
-        </div>
-        <ImageDropZone
-          photos={onHand.photos}
-          onUpload={onHand.upload}
-          onRemove={onHand.remove}
-          onRetry={onHand.retry}
-          disabled={action.busy}
+        <PhotoSourceTabs
+          label={m.photo_source()}
+          onHand={onHand}
           multiple={false}
+          disabled={action.busy}
         />
       </Form>
     </FormDialog>

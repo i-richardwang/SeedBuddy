@@ -53,7 +53,7 @@ try {
       const trigger =
         via === "done"
           ? button(m.ui_done())
-          : body.querySelector(".ui-modal-close");
+          : body.querySelector(`button[aria-label="${m.ui_close()}"]`);
       assert.ok(trigger);
       await press(trigger);
     }

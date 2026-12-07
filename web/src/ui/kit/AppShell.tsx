@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, House, PanelLeft } from "lucide-react";
+import { ArrowLeft, ChevronDown, PanelLeft } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -12,6 +12,7 @@ import {
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "./ActionIcon";
 import { Avatar } from "./Avatar";
+import { CloseButton } from "./CloseButton";
 import { cn } from "./cn";
 import { DraggablePanel } from "./DraggablePanel";
 import { Drawer } from "./Drawer";
@@ -42,11 +43,11 @@ export interface AppShellLinkProps {
 }
 
 export function AppShellTrail({
-  home,
+  back,
   renderLink,
   title,
 }: {
-  home: { href: string; label: string };
+  back: { href: string; label: string };
   renderLink: (props: AppShellLinkProps) => ReactNode;
   title: string;
 }) {
@@ -54,18 +55,17 @@ export function AppShellTrail({
   return (
     <nav aria-label={m.ui_breadcrumb_label()} className="ui-app-shell-trail">
       {renderLink({
-        "aria-label": home.label,
-        children: <Icon icon={House} size={14} />,
-        className: "ui-app-shell-trail-link",
-        href: home.href,
+        children: (
+          <>
+            <Icon icon={ArrowLeft} size={16} />
+            <span>{back.label}</span>
+          </>
+        ),
+        className: "ui-app-shell-trail-back",
+        href: back.href,
         onClick: shell.closeNavigation,
       })}
-      <Icon
-        aria-hidden
-        className="ui-app-shell-trail-separator"
-        icon={ChevronRight}
-        size={12}
-      />
+      <span aria-hidden className="ui-app-shell-trail-divider" />
       <span aria-current="page" className="ui-app-shell-trail-page">
         {title}
       </span>
@@ -123,10 +123,6 @@ function isTypingTarget(target: EventTarget | null) {
 
 export function AppShellFlush({ children }: { children: ReactNode }) {
   return <div className="ui-app-shell-flush">{children}</div>;
-}
-
-export function AppShellPane({ children }: { children: ReactNode }) {
-  return <div className="ui-app-shell-pane">{children}</div>;
 }
 
 const SIDEBAR_WIDTH = { default: 240, min: 240, max: 400 };
@@ -197,7 +193,11 @@ export function AppShell({
             ? m.ui_shell_expand()
             : m.ui_shell_collapse()
       }
-      tooltipProps={isCompact ? undefined : { hotkey: TOGGLE_HOTKEY }}
+      tooltipProps={
+        isCompact
+          ? { placement: "bottom" }
+          : { hotkey: TOGGLE_HOTKEY, placement: "bottom" }
+      }
       onClick={toggleNavigation}
     />
   );
@@ -207,7 +207,9 @@ export function AppShell({
       <TooltipGroup>
         <div className="ui-app-shell-sidebar-header">
           <div className="ui-app-shell-sidebar-header-main">{header}</div>
-          {isCompact ? null : (
+          {isCompact ? (
+            <CloseButton onClick={closeNavigation} />
+          ) : (
             <span className="ui-app-shell-sidebar-toggle">{toggle}</span>
           )}
         </div>
@@ -237,7 +239,7 @@ export function AppShell({
       {isCompact ? (
         <Drawer
           aria-label={m.ui_nav_label()}
-          noHeader
+          flush
           open={drawerOpen}
           placement="left"
           width={280}

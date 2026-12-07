@@ -65,7 +65,7 @@ function AccountPage() {
         <SettingsValueRow
           label={m.account_password()}
           action={
-            <Button size="small" onClick={() => setChangingPassword(true)}>
+            <Button onClick={() => setChangingPassword(true)}>
               {m.account_change_password()}
             </Button>
           }
@@ -84,24 +84,14 @@ function AccountPage() {
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={m.account_session()}>
-        <SettingsValueRow
-          label={m.sign_out()}
-          action={
-            <Button
-              danger
-              icon={LogOut}
-              loading={signingOut}
-              size="small"
-              onClick={signOut}
-            >
-              {m.sign_out()}
-            </Button>
-          }
+        <SettingsRow
+          label={m.account_session_current()}
+          description={m.account_sign_out_description()}
         >
-          <Text as="span" type="secondary">
-            {m.account_sign_out_description()}
-          </Text>
-        </SettingsValueRow>
+          <Button danger icon={LogOut} loading={signingOut} onClick={signOut}>
+            {m.sign_out()}
+          </Button>
+        </SettingsRow>
       </SettingsGroup>
       <ChangePasswordDialog
         open={changingPassword}

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { addPhoto } from "../../functions/photos";
 import { storePhoto } from "../upload/client";
-import { ImageDropZone } from "../upload/ImageDropZone";
+import { ImageDropZone, PhotosOnHandList } from "../upload/ImageDropZone";
 import { usePhotosOnHand } from "../upload/usePhotosOnHand";
 
 const REFRESH_COALESCE_MS = 400;
@@ -56,13 +56,22 @@ export function InboxUpload() {
     [],
   );
 
+  const travelling = onHand.photos.filter(
+    (photo) => photo.state.status !== "stored",
+  );
   return (
     <ImageDropZone
-      photos={onHand.photos.filter((photo) => photo.state.status !== "stored")}
+      photos={travelling}
       onUpload={onHand.upload}
       onRemove={onHand.remove}
-      onRetry={onHand.retry}
       disabled={false}
-    />
+    >
+      <PhotosOnHandList
+        photos={travelling}
+        onRemove={onHand.remove}
+        onRetry={onHand.retry}
+        disabled={false}
+      />
+    </ImageDropZone>
   );
 }

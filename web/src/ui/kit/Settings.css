@@ -41,8 +41,10 @@
     border-block-start: 1px solid var(--color-border-secondary);
   }
 
+  /* Stack label over control on phones (as .ui-settings-value-row does) so descriptions keep the full width. */
   @variant max-mobile {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 
@@ -61,6 +63,11 @@
   color: var(--color-fg);
 }
 
+.ui-settings-row-description {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  color: var(--color-fg-tertiary);
+}
 
 .ui-settings-row-control {
   display: flex;
@@ -74,6 +81,11 @@
   min-inline-size: 0;
 
   color: var(--color-fg-secondary);
+
+  @variant max-mobile {
+    inline-size: 100%;
+    justify-content: flex-start;
+  }
 }
 
 .ui-settings-value-row {

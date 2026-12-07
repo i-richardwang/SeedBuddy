@@ -1,3 +1,19 @@
+/* The shell and its portaled drawer share frame dimensions to align header controls. */
+.ui-app-shell,
+.ui-app-shell-drawer {
+  --ui-app-shell-inset: 8px;
+  --ui-app-shell-frame: 1px;
+  --ui-app-shell-topbar-height: 44px;
+}
+
+@variant max-laptop {
+  .ui-app-shell,
+  .ui-app-shell-drawer {
+    --ui-app-shell-inset: 0px;
+    --ui-app-shell-frame: 0px;
+  }
+}
+
 .ui-app-shell {
   overflow: hidden;
   display: flex;
@@ -17,11 +33,15 @@
 
   padding-block: 8px;
   padding-inline: 12px;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 
   color: var(--color-fg);
 
   background: var(--color-elevated);
+  box-shadow: var(--elevation-sm);
+
+  @apply focus-ring;
 
   &:focus {
     inset-block-start: 12px;
@@ -38,14 +58,23 @@
 }
 
 .ui-app-shell-sidebar-header {
+  --ui-app-shell-header-offset: calc(
+    var(--ui-app-shell-inset) + var(--ui-app-shell-frame)
+  );
+  --ui-app-shell-header-gap: 4px;
+
   display: flex;
   flex: none;
   gap: 4px;
   align-items: center;
   justify-content: space-between;
 
-  min-block-size: 52px;
-  padding-block: 8px 4px;
+  min-block-size: calc(
+    var(--ui-app-shell-header-offset) + var(--ui-app-shell-topbar-height) +
+      var(--ui-app-shell-header-gap)
+  );
+  padding-block: var(--ui-app-shell-header-offset)
+    var(--ui-app-shell-header-gap);
   padding-inline: 8px;
 }
 
@@ -56,9 +85,8 @@
   min-inline-size: 0;
 }
 
-/* Collapse sidebar toggle and account chevron until hovered/focused; keep visible on touch devices. */
+/* Keep fixed layout width at rest so hovering never shifts or re-truncates account names. */
 .ui-app-shell-sidebar-toggle {
-  overflow: hidden;
   display: flex;
   flex: none;
 }
@@ -67,24 +95,15 @@
   .ui-app-shell-sidebar {
     .ui-app-shell-sidebar-toggle,
     .ui-app-shell-account-chevron {
-      overflow: hidden;
-      inline-size: 0;
-      opacity: 0;
-      transition:
-        opacity var(--duration-slow) var(--ease-out),
-        inline-size var(--duration-slow) var(--ease-out);
+      opacity: 0.6;
+      transition: opacity var(--duration-base) var(--ease-out);
     }
 
     &:hover,
     &:focus-within,
     &:has([data-popup-open]) {
-      .ui-app-shell-sidebar-toggle {
-        inline-size: 28px;
-        opacity: 1;
-      }
-
+      .ui-app-shell-sidebar-toggle,
       .ui-app-shell-account-chevron {
-        inline-size: 14px;
         opacity: 1;
       }
     }
@@ -93,35 +112,57 @@
 
 .ui-app-shell-trail {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
 
   min-inline-size: 0;
-  padding-inline: 8px;
 
-  font-size: var(--text-xs);
-  color: var(--color-fg-tertiary);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
 }
 
-.ui-app-shell-trail-link {
-  display: flex;
+.ui-app-shell-trail-back {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
   align-items: center;
-  border-radius: var(--radius-xs);
-  color: inherit;
+
+  min-block-size: 32px;
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
+
+  font-weight: 500;
+  color: var(--color-fg-secondary);
+  text-decoration: none;
+
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
 
   @apply focus-ring;
 
   &:hover {
     color: var(--color-fg);
+    background: var(--color-fill-tertiary);
+  }
+
+  &:active {
+    color: var(--color-fg);
+    background: var(--color-fill-secondary);
   }
 }
 
-.ui-app-shell-trail-separator {
+.ui-app-shell-trail-divider {
   flex: none;
+  inline-size: 1px;
+  block-size: 14px;
+  background: var(--color-border);
 }
 
 .ui-app-shell-trail-page {
   overflow: hidden;
+  font-weight: 600;
+  color: var(--color-fg);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -144,6 +185,14 @@
 
   > :only-child {
     margin-inline-start: auto;
+  }
+
+  .ui-button-variant-text:not(.ui-action-icon) {
+    color: var(--color-fg-secondary);
+
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      color: var(--color-fg);
+    }
   }
 }
 
@@ -198,16 +247,16 @@
 
   min-inline-size: 0;
   min-block-size: 0;
-  margin: 8px;
+  margin: var(--ui-app-shell-inset);
   margin-inline-start: 0;
-  border: 1px solid var(--color-border);
+  border: var(--ui-app-shell-frame) solid var(--color-border);
   border-radius: var(--radius-lg);
 
   background: var(--color-container);
   transition: margin var(--duration-panel-fold) var(--ease-soft);
 
   .ui-app-shell[data-sidebar="hidden"] & {
-    margin-inline-start: 8px;
+    margin-inline-start: var(--ui-app-shell-inset);
   }
 
   @variant dark {
@@ -215,13 +264,7 @@
   }
 
   @variant max-laptop {
-    margin: 0;
-    border: none;
     border-radius: 0;
-
-    .ui-app-shell[data-sidebar="hidden"] & {
-      margin: 0;
-    }
   }
 }
 
@@ -231,8 +274,12 @@
   gap: 4px;
   align-items: center;
 
-  block-size: 44px;
+  block-size: var(--ui-app-shell-topbar-height);
   padding-inline: 8px;
+}
+
+.ui-app-shell-workspace:has(.ui-app-shell-flush) > .ui-app-shell-topbar {
+  border-block-end: 1px solid var(--color-border-secondary);
 }
 
 /* Hide the top bar when it has no toggle, breadcrumb, or tools. */
@@ -245,13 +292,16 @@
   display: none;
 }
 
+/* Clip rather than overlap: non-shrinking trail status (Status, tags) must never paint over the tools. Stretching to the bar height and the inline padding keep focus rings inside the clip. */
 .ui-app-shell-topbar-main {
+  overflow: hidden;
   display: flex;
   flex: 1;
   gap: 8px;
+  align-self: stretch;
   align-items: center;
   min-inline-size: 0;
-  padding-inline-start: 4px;
+  padding-inline: 4px;
 }
 
 .ui-app-shell-tools {
@@ -317,17 +367,4 @@
   min-block-size: 0;
   margin-block: calc(var(--ui-app-shell-main-padding-block) * -1);
   margin-inline: calc(var(--ui-app-shell-main-padding-inline) * -1);
-}
-
-.ui-app-shell-pane {
-  --surface-gutter: var(--ui-app-shell-main-padding-inline);
-
-  overflow-y: auto;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-
-  min-inline-size: 0;
-  padding-block: var(--ui-app-shell-main-padding-block);
-  padding-inline: var(--ui-app-shell-main-padding-inline);
 }

@@ -1,4 +1,4 @@
-import { Search, SearchX, Trash2 } from "lucide-react";
+import { Images, Search, SearchX, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type { InboxPhoto } from "../../domain/photos/read-model";
@@ -13,7 +13,7 @@ import { Flexbox } from "../../ui/kit/Flex";
 import { Icon } from "../../ui/kit/Icon";
 import { Input } from "../../ui/kit/Input";
 import { Pagination } from "../../ui/kit/Pagination";
-import { PreviewThumb } from "../../ui/kit/PreviewLayout";
+import { PreviewThumb } from "../../ui/kit/PreviewThumb";
 import {
   Table,
   TableBody,
@@ -24,10 +24,10 @@ import {
   TableSelectionCell,
   TableSelectionHead,
 } from "../../ui/kit/Table";
-import { Text } from "../../ui/kit/Text";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { Timestamp } from "../../ui/Timestamp";
 import { previewSrc } from "../../ui/viewport/picture";
-import { dishStatusLabel } from "../images/dish-status";
+import { DishStatusTag } from "../images/dish-status";
 
 export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
   const confirm = useConfirmDestructive();
@@ -39,9 +39,8 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
   );
   const digests = new Set(photos.map((photo) => photo.digest));
   const activeSelected = [...selected].filter((digest) => digests.has(digest));
-  const activeSelectedSet = new Set(activeSelected);
   const shownSelectedCount = shown.filter((photo) =>
-    activeSelectedSet.has(photo.digest),
+    selected.has(photo.digest),
   ).length;
   const allShownSelected =
     shown.length > 0 && shownSelectedCount === shown.length;
@@ -77,15 +76,13 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
           >
             <Input
               aria-label={m.inbox_search()}
-              className="w-48"
+              className="min-w-44 max-w-72 flex-1"
               placeholder={m.inbox_search()}
               prefix={<Icon icon={Search} size={14} />}
               size="small"
               type="search"
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-              }}
+              onValueChange={setQuery}
             />
             {activeSelected.length > 0 ? (
               <Button
@@ -118,7 +115,7 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
       empty={
         shown.length === 0 ? (
           <Empty
-            icon={SearchX}
+            icon={photos.length ? SearchX : Images}
             title={photos.length ? m.inbox_no_matches() : m.inbox_empty()}
             action={
               query ? (
@@ -154,7 +151,7 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
       </TableHeader>
       <TableBody>
         {shown.map((photo) => {
-          const isSelected = activeSelectedSet.has(photo.digest);
+          const isSelected = selected.has(photo.digest);
           return (
             <TableRow
               key={photo.digest}
@@ -166,18 +163,22 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
                 onChange={(checked) => toggle([photo.digest], checked)}
               />
               <TableCell cellSlot="title">
-                <Flexbox horizontal align="center" gap={10}>
+                <Flexbox
+                  horizontal
+                  align="center"
+                  gap={8}
+                  className="min-w-0 flex-1"
+                >
                   <PreviewThumb src={previewSrc(photo.digest)} alt="" />
-                  <span>{photo.filename}</span>
+                  <OverflowTooltip title={photo.filename}>
+                    <span className="block min-w-0 max-w-80 truncate">
+                      {photo.filename}
+                    </span>
+                  </OverflowTooltip>
                 </Flexbox>
               </TableCell>
               <TableCell cellLabel={m.corpus_dish_label()}>
-                <Text
-                  as="span"
-                  type={photo.dishStatus === "absent" ? "warning" : "secondary"}
-                >
-                  {dishStatusLabel(photo.dishStatus)}
-                </Text>
+                <DishStatusTag status={photo.dishStatus} />
               </TableCell>
               <TableCell
                 cellLabel={m.inbox_column_uploaded()}
@@ -189,6 +190,7 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
                 <ActionIcon
                   icon={Trash2}
                   size="small"
+                  danger
                   title={m.remove_action()}
                   onClick={() =>
                     confirm({

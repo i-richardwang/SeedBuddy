@@ -304,6 +304,7 @@ export function TableSelectionCell({
         "ui-table-cell ui-table-selection-column",
         fixedClass(fixed),
       )}
+      data-slot="selection"
     >
       <Checkbox aria-label={ariaLabel} checked={checked} onChange={onChange} />
     </td>

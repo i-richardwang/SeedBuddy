@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { Network } from "lucide-react";
+import { ChevronRight, Network } from "lucide-react";
 
 import type { ModelOverview } from "../../domain/models/read-model";
 import { m } from "../../paraglide/messages";
 import { Flexbox } from "../../ui/kit/Flex";
+import { Icon } from "../../ui/kit/Icon";
 import { SummaryCard, SummaryCardStats } from "../../ui/kit/SummaryCard";
 import { Tag } from "../../ui/kit/Tag";
 import { formatList } from "../../ui/lists";
@@ -31,7 +32,7 @@ export function ModelCard({
           <Flexbox horizontal align="center" gap={8} wrap="wrap">
             {currentVersionId ? (
               <Tag size="small" color="success">
-                {m.active_label()}
+                {m.model_status_enabled()}
               </Tag>
             ) : (
               <Tag size="small">{m.model_not_trained()}</Tag>
@@ -48,10 +49,11 @@ export function ModelCard({
                 to="/models/$model"
                 params={{ model: model.id }}
                 search={{ tab: "review" }}
-                className="inline-flex no-underline"
+                className="inline-flex no-underline transition-opacity hover:opacity-80"
               >
                 <Tag size="small" color="warning">
                   {m.model_pending_images({ count: pendingAiImages })}
+                  <Icon icon={ChevronRight} size={12} />
                 </Tag>
               </Link>
             ) : null}
@@ -59,7 +61,7 @@ export function ModelCard({
           <SummaryCardStats
             items={[
               {
-                label: m.corpus_samples_tab(),
+                label: m.model_confirmed_samples(),
                 value: `${formatCount(confirmed)} / ${formatCount(records.samples)}`,
               },
               {

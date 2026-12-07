@@ -1,3 +1,4 @@
+import { Maximize2, Minus, Plus } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -15,7 +16,7 @@ import {
 import type { Point } from "../../domain/annotation/geometry";
 import type { ImageSize } from "../../domain/annotation/schema";
 import { m } from "../../paraglide/messages";
-import { Button } from "../kit/Button";
+import { ActionIcon } from "../kit/ActionIcon";
 import { Text } from "../kit/Text";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "../kit/Toolbar";
 import { formatPercent } from "../numbers";
@@ -29,12 +30,14 @@ import {
   relativeView,
   resolveView,
   type Size,
+  scaleBounds,
   type View,
   type ViewIntent,
   zoomedAbout,
 } from "./viewport";
 
 const ZOOM_PER_WHEEL_PIXEL = 0.0015;
+const ZOOM_STEP = 1.25;
 const CLICK_SLOP = 3;
 
 interface ScreenPoint {
@@ -168,6 +171,7 @@ export function ImageViewport({
   pending = false,
   link,
   controls,
+  showZoom = true,
   children,
 }: {
   image: ImageSize & { digest: string };
@@ -176,6 +180,7 @@ export function ImageViewport({
   pending?: boolean;
   link?: ViewportLink;
   controls?: ReactNode;
+  showZoom?: boolean;
   children?: ReactNode;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -274,6 +279,16 @@ export function ImageViewport({
     [view, devicePixel, panTo],
   );
   const pan = usePanGesture(handle);
+  const bounds = frame ? scaleBounds(frame, size) : null;
+  const canZoomOut = bounds !== null && view.scale > bounds.min + 1e-6;
+  const canZoomIn = bounds !== null && view.scale < bounds.max - 1e-6;
+  const zoomBy = (factor: number) => {
+    if (!frame) return;
+    const center = { x: frame.width / 2, y: frame.height / 2 };
+    change((current) =>
+      zoomedAbout(current, center, current.scale * factor, frame, size),
+    );
+  };
 
   return (
     <div
@@ -318,38 +333,63 @@ export function ImageViewport({
         ) : null}
         <ViewportContext value={handle}>{children}</ViewportContext>
       </div>
-      <Toolbar
-        aria-label={m.ui_viewport_zoom()}
-        className="absolute right-3 bottom-3"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <Text
-          as="span"
-          size="xs"
-          type="secondary"
-          className="w-12 text-center tabular-nums"
-        >
-          {formatPercent(view.scale)}
-        </Text>
-        <ToolbarButton
-          render={
-            <Button
-              type="text"
-              size="small"
-              disabled={view.filled}
-              onClick={() => change(() => FILL)}
-            >
-              {m.ui_viewport_fill()}
-            </Button>
-          }
-        />
-        {controls ? (
-          <>
-            <ToolbarSeparator />
+      {showZoom || controls ? (
+        // The inset wrapper bounds the bar to the pane, so on narrow panes it scrolls instead of bleeding past the left edge.
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-end *:pointer-events-auto">
+          <Toolbar
+            aria-label={m.ui_viewport_zoom()}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            {showZoom ? (
+              <>
+                <ToolbarButton
+                  render={
+                    <ActionIcon
+                      icon={Minus}
+                      size="small"
+                      title={m.viewport_zoom_out()}
+                      disabled={!canZoomOut}
+                      onClick={() => zoomBy(1 / ZOOM_STEP)}
+                    />
+                  }
+                />
+                <Text
+                  as="span"
+                  size="xs"
+                  type="secondary"
+                  className="w-12 flex-none text-center tabular-nums"
+                >
+                  {formatPercent(view.scale)}
+                </Text>
+                <ToolbarButton
+                  render={
+                    <ActionIcon
+                      icon={Plus}
+                      size="small"
+                      title={m.viewport_zoom_in()}
+                      disabled={!canZoomIn}
+                      onClick={() => zoomBy(ZOOM_STEP)}
+                    />
+                  }
+                />
+                <ToolbarButton
+                  render={
+                    <ActionIcon
+                      icon={Maximize2}
+                      size="small"
+                      title={m.ui_viewport_fill()}
+                      disabled={view.filled}
+                      onClick={() => change(() => FILL)}
+                    />
+                  }
+                />
+              </>
+            ) : null}
+            {showZoom && controls ? <ToolbarSeparator /> : null}
             {controls}
-          </>
-        ) : null}
-      </Toolbar>
+          </Toolbar>
+        </div>
+      ) : null}
     </div>
   );
 }

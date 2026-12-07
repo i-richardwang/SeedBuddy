@@ -199,7 +199,7 @@ function ModelForm({
         />
         {id.length > 0 && !idValid ? (
           <Text size="xs" type="error">
-            {m.model_id_hint()}
+            {m.model_id_invalid()}
           </Text>
         ) : null}
       </Form.Field>

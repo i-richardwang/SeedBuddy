@@ -147,7 +147,7 @@ function NewApiKeySession({
             options={API_SCOPES.map((scope) => ({
               value: scope,
               label: (
-                <span className="flex flex-col gap-0.5">
+                <span className="flex flex-col gap-1">
                   <span>{apiScopeLabel(scope)}</span>
                   <Text as="span" size="xs" type="secondary">
                     {apiScopeDescription(scope)}

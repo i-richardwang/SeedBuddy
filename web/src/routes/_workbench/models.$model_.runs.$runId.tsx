@@ -49,7 +49,6 @@ import {
 import { TrainingRunState } from "../../features/training/TrainingRunState";
 import { getTrainingRecord } from "../../functions/training";
 import { m } from "../../paraglide/messages";
-import { PageMenu } from "../../ui/ActionsMenu";
 import { documentTitle } from "../../ui/documentTitle";
 import { IdentifierName } from "../../ui/IdentifierName";
 import { Alert } from "../../ui/kit/Alert";
@@ -60,7 +59,7 @@ import { Flexbox } from "../../ui/kit/Flex";
 import { PageHeaderSkeleton } from "../../ui/kit/PageSkeleton";
 import { ProgressMeter } from "../../ui/kit/Progress";
 import { StatisticHero, StatisticHeroSkeleton } from "../../ui/kit/Statistic";
-import { Tag } from "../../ui/kit/Tag";
+import { Status } from "../../ui/kit/Status";
 import { TextLink } from "../../ui/kit/TextLink";
 import { Metric } from "../../ui/Metric";
 import { modelName } from "../../ui/model-names";
@@ -142,7 +141,7 @@ function RunPage() {
   ) : (
     <History
       detail={detail}
-      status={<Tag size="small">{m.training_offline()}</Tag>}
+      status={<Status tone="success">{m.batch_state_done()}</Status>}
     />
   );
 }
@@ -184,18 +183,15 @@ function ManagedRun({ detail }: { detail: ManagedTrainingDetail }) {
         </Button>
       ) : null}
       {canCancel ? (
-        <PageMenu
-          label={m.item_actions({ name: identifierLabel(run.id) })}
-          items={[
-            {
-              key: "cancel",
-              icon: CircleSlash,
-              danger: true,
-              label: m.training_menu_cancel(),
-              onClick: control.cancel,
-            },
-          ]}
-        />
+        <Button
+          type="text"
+          danger
+          icon={CircleSlash}
+          disabled={control.busy}
+          onClick={control.cancel}
+        >
+          {m.training_cancel_confirm()}
+        </Button>
       ) : null}
     </>
   );
@@ -299,7 +295,7 @@ function History({
     ...(area
       ? [
           {
-            label: m.model_area_dish_label(),
+            label: m.model_area_label(),
             value:
               area === "dish" ? m.version_area_dish() : m.version_area_image(),
           },

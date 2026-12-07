@@ -40,6 +40,7 @@ import {
   DescriptionsItem,
   DescriptionsSkeleton,
 } from "../../ui/kit/Descriptions";
+import { HelpTip } from "../../ui/kit/HelpTip";
 import { Icon } from "../../ui/kit/Icon";
 import { Skeleton } from "../../ui/kit/Skeleton";
 import { StatusDot } from "../../ui/kit/Status";
@@ -67,6 +68,7 @@ import {
   ImageWorkbenchSkeleton,
 } from "../annotation/ImageWorkbench";
 import { useWorkbenchKeys } from "../annotation/keys";
+import type { ImageWorkbenchMenuControls } from "../annotation/types";
 import { NoVersionAlert } from "../models/NoVersionAlert";
 import { CultureMenu } from "./CultureMenu";
 import {
@@ -84,6 +86,7 @@ import {
 } from "./labels";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
+import { UnitBaselineDialog } from "./UnitBaselineDialog";
 import { UnitDayCount } from "./UnitDayCount";
 import { UnitMenu } from "./UnitMenu";
 import { UnitPhotoDialog } from "./UnitPhotoDialog";
@@ -135,6 +138,11 @@ export function UnitWorkbench({
   const observations = series.observations.map((item) => item.observation);
   const frame = analysisFrame(experiment, observations);
   const analysis = unitAnalysis(unit, series.observations, frame);
+  const unitBaselineDays = baselineDays(
+    unit.events,
+    series.observations,
+    frame,
+  );
   const active = experiment.archivedAt === null;
   const at = series.observations.findIndex(
     (item) => item.observation.id === series.observation,
@@ -145,13 +153,13 @@ export function UnitWorkbench({
     active &&
     inView &&
     unitIsOnBench(unit.events, observations, inView.observation);
-  const [dialog, setDialog] = useState<"manual" | "photo" | null>(null);
+  const [dialog, setDialog] = useState<"manual" | "photo" | "baseline" | null>(
+    null,
+  );
   const close = () => setDialog(null);
   const manualAction = editable && (
     <Button size="small" onClick={() => setDialog("manual")}>
-      {inView.manual
-        ? m.unit_manual_edit()
-        : m.observation_menu_manual_readings()}
+      {inView.manual ? m.unit_manual_edit() : m.manual_readings_enter()}
     </Button>
   );
   const manualUnanswered = Boolean(
@@ -243,108 +251,136 @@ export function UnitWorkbench({
   const inspectorNotices =
     operationalAlert || suppressUnclearOverlay ? notices : [];
 
-  const dialogs = editable && (
+  const dialogs = (
     <>
-      <EnterManualReadingsDialog
-        modelId={experiment.modelId}
-        experiment={experiment.id}
-        observation={inView.observation}
-        treatments={[treatment]}
-        entry={{
-          treatment: treatment.id,
-          rows: [
-            {
-              unit,
-              manual: inView.manual,
-              photographed: cellReadingFromImage(
-                inView.image,
-                inView.observation,
-              ),
-            },
-          ],
-        }}
-        open={dialog === "manual"}
-        onClose={close}
-      />
-      <UnitPhotoDialog
-        experiment={experiment.id}
-        observation={inView.observation.id}
-        unit={unit.id}
-        open={dialog === "photo"}
-        onClose={close}
-      />
-    </>
-  );
-  const facts = (
-    <>
-      <DescriptionsItem label={m.treatment_label()}>
-        <TreatmentName treatment={treatment} />
-      </DescriptionsItem>
-      <DescriptionsItem label={m.unit_culture_status()}>
-        <CultureMenu
-          readOnly={!active}
-          defaultObservationId={series.observation ?? undefined}
+      {editable ? (
+        <>
+          <EnterManualReadingsDialog
+            modelId={experiment.modelId}
+            experiment={experiment.id}
+            observation={inView.observation}
+            treatments={[treatment]}
+            entry={{
+              treatment: treatment.id,
+              rows: [
+                {
+                  unit,
+                  manual: inView.manual,
+                  photographed: cellReadingFromImage(
+                    inView.image,
+                    inView.observation,
+                  ),
+                },
+              ],
+            }}
+            open={dialog === "manual"}
+            onClose={close}
+          />
+          <UnitPhotoDialog
+            experiment={experiment.id}
+            observation={inView.observation.id}
+            unit={unit.id}
+            open={dialog === "photo"}
+            onClose={close}
+          />
+        </>
+      ) : null}
+      {active && observations.length >= 2 ? (
+        <UnitBaselineDialog
           experiment={experiment.id}
-          unit={unit}
+          choice={{ units: [unit] }}
           observations={observations}
+          days={unitBaselineDays}
+          open={dialog === "baseline"}
+          onClose={close}
+          onDone={close}
         />
-      </DescriptionsItem>
-      {day &&
-        inView &&
-        (!shown ||
-          !active ||
-          day.reading?.source === "manual" ||
-          day.exclusion !== null) && (
-          <DescriptionsItem label={m.summary_measure_count()}>
-            <UnitDayCount
-              modelId={experiment.modelId}
-              cell={{ ...day, image: inView.image, manual: inView.manual }}
-            />
-          </DescriptionsItem>
-        )}
-      {day?.rate != null && (
-        <DescriptionsItem label={m.summary_measure_rate()}>
-          <Text
-            as="span"
-            type={day.rate > 1 ? "warning" : undefined}
-            className="inline-flex items-center gap-1 tabular-nums"
-          >
-            <span>{formatRate(day.rate)}</span>
-            {day.rate > 1 ? (
-              <>
-                <Icon icon={TriangleAlert} size={13} />
-                <span>{m.rate_anomaly()}</span>
-              </>
-            ) : null}
-          </Text>
-        </DescriptionsItem>
-      )}
-      <DescriptionsItem label={m.unit_baseline()}>
-        <UnitBaselineValue
-          baseline={analysis.baseline}
-          observations={observations}
-        />
-      </DescriptionsItem>
-      {inspectorNotices.length > 0 ? (
-        <DescriptionsItem label={m.status_label()}>
-          <div className="flex flex-col items-start gap-1.5">
-            {inspectorNotices.map((item) => (
-              <Text
-                key={item.text}
-                size="xs"
-                type={item.type === "warning" ? "warning" : "secondary"}
-              >
-                {item.text}
-              </Text>
-            ))}
-            {inspectorNotices.some((item) => item.wantsManualAction)
-              ? manualAction
-              : null}
-          </div>
-        </DescriptionsItem>
       ) : null}
     </>
   );
+  const unitSection = (
+    <WorkbenchSection title={m.experiment_column_unit()} badge={unit.code}>
+      <Descriptions>
+        <DescriptionsItem label={m.treatment_label()}>
+          <TreatmentName treatment={treatment} />
+        </DescriptionsItem>
+        <DescriptionsItem label={m.unit_culture_status()}>
+          <CultureMenu
+            readOnly={!active}
+            defaultObservationId={series.observation ?? undefined}
+            experiment={experiment.id}
+            unit={unit}
+            observations={observations}
+          />
+        </DescriptionsItem>
+        {day &&
+          inView &&
+          (!shown ||
+            !active ||
+            day.reading?.source === "manual" ||
+            day.exclusion !== null) && (
+            <DescriptionsItem label={m.summary_measure_count()}>
+              <UnitDayCount
+                modelId={experiment.modelId}
+                cell={{ ...day, image: inView.image, manual: inView.manual }}
+              />
+            </DescriptionsItem>
+          )}
+        {day?.rate != null && (
+          <DescriptionsItem label={m.summary_measure_rate()}>
+            <Text
+              as="span"
+              type={day.rate > 1 ? "warning" : undefined}
+              className="inline-flex items-center gap-1 tabular-nums"
+            >
+              <span>{formatRate(day.rate)}</span>
+              {day.rate > 1 ? (
+                <>
+                  <Icon icon={TriangleAlert} size={12} />
+                  <span>{m.rate_anomaly()}</span>
+                </>
+              ) : null}
+            </Text>
+          </DescriptionsItem>
+        )}
+        <DescriptionsItem label={m.unit_baseline()}>
+          <UnitBaselineValue
+            baseline={analysis.baseline}
+            observations={observations}
+            onClick={
+              active && observations.length >= 2
+                ? () => setDialog("baseline")
+                : undefined
+            }
+          />
+        </DescriptionsItem>
+      </Descriptions>
+      {inspectorNotices.length > 0 ? (
+        <div className="flex flex-col items-start gap-2 border-t pt-2">
+          {inspectorNotices.map((item) => (
+            <Text
+              key={item.text}
+              size="xs"
+              type={item.type === "warning" ? "warning" : "secondary"}
+            >
+              {item.text}
+            </Text>
+          ))}
+          {inspectorNotices.some((item) => item.wantsManualAction)
+            ? manualAction
+            : null}
+        </div>
+      ) : null}
+    </WorkbenchSection>
+  );
+  const technicalFacts = shown ? (
+    <DescriptionsItem label={m.image_dimensions_label()}>
+      {m.image_dimensions_value({
+        width: shown.review.width,
+        height: shown.review.height,
+      })}
+    </DescriptionsItem>
+  ) : undefined;
 
   const photographed = series.observations.filter((item) => item.image);
   const days = series.observations.filter(
@@ -434,13 +470,15 @@ export function UnitWorkbench({
     c: toggleCompare,
   });
 
-  const menu = active && (
+  const unitMenu = (controls?: ImageWorkbenchMenuControls) => (
     <UnitMenu
+      disabled={controls?.disabled}
+      extraItems={controls?.extraItems}
       experiment={experiment.id}
       unit={unit}
       treatments={treatments}
       observations={observations}
-      baselineDays={baselineDays(unit.events, series.observations, frame)}
+      baselineDays={unitBaselineDays}
       canRemove={series.removable}
       image={shown}
       tags={tags}
@@ -455,12 +493,15 @@ export function UnitWorkbench({
     >
       <div className="flex flex-none items-center gap-3">
         <Stepper
+          label={pendingQueue ? m.to_review_label() : m.units_label()}
           previous={{
             label: pendingQueue ? m.image_previous() : m.unit_previous(),
+            hotkey: "←",
             onClick: previousUnit,
           }}
           next={{
             label: pendingQueue ? m.image_next() : m.unit_next(),
+            hotkey: "→",
             onClick: nextUnit,
           }}
         >
@@ -472,40 +513,43 @@ export function UnitWorkbench({
           )}
         </Stepper>
         {!pendingQueue && navigation.toReview > 0 ? (
-          <Text
-            as="span"
-            size="xs"
-            type="tertiary"
-            className="whitespace-nowrap"
+          <HelpTip
+            title={
+              navigation.treatment
+                ? m.unit_unreviewed_tooltip_treatment()
+                : m.unit_unreviewed_tooltip()
+            }
           >
             {m.unit_unreviewed_count({ count: navigation.toReview })}
-          </Text>
+          </HelpTip>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-1 items-center justify-end overflow-x-auto">
+      <div className="flex min-w-0 flex-1 items-center justify-start self-stretch overflow-x-auto px-1">
         {reference ? null : days.length === 1 ? (
           <Text
             as="span"
             size="xs"
             type="secondary"
-            className="whitespace-nowrap"
+            className="ms-auto whitespace-nowrap"
           >
             {observationLabel(days[0].observation)}
           </Text>
         ) : days.length > 1 ? (
-          <ToggleGroup
-            aria-label={m.observation_list_label()}
-            value={series.observation ?? undefined}
-            options={days.map(({ observation, image }) => ({
-              value: observation.id,
-              label: observationLabel(observation),
-              // Key by unit ID so stepping across units resets the dot instead of animating transitions.
-              mark: image ? (
-                <ReviewDot key={unit.id} review={imageReview(image)} />
-              ) : undefined,
-            }))}
-            onChange={(observation) => void toDay(observation)?.()}
-          />
+          <div className="ms-auto flex flex-none items-center">
+            <ToggleGroup
+              aria-label={m.observation_list_label()}
+              value={series.observation ?? undefined}
+              options={days.map(({ observation, image }) => ({
+                value: observation.id,
+                label: observationLabel(observation),
+                // Status transitions animate within a single unit.
+                mark: image ? (
+                  <ReviewDot key={unit.id} review={imageReview(image)} />
+                ) : undefined,
+              }))}
+              onChange={(observation) => void toDay(observation)?.()}
+            />
+          </div>
         ) : null}
       </div>
       {toggleCompare ? (
@@ -527,8 +571,7 @@ export function UnitWorkbench({
       <Workbench title={title}>
         {steps}
         {dialogs}
-        {alert && <WorkbenchAlert>{alert}</WorkbenchAlert>}
-        <ShellActions>{menu}</ShellActions>
+        {active ? <ShellActions>{unitMenu()}</ShellActions> : null}
         <WorkbenchInspector>
           <DayCountsSection
             modelId={experiment.modelId}
@@ -536,9 +579,7 @@ export function UnitWorkbench({
             inView={inView}
             analysis={(day) => analysis.days[series.observations.indexOf(day)]!}
           />
-          <WorkbenchSection title={m.details_label()}>
-            <Descriptions>{facts}</Descriptions>
-          </WorkbenchSection>
+          {unitSection}
         </WorkbenchInspector>
         <DayComparison
           // Reset zoom/pan state when switching units.
@@ -547,6 +588,7 @@ export function UnitWorkbench({
           inView={inView}
           observations={series.observations}
           pending={pending}
+          alert={alert}
           onReferenceChange={onCompareChange}
           onInViewChange={(observation) => void toDay(observation)?.()}
         />
@@ -560,13 +602,15 @@ export function UnitWorkbench({
       <Workbench title={title}>
         {steps}
         {dialogs}
-        <ShellActions>{menu}</ShellActions>
+        {active ? <ShellActions>{unitMenu()}</ShellActions> : null}
         {alert && <WorkbenchAlert>{alert}</WorkbenchAlert>}
         <WorkbenchInspector>
-          <WorkbenchSection title={m.details_label()}>
-            <Descriptions>{facts}</Descriptions>
-            {editable && image ? manualAction : null}
-          </WorkbenchSection>
+          {unitSection}
+          {technicalFacts ? (
+            <WorkbenchSection title={m.details_label()} collapsible>
+              <Descriptions>{technicalFacts}</Descriptions>
+            </WorkbenchSection>
+          ) : null}
         </WorkbenchInspector>
         {shown && image ? (
           <ImageViewport
@@ -598,7 +642,7 @@ export function UnitWorkbench({
                     />
                   }
                 >
-                  {m.observation_record()}
+                  {m.unit_go_to_experiment()}
                 </Button>
               ) : inView && editable ? (
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -612,7 +656,7 @@ export function UnitWorkbench({
                   <Button icon={PencilLine} onClick={() => setDialog("manual")}>
                     {inView.manual
                       ? m.unit_manual_edit()
-                      : m.observation_menu_manual_readings()}
+                      : m.manual_readings_enter()}
                   </Button>
                 </div>
               ) : undefined
@@ -653,10 +697,12 @@ export function UnitWorkbench({
         stepping={pending}
         context={{
           queue: !!pendingQueue,
-          menu,
+          menu: unitMenu,
           counted: shown.observation.countedClasses,
           alert,
-          facts,
+          sections: unitSection,
+          facts: technicalFacts,
+          detailsCollapsible: true,
         }}
       />
     </Workbench>
@@ -671,7 +717,7 @@ export function UnitWorkbenchSkeleton({
   if (comparing) {
     return (
       <WorkbenchSkeleton
-        actions={<Skeleton.Button icon />}
+        actions={<Skeleton.Button icon size="small" />}
         subject={<DayComparisonSkeleton />}
       >
         <WorkbenchSectionSkeleton>
@@ -684,7 +730,15 @@ export function UnitWorkbenchSkeleton({
     );
   }
   return (
-    <ImageWorkbenchSkeleton actions={<Skeleton.Button icon />} facts={4} />
+    <ImageWorkbenchSkeleton
+      actions={<Skeleton.Button icon size="small" />}
+      sections={
+        <WorkbenchSectionSkeleton>
+          <DescriptionsSkeleton rows={4} />
+        </WorkbenchSectionSkeleton>
+      }
+      facts={1}
+    />
   );
 }
 

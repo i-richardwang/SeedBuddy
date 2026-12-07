@@ -171,10 +171,14 @@ const pages = Array.from({ length: 21 }, (_, i) => ({
 await render(<Samples key="paged" rows={pages} />);
 const labeled = (label: string) =>
   body.querySelector(`[aria-label="${label}"]`);
+// The selection bar is one named toolbar; its text says how many are selected.
+const selectionCount = () =>
+  labeled(m.corpus_selection())?.querySelector(".tabular-nums")?.textContent ??
+  null;
 await press(labeled(m.ui_table_select_all()));
 assert.ok(button(m.corpus_select_matching({ count: 21 })));
 await press(labeled(m.ui_pagination_next()));
-assert.equal(labeled(m.corpus_selection_count({ count: 20 })), null);
+assert.equal(selectionCount(), null);
 assert.equal(
   labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
   "false",
@@ -187,14 +191,14 @@ assert.equal(
 await press(labeled(m.ui_table_select_all()));
 await press(button(m.corpus_select_matching({ count: 21 })));
 await press(labeled(m.ui_pagination_next()));
-assert.ok(labeled(m.corpus_selection_count({ count: 21 })));
+assert.equal(selectionCount(), m.corpus_selection_count({ count: 21 }));
 assert.equal(
   labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
   "true",
 );
 // Unchecking one row while acrossPages is active preserves the other 20 selected items.
 await press(labeled(pages[20]!.filename));
-assert.ok(labeled(m.corpus_selection_count({ count: 20 })));
+assert.equal(selectionCount(), m.corpus_selection_count({ count: 20 }));
 assert.equal(
   labeled(pages[20]!.filename)?.getAttribute("aria-checked"),
   "false",

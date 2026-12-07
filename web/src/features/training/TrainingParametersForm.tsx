@@ -87,7 +87,7 @@ function ParametersGroup({
           <Form.Field
             key={field.key}
             label={field.label()}
-            desc={field.help?.()}
+            hint={field.help?.()}
           >
             <InputNumber
               value={

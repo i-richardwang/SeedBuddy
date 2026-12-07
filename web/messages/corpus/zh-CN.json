@@ -1,7 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "corpus_add_nothing_added": "图片未加入",
-  "corpus_add_samples": "添加样本…",
+  "corpus_add_nothing_added": "样本未加入",
+  "corpus_add_samples": "添加样本",
   "corpus_added_toast": [
     {
       "declarations": [
@@ -10,7 +10,7 @@
         "local addedPlural = added: plural"
       ],
       "match": {
-        "addedPlural=other": "已将 {formattedAdded} 张照片加入模型样本库"
+        "addedPlural=other": "已将 {formattedAdded} 个样本加入模型样本库"
       },
       "selectors": ["addedPlural"]
     }
@@ -18,7 +18,7 @@
   "corpus_all": "全部模型样本",
   "corpus_all_splits": "全部划分",
   "corpus_all_tags": "全部标签",
-  "corpus_already_present_toast": "所选照片均已在模型样本库中",
+  "corpus_already_present_toast": "所选样本均已在模型样本库中",
   "corpus_archive_image_duplicate": "压缩包中图片 {digest} 出现多次",
   "corpus_archive_image_mismatch": "工作台存储的图片与上传的不一致",
   "corpus_archive_image_size": "图片 {digest} 的大小与清单声明不符",
@@ -49,7 +49,7 @@
   "corpus_column_quality": "质量",
   "corpus_detach_tag": "移除标签",
   "corpus_dish_label": "培养皿识别",
-  "corpus_empty_images": "还没有图片",
+  "corpus_empty_images": "还没有样本",
   "corpus_experiment_eligible": "将跳过不清晰的照片，以及在拍摄当天因培养事件而不计入统计的照片。",
   "corpus_export": "导出全部样本",
   "corpus_export_tag": "导出标签“{tag}”",
@@ -62,16 +62,16 @@
         "local countPlural = count: plural"
       ],
       "match": {
-        "countPlural=other": "共 {formattedCount} 张图片"
+        "countPlural=other": "共 {formattedCount} 个样本"
       },
       "selectors": ["countPlural"]
     }
   ],
   "corpus_hero_reviewed": "可用于训练的样本",
-  "corpus_image_not_removed": "无法移除图片",
+  "corpus_image_not_removed": "无法移除样本",
   "corpus_image_removed": "已从 {model} 移除 {file}",
   "corpus_images": "图片",
-  "corpus_images_table": "{model} 中的图片",
+  "corpus_images_table": "{model} 中的样本",
   "corpus_import_drop_description": "选择此模型导出的 ZIP 压缩包。",
   "corpus_import_drop_label": "将样本压缩包拖到此处",
   "corpus_import_heading": "导入压缩包",
@@ -96,23 +96,40 @@
   "corpus_manage_tags": "管理标签",
   "corpus_new_count": "上次训练后新增确认样本 · {count}",
   "corpus_new_tag": "新建标签",
-  "corpus_no_matches": "没有符合条件的图片",
+  "corpus_no_matches": "没有符合条件的样本",
   "corpus_no_matches_description": "换个关键词或状态试试。",
   "corpus_no_tag": "无标签",
   "corpus_not_imported": "压缩包导入失败",
   "corpus_remove_selected": "移除选中的样本（{count}）？",
   "corpus_remove_title": "从 {model} 移除 {file}？",
+  "corpus_sample_count": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "match": {
+        "countPlural=other": "{formattedCount} 个样本"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "corpus_sample_source": "样本来源",
   "corpus_samples": "模型样本",
   "corpus_samples_tab": "样本",
   "corpus_scope_hint": "不选标签时使用所有已确认样本。",
   "corpus_search": "搜索文件名",
   "corpus_select_matching": "选择全部 {count} 个匹配样本",
+  "corpus_selection": "已选样本",
   "corpus_selection_count": "已选样本（{count}）",
-  "corpus_split_locked": "此图片已用于训练，无法加入验证集。",
+  "corpus_split_all_locked": "所选样本都已用于训练，划分无法调整。",
+  "corpus_split_locked": "此样本已用于训练，无法加入验证集。",
   "corpus_split_result": "已更新 {updated} 个样本的训练划分，跳过 {skipped} 个已锁定或已移除的样本",
+  "corpus_split_to": "训练划分：{split}",
   "corpus_state_all": "全部状态",
   "corpus_state_filter": "按状态筛选",
+  "corpus_state_pending_ai": "有 AI 建议",
   "corpus_tag_deleted": "已删除标签，样本已保留",
   "corpus_tag_empty": "还没有样本标签",
   "corpus_tag_placeholder": "输入标签名称",
@@ -121,7 +138,6 @@
   "corpus_tags": "样本标签",
   "corpus_training_scope": "训练范围",
   "corpus_update_failed": "无法更新模型样本",
-  "corpus_upload": "上传",
   "corpus_versions_tab": "版本",
   "corpus_wrong_model": "此压缩包属于模型 {model}。",
   "image_next": "下一张图片",

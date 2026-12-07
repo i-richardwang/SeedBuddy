@@ -144,6 +144,18 @@ test.each(["Summary", "汇总", "Rates", "比率"])(
     ).toEqual(["Records", "Rates", "Summary"]);
   },
 );
+test("the rate note names the first observation by ordinal regardless of export order", () => {
+  const [, , summary] = book({ observations: [ROOTED, SOWN] });
+  const note = summary!.rows
+    .flat()
+    .find(
+      (cell) => cell.kind === "text" && cell.text.includes("first observation"),
+    );
+  expect(note).toMatchObject({
+    text: expect.stringContaining("first observation (Sep 1, 2026)"),
+  });
+});
+
 test("records include design, per-day metadata, and typed values with their sources", () => {
   const [records, rates, summary] = book({
     experiment: {

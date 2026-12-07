@@ -1,4 +1,12 @@
-import { Download, History, Lock, LockOpen } from "lucide-react";
+import {
+  Ban,
+  Download,
+  History,
+  Lock,
+  LockOpen,
+  Save,
+  Undo2,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -13,15 +21,18 @@ import type { Model } from "../../domain/models/schema";
 import { rejectScan } from "../../functions/changesets";
 import { canonicalJson } from "../../lib/json/canonical";
 import { m } from "../../paraglide/messages";
+import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { DescriptionsSkeleton } from "../../ui/kit/Descriptions";
+import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Form } from "../../ui/kit/Form";
 import { confirmModal } from "../../ui/kit/Modal";
+import { useIsCompact } from "../../ui/kit/mediaQuery";
 import { StatisticHeroSkeleton } from "../../ui/kit/Statistic";
 import { Status } from "../../ui/kit/Status";
 import { Switch } from "../../ui/kit/Switch";
@@ -157,7 +168,11 @@ export function ImageSubject({
     null,
   );
   const confirmDestructive = useConfirmDestructive();
+  const compact = useIsCompact();
   const decision = useAsyncAction();
+  const [savingMode, setSavingMode] = useState<"draft" | "confirm" | null>(
+    null,
+  );
   const peeking = usePeekKey();
   const drawn = peeking ? NOTHING_DRAWN : layers;
   const scan = review.pendingScan;
@@ -165,9 +180,7 @@ export function ImageSubject({
   const [comparing, setComparing] = useState(false);
   const extraPatches = review.pendingAi.filter((row) => !row.fullScan);
   const pending = review.pendingAi.length > 0 || review.pendingScan !== null;
-  const [locked, setEditLocked] = useEditLocked(
-    !pending && review.annotation !== null,
-  );
+  const [locked, setEditLocked] = useEditLocked(!pending && review.complete);
   const focused = !scan
     ? review.pendingAi.find((row) => row.id === visit?.id)
     : undefined;
@@ -240,15 +253,20 @@ export function ImageSubject({
   const status = standingStatus(standing);
   const detections = sourceInstances(review, "detection");
   const confirm = async (complete?: true) => {
-    const result = await session.confirm(complete);
-    if (result.status !== "saved") return;
-    if (
-      complete &&
-      context.queue &&
-      !result.remaining &&
-      !result.hasPendingScan
-    )
-      await onNext?.();
+    setSavingMode(complete ? "confirm" : "draft");
+    try {
+      const result = await session.confirm(complete);
+      if (result.status !== "saved") return;
+      if (
+        complete &&
+        context.queue &&
+        !result.remaining &&
+        !result.hasPendingScan
+      )
+        await onNext?.();
+    } finally {
+      setSavingMode(null);
+    }
   };
   const save = () => confirm();
   const saveDraft = () => {
@@ -306,6 +324,7 @@ export function ImageSubject({
   };
   const needsConfirm = unverified || scanDraft;
   const needsSave = !needsConfirm && dirty;
+  const isCommitAction = needsConfirm || needsSave;
   const primary = needsConfirm
     ? confirmWhole
     : needsSave
@@ -314,6 +333,13 @@ export function ImageSubject({
         ? onNext
         : undefined;
   const enabled = ready && !scanMissing;
+  const primaryLoading =
+    saving &&
+    (needsConfirm
+      ? savingMode === "confirm"
+      : needsSave
+        ? savingMode === "draft"
+        : false);
   const label = needsConfirm
     ? scanDraft
       ? context.queue && onNext && extraPatches.length === 0
@@ -331,6 +357,8 @@ export function ImageSubject({
     enabled && (unverified || dirty || scanDraft) ? saveDraft : undefined,
   );
 
+  const rejectScanLabel = redraw ? m.ai_reject_redraw() : m.ai_reject_scan();
+
   // Cap floating canvas alerts to at most one prioritized banner.
   const topAlert: ReactNode = session.conflict ? (
     <Alert
@@ -344,7 +372,15 @@ export function ImageSubject({
       }
     />
   ) : scanMissing ? (
-    <Alert type="warning" title={m.ai_scan_conflict()} />
+    <Alert
+      type="warning"
+      title={m.ai_scan_conflict()}
+      action={
+        <Button size="small" danger disabled={!ready} onClick={rejectWholeScan}>
+          {rejectScanLabel}
+        </Button>
+      }
+    />
   ) : preview || redrawDraft ? (
     <Alert
       type="info"
@@ -363,61 +399,115 @@ export function ImageSubject({
     context.alert
   );
 
+  const discardEdits = () =>
+    confirmDestructive({
+      title: m.annotation_discard_confirm(),
+      content: m.annotation_discard_description(),
+      confirmLabel: m.annotation_discard(),
+      failure: m.annotation_not_discarded(),
+      onConfirm: session.discard,
+      invalidate: false,
+    });
+  const canDiscard = standing === "edited";
+  const canSaveDraft = needsConfirm && (dirty || scanDraft);
+  const canRejectScan = Boolean(scan && !scanMissing);
+
+  // Scan rejection remains available when the inspector is closed.
+  const extraItems: DropdownItem[] = [];
+  if (compact && canSaveDraft)
+    extraItems.push({
+      key: "save-draft",
+      icon: Save,
+      label: m.annotation_save_draft(),
+      disabled: !enabled,
+      onClick: saveDraft,
+    });
+  const destructive: DropdownItem[] = [];
+  if (compact && canDiscard)
+    destructive.push({
+      key: "discard",
+      icon: Undo2,
+      danger: true,
+      label: m.annotation_discard_edits(),
+      disabled: busy,
+      onClick: discardEdits,
+    });
+  if (canRejectScan)
+    destructive.push({
+      key: "reject-scan",
+      icon: Ban,
+      danger: true,
+      label: rejectScanLabel,
+      disabled: !ready,
+      onClick: rejectWholeScan,
+    });
+  if (extraItems.length > 0 && destructive.length > 0)
+    extraItems.push({ type: "divider" });
+  extraItems.push(...destructive);
+
+  const discardButton =
+    !compact && canDiscard ? (
+      <Button
+        size="small"
+        type="text"
+        danger
+        disabled={busy}
+        onClick={discardEdits}
+      >
+        {m.annotation_discard_edits()}
+      </Button>
+    ) : null;
+
+  const saveDraftButton =
+    !compact && canSaveDraft ? (
+      <Tooltip hotkey="mod+s" placement="bottom">
+        <Button
+          size="small"
+          type="text"
+          loading={saving && savingMode === "draft"}
+          disabled={!enabled}
+          onClick={saveDraft}
+        >
+          {m.annotation_save_draft()}
+        </Button>
+      </Tooltip>
+    ) : null;
+
+  const hasTopbarWorkflowActions = Boolean(
+    context.actions || discardButton || saveDraftButton || primary,
+  );
+  const menuControls = { disabled: busy, extraItems };
+  const menu = context.menu ? (
+    context.menu(menuControls)
+  ) : extraItems.length > 0 ? (
+    <PageMenu
+      variant="header"
+      disabled={busy}
+      label={m.item_actions({ name: review.filename })}
+      items={extraItems}
+    />
+  ) : null;
+
   return (
     <>
       <WorkbenchStatus>
-        {context.back}
+        <span
+          aria-hidden
+          className="h-3.5 w-px flex-none bg-border-secondary"
+        />
         <Status tone={status.tone}>{status.label()}</Status>
         {unclear ? <UnclearTag /> : null}
       </WorkbenchStatus>
       <ShellActions>
         {context.actions}
-        {standing === "edited" ? (
-          <Button
-            type="text"
-            danger
-            disabled={busy}
-            onClick={() =>
-              confirmDestructive({
-                title: m.annotation_discard_confirm(),
-                content: m.annotation_discard_description(),
-                confirmLabel: m.annotation_discard(),
-                failure: m.annotation_not_discarded(),
-                onConfirm: session.discard,
-                invalidate: false,
-              })
-            }
-          >
-            {m.annotation_discard_edits()}
-          </Button>
-        ) : null}
-        {needsConfirm && (dirty || scanDraft) ? (
-          <Tooltip hotkey="mod+s" placement="bottom">
-            <Button
-              type="text"
-              loading={saving}
-              disabled={!enabled}
-              onClick={saveDraft}
-            >
-              {m.annotation_save_draft()}
-            </Button>
-          </Tooltip>
-        ) : null}
-        {scan ? (
-          <Button
-            type="text"
-            danger
-            disabled={!ready}
-            onClick={rejectWholeScan}
-          >
-            {redraw ? m.ai_reject_redraw() : m.ai_reject_scan()}
-          </Button>
-        ) : null}
+        {discardButton}
+        {saveDraftButton}
         {primary ? (
           <Tooltip hotkey={needsSave ? "mod+s" : "enter"} placement="bottom">
             <Button
-              type="primary"
-              loading={saving}
+              size="small"
+              type={isCommitAction ? "primary" : "default"}
+              loading={primaryLoading}
               disabled={!enabled}
               onClick={primary}
             >
@@ -425,19 +515,29 @@ export function ImageSubject({
             </Button>
           </Tooltip>
         ) : null}
-        <div inert={busy || undefined} className="contents">
-          <ActionIcon
-            icon={History}
-            size="header"
-            title={m.annotation_history()}
-            tooltipProps={{ placement: "bottom" }}
-            onClick={() => {
-              setComparing(false);
-              setHistory(true);
-            }}
+        {hasTopbarWorkflowActions ? (
+          <span
+            aria-hidden
+            className="mx-1 h-4 w-px flex-none bg-border-secondary"
           />
-          {context.menu}
-        </div>
+        ) : null}
+        <ActionIcon
+          icon={History}
+          size="header"
+          pressed={history}
+          disabled={busy}
+          title={m.annotation_history()}
+          tooltipProps={{ placement: "bottom" }}
+          onClick={() => {
+            if (history) {
+              closeHistory();
+              return;
+            }
+            setComparing(false);
+            setHistory(true);
+          }}
+        />
+        {menu}
       </ShellActions>
       {history ? (
         <RevisionHistory
@@ -454,58 +554,57 @@ export function ImageSubject({
         />
       ) : null}
       {topAlert ? <WorkbenchAlert>{topAlert}</WorkbenchAlert> : null}
-      <WorkbenchToolbar
-        label={m.annotation_tools()}
-        inert={busy || history || compare || !!circle}
-      >
-        {locked ? (
-          <ToolbarButton
-            render={
-              <Button
-                size="small"
-                type="text"
-                icon={LockOpen}
-                aria-label={m.annotation_unlock()}
-                onClick={() => {
-                  session.setSelectedId(null);
-                  setEditLocked(false);
-                }}
-              >
-                {m.annotation_unlock()}
-              </Button>
-            }
-          />
-        ) : (
-          <>
+      {!history && !circle ? (
+        <WorkbenchToolbar label={m.annotation_tools()} inert={busy || compare}>
+          {locked ? (
             <ToolbarButton
               render={
-                <ActionIcon
-                  icon={Lock}
+                <Button
                   size="small"
-                  title={m.annotation_lock()}
-                  tooltipProps={{ placement: "bottom" }}
+                  type="text"
+                  icon={LockOpen}
+                  aria-label={m.annotation_unlock()}
                   onClick={() => {
                     session.setSelectedId(null);
-                    setEditLocked(true);
+                    setEditLocked(false);
                   }}
-                />
+                >
+                  {m.annotation_unlock()}
+                </Button>
               }
             />
-            <ToolbarSeparator />
-            <EditTools
-              modelId={model.id}
-              classes={model.classes}
-              boxClass={session.boxClass}
-              onClassChange={session.changeClass}
-              history={session.history}
-              onUndo={session.undo}
-              onRedo={session.redo}
-              canDelete={session.selectedId !== null}
-              onDelete={session.deleteSelected}
-            />
-          </>
-        )}
-      </WorkbenchToolbar>
+          ) : (
+            <>
+              <ToolbarButton
+                render={
+                  <ActionIcon
+                    icon={Lock}
+                    size="small"
+                    title={m.annotation_lock()}
+                    tooltipProps={{ placement: "bottom" }}
+                    onClick={() => {
+                      session.setSelectedId(null);
+                      setEditLocked(true);
+                    }}
+                  />
+                }
+              />
+              <ToolbarSeparator />
+              <EditTools
+                modelId={model.id}
+                classes={model.classes}
+                boxClass={session.boxClass}
+                onClassChange={session.changeClass}
+                history={session.history}
+                onUndo={session.undo}
+                onRedo={session.redo}
+                canDelete={session.selectedId !== null}
+                onDelete={session.deleteSelected}
+              />
+            </>
+          )}
+        </WorkbenchToolbar>
+      ) : null}
       <WorkbenchInspector>
         <CountsSection
           modelId={model.id}
@@ -524,7 +623,7 @@ export function ImageSubject({
                       count: detections.length,
                     })}
                   >
-                    <Flexbox horizontal align="center" gap={6}>
+                    <Flexbox as="span" horizontal align="center" gap={8}>
                       <span>{m.annotation_compare_detection()}</span>
                       <Tag size="small">{formatCount(detections.length)}</Tag>
                     </Flexbox>
@@ -537,23 +636,27 @@ export function ImageSubject({
                   onChange={setDetecting}
                 />
               </Form.Field>
-              <Button
-                block
-                size="small"
-                icon={Download}
-                type={review.annotation || scan ? "dashed" : "default"}
-                disabled={!ready || locked}
-                onClick={loadDetections}
+              <Tooltip
+                title={
+                  locked ? m.annotation_load_detection_locked() : undefined
+                }
               >
-                {m.annotation_load_detection()}
-              </Button>
+                <Button
+                  block
+                  size="small"
+                  icon={Download}
+                  type="default"
+                  disabled={!ready || locked}
+                  onClick={loadDetections}
+                >
+                  {m.annotation_load_detection()}
+                </Button>
+              </Tooltip>
             </Flexbox>
           ) : null}
         </CountsSection>
         {scan && review.validation ? (
-          <WorkbenchSection>
-            <Alert type="warning" title={m.ai_validation_warning()} />
-          </WorkbenchSection>
+          <Alert type="warning" title={m.ai_validation_warning()} />
         ) : null}
         <ChecksSection
           review={review}
@@ -564,17 +667,31 @@ export function ImageSubject({
           }
           at={checkAt < 0 ? null : checkAt}
           onStep={stepCheck}
+          action={
+            canRejectScan ? (
+              <Button
+                size="small"
+                type="text"
+                danger
+                icon={Ban}
+                flush="start"
+                className="self-start"
+                disabled={!ready}
+                onClick={rejectWholeScan}
+              >
+                {rejectScanLabel}
+              </Button>
+            ) : undefined
+          }
         />
-        {scan && extraPatches.length > 0 && (
-          <WorkbenchSection>
-            <Alert
-              type="info"
-              title={m.annotation_queued_patches({
-                count: extraPatches.length,
-              })}
-            />
-          </WorkbenchSection>
-        )}
+        {scan && extraPatches.length > 0 ? (
+          <Alert
+            type="info"
+            title={m.annotation_queued_patches({
+              count: extraPatches.length,
+            })}
+          />
+        ) : null}
         {!scan && pending ? (
           <SuggestionReview
             review={review}
@@ -678,11 +795,11 @@ export function ImageSubject({
             hideFocused={showingBefore}
           />
         ) : null}
-        {model.area === "dish" && (circle || drawn.has("dish")) && (
+        {!preview && model.area === "dish" && (circle || drawn.has("dish")) && (
           <DishLayer
             image={review}
             circle={circle ?? dish.circle}
-            onChange={circle ? setCircle : undefined}
+            onChange={circle && !history ? setCircle : undefined}
           />
         )}
         <ChecksLayer

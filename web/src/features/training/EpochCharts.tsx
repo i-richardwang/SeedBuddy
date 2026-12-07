@@ -3,7 +3,7 @@ import { ReferenceLine } from "recharts";
 
 import type { EpochObservation } from "../../domain/training/history";
 import { m } from "../../paraglide/messages";
-import { Form } from "../../ui/kit/Form";
+import { Disclosure } from "../../ui/kit/Disclosure";
 import { LineChart } from "../../ui/kit/LineChart";
 import { Skeleton } from "../../ui/kit/Skeleton";
 import { Text } from "../../ui/kit/Text";
@@ -122,6 +122,8 @@ const OPTIMIZER_CHARTS: Chart[] = [
 ];
 
 const CHART_HEIGHT = 300;
+// Match LineChart's 20px caption line-height + 20px figure gap so skeleton height equals CHART_HEIGHT.
+const SKELETON_PLOT_HEIGHT = CHART_HEIGHT - 40;
 
 export function EpochCharts({
   epochs,
@@ -160,13 +162,9 @@ export function EpochCharts({
     <div className="flex flex-col gap-6">
       {charts(primary)}
       {optimizer.length > 0 && (
-        <Form.Group
-          collapsible
-          defaultOpen={false}
-          title={optimizer.map((chart) => chart.title()).join(" · ")}
-        >
+        <Disclosure title={optimizer.map((chart) => chart.title()).join(" · ")}>
           {charts(optimizer)}
-        </Form.Group>
+        </Disclosure>
       )}
     </div>
   );
@@ -177,7 +175,7 @@ export function EpochChartsSkeleton() {
     <div aria-hidden className="grid gap-x-8 gap-y-6 laptop:grid-cols-2">
       {CHARTS.map((chart) => (
         <ChartFigure key={chart.key} title={chart.title()}>
-          <Skeleton height={CHART_HEIGHT} />
+          <Skeleton height={SKELETON_PLOT_HEIGHT} />
         </ChartFigure>
       ))}
     </div>
@@ -192,7 +190,7 @@ function ChartFigure({
   children: ReactNode;
 }) {
   return (
-    <figure className="flex min-w-0 flex-col gap-2">
+    <figure className="flex min-w-0 flex-col gap-5">
       <Text as="figcaption" size="xs" type="secondary" weight="medium">
         {title}
       </Text>
@@ -229,6 +227,8 @@ function EpochChart({
     series.map((series) => [series.key, series.label()]),
   );
 
+  const xMax = Math.max(total, 2);
+
   return (
     <LineChart
       title={chart.title()}
@@ -237,7 +237,7 @@ function EpochChart({
       categories={categories}
       labels={names}
       height={CHART_HEIGHT}
-      xAxisDomain={[1, Math.max(total, 2)]}
+      xAxisDomain={[1, xMax]}
       yAxisDomain={chart.unit ? [0, 1] : ["auto", "auto"]}
       valueFormatter={(value) => formatAxisValue(value, chart.adaptive)}
       tooltipLabelFormatter={(epoch) => m.epoch_label({ epoch })}
@@ -252,7 +252,8 @@ function EpochChart({
           strokeDasharray="4 3"
           label={{
             value: m.epoch_label({ epoch: markedEpoch }),
-            position: "insideTopRight",
+            position:
+              markedEpoch > xMax * 0.68 ? "insideTopLeft" : "insideTopRight",
             className: "ui-chart-label",
           }}
         />

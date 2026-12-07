@@ -13,7 +13,7 @@ import {
   Server,
   Users,
 } from "lucide-react";
-import { createContext, type ReactNode, use, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { isAdmin, type WorkbenchUser } from "../../domain/auth/schema";
@@ -37,9 +37,7 @@ import {
   type BreadcrumbLinkProps,
 } from "../kit/Breadcrumb";
 import { Button } from "../kit/Button";
-import { useIsCompact } from "../kit/mediaQuery";
 import { Status, type StatusTone } from "../kit/Status";
-import { Text } from "../kit/Text";
 import { Tooltip } from "../kit/Tooltip";
 import { ColorSchemeMenu } from "../preferences";
 import { useCrumbs } from "./crumbs";
@@ -51,36 +49,13 @@ interface ShellStatus {
   busyTrainingWorkers: number;
   queuedInference: number;
   failedInference: number;
-  activeTrainingRuns: number;
-  pendingAiImages: number;
-  unplacedPhotos: number;
 }
 
-function places(status: ShellStatus | null): AppNavItem[] {
-  const pendingAiImages = status?.pendingAiImages ?? 0;
-  const unplacedPhotos = status?.unplacedPhotos ?? 0;
+function places(): AppNavItem[] {
   return [
     { href: HOME, icon: FlaskConical, label: m.experiments_label() },
-    {
-      href: "/models",
-      icon: Network,
-      label: m.models_label(),
-      count: pendingAiImages,
-      countLabel:
-        pendingAiImages > 0
-          ? m.nav_models_pending_review({ count: pendingAiImages })
-          : undefined,
-    },
-    {
-      href: "/photos",
-      icon: Camera,
-      label: m.photos_label(),
-      count: unplacedPhotos,
-      countLabel:
-        unplacedPhotos > 0
-          ? m.nav_photos_count({ count: unplacedPhotos })
-          : undefined,
-    },
+    { href: "/models", icon: Network, label: m.models_label() },
+    { href: "/photos", icon: Camera, label: m.photos_label() },
   ];
 }
 
@@ -188,58 +163,19 @@ export function Shell({
   onInspectorCollapsedChange: (collapsed: boolean) => void;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const isCompact = useIsCompact();
-  const crumbs = useCrumbs();
-  const computeSummary = (() => {
-    if (!status) {
-      return {
-        label: m.workers_label(),
-        detail: m.workers_label(),
-        tone: "neutral" as StatusTone,
-      };
-    }
-    const {
-      onlineWorkers,
-      busyTrainingWorkers,
-      failedInference,
-      queuedInference,
-    } = status;
-    const blocked = busyTrainingWorkers >= onlineWorkers;
-    const label =
-      onlineWorkers > 0 && blocked
-        ? m.compute_training_paused()
-        : busyTrainingWorkers > 0
-          ? m.compute_status({
-              online: onlineWorkers,
-              training: busyTrainingWorkers,
-            })
-          : m.compute_online({ online: onlineWorkers });
-    const detail =
-      queuedInference > 0 || failedInference > 0
-        ? [
-            label,
-            m.compute_tasks({
-              queued: queuedInference,
-              failed: failedInference,
-            }),
-          ].join(" · ")
-        : label;
-    const tone: StatusTone =
-      failedInference || (blocked && queuedInference)
-        ? "warning"
-        : onlineWorkers
-          ? busyTrainingWorkers
-            ? "info"
-            : "success"
-          : "neutral";
-    return { label, detail, tone };
-  })();
+  const locationHref = useRouterState({
+    select: (s) => `${s.location.pathname}${s.location.searchStr}`,
+  });
   const settings = settingsPlaces(user);
   const inSettings = settings.some((item) =>
     matchesNavPath(pathname, item.href),
   );
-  const compactTitle =
-    crumbs.length === 1 && (isCompact || collapsed) ? crumbs[0]!.label : null;
+  const [returnHref, setReturnHref] = useState(HOME);
+  useEffect(() => {
+    if (!inSettings) {
+      setReturnHref(locationHref);
+    }
+  }, [inSettings, locationHref]);
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   const [inspectorSlot, setInspectorSlot] = useState<HTMLDivElement | null>(
     null,
@@ -267,7 +203,7 @@ export function Shell({
           header={
             inSettings ? (
               <AppShellTrail
-                home={{ href: HOME, label: m.nav_home() }}
+                back={{ href: returnHref, label: m.ui_back() }}
                 title={m.nav_settings()}
                 renderLink={routerLink}
               />
@@ -277,7 +213,7 @@ export function Shell({
           }
           navigation={
             <AppNav
-              items={inSettings ? settings : places(status)}
+              items={inSettings ? settings : places()}
               groups={inSettings ? [] : [experimentGroup(experiments)]}
               pathname={pathname}
               renderLink={routerLink}
@@ -285,26 +221,11 @@ export function Shell({
           }
           footer={
             <>
-              {inSettings ? null : (
-                <ComputeStatusLink
-                  detail={computeSummary.detail}
-                  label={computeSummary.label}
-                  tone={computeSummary.tone}
-                />
-              )}
-              <ColorSchemeMenu size="middle" />
+              {inSettings ? null : <ComputeStatusLink status={status} />}
+              <ColorSchemeMenu size="small" />
             </>
           }
-          breadcrumb={
-            <>
-              <div ref={setTrailSlot} className="contents" />
-              {compactTitle ? (
-                <Text as="span" ellipsis weight="medium">
-                  {compactTitle}
-                </Text>
-              ) : null}
-            </>
-          }
+          breadcrumb={<div ref={setTrailSlot} className="contents" />}
           tools={
             <>
               <div ref={setActionsSlot} className="contents" />
@@ -319,15 +240,57 @@ export function Shell({
   );
 }
 
-function ComputeStatusLink({
-  detail,
-  label,
-  tone,
-}: {
-  detail: string;
+function computeSummary(status: ShellStatus | null): {
   label: string;
+  detail: string;
   tone: StatusTone;
-}) {
+} {
+  if (!status) {
+    return {
+      label: m.workers_label(),
+      detail: m.workers_label(),
+      tone: "neutral",
+    };
+  }
+  const {
+    onlineWorkers,
+    busyTrainingWorkers,
+    failedInference,
+    queuedInference,
+  } = status;
+  const blocked = busyTrainingWorkers >= onlineWorkers;
+  const label =
+    onlineWorkers > 0 && blocked
+      ? m.compute_training_paused()
+      : busyTrainingWorkers > 0
+        ? m.compute_status({
+            online: onlineWorkers,
+            training: busyTrainingWorkers,
+          })
+        : m.compute_online({ online: onlineWorkers });
+  const detail =
+    queuedInference > 0 || failedInference > 0
+      ? [
+          label,
+          m.compute_tasks({
+            queued: queuedInference,
+            failed: failedInference,
+          }),
+        ].join(" · ")
+      : label;
+  const tone: StatusTone =
+    failedInference || (blocked && queuedInference)
+      ? "warning"
+      : onlineWorkers
+        ? busyTrainingWorkers
+          ? "info"
+          : "success"
+        : "neutral";
+  return { label, detail, tone };
+}
+
+function ComputeStatusLink({ status }: { status: ShellStatus | null }) {
+  const { label, detail, tone } = computeSummary(status);
   const shell = useAppShell();
   return (
     <Tooltip placement="top" title={detail}>

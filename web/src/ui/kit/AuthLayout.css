@@ -115,6 +115,15 @@
   justify-content: space-between;
 
   padding: 16px;
+
+  .ui-button-variant-text:not(.ui-action-icon) {
+    color: var(--color-fg-secondary);
+
+    &:hover:not(:disabled, [aria-disabled="true"]),
+    &[data-popup-open] {
+      color: var(--color-fg);
+    }
+  }
 }
 
 .ui-auth-connection {

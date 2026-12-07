@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Archive, LoaderCircle, Network, RotateCcw } from "lucide-react";
+import { useState } from "react";
 
 import { identifierLabel } from "../../domain/identifiers/schema";
 import { isReading } from "../../domain/models/comparison";
@@ -14,13 +15,12 @@ import {
 } from "../../functions/models";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
-import { RowMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { IdentifierName } from "../../ui/IdentifierName";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Button } from "../../ui/kit/Button";
-import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Status } from "../../ui/kit/Status";
@@ -42,6 +42,7 @@ import { movementTone, versionSourceLabel } from "./labels";
 
 export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
   const action = useAsyncAction();
+  const [busyVersionId, setBusyVersionId] = useState<string | null>(null);
   const confirm = useConfirmDestructive();
   const hasCurrent = versions.some((row) => row.current);
   const comparisonLabel = hasCurrent
@@ -88,22 +89,27 @@ export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
         {versions.map(({ version, current, comparison, trainingRunId }) => {
           const canCompare =
             !current && Boolean(version.artifact) && !version.retiredAt;
-          const makeCurrent = () =>
-            void action.run(
-              () =>
-                updateCurrentVersion({
-                  data: {
-                    model: version.modelId,
-                    version: version.id,
-                  },
-                }),
-              m.version_not_made_current(),
-            );
+          const isRowBusy = busyVersionId === version.id;
+          const makeCurrent = () => {
+            setBusyVersionId(version.id);
+            void action
+              .run(
+                () =>
+                  updateCurrentVersion({
+                    data: {
+                      model: version.modelId,
+                      version: version.id,
+                    },
+                  }),
+                m.version_not_made_current(),
+              )
+              .finally(() => setBusyVersionId(null));
+          };
           const retire = () =>
             confirm({
-              title: m.version_retire(),
+              title: m.version_retire_title(),
               content: m.version_retire_note(),
-              confirmLabel: m.version_retire(),
+              confirmLabel: m.version_retire_confirm(),
               failure: m.version_change_failed(),
               onConfirm: async () => {
                 await retireModelVersion({
@@ -114,28 +120,22 @@ export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
                 });
               },
             });
-          const restore = () =>
-            void action.run(
-              () =>
-                restoreModelVersion({
-                  data: {
-                    model: version.modelId,
-                    version: version.id,
-                  },
-                }),
-              m.version_change_failed(),
-            );
-          const menuItems: DropdownItem[] = [];
-          if (!current && version.artifact && !version.retiredAt) {
-            menuItems.push({
-              key: "retire",
-              danger: true,
-              icon: Archive,
-              label: m.version_retire(),
-              disabled: action.busy,
-              onClick: retire,
-            });
-          }
+          const restore = () => {
+            setBusyVersionId(version.id);
+            void action
+              .run(
+                () =>
+                  restoreModelVersion({
+                    data: {
+                      model: version.modelId,
+                      version: version.id,
+                    },
+                  }),
+                m.version_change_failed(),
+              )
+              .finally(() => setBusyVersionId(null));
+          };
+          const canRetire = !current && version.artifact && !version.retiredAt;
           return (
             <TableRow key={version.id}>
               <TableCell cellSlot="title" className="whitespace-nowrap">
@@ -211,6 +211,7 @@ export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
                   {canCompare && !hasCurrent ? (
                     <Button
                       size="small"
+                      loading={isRowBusy}
                       disabled={action.busy}
                       onClick={makeCurrent}
                     >
@@ -221,19 +222,21 @@ export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
                     <Button
                       size="small"
                       icon={RotateCcw}
+                      loading={isRowBusy}
                       disabled={action.busy}
                       onClick={restore}
                     >
                       {m.version_restore()}
                     </Button>
                   ) : null}
-                  {menuItems.length > 0 ? (
-                    <RowMenu
-                      label={m.item_actions({
-                        name: identifierLabel(version.id),
-                      })}
-                      items={menuItems}
-                      busy={action.busy}
+                  {canRetire ? (
+                    <ActionIcon
+                      icon={Archive}
+                      size="small"
+                      danger
+                      title={m.version_retire_confirm()}
+                      disabled={action.busy}
+                      onClick={retire}
                     />
                   ) : null}
                 </Flexbox>

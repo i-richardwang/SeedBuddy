@@ -10,7 +10,6 @@ import {
 import { m } from "../../paraglide/messages";
 import { IdentifierName } from "../../ui/IdentifierName";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
-import { Form } from "../../ui/kit/Form";
 import { ProgressMeter } from "../../ui/kit/Progress";
 import { StatisticHero } from "../../ui/kit/Statistic";
 import { Text } from "../../ui/kit/Text";
@@ -82,16 +81,17 @@ export function ChecksSection({
   reason,
   at,
   onStep,
+  action,
 }: {
   review: Review;
   checks: number;
   reason?: string;
-  proposed?: number;
   at: number | null;
   onStep: (index: number) => void;
+  action?: ReactNode;
 }) {
   const { progress } = review;
-  if (!progress && checks === 0) return null;
+  if (!progress && checks === 0 && !action) return null;
   return (
     <WorkbenchSection title={m.ai_suggestions_label()}>
       {progress ? (
@@ -106,6 +106,11 @@ export function ChecksSection({
         />
       ) : null}
       {reason && <Text size="base">{reason}</Text>}
+      {checks === 0 && !progress && action ? (
+        <Text size="xs" type="secondary">
+          {m.ai_scan_nothing_to_check()}
+        </Text>
+      ) : null}
       {checks > 0 ? (
         <div className="flex items-center justify-between gap-3">
           <Text as="span" size="xs" type="secondary">
@@ -129,6 +134,7 @@ export function ChecksSection({
           </Stepper>
         </div>
       ) : null}
+      {action}
     </WorkbenchSection>
   );
 }
@@ -144,26 +150,16 @@ export function DetailsSection({
 }) {
   const { detection } = review;
   if (!facts && !detection) return null;
-  const content = (
-    <Descriptions>
-      {facts}
-      {detection ? (
-        <DescriptionsItem label={m.version_label()}>
-          <IdentifierName id={detection.producer.modelVersionId} />
-        </DescriptionsItem>
-      ) : null}
-    </Descriptions>
-  );
-  if (collapsible) {
-    return (
-      <WorkbenchSection>
-        <Form.Group collapsible defaultOpen={false} title={m.details_label()}>
-          {content}
-        </Form.Group>
-      </WorkbenchSection>
-    );
-  }
   return (
-    <WorkbenchSection title={m.details_label()}>{content}</WorkbenchSection>
+    <WorkbenchSection collapsible={collapsible} title={m.details_label()}>
+      <Descriptions>
+        {facts}
+        {detection ? (
+          <DescriptionsItem label={m.version_label()}>
+            <IdentifierName id={detection.producer.modelVersionId} />
+          </DescriptionsItem>
+        ) : null}
+      </Descriptions>
+    </WorkbenchSection>
   );
 }

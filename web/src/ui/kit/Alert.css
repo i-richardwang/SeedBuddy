@@ -47,6 +47,14 @@
   align-items: center;
 }
 
+[data-alert-surface="floating"] .ui-alert {
+  background:
+    linear-gradient(var(--ui-alert-background), var(--ui-alert-background)),
+    color-mix(in srgb, var(--color-elevated) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--elevation-sm);
+}
+
 .ui-alert-icon {
   display: inline-flex;
   flex-shrink: 0;

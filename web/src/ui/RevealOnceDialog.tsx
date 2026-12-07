@@ -6,7 +6,7 @@ import { m } from "../paraglide/messages";
 import { Button } from "./kit/Button";
 import { Flexbox } from "./kit/Flex";
 import { Icon } from "./kit/Icon";
-import { Modal } from "./kit/Modal";
+import { Modal, type ModalWidth } from "./kit/Modal";
 import { Text } from "./kit/Text";
 
 /** Displays a one-time secret, retaining the value during the exit animation and requiring explicit dismissal. */
@@ -15,12 +15,14 @@ export function RevealOnceDialog<T>({
   onClose,
   title,
   hint,
+  width,
   children,
 }: {
   revealed: T | null;
   onClose: () => void;
   title: ReactNode;
   hint: ReactNode;
+  width?: ModalWidth;
   children: (revealed: T) => ReactNode;
 }) {
   const router = useRouter();
@@ -40,9 +42,10 @@ export function RevealOnceDialog<T>({
   return (
     <Modal
       open={revealed !== null}
+      width={width}
       title={
         <span className="flex items-center gap-2">
-          <Icon icon={CircleCheck} size={18} className="text-success" />
+          <Icon icon={CircleCheck} size={18} className="text-success-text" />
           {title}
         </span>
       }

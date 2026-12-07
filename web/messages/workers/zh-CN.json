@@ -12,7 +12,7 @@
   "worker_column_activity": "当前工作",
   "worker_column_seen": "最近联系",
   "worker_enroll": "登记计算节点",
-  "worker_enroll_name_description": "字母、数字、点、连字符和下划线，例如计算节点名称。",
+  "worker_enroll_name_description": "需以字母或数字开头，支持字母、数字、点、连字符或下划线（如 gpu-1）。",
   "worker_enroll_name_invalid": "需以字母或数字开头，仅可包含字母、数字、点、连字符或下划线。",
   "worker_enroll_name_placeholder": "gpu-1",
   "worker_enroll_name_required": "请输入计算节点名称。",
@@ -29,7 +29,6 @@
   "worker_install_title": "安装计算节点程序",
   "worker_install_unavailable": "本工作台没有自带计算节点程序，请从源码安装 seedctl。",
   "worker_keep_terminal": "计算节点运行期间请保持终端窗口打开。",
-  "worker_menu_remove": "移除计算节点…",
   "worker_never_seen": "从未连接",
   "worker_not_enrolled": "无法登记计算节点",
   "worker_not_removed": "无法移除计算节点",
@@ -50,5 +49,6 @@
   "worker_systemd": "请保持终端打开，也可以使用 systemd 管理此命令。",
   "workers_empty": "还没有登记计算节点",
   "workers_empty_description_admin": "登记一台计算节点，然后在计算节点上运行安装命令和设置命令。",
-  "workers_empty_description_member": "登记你自己的电脑，然后在上面运行安装命令和设置命令。共用计算节点由管理员登记。"
+  "workers_empty_description_member": "登记你自己的电脑，然后在上面运行安装命令和设置命令。共用计算节点由管理员登记。",
+  "workers_enrolled_heading": "已登记计算节点"
 }

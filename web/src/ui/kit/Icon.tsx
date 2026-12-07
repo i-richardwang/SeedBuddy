@@ -54,7 +54,10 @@ export function Icon({
   );
 }
 
-export function resolveIcon(icon: LucideIcon | ReactNode): ReactNode {
+export function resolveIcon(
+  icon: LucideIcon | ReactNode,
+  size: number | string = 14,
+): ReactNode {
   if (icon === undefined || icon === null) return null;
   if (
     isValidElement(icon) ||
@@ -63,5 +66,5 @@ export function resolveIcon(icon: LucideIcon | ReactNode): ReactNode {
   ) {
     return icon;
   }
-  return <Icon icon={icon} size={14} />;
+  return <Icon icon={icon} size={size} />;
 }

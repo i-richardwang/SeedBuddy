@@ -20,6 +20,7 @@ import type {
   Review,
 } from "../../domain/annotation/readings";
 import { boundingRectangle, sourcePixel } from "../../domain/images/geometry";
+import { classColor } from "../../domain/models/classes";
 import { updateImageSuggestions } from "../../functions/changesets";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
@@ -28,6 +29,8 @@ import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
+import { ColorSwatch } from "../../ui/kit/ColorSwatch";
+import { cn } from "../../ui/kit/cn";
 import { DropdownMenu } from "../../ui/kit/DropdownMenu";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Hotkey } from "../../ui/kit/Hotkey";
@@ -277,35 +280,38 @@ export function SuggestionReview({
                 <li key={row.id}>
                   <Block
                     variant={selected ? "outlined" : "filled"}
-                    padding={8}
+                    padding={12}
                     gap={8}
-                    className={
-                      selected ? "border-primary-border" : "transition-colors"
-                    }
+                    className={cn(
+                      "focus-ring-within",
+                      selected
+                        ? "border-primary-border"
+                        : ready
+                          ? "border border-transparent transition-colors hover:bg-fill-secondary"
+                          : "border border-transparent opacity-60",
+                    )}
                   >
                     <Flexbox horizontal align="center" gap={8}>
-                      <Button
-                        type="text"
-                        size="small"
-                        block
+                      <button
+                        type="button"
                         disabled={!ready}
                         data-ai-suggestion=""
                         data-ai-suggestion-id={row.id}
                         aria-pressed={selected}
-                        className="justify-start px-1"
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-start outline-none disabled:pointer-events-none disabled:cursor-not-allowed after:absolute after:inset-0 after:content-['']"
                         onClick={() => onFocus(row)}
                       >
                         <Text
                           as="span"
                           type={tone}
-                          className="inline-flex items-center"
+                          className="inline-flex flex-none items-center"
                         >
                           <Icon icon={icon} size={14} />
                         </Text>
                         <Text as="span" weight="medium" ellipsis>
                           {changeLabel(row)}
                         </Text>
-                      </Button>
+                      </button>
                       {row.op.uncertain ? (
                         <Tag size="small" color="warning">
                           {m.ai_uncertain_tag()}
@@ -337,11 +343,17 @@ export function SuggestionReview({
       {focused && ready ? (
         <WorkbenchReviewBar label={m.ai_suggestions_label()}>
           <Stepper
+            label={m.ai_suggestions_label()}
             previous={{
               label: m.ai_previous_change(),
+              hotkey: "[",
               onClick: () => step(-1),
             }}
-            next={{ label: m.ai_next_change(), onClick: () => step(1) }}
+            next={{
+              label: m.ai_next_change(),
+              hotkey: "]",
+              onClick: () => step(1),
+            }}
           >
             {m.ui_step_position({ index: index + 1, total: rows.length })}
           </Stepper>
@@ -366,7 +378,7 @@ export function SuggestionReview({
             <Hotkey compact keys="backspace" />
           </Button>
           <HoldBeforeButton before={before} onBefore={onBefore} />
-          {reclassify ? (
+          {reclassify && classes.length > 1 ? (
             <>
               <span
                 aria-hidden
@@ -401,28 +413,24 @@ export function SuggestionReview({
                 </DropdownMenu>
               ) : (
                 <Flexbox horizontal align="center" gap={4} wrap="wrap">
-                  {classes.map((name, at) => (
-                    <Tooltip
-                      key={name}
-                      title={m.ai_accept_as({
-                        name: classLabel(name, review.ref.modelId),
-                      })}
-                    >
+                  {classes
+                    .map((name, at) => ({ name, at }))
+                    .filter(({ name }) => name !== proposedClass)
+                    .map(({ name, at }) => (
                       <Button
+                        key={name}
                         size="small"
-                        type={name === proposedClass ? "default" : "text"}
-                        aria-pressed={name === proposedClass}
                         onClick={() => reclassify(at)}
                       >
-                        <ClassLabel
-                          modelId={review.ref.modelId}
-                          classes={classes}
-                          name={name}
-                        />
+                        <ColorSwatch color={classColor(classes, name).hex} />
+                        <span>
+                          {m.ai_accept_as({
+                            name: classLabel(name, review.ref.modelId),
+                          })}
+                        </span>
                         <Hotkey compact keys={String(at + 1)} />
                       </Button>
-                    </Tooltip>
-                  ))}
+                    ))}
                 </Flexbox>
               )}
             </>

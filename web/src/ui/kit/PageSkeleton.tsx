@@ -40,7 +40,7 @@ export function PageHeaderSkeleton({
 
 export function TabsSkeleton({ tabs }: { tabs: number }) {
   return (
-    <div aria-hidden className="ui-tabs">
+    <div aria-hidden className="ui-tabs ui-tabs-skeleton">
       <div className="ui-tabs-list">
         {Array.from({ length: tabs }, (_, index) => (
           <span className="ui-tabs-tab" key={index}>
@@ -52,9 +52,15 @@ export function TabsSkeleton({ tabs }: { tabs: number }) {
   );
 }
 
-export function TableSkeleton({ rows = 6 }: { rows?: number }) {
+export function TableSkeleton({
+  rows = 6,
+  variant = "outlined",
+}: {
+  rows?: number;
+  variant?: "outlined" | "borderless";
+}) {
   return (
-    <div aria-hidden className="ui-page-skeleton-table">
+    <div aria-hidden className="ui-page-skeleton-table" data-variant={variant}>
       <div className="ui-page-skeleton-thead">
         {HEAD.map((width) => (
           <Skeleton

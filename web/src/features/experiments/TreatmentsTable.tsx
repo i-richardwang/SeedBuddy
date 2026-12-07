@@ -15,7 +15,6 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
-import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { formatCount } from "../../ui/numbers";
@@ -33,7 +32,6 @@ export function TreatmentsTable({
   treatments: readonly TreatmentFrame[];
 }) {
   const [adding, setAdding] = useState(false);
-  const totalUnits = treatments.reduce((sum, item) => sum + item.units, 0);
   return (
     <>
       <Table
@@ -41,13 +39,7 @@ export function TreatmentsTable({
         narrow="cards"
         toolbar={
           !readOnly ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <Text as="span" size="xs" type="secondary">
-                {m.treatments_toolbar_summary({
-                  treatments: treatments.length,
-                  units: totalUnits,
-                })}
-              </Text>
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
               <Button size="small" icon={Plus} onClick={() => setAdding(true)}>
                 {m.treatment_new()}
               </Button>

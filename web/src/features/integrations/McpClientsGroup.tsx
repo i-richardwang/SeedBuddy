@@ -58,7 +58,7 @@ export function McpClientsGroup({
           <TableHeader>
             <tr>
               <TableHead>{m.mcp_column_client()}</TableHead>
-              <TableHead>{m.mcp_column_servers()}</TableHead>
+              <TableHead>{m.scopes_label()}</TableHead>
               <TableHead>{m.mcp_column_approved()}</TableHead>
               <TableHead className="w-12">
                 <span className="sr-only">{m.column_actions()}</span>
@@ -103,7 +103,7 @@ function McpClientRow({ client }: { client: McpClient }) {
   return (
     <TableRow>
       <TableCell cellSlot="title">{client.name}</TableCell>
-      <TableCell cellLabel={m.mcp_column_servers()}>
+      <TableCell cellLabel={m.scopes_label()}>
         <Flexbox horizontal gap={4} wrap="wrap">
           {client.scopes.map((server) => (
             <Tag key={server} size="small">
@@ -119,6 +119,7 @@ function McpClientRow({ client }: { client: McpClient }) {
         <ActionIcon
           icon={Unplug}
           size="small"
+          danger
           title={m.mcp_disconnect()}
           onClick={() =>
             confirmDestructive({

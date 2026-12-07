@@ -20,13 +20,26 @@
   transition:
     background-color var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out),
     color var(--duration-base) var(--ease-out);
 
   &:not([data-disabled])[data-popup-open] {
     background: var(--ui-select-open-bg, var(--color-fill-tertiary));
   }
 
-  @apply focus-ring;
+  &:not(.ui-select-borderless):focus-visible {
+    border-color: var(--color-focus);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 18%, transparent);
+  }
+
+  &:not(.ui-select-borderless)[data-invalid] {
+    border-color: var(--color-error);
+
+    &:focus-visible {
+      border-color: var(--color-error);
+      box-shadow: 0 0 0 2px var(--color-error-bg);
+    }
+  }
 
   &:hover .ui-select-clear,
   &:focus-visible .ui-select-clear {
@@ -62,21 +75,29 @@
 }
 
 .ui-select-trigger-middle {
+  --ui-select-padding-inline: 12px;
+
   min-height: 32px;
   padding-block: 4px;
-  padding-inline: 12px;
+  padding-inline: var(--ui-select-padding-inline);
   border-radius: var(--radius-md);
   font-size: var(--text-base);
   line-height: var(--text-base--line-height);
 }
 
 .ui-select-trigger-small {
+  --ui-select-padding-inline: 8px;
+
   min-height: 28px;
   padding-block: 0;
-  padding-inline: 8px;
+  padding-inline: var(--ui-select-padding-inline);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
+}
+
+.ui-select-flush-start {
+  margin-inline-start: calc(var(--ui-select-padding-inline) * -1);
 }
 
 .ui-select-borderless {
@@ -88,6 +109,8 @@
 
   border: none;
   background: none;
+
+  @apply focus-ring;
 
   &:hover {
     background: var(--color-fill-tertiary);
@@ -110,6 +133,7 @@
   }
 }
 
+/* Light resting/hover borders follow the control surface contract in Input.css; invalid and focus rules above outrank hover. */
 :where(:root:not(.dark)) .ui-select-auto {
   --ui-select-disabled-bg: color-mix(
     in srgb,
@@ -117,11 +141,11 @@
     transparent
   );
 
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--color-border);
   background: var(--color-container);
 
-  &:hover {
-    border: 1px solid var(--color-border);
+  &:hover:not([data-disabled], :focus-visible, [data-invalid], [data-popup-open]) {
+    border-color: var(--color-primary-border);
     background: var(--color-container);
   }
 }
@@ -157,6 +181,10 @@
   color: var(--color-fg-tertiary);
   opacity: 0;
   transition: opacity var(--duration-base) var(--ease-out);
+
+  @media (hover: none) {
+    opacity: 1;
+  }
 
   &:hover {
     color: var(--color-fg-secondary);

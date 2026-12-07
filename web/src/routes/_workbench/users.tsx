@@ -10,6 +10,7 @@ import { m } from "../../paraglide/messages";
 import { documentTitle } from "../../ui/documentTitle";
 import { Button } from "../../ui/kit/Button";
 import { TableSkeleton } from "../../ui/kit/PageSkeleton";
+import { SettingsGroup, SettingsGroupSkeleton } from "../../ui/kit/Settings";
 import { SettingsPage, SettingsPageSkeleton } from "../../ui/Page";
 
 const workbench = getRouteApi("/_workbench");
@@ -26,7 +27,9 @@ export const Route = createFileRoute("/_workbench/users")({
   }),
   pendingComponent: () => (
     <SettingsPageSkeleton>
-      <TableSkeleton rows={3} />
+      <SettingsGroupSkeleton>
+        <TableSkeleton variant="borderless" rows={3} />
+      </SettingsGroupSkeleton>
     </SettingsPageSkeleton>
   ),
   component: UsersPage,
@@ -38,15 +41,26 @@ function UsersPage() {
   const [creating, setCreating] = useState(false);
 
   return (
-    <SettingsPage
-      title={m.users_label()}
-      actions={
-        <Button type="primary" icon={Plus} onClick={() => setCreating(true)}>
-          {m.users_new()}
-        </Button>
-      }
-    >
-      <UsersTable accounts={accounts} currentUserId={me.id} />
+    <SettingsPage title={m.users_label()}>
+      <SettingsGroup
+        title={m.users_accounts_heading()}
+        extra={
+          <Button
+            type="primary"
+            size="small"
+            icon={Plus}
+            onClick={() => setCreating(true)}
+          >
+            {m.users_new()}
+          </Button>
+        }
+      >
+        <UsersTable
+          variant="borderless"
+          accounts={accounts}
+          currentUserId={me.id}
+        />
+      </SettingsGroup>
       <NewUserDialog open={creating} onClose={() => setCreating(false)} />
     </SettingsPage>
   );

@@ -1,0 +1,94 @@
+.ui-disclosure {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.ui-disclosure-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.ui-disclosure-trigger {
+  cursor: pointer;
+
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: var(--text-base--line-height);
+  color: var(--color-fg-secondary);
+  text-align: start;
+
+  background: none;
+
+  transition: color var(--duration-fast) var(--ease-out);
+
+  @apply focus-ring;
+
+  &:hover,
+  &[data-panel-open] {
+    color: var(--color-fg);
+  }
+}
+
+.ui-disclosure-title {
+  overflow: hidden;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-disclosure-indicator {
+  flex: none;
+  color: var(--color-fg-tertiary);
+  transition: transform var(--duration-base) var(--ease-out);
+
+  [data-panel-open] > & {
+    transform: rotate(90deg);
+  }
+}
+
+/* Expand panel box by focus-ring reach (compensated by inner padding) so overflow: hidden does not clip descendant focus rings. */
+.ui-disclosure-panel {
+  --ui-disclosure-reach: calc(
+    var(--focus-ring-width) + var(--focus-ring-offset)
+  );
+
+  overflow: hidden;
+  margin-inline: calc(-1 * var(--ui-disclosure-reach));
+  margin-block-end: calc(-1 * var(--ui-disclosure-reach));
+
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+}
+
+.ui-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px var(--ui-disclosure-reach) var(--ui-disclosure-reach);
+}
+
+.ui-disclosure-description {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  color: var(--color-fg-tertiary);
+}

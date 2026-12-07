@@ -9,13 +9,13 @@ export type ModelOption = Pick<Model, "id" | "name"> & {
 };
 
 export function ModelField({
-  desc,
+  hint,
   disabled,
   models,
   value,
   onChange,
 }: {
-  desc?: string;
+  hint?: string;
   disabled: boolean;
   models: readonly ModelOption[];
   value: string;
@@ -23,12 +23,12 @@ export function ModelField({
 }) {
   const selected = models.find((model) => model.id === value);
   const helper =
-    desc ??
+    hint ??
     (selected && !selected.currentVersionId
       ? m.experiment_model_no_version_hint()
       : undefined);
   return (
-    <Form.Field desc={helper} label={m.model_label()} required>
+    <Form.Field hint={helper} label={m.model_label()} required>
       <Select
         disabled={disabled}
         options={models.map((model) => ({

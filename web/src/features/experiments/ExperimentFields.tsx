@@ -66,7 +66,7 @@ export function ExperimentFields({
       </Form.Field>
       <div className="grid gap-4 mobile:grid-cols-2">
         <ModelField
-          desc={modelFixed ? m.experiment_model_fixed() : undefined}
+          hint={modelFixed ? m.experiment_model_fixed() : undefined}
           models={models}
           value={modelId}
           onChange={onModelChange}

@@ -1,6 +1,7 @@
 import { EyeOff, PencilLine, Sparkles, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 
+import { cultureEventExcludesFromAnalysis } from "../../domain/experiments/culture-events";
 import type { SheetCell } from "../../domain/experiments/read-model";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
@@ -31,7 +32,18 @@ export function UnitDayCount({
     return exclusion
       ? explain(
           [exclusionNote(exclusion)],
-          link(<Status tone="warning">{exclusionLabel(exclusion)}</Status>),
+          link(
+            <Status
+              tone={
+                exclusion.reason === "event" &&
+                !cultureEventExcludesFromAnalysis(exclusion.event.type)
+                  ? "neutral"
+                  : "warning"
+              }
+            >
+              {exclusionLabel(exclusion)}
+            </Status>,
+          ),
         )
       : link(<Absent />);
   const warning = cell.unfoundClasses.length
@@ -43,7 +55,7 @@ export function UnitDayCount({
       : null;
   const warningIcon = warning && (
     <Text as="span" type="warning" className="inline-flex items-center">
-      <Icon icon={TriangleAlert} size={13} aria-label={warning} />
+      <Icon icon={TriangleAlert} size={12} aria-label={warning} />
     </Text>
   );
   // Flag manual counts that no longer match the observation's counted classes.
@@ -103,23 +115,20 @@ export function UnitDayCount({
     return explain(
       notes,
       link(
-        <Text
-          as="span"
-          type="warning"
-          className="inline-flex items-center justify-end"
-        >
+        <span className="inline-flex items-center justify-end gap-1">
           {warningIcon}
-        </Text>,
+          <Absent />
+        </span>,
       ),
     );
   if (image.state === "failed") {
     return explain(
       [...notes, ...(image.error ? [image.error] : [])],
       link(
-        <Status tone="error">
-          {m.failed_label()}
+        <span className="inline-flex items-center justify-end gap-1">
           {image.hasPendingAi ? <PendingIndicator /> : null}
-        </Status>,
+          <Status tone="error">{m.failed_label()}</Status>
+        </span>,
       ),
     );
   }
@@ -130,12 +139,14 @@ export function UnitDayCount({
   return explain(
     [...notes, waitingNote],
     link(
-      <Status tone={image.state === "unread" ? "neutral" : "info"}>
-        {image.state === "unread"
-          ? sampleStateLabel("unread")
-          : m.experiment_cell_queued_short()}
+      <span className="inline-flex items-center justify-end gap-1">
         {image.hasPendingAi ? <PendingIndicator /> : null}
-      </Status>,
+        <Status tone={image.state === "unread" ? "neutral" : "info"}>
+          {image.state === "unread"
+            ? sampleStateLabel("unread")
+            : m.experiment_cell_queued_short()}
+        </Status>
+      </span>,
     ),
   );
 }

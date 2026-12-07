@@ -24,6 +24,8 @@ interface SelectBaseProps<Value> {
   className?: string;
   triggerRender?: BaseSelect.Trigger.Props["render"];
   disabled?: boolean;
+  /** Aligns trigger text flush with the inline-start edge by offsetting horizontal padding. */
+  flush?: "start";
   id?: string;
   options: SelectOption<Value>[];
   placeholder?: ReactNode;
@@ -64,6 +66,7 @@ export function Select<Value = string>(props: SelectProps<Value>) {
     className,
     triggerRender,
     disabled,
+    flush,
     id,
     options,
     placeholder,
@@ -127,6 +130,7 @@ export function Select<Value = string>(props: SelectProps<Value>) {
           variant ? TRIGGER_VARIANT[variant] : "ui-select-auto",
           block === true && "ui-select-block",
           block === false && "ui-select-inline",
+          flush === "start" && "ui-select-flush-start",
           className,
         )}
         disabled={disabled}

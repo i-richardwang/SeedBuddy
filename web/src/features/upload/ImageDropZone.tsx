@@ -33,22 +33,24 @@ function storingStatusText(progress: number): string {
   return formatPercent(progress);
 }
 
+/**
+ * The drop area for photo files. Its `children` sit under the area, typically the `PhotosOnHandList`;
+ * a single-photo zone replaces whatever `photos` holds.
+ */
 export function ImageDropZone({
   photos,
   onUpload,
   onRemove,
-  onRetry,
   disabled,
-  annotate,
   multiple = true,
+  children,
 }: {
   photos: readonly PhotoOnHand[];
   onUpload: (files: File[]) => void;
   onRemove: (id: number) => void;
-  onRetry: (id: number) => void;
   disabled: boolean;
-  annotate?: (photo: PhotoOnHand) => ReactNode;
   multiple?: boolean;
+  children?: ReactNode;
 }) {
   const [rejectedNotice, setRejectedNotice] = useState<{
     title: string;
@@ -113,50 +115,66 @@ export function ImageDropZone({
           }
         />
       ) : null}
-      {photos.length > 0 && (
-        <DropZoneFileList>
-          {photos.map((photo) => {
-            const { id, filename, bytes, state } = photo;
-            const canRetry = state.status === "failed" && !disabled;
-            const extraActions = annotate?.(photo);
-            return (
-              <DropZoneFile
-                key={id}
-                name={filename}
-                size={bytes}
-                status={FILE_STATUS[state.status]}
-                progress={
-                  state.status === "storing" ? state.progress : undefined
-                }
-                statusText={
-                  state.status === "stored"
-                    ? m.dropzone_ready()
-                    : state.status === "failed"
-                      ? state.reason
-                      : storingStatusText(state.progress)
-                }
-                actions={
-                  extraActions || canRetry ? (
-                    <>
-                      {extraActions}
-                      {canRetry ? (
-                        <ActionIcon
-                          aria-label={m.dropzone_retry({ file: filename })}
-                          icon={RotateCw}
-                          size="small"
-                          title={m.retry_action()}
-                          onClick={() => onRetry(id)}
-                        />
-                      ) : null}
-                    </>
-                  ) : undefined
-                }
-                onRemove={disabled ? undefined : () => onRemove(id)}
-              />
-            );
-          })}
-        </DropZoneFileList>
-      )}
+      {children}
     </DropZone>
+  );
+}
+
+/** The photos a form holds, whether uploaded or taken from the inbox, each with its progress and controls. */
+export function PhotosOnHandList({
+  photos,
+  onRemove,
+  onRetry,
+  disabled,
+  annotate,
+}: {
+  photos: readonly PhotoOnHand[];
+  onRemove: (id: number) => void;
+  onRetry: (id: number) => void;
+  disabled: boolean;
+  annotate?: (photo: PhotoOnHand) => ReactNode;
+}) {
+  if (photos.length === 0) return null;
+  return (
+    <DropZoneFileList>
+      {photos.map((photo) => {
+        const { id, filename, bytes, state } = photo;
+        const canRetry = state.status === "failed" && !disabled;
+        const extraActions = annotate?.(photo);
+        return (
+          <DropZoneFile
+            key={id}
+            name={filename}
+            size={bytes}
+            status={FILE_STATUS[state.status]}
+            progress={state.status === "storing" ? state.progress : undefined}
+            statusText={
+              state.status === "stored"
+                ? m.dropzone_ready()
+                : state.status === "failed"
+                  ? state.reason
+                  : storingStatusText(state.progress)
+            }
+            actions={
+              extraActions || canRetry ? (
+                <>
+                  {extraActions}
+                  {canRetry ? (
+                    <ActionIcon
+                      aria-label={m.dropzone_retry({ file: filename })}
+                      icon={RotateCw}
+                      size="small"
+                      title={m.retry_action()}
+                      onClick={() => onRetry(id)}
+                    />
+                  ) : null}
+                </>
+              ) : undefined
+            }
+            onRemove={disabled ? undefined : () => onRemove(id)}
+          />
+        );
+      })}
+    </DropZoneFileList>
   );
 }

@@ -3,12 +3,13 @@ import { cn } from "./cn";
 import { Icon, type IconProps } from "./Icon";
 import { Tooltip, type TooltipProps } from "./Tooltip";
 
-type ActionIconSize = "small" | "middle" | "header" | "bar";
+type ActionIconSize = "small" | "middle" | "header";
 
 export interface ActionIconProps extends Omit<
   ButtonProps,
   "children" | "icon" | "size" | "type" | "title" | "danger" | "aria-pressed"
 > {
+  danger?: boolean;
   icon: IconProps["icon"];
   pressed?: boolean;
   size?: ActionIconSize;
@@ -20,15 +21,15 @@ const SIZE = {
   small: { button: "small", className: "ui-action-icon-small", glyph: 14 },
   middle: { button: "middle", className: undefined, glyph: 16 },
   header: { button: "middle", className: "ui-action-icon-header", glyph: 16 },
-  bar: { button: "middle", className: "ui-action-icon-bar", glyph: 20 },
 } as const;
 
 export function ActionIcon({
   className,
+  danger,
   disabled,
   icon,
   pressed,
-  size = "bar",
+  size = "middle",
   title,
   tooltipProps,
   ...props
@@ -42,7 +43,12 @@ export function ActionIcon({
       {...props}
       aria-label={ariaLabel}
       aria-pressed={pressed}
-      className={cn("ui-action-icon", preset.className, className)}
+      className={cn(
+        "ui-action-icon",
+        preset.className,
+        danger && "ui-action-icon-danger",
+        className,
+      )}
       disabled={disabled}
       htmlType="button"
       icon={

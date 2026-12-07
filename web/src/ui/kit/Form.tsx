@@ -41,6 +41,8 @@ export interface FormFieldProps extends Omit<
   desc?: ReactNode;
   /** Renders Fieldset.Root + Legend instead of a single-control Field.Label. */
   fieldset?: boolean;
+  /** Helper text displayed below the control, keeping multi-column control rows aligned. */
+  hint?: ReactNode;
   label: ReactNode;
   labelHidden?: boolean;
   layout?: "horizontal" | "vertical";
@@ -53,6 +55,7 @@ function FormField({
   className,
   desc,
   fieldset,
+  hint,
   label,
   labelHidden,
   layout = "vertical",
@@ -107,6 +110,11 @@ function FormField({
         )}
       >
         {control}
+        {hint != null ? (
+          <Field.Description className="ui-form-field-hint">
+            {hint}
+          </Field.Description>
+        ) : null}
         <Field.Error className="ui-form-field-error" />
       </div>
     </Field.Root>

@@ -5,6 +5,7 @@ import {
   use,
   useCallback,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -14,7 +15,6 @@ import { ActionIcon } from "../kit/ActionIcon";
 import { AppShellFlush } from "../kit/AppShell";
 import { Empty, type EmptyProps } from "../kit/Empty";
 import { useIsCompact } from "../kit/mediaQuery";
-import { SectionHeader } from "../kit/SectionHeader";
 import { SidePanel } from "../kit/SidePanel";
 import { Skeleton } from "../kit/Skeleton";
 import { Toolbar } from "../kit/Toolbar";
@@ -41,6 +41,17 @@ const InspectorSlot = createContext<{
   revealImage: () => void;
 } | null>(null);
 
+interface SideViewHead {
+  title: string;
+  onBack: () => void;
+  previewing: boolean;
+}
+
+const SideViewSlot = createContext<{
+  node: HTMLElement | null;
+  show: (view: SideViewHead) => () => void;
+} | null>(null);
+
 export function Workbench({
   title,
   children,
@@ -62,14 +73,21 @@ export function Workbench({
   );
   const [inspectors, setInspectors] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [inspector] = useState(() => ({
-    mount: () => {
-      setInspectors((count) => count + 1);
-      return () => setInspectors((count) => count - 1);
-    },
-  }));
+  const mountInspector = useCallback(() => {
+    setInspectors((count) => count + 1);
+    return () => setInspectors((count) => count - 1);
+  }, []);
+  const [sideView, setSideView] = useState<SideViewHead | null>(null);
+  const [sideViewNode, setSideViewNode] = useState<HTMLDivElement | null>(null);
+  const showSideView = useCallback((view: SideViewHead) => {
+    setSideView(view);
+    return () => setSideView((current) => (current === view ? null : current));
+  }, []);
   const revealImage = useCallback(() => setDrawerOpen(false), []);
   const hasInspector = inspectors > 0;
+  // A side view opens the panel over a folded or closed inspector; leaving it restores the prior state.
+  const panelOpen =
+    sideView !== null || (compact ? drawerOpen : !fold.collapsed);
 
   return (
     <FloatSlots
@@ -81,63 +99,77 @@ export function Workbench({
       }}
     >
       <InspectorSlot
-        value={{ node: inspectorNode, mount: inspector.mount, revealImage }}
+        value={{ node: inspectorNode, mount: mountInspector, revealImage }}
       >
-        <StatusSlot value={statusSlot}>
-          <h1 className="sr-only">{title}</h1>
-          <ShellTrail
-            status={<span ref={setStatusSlot} className="contents" />}
-          />
-          <AppShellFlush>
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-container-secondary">
-              <div className="pointer-events-none absolute inset-x-0 top-3 z-raise flex flex-col items-center gap-2 px-3">
+        <SideViewSlot value={{ node: sideViewNode, show: showSideView }}>
+          <StatusSlot value={statusSlot}>
+            <h1 className="sr-only">{title}</h1>
+            <ShellTrail
+              status={<span ref={setStatusSlot} className="contents" />}
+            />
+            <AppShellFlush>
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-container-secondary">
+                <div className="pointer-events-none absolute inset-x-0 top-3 z-float flex flex-col items-center gap-2 px-3">
+                  <div
+                    ref={setToolbarSlot}
+                    className="pointer-events-auto flex max-w-full items-center gap-2 empty:hidden"
+                  />
+                  <div
+                    ref={setAlertSlot}
+                    data-alert-surface="floating"
+                    className="pointer-events-auto flex w-full max-w-md flex-col gap-2 empty:hidden"
+                  />
+                </div>
+                {children}
                 <div
-                  ref={setToolbarSlot}
-                  className="pointer-events-auto flex max-w-full items-center gap-2"
+                  ref={setReviewBarSlot}
+                  className="flex flex-none flex-wrap items-center gap-2 border-t bg-container px-3 py-2 empty:hidden"
                 />
                 <div
-                  ref={setAlertSlot}
-                  className="pointer-events-auto flex w-full max-w-md flex-col gap-2 empty:hidden"
+                  ref={setFooterSlot}
+                  className="flex h-11 min-w-0 flex-none items-center gap-3 border-t bg-container px-3 empty:hidden"
                 />
               </div>
-              {children}
-              <div
-                ref={setReviewBarSlot}
-                className="flex flex-none flex-wrap items-center gap-2 border-t bg-container px-3 py-2 empty:hidden"
-              />
-              <div
-                ref={setFooterSlot}
-                className="flex h-11 flex-none items-center gap-3 overflow-x-auto border-t bg-container px-3 empty:hidden"
-              />
-            </div>
+              {hasInspector || sideView ? (
+                <SidePanel
+                  open={panelOpen}
+                  title={m.workbench_inspector()}
+                  view={
+                    sideView && {
+                      ...sideView,
+                      content: (
+                        <div ref={setSideViewNode} className="contents" />
+                      ),
+                    }
+                  }
+                  onClose={() => {
+                    sideView?.onBack();
+                    setDrawerOpen(false);
+                  }}
+                >
+                  <div ref={setInspectorNode} className="contents" />
+                </SidePanel>
+              ) : null}
+            </AppShellFlush>
             {hasInspector ? (
-              <SidePanel
-                open={compact ? drawerOpen : !fold.collapsed}
-                title={m.workbench_inspector()}
-                onClose={() => setDrawerOpen(false)}
-              >
-                <div ref={setInspectorNode} className="contents" />
-              </SidePanel>
+              <ShellInspectorToggle>
+                <ActionIcon
+                  aria-expanded={panelOpen}
+                  icon={!panelOpen ? PanelRightOpen : PanelRightClose}
+                  size="header"
+                  title={m.workbench_inspector()}
+                  tooltipProps={{ placement: "bottom" }}
+                  onClick={() => {
+                    if (panelOpen) sideView?.onBack();
+                    if (compact) setDrawerOpen(!panelOpen);
+                    else if (fold.collapsed !== panelOpen)
+                      fold.onCollapsedChange(panelOpen);
+                  }}
+                />
+              </ShellInspectorToggle>
             ) : null}
-          </AppShellFlush>
-          {hasInspector ? (
-            <ShellInspectorToggle>
-              <ActionIcon
-                aria-expanded={compact ? drawerOpen : !fold.collapsed}
-                icon={
-                  compact || fold.collapsed ? PanelRightOpen : PanelRightClose
-                }
-                size="header"
-                title={m.workbench_inspector()}
-                onClick={() =>
-                  compact
-                    ? setDrawerOpen(true)
-                    : fold.onCollapsedChange(!fold.collapsed)
-                }
-              />
-            </ShellInspectorToggle>
-          ) : null}
-        </StatusSlot>
+          </StatusSlot>
+        </SideViewSlot>
       </InspectorSlot>
     </FloatSlots>
   );
@@ -160,7 +192,35 @@ export function WorkbenchInspector({ children }: { children: ReactNode }) {
   return createPortal(children, slot.node);
 }
 
-const SECTION = "flex flex-col gap-2 border-b pb-4";
+/** Mounts a secondary view over the inspector and preserves the underlying sections. */
+export function WorkbenchSideView({
+  title,
+  onBack,
+  previewing = false,
+  children,
+}: {
+  title: string;
+  onBack: () => void;
+  /** Keeps the canvas interactive while the compact panel previews a revision. */
+  previewing?: boolean;
+  children: ReactNode;
+}) {
+  const slot = use(SideViewSlot);
+  if (!slot) {
+    throw new Error("WorkbenchSideView requires Workbench");
+  }
+  const back = useRef(onBack);
+  useLayoutEffect(() => {
+    back.current = onBack;
+  });
+  const { show } = slot;
+  useLayoutEffect(
+    () => show({ title, previewing, onBack: () => back.current() }),
+    [show, title, previewing],
+  );
+  if (!slot.node) return null;
+  return createPortal(children, slot.node);
+}
 
 export function useRevealWorkbenchImage() {
   const slot = use(InspectorSlot);
@@ -168,20 +228,10 @@ export function useRevealWorkbenchImage() {
   return slot.revealImage;
 }
 
-export function WorkbenchSection({
-  title,
-  children,
-}: {
-  title?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className={SECTION}>
-      {title ? <SectionHeader size="compact" title={title} /> : null}
-      {children}
-    </section>
-  );
-}
+export {
+  SidePanelSection as WorkbenchSection,
+  SidePanelSectionSkeleton as WorkbenchSectionSkeleton,
+} from "../kit/SidePanel";
 
 export function WorkbenchToolbar({
   label,
@@ -273,18 +323,5 @@ export function WorkbenchSkeleton({
         {subject}
       </div>
     </Workbench>
-  );
-}
-
-export function WorkbenchSectionSkeleton({
-  children,
-}: {
-  children: ReactNode;
-}) {
-  return (
-    <div aria-hidden className={SECTION}>
-      <Skeleton.Text size="xs" width="4em" />
-      {children}
-    </div>
   );
 }

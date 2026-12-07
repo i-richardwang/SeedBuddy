@@ -25,13 +25,21 @@ function fillScale(frame: Size, image: ImageSize): number {
   return Math.max(frame.width / image.width, frame.height / image.height);
 }
 
+export function scaleBounds(
+  frame: Size,
+  image: ImageSize,
+): { min: number; max: number } {
+  const min = fillScale(frame, image);
+  return { min, max: Math.max(min, MAX_SCALE) };
+}
+
 function constrainedScale(
   requested: number,
   frame: Size,
   image: ImageSize,
 ): number {
-  const minimum = fillScale(frame, image);
-  return Math.max(minimum, Math.min(Math.max(minimum, MAX_SCALE), requested));
+  const { min, max } = scaleBounds(frame, image);
+  return Math.max(min, Math.min(max, requested));
 }
 
 function clampOffset(requested: number, extent: number, frame: number): number {

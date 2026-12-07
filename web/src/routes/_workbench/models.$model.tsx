@@ -56,6 +56,7 @@ import { Tabs } from "../../ui/kit/Tabs";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { formatList } from "../../ui/lists";
 import { Metric } from "../../ui/Metric";
 import { classLabel, modelName } from "../../ui/model-names";
@@ -169,6 +170,7 @@ function ModelPage() {
       actions={<ModelMenu model={model} records={records} />}
     >
       <Tabs
+        aria-label={m.model_sections()}
         activeKey={tab}
         items={[
           { key: "versions", label: m.corpus_versions_tab() },
@@ -206,9 +208,11 @@ function ModelPage() {
       )}
       {tab === "versions" && (
         <>
-          {dialog === "import" && (
-            <ImportModelDialog model={model} onClose={close} />
-          )}
+          <ImportModelDialog
+            model={model}
+            open={dialog === "import"}
+            onClose={close}
+          />
           {isColdStart ? (
             <EmptyPlace variant="outlined">
               <Empty
@@ -225,7 +229,6 @@ function ModelPage() {
                   >
                     {detail.confirmedTrain > 0 && detail.validation > 0 ? (
                       <TrainButton
-                        modelId={model.id}
                         confirmedTrain={detail.confirmedTrain}
                         validation={detail.validation}
                         training={detail.training}
@@ -274,19 +277,32 @@ function ModelPage() {
                           <IdentifierName id={current.id} />
                         </Text>
                       </Flexbox>
-                      <Flexbox horizontal align="center" gap={12} wrap="wrap">
+                      <Flexbox horizontal align="center" gap={8} wrap="wrap">
                         {current.artifact?.validation.map50To95 != null ? (
-                          <Text as="span" size="xs" type="secondary">
-                            {m.metric_map50_95()}{" "}
-                            <Text as="span" weight="medium">
-                              <Metric
-                                value={current.artifact.validation.map50To95}
-                              />
+                          <>
+                            <Text as="span" size="xs" type="secondary">
+                              {m.metric_map50_95()}{" "}
+                              <Text as="span" weight="medium">
+                                <Metric
+                                  value={current.artifact.validation.map50To95}
+                                />
+                              </Text>
                             </Text>
-                          </Text>
+                            <Text
+                              as="span"
+                              size="xs"
+                              type="quaternary"
+                              aria-hidden
+                            >
+                              ·
+                            </Text>
+                          </>
                         ) : null}
                         <Text as="span" size="xs" type="secondary">
                           {versionSourceLabel(current.source)}
+                        </Text>
+                        <Text as="span" size="xs" type="quaternary" aria-hidden>
+                          ·
                         </Text>
                         <Text as="span" size="xs" type="secondary">
                           {m.corpus_linked_count({
@@ -296,7 +312,6 @@ function ModelPage() {
                       </Flexbox>
                     </Flexbox>
                     <TrainButton
-                      modelId={model.id}
                       confirmedTrain={detail.confirmedTrain}
                       validation={detail.validation}
                       training={detail.training}
@@ -328,7 +343,6 @@ function ModelPage() {
                 extra={
                   !current ? (
                     <TrainButton
-                      modelId={model.id}
                       confirmedTrain={detail.confirmedTrain}
                       validation={detail.validation}
                       training={detail.training}
@@ -419,77 +433,85 @@ function ModelPage() {
         </>
       )}
       {tab === "experiments" && (
-        <Table
-          aria-label={m.exp_linked()}
-          size="small"
-          narrow="cards"
-          empty={
-            detail.experiments.length === 0 ? (
-              <Empty
-                icon={Beaker}
-                title={m.exp_none_linked()}
-                action={
-                  <Button render={<Link to="/experiments" />}>
-                    {m.experiments_label()}
-                  </Button>
-                }
-              />
-            ) : undefined
-          }
-        >
-          <TableHeader>
-            <tr>
-              <TableHead>{m.experiment_column_experiment()}</TableHead>
-              <TableHead>{m.exp_version_column()}</TableHead>
-              <TableHead className="w-28">{m.status_label()}</TableHead>
-              <TableHead className="w-24" numeric>
-                {m.units_label()}
-              </TableHead>
-              <TableHead className="w-24" numeric>
-                {m.experiment_column_observations()}
-              </TableHead>
-            </tr>
-          </TableHeader>
-          <TableBody>
-            {detail.experiments.map((experiment) => (
-              <TableRow key={experiment.id} clickable>
-                <TableCell cellSlot="title">
-                  <TextLink
-                    className="block max-w-80 truncate"
-                    render={
-                      <Link
-                        to="/experiments/$experiment"
-                        params={{ experiment: experiment.id }}
-                      />
-                    }
+        <PageSection title={m.exp_linked()}>
+          <Table
+            aria-label={m.exp_linked()}
+            size="small"
+            narrow="cards"
+            empty={
+              detail.experiments.length === 0 ? (
+                <Empty
+                  icon={Beaker}
+                  title={m.exp_none_linked()}
+                  action={
+                    <Button render={<Link to="/experiments" />}>
+                      {m.experiments_label()}
+                    </Button>
+                  }
+                />
+              ) : undefined
+            }
+          >
+            <TableHeader>
+              <tr>
+                <TableHead>{m.experiment_column_experiment()}</TableHead>
+                <TableHead>{m.exp_version_column()}</TableHead>
+                <TableHead className="w-28">{m.status_label()}</TableHead>
+                <TableHead className="w-24" numeric>
+                  {m.units_label()}
+                </TableHead>
+                <TableHead className="w-24" numeric>
+                  {m.experiment_column_observations()}
+                </TableHead>
+              </tr>
+            </TableHeader>
+            <TableBody>
+              {detail.experiments.map((experiment) => (
+                <TableRow key={experiment.id} clickable>
+                  <TableCell cellSlot="title">
+                    <OverflowTooltip title={experiment.name}>
+                      <TextLink
+                        className="block max-w-80 truncate"
+                        render={
+                          <Link
+                            to="/experiments/$experiment"
+                            params={{ experiment: experiment.id }}
+                          />
+                        }
+                      >
+                        {experiment.name}
+                      </TextLink>
+                    </OverflowTooltip>
+                  </TableCell>
+                  <TableCell cellLabel={m.exp_version_column()}>
+                    {bindingLabel(
+                      experiment.pinnedVersionId,
+                      experiment.effectiveVersionId,
+                    )}
+                  </TableCell>
+                  <TableCell cellLabel={m.status_label()}>
+                    <Status
+                      tone={experiment.archivedAt ? "neutral" : "success"}
+                    >
+                      {experiment.archivedAt
+                        ? m.exp_archived()
+                        : m.exp_active()}
+                    </Status>
+                  </TableCell>
+                  <TableCell cellLabel={m.units_label()} numeric>
+                    {formatCount(experiment.units)}
+                  </TableCell>
+                  <TableCell
+                    cellLabel={m.experiment_column_observations()}
+                    numeric
                   >
-                    {experiment.name}
-                  </TextLink>
-                </TableCell>
-                <TableCell cellLabel={m.exp_version_column()}>
-                  {bindingLabel(
-                    experiment.pinnedVersionId,
-                    experiment.effectiveVersionId,
-                  )}
-                </TableCell>
-                <TableCell cellLabel={m.status_label()}>
-                  <Status tone={experiment.archivedAt ? "neutral" : "success"}>
-                    {experiment.archivedAt ? m.exp_archived() : m.exp_active()}
-                  </Status>
-                </TableCell>
-                <TableCell cellLabel={m.units_label()} numeric>
-                  {formatCount(experiment.units)}
-                </TableCell>
-                <TableCell
-                  cellLabel={m.experiment_column_observations()}
-                  numeric
-                >
-                  {formatCount(experiment.observations)}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                    {formatCount(experiment.observations)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </PageSection>
       )}
       <VersionDialog
         model={model}
@@ -505,7 +527,7 @@ function ModelPage() {
         }
       />
 
-      {tab === "samples" && dialog === "tags" && (
+      {tab === "samples" && (
         <ManageTagsDialog
           model={model.id}
           tags={detail.tags.map((tag) => ({
@@ -514,12 +536,13 @@ function ModelPage() {
               sample.tags.includes(tag.id),
             ).length,
           }))}
+          open={dialog === "tags"}
           onClose={close}
         />
       )}
-      {tab === "samples" && dialog === "samples" && (
+      {tab === "samples" && (
         <AddSamplesDialog
-          open
+          open={dialog === "samples"}
           model={model.id}
           name={modelName(model)}
           tags={detail.tags}

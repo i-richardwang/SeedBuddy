@@ -19,17 +19,19 @@ export const useDialogPresence = () => use(DialogPresenceContext);
 
 type DialogPresenceRootProps = Pick<
   Dialog.Root.Props,
-  "children" | "onOpenChange"
+  "children" | "disablePointerDismissal" | "modal" | "onOpenChange"
 > & {
   onExitComplete?: () => void;
   open: boolean;
 };
 
 export function DialogPresenceRoot({
-  open,
   children,
+  disablePointerDismissal,
+  modal = true,
   onExitComplete: onExitCompleteProp,
   onOpenChange,
+  open,
 }: DialogPresenceRootProps) {
   const [isPresent, setIsPresent] = useState(open);
   if (open && !isPresent) setIsPresent(true);
@@ -48,7 +50,12 @@ export function DialogPresenceRoot({
 
   return (
     <DialogPresenceContext value={presence}>
-      <Dialog.Root onOpenChange={onOpenChange} open>
+      <Dialog.Root
+        disablePointerDismissal={disablePointerDismissal}
+        modal={modal}
+        onOpenChange={onOpenChange}
+        open
+      >
         {children}
       </Dialog.Root>
     </DialogPresenceContext>

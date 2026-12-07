@@ -16,6 +16,7 @@ import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
 import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
 import { Tabs } from "../../ui/kit/Tabs";
+import { Tag } from "../../ui/kit/Tag";
 import { formatCount } from "../../ui/numbers";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
 
@@ -111,6 +112,7 @@ function ExperimentsPage() {
     >
       {archivedExperiments.length > 0 ? (
         <Tabs
+          aria-label={m.experiments_label()}
           activeKey={shownTab}
           onChange={(nextTab) =>
             updateSearch({ tab: nextTab, model: undefined, page: 1 }, false)
@@ -118,17 +120,25 @@ function ExperimentsPage() {
           items={[
             {
               key: "active",
-              label: m.exp_tab_count({
-                label: m.exp_active(),
-                count: formatCount(activeExperiments.length),
-              }),
+              label: (
+                <>
+                  {m.exp_active()}
+                  <Tag size="small">
+                    {formatCount(activeExperiments.length)}
+                  </Tag>
+                </>
+              ),
             },
             {
               key: "archived",
-              label: m.exp_tab_count({
-                label: m.exp_archived(),
-                count: formatCount(archivedExperiments.length),
-              }),
+              label: (
+                <>
+                  {m.exp_archived()}
+                  <Tag size="small">
+                    {formatCount(archivedExperiments.length)}
+                  </Tag>
+                </>
+              ),
             },
           ]}
         />
@@ -170,7 +180,7 @@ function ExperimentsPage() {
                 ? m.experiments_empty_description()
                 : undefined
             }
-            action={shownTab === "active" ? create : undefined}
+            action={experiments.length === 0 ? create : undefined}
           />
         }
       />

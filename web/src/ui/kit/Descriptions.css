@@ -1,25 +1,51 @@
-.ui-descriptions {
+/* Single-column lists share tracks across rows. Multi-column lists size each pair independently. */
+.ui-descriptions,
+.ui-descriptions-pair {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
   column-gap: 12px;
   align-items: baseline;
-  margin: 0;
-  line-height: var(--text-base--line-height);
-
-  & > dt,
-  & > dd {
-    min-block-size: 32px;
-    padding-block: 4px;
-  }
 }
 
-.ui-descriptions-justified {
+.ui-descriptions {
+  margin: 0;
+  line-height: var(--text-base--line-height);
+}
+
+.ui-descriptions-justified,
+.ui-descriptions-justified > .ui-descriptions-pair {
   grid-template-columns: minmax(0, 1fr) auto;
 
-  & > dd {
+  > dd {
     font-variant-numeric: tabular-nums;
     text-align: end;
   }
+}
+
+.ui-descriptions-columns {
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 32px;
+  align-items: stretch;
+
+  @variant mobile {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ui-descriptions-columns-3 {
+  @variant laptop {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ui-descriptions-pair {
+  min-inline-size: 0;
+}
+
+.ui-descriptions-label,
+.ui-descriptions-value {
+  min-block-size: 32px;
+  padding-block: 4px;
 }
 
 .ui-descriptions-label {
@@ -32,7 +58,7 @@
 }
 
 .ui-descriptions-value {
-  min-width: 0;
+  min-inline-size: 0;
   margin: 0;
   font-size: var(--text-base);
   line-height: var(--text-base--line-height);

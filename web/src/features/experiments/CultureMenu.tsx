@@ -10,7 +10,7 @@ import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { removeCultureEvent } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
@@ -22,6 +22,7 @@ import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
+import { OverflowTooltip } from "../../ui/kit/Tooltip";
 import { cultureEventLabel, observationLabel } from "./labels";
 import { RecordCultureEventDialog } from "./RecordCultureEventDialog";
 
@@ -117,12 +118,14 @@ export function CultureMenu({
       <DropdownMenu items={items} align="start">
         <Button
           flush="start"
-          size="small"
           type="text"
           icon={ChevronDown}
           iconPosition="end"
+          className="max-w-full"
         >
-          {status}
+          <OverflowTooltip title={status}>
+            <span className="min-w-0 truncate">{status}</span>
+          </OverflowTooltip>
         </Button>
       </DropdownMenu>
       <RecordCultureEventDialog
@@ -145,24 +148,43 @@ export function CultureMenu({
   );
 }
 
-function RemoveCultureEventDialog({
-  experiment,
-  unit,
-  observations,
-  open,
-  onClose,
-}: {
+function RemoveCultureEventDialog(props: {
   experiment: string;
   unit: Unit;
   observations: ExperimentObservation[];
   open: boolean;
   onClose: () => void;
 }) {
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <RemoveCultureEventSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function RemoveCultureEventSession({
+  experiment,
+  unit,
+  observations,
+  open,
+  onClose,
+  afterClose,
+}: {
+  experiment: string;
+  unit: Unit;
+  observations: ExperimentObservation[];
+  open: boolean;
+  onClose: () => void;
+  afterClose: () => void;
+}) {
   const action = useAsyncAction({ report: "inline" });
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.culture_event_remove()}
       okText={m.culture_event_remove()}
       formId={FORM_ID}

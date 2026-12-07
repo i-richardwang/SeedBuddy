@@ -64,7 +64,9 @@ export function ReviewTaskList({
           <TableHead numeric>{m.corpus_images()}</TableHead>
           <TableHead>{m.batch_column_created()}</TableHead>
           <TableHead>{m.status_label()}</TableHead>
-          <TableHead className="w-10" />
+          <TableHead className="w-10">
+            <span className="sr-only">{m.column_actions()}</span>
+          </TableHead>
         </tr>
       </TableHeader>
       <TableBody>
@@ -137,7 +139,7 @@ export function ReviewTaskList({
               >
                 <Status tone={state.tone}>{state.label()}</Status>
               </TableCell>
-              <TableCell className="text-end">
+              <TableCell cellSlot="actions" className="text-end">
                 <Text
                   as="span"
                   type="tertiary"

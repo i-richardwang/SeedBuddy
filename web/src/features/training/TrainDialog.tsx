@@ -1,3 +1,4 @@
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { TrainingReadiness } from "../../domain/corpus/read-model";
@@ -19,6 +20,7 @@ import { Alert } from "../../ui/kit/Alert";
 import { Checkbox } from "../../ui/kit/Checkbox";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Form } from "../../ui/kit/Form";
+import { Icon } from "../../ui/kit/Icon";
 import { Select } from "../../ui/kit/Select";
 import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
@@ -170,6 +172,7 @@ function TrainSession({
         ) : null}
         {tags.length > 0 && (
           <Form.Field
+            fieldset
             label={m.corpus_training_scope()}
             desc={m.corpus_scope_hint()}
           >
@@ -178,6 +181,7 @@ function TrainSession({
                 <Checkbox
                   key={t.id}
                   checked={scope.includes(t.id)}
+                  disabled={action.busy}
                   onChange={(checked) =>
                     setScope(
                       checked
@@ -199,6 +203,21 @@ function TrainSession({
               val: counts.validation,
             })}
           </Text>
+        ) : !counts && scoped?.scope !== scope ? (
+          <Flexbox
+            horizontal
+            align="center"
+            gap={8}
+            role="status"
+            aria-live="polite"
+          >
+            <Text as="span" size="xs" type="tertiary" className="flex">
+              <Icon icon={LoaderCircle} size={12} spin />
+            </Text>
+            <Text as="span" size="xs" type="secondary">
+              {m.training_counts_loading()}
+            </Text>
+          </Flexbox>
         ) : (
           <Alert
             type="warning"
@@ -208,9 +227,7 @@ function TrainSession({
                     train: counts.confirmedTrain,
                     val: counts.validation,
                   })
-                : scoped?.scope === scope
-                  ? m.training_counts_failed()
-                  : m.training_counts_loading()
+                : m.training_counts_failed()
             }
             description={
               counts && (!counts.confirmedTrain || !counts.validation)

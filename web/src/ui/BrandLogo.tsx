@@ -23,7 +23,7 @@ export function BrandLogo({
 
 export function AppBrand() {
   return (
-    <span className="flex items-center gap-2.5">
+    <span className="flex items-center gap-2">
       <LogoTile>
         <BrandLogo />
       </LogoTile>

@@ -13,7 +13,9 @@ import { documentTitle } from "../../ui/documentTitle";
 import { useLoadedDialog } from "../../ui/hooks/useLoadedDialog";
 import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
+import { Flexbox } from "../../ui/kit/Flex";
 import { TableSkeleton } from "../../ui/kit/PageSkeleton";
+import { SettingsGroup, SettingsGroupSkeleton } from "../../ui/kit/Settings";
 import { SettingsPage, SettingsPageSkeleton } from "../../ui/Page";
 
 const workbench = getRouteApi("/_workbench");
@@ -26,7 +28,9 @@ export const Route = createFileRoute("/_workbench/workers")({
   }),
   pendingComponent: () => (
     <SettingsPageSkeleton>
-      <TableSkeleton rows={3} />
+      <SettingsGroupSkeleton>
+        <TableSkeleton variant="borderless" rows={3} />
+      </SettingsGroupSkeleton>
     </SettingsPageSkeleton>
   ),
   component: WorkersPage,
@@ -47,44 +51,48 @@ function WorkersPage() {
     );
 
   return (
-    <SettingsPage
-      title={m.workers_label()}
-      actions={
-        <>
-          <Button
-            icon={Download}
-            loading={installing.loading}
-            onClick={install}
-          >
-            {m.worker_install_guide()}
-          </Button>
-          {workers.length > 0 ? (
-            <Button type="primary" icon={Plus} onClick={enroll}>
-              {m.worker_enroll()}
+    <SettingsPage title={m.workers_label()}>
+      <SettingsGroup
+        title={m.workers_enrolled_heading()}
+        extra={
+          <Flexbox horizontal align="center" gap={8} wrap="wrap">
+            <Button
+              size="small"
+              icon={Download}
+              loading={installing.loading}
+              onClick={install}
+            >
+              {m.worker_install_guide()}
             </Button>
-          ) : null}
-        </>
-      }
-    >
-      <WorkersTable
-        workers={workers}
-        empty={
-          <Empty
-            icon={Server}
-            title={m.workers_empty()}
-            description={
-              administers
-                ? m.workers_empty_description_admin()
-                : m.workers_empty_description_member()
-            }
-            action={
-              <Button type="primary" icon={Plus} onClick={enroll}>
+            {workers.length > 0 ? (
+              <Button type="primary" size="small" icon={Plus} onClick={enroll}>
                 {m.worker_enroll()}
               </Button>
-            }
-          />
+            ) : null}
+          </Flexbox>
         }
-      />
+      >
+        <WorkersTable
+          variant="borderless"
+          workers={workers}
+          empty={
+            <Empty
+              icon={Server}
+              title={m.workers_empty()}
+              description={
+                administers
+                  ? m.workers_empty_description_admin()
+                  : m.workers_empty_description_member()
+              }
+              action={
+                <Button type="primary" icon={Plus} onClick={enroll}>
+                  {m.worker_enroll()}
+                </Button>
+              }
+            />
+          }
+        />
+      </SettingsGroup>
       <EnrollWorkerDialog
         administers={administers}
         open={enrolling}

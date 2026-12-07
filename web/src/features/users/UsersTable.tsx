@@ -5,6 +5,7 @@ import { updateUserRole } from "../../functions/users";
 import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { usePagedSearch } from "../../ui/hooks/usePagedSearch";
+import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Icon } from "../../ui/kit/Icon";
@@ -21,6 +22,7 @@ import {
 } from "../../ui/kit/Table";
 import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
+import { userRoleLabel } from "./labels";
 import { RoleSelect } from "./RoleSelect";
 import { UserMenu } from "./UserMenu";
 
@@ -29,9 +31,11 @@ const SEARCH_THRESHOLD = 5;
 export function UsersTable({
   accounts,
   currentUserId,
+  variant = "outlined",
 }: {
   accounts: UserAccount[];
   currentUserId: string;
+  variant?: "outlined" | "borderless";
 }) {
   const { query, setQuery, shown, pagination } = usePagedSearch(accounts, {
     text: (account) => `${account.name} ${account.email}`,
@@ -41,12 +45,13 @@ export function UsersTable({
   return (
     <Table
       narrow="cards"
+      variant={variant}
       aria-label={m.users_label()}
       toolbar={
         showSearch ? (
           <Input
             aria-label={m.users_search()}
-            className="w-56"
+            className="min-w-44 max-w-72 flex-1"
             placeholder={m.users_search()}
             prefix={<Icon icon={Search} size={14} />}
             size="small"
@@ -61,7 +66,17 @@ export function UsersTable({
       footer={pagination ? <Pagination {...pagination} /> : undefined}
       empty={
         shown.length === 0 ? (
-          <Empty icon={SearchX} title={m.users_no_matches()} />
+          <Empty
+            icon={SearchX}
+            title={m.users_no_matches()}
+            action={
+              query ? (
+                <Button size="small" onClick={() => setQuery("")}>
+                  {m.clear_filters()}
+                </Button>
+              ) : undefined
+            }
+          />
         ) : undefined
       }
     >
@@ -102,28 +117,32 @@ function UserRow({ account, self }: { account: UserAccount; self: boolean }) {
       </TableCell>
       <TableCell cellLabel={m.email_label()}>{account.email}</TableCell>
       <TableCell cellLabel={m.role_label()}>
-        <RoleSelect
-          aria-label={m.user_role_of({ name: account.name })}
-          value={account.role}
-          size="small"
-          variant="borderless"
-          disabled={self || busy}
-          onChange={(role) => {
-            if (role === account.role) return;
-            void run(
-              () => updateUserRole({ data: { user: account.id, role } }),
-              m.user_role_not_changed(),
-            );
-          }}
-        />
+        {self ? (
+          <Text as="span">{userRoleLabel(account.role)}</Text>
+        ) : (
+          <RoleSelect
+            aria-label={m.user_role_of({ name: account.name })}
+            value={account.role}
+            size="small"
+            variant="borderless"
+            flush="start"
+            block={false}
+            disabled={busy}
+            onChange={(role) => {
+              if (role === account.role) return;
+              void run(
+                () => updateUserRole({ data: { user: account.id, role } }),
+                m.user_role_not_changed(),
+              );
+            }}
+          />
+        )}
       </TableCell>
       <TableCell cellLabel={m.status_label()}>
         {account.banned ? (
           <Status tone="warning">{m.user_status_suspended()}</Status>
         ) : (
-          <Text as="span" type="secondary">
-            {m.active_label()}
-          </Text>
+          <Status tone="success">{m.active_label()}</Status>
         )}
       </TableCell>
       <TableCell cellSlot="actions" className="text-end">

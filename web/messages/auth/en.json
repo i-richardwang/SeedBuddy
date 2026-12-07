@@ -9,6 +9,7 @@
   "account_preferences": "Preferences",
   "account_profile": "Profile",
   "account_session": "Session",
+  "account_session_current": "Current session",
   "account_sign_out_description": "End your current session in this browser.",
   "consent_allow": "Allow",
   "consent_deny": "Deny",

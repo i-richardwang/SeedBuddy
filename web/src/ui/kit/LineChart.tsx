@@ -13,6 +13,7 @@ import {
 import type { AxisDomain } from "recharts/types/util/types";
 
 import { ChartTooltip } from "./ChartTooltip";
+import { axisFloor, axisLabelValues, errorWhisker } from "./chartAxis";
 import { useValueAxisWidth } from "./chartText";
 import { chartColor, Legend } from "./Legend";
 
@@ -29,8 +30,13 @@ interface LineChartProps {
   labels: Record<string, string>;
   title: string;
   tooltipLabelFormatter: (label: number) => ReactNode;
-  tooltipValueFormatter: (value: number) => string;
+  tooltipValueFormatter: (
+    value: number,
+    context: { category: string; indexValue: number },
+  ) => string;
   valueFormatter: (value: number) => string;
+  /** Fixed value-axis ticks; omitted, Recharts picks them. */
+  valueTicks?: number[];
   xAxisDomain: AxisDomain;
   yAxisDomain: AxisDomain;
 }
@@ -52,20 +58,25 @@ export function LineChart({
   tooltipLabelFormatter,
   tooltipValueFormatter,
   valueFormatter,
+  valueTicks,
   xAxisDomain,
   yAxisDomain,
 }: LineChartProps) {
   const yAxisWidth = useValueAxisWidth(
-    data.flatMap((row) =>
-      categories.flatMap((category) => {
-        const value = row[category];
-        if (value === undefined) return [];
-        const spread = errorKey ? (row[errorKey(category)] ?? 0) : 0;
-        return [value, value + spread];
-      }),
-    ),
+    [
+      ...axisLabelValues(yAxisDomain, valueTicks),
+      ...data.flatMap((row) =>
+        categories.flatMap((category) => {
+          const value = row[category];
+          if (value === undefined) return [];
+          const spread = errorKey ? (row[errorKey(category)] ?? 0) : 0;
+          return [value, value + spread];
+        }),
+      ),
+    ],
     valueFormatter,
   );
+  const floor = axisFloor(yAxisDomain);
 
   return (
     <figure className="ui-chart" style={{ height }}>
@@ -115,19 +126,23 @@ export function LineChart({
                 </text>
               )}
               tickLine={false}
+              ticks={valueTicks}
               type="number"
               width={yAxisWidth}
             />
             <Tooltip
               content={({ active, payload, label }) =>
-                active && payload ? (
+                active && payload && payload.length > 0 ? (
                   <ChartTooltip
                     rows={payload.map((item) => {
                       const category = String(item.dataKey);
                       return {
                         color: chartColor(categories.indexOf(category)),
                         label: labels[category]!,
-                        value: tooltipValueFormatter(Number(item.value)),
+                        value: tooltipValueFormatter(Number(item.value), {
+                          category,
+                          indexValue: Number(label),
+                        }),
                       };
                     })}
                     title={tooltipLabelFormatter(Number(label))}
@@ -189,8 +204,15 @@ export function LineChart({
                 >
                   {errorKey && (
                     <ErrorBar
-                      dataKey={errorKey(category)}
+                      dataKey={(row: Partial<Record<string, number>>) =>
+                        errorWhisker(
+                          row[category],
+                          row[errorKey(category)],
+                          floor,
+                        )
+                      }
                       direction="y"
+                      isAnimationActive={false}
                       stroke={color}
                       strokeWidth={1}
                     />

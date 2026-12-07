@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import type { Review } from "../../domain/annotation/readings";
 import {
@@ -15,7 +15,6 @@ import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Button } from "../../ui/kit/Button";
 import { Flexbox } from "../../ui/kit/Flex";
-import { Form } from "../../ui/kit/Form";
 import { WorkbenchSection } from "../../ui/shell/Workbench";
 import { useViewport } from "../../ui/viewport/ImageViewport";
 import { DishStatusTag } from "../images/dish-status";
@@ -45,73 +44,74 @@ export function DishControls({
       m.dish_failed(),
       { onSuccess: () => onCircle(null) },
     );
-  const autoOpen = dish.status === "absent" || circle !== null;
+  const needsAttention = dish.status === "absent" || circle !== null;
+  const [open, setOpen] = useState(needsAttention);
+  const [wasAttention, setWasAttention] = useState(needsAttention);
+  if (needsAttention !== wasAttention) {
+    setWasAttention(needsAttention);
+    if (needsAttention) setOpen(true);
+  }
   return (
-    <WorkbenchSection>
-      <Form.Group
-        collapsible
-        defaultOpen={autoOpen}
-        title={
-          <Flexbox horizontal align="center" gap={8} wrap="wrap">
-            <span>{m.dish_framing()}</span>
-            <DishStatusTag status={dish.status} />
-          </Flexbox>
-        }
-      >
-        <Flexbox horizontal wrap="wrap" gap={8}>
-          {circle ? (
-            <>
-              <Button
-                size="small"
-                type="primary"
-                disabled={disabled || action.busy}
-                onClick={() => save({ kind: "dish", circle })}
-              >
-                {m.save_action()}
-              </Button>
-              <Button
-                size="small"
-                disabled={action.busy}
-                onClick={() => onCircle(null)}
-              >
-                {m.ui_cancel()}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                size="small"
-                disabled={disabled || action.busy}
-                onClick={() =>
-                  onCircle(
-                    dish.circle ?? {
-                      x: image.width / 2,
-                      y: image.height / 2,
-                      radius: Math.min(image.width, image.height) * 0.45,
-                    },
-                  )
-                }
-              >
-                {m.dish_adjust()}
-              </Button>
-              <Button
-                size="small"
-                disabled={disabled || action.busy || dish.status === "disabled"}
-                onClick={() => save({ kind: "full" })}
-              >
-                {m.dish_full()}
-              </Button>
-              <Button
-                size="small"
-                disabled={disabled || action.busy || dish.source === "auto"}
-                onClick={() => save(null)}
-              >
-                {m.dish_reset()}
-              </Button>
-            </>
-          )}
-        </Flexbox>
-      </Form.Group>
+    <WorkbenchSection
+      collapsible
+      open={open}
+      onOpenChange={setOpen}
+      title={m.dish_framing()}
+      badge={<DishStatusTag status={dish.status} />}
+    >
+      <Flexbox horizontal wrap="wrap" gap={8}>
+        {circle ? (
+          <>
+            <Button
+              size="small"
+              type="primary"
+              disabled={disabled || action.busy}
+              onClick={() => save({ kind: "dish", circle })}
+            >
+              {m.save_action()}
+            </Button>
+            <Button
+              size="small"
+              disabled={action.busy}
+              onClick={() => onCircle(null)}
+            >
+              {m.ui_cancel()}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              size="small"
+              disabled={disabled || action.busy}
+              onClick={() =>
+                onCircle(
+                  dish.circle ?? {
+                    x: image.width / 2,
+                    y: image.height / 2,
+                    radius: Math.min(image.width, image.height) * 0.45,
+                  },
+                )
+              }
+            >
+              {m.dish_adjust()}
+            </Button>
+            <Button
+              size="small"
+              disabled={disabled || action.busy || dish.status === "disabled"}
+              onClick={() => save({ kind: "full" })}
+            >
+              {m.dish_full()}
+            </Button>
+            <Button
+              size="small"
+              disabled={disabled || action.busy || dish.source === "auto"}
+              onClick={() => save(null)}
+            >
+              {m.dish_reset()}
+            </Button>
+          </>
+        )}
+      </Flexbox>
     </WorkbenchSection>
   );
 }
@@ -126,6 +126,7 @@ export function DishLayer({
   onChange?: (circle: DishCircle) => void;
 }) {
   const viewport = useViewport();
+  const [dragging, setDragging] = useState<"center" | "radius" | null>(null);
   const drag = useRef<{
     id: number;
     kind: "center" | "radius";
@@ -134,6 +135,10 @@ export function DishLayer({
     radiusOffset: number;
   } | null>(null);
   if (!circle) return null;
+  const endDrag = () => {
+    drag.current = null;
+    setDragging(null);
+  };
   // Keep the handle reachable even when the circle extends past every edge.
   const dx = (circle.x < image.width / 2 ? image.width : 0) - circle.x;
   const dy = (circle.y < image.height / 2 ? image.height : 0) - circle.y;
@@ -168,9 +173,9 @@ export function DishLayer({
               },
         );
       }}
-      onLostPointerCapture={() => {
-        drag.current = null;
-      }}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
     >
       <circle
         cx={circle.x}
@@ -198,13 +203,16 @@ export function DishLayer({
             r={7 / viewport.scale}
             fill="var(--color-primary)"
             stroke="var(--color-container)"
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
             pointerEvents="all"
-            className="cursor-grab"
+            className={dragging === kind ? "cursor-grabbing" : "cursor-grab"}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.stopPropagation();
               e.currentTarget.setPointerCapture(e.pointerId);
               const p = viewport.toImagePoint(e);
+              setDragging(kind);
               drag.current = {
                 id: e.pointerId,
                 kind,

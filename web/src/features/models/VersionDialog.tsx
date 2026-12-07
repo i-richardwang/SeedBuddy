@@ -26,6 +26,7 @@ import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
+import { Disclosure } from "../../ui/kit/Disclosure";
 import { Drawer } from "../../ui/kit/Drawer";
 import { Flexbox } from "../../ui/kit/Flex";
 import { Form } from "../../ui/kit/Form";
@@ -80,6 +81,7 @@ export function VersionDialog({
   }
   return shown.version ? (
     <VersionSession
+      key={shown.version.id}
       model={model}
       version={shown.version}
       trainingRunId={shown.trainingRunId}
@@ -143,6 +145,21 @@ function VersionSession({
       onClose={() => {
         if (!busy) onClose();
       }}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose}>
+            {m.ui_cancel()}
+          </Button>
+          <Button
+            type="primary"
+            form={FORM_ID}
+            htmlType="submit"
+            loading={busy}
+          >
+            {m.version_dialog_confirm()}
+          </Button>
+        </>
+      }
     >
       <Form
         id={FORM_ID}
@@ -151,114 +168,95 @@ function VersionSession({
           submit();
         }}
       >
-        <Flexbox gap={16}>
-          <Flexbox horizontal align="center" gap={8} wrap="wrap">
-            <Tag size="small">
-              {version.artifact.inference.area === "dish"
-                ? m.version_area_dish()
-                : m.version_area_image()}
-            </Tag>
-            {trainingRunId ? (
-              <TextLink
-                render={
-                  <Link
-                    to="/models/$model/runs/$runId"
-                    params={{ model: model.id, runId: trainingRunId }}
-                    search={{ version: version.id }}
-                  />
-                }
-              >
-                {m.training_view_record()}
-              </TextLink>
-            ) : null}
-          </Flexbox>
-          {unfound.length > 0 ? (
-            <Alert
-              type="warning"
-              title={m.version_dialog_unfound_classes({
-                classes: formatList(
-                  unfound.map((name) => classLabel(name, model.id)),
-                ),
-              })}
-            />
-          ) : null}
-          {comparison &&
-          (comparison.impact.followingExperiments.length > 0 ||
-            comparison.impact.unaffectedExperimentsCount > 0) ? (
-            <Block variant="filled" padding={12} gap={8}>
-              <Text weight="medium">
-                {m.version_impact_follow({
-                  count: comparison.impact.followingExperiments.length,
-                })}
-              </Text>
-              {comparison.impact.followingExperiments.length > 0 ? (
-                <Flexbox gap={4}>
-                  {comparison.impact.followingExperiments.map((experiment) => (
-                    <Text key={experiment.id} size="xs" type="secondary">
-                      {m.version_impact_photos({
-                        name: experiment.name,
-                        count: experiment.unconfirmedPhotos,
-                      })}
-                    </Text>
-                  ))}
-                </Flexbox>
-              ) : null}
-              {comparison.impact.unaffectedExperimentsCount > 0 ? (
-                <Text size="xs" type="tertiary">
-                  {m.version_impact_unaffected({
-                    count: comparison.impact.unaffectedExperimentsCount,
-                  })}
-                </Text>
-              ) : null}
-            </Block>
-          ) : null}
-          {comparison &&
-          comparison.heldOut > 0 &&
-          comparison.unknownTrainingOverlap ? (
-            <Alert
-              type="warning"
-              title={m.version_dialog_import_overlap_warning()}
-            />
-          ) : null}
-          {comparison && comparison.heldOut > 0 ? (
-            <Comparison
-              version={version.id}
-              model={model}
-              comparison={comparison}
-            />
-          ) : (
-            <Text type="secondary">{m.version_dialog_no_comparison()}</Text>
-          )}
-          {version.source.kind === "import" ? (
-            <Form.Group
-              collapsible
-              defaultOpen={false}
-              title={m.details_label()}
+        <Flexbox horizontal align="center" gap={8} wrap="wrap">
+          <Tag size="small">
+            {version.artifact.inference.area === "dish"
+              ? m.version_area_dish()
+              : m.version_area_image()}
+          </Tag>
+          {trainingRunId ? (
+            <TextLink
+              render={
+                <Link
+                  to="/models/$model/runs/$runId"
+                  params={{ model: model.id, runId: trainingRunId }}
+                  search={{ version: version.id }}
+                />
+              }
             >
-              <Text size="xs" type="secondary">
-                {m.version_imported_provenance({
-                  description: version.source.provenance.corpus.description,
-                })}
-              </Text>
-            </Form.Group>
+              {m.training_view_record()}
+            </TextLink>
           ) : null}
-          <Text size="xs" type="tertiary">
-            {m.version_dialog_effect()}
-          </Text>
-          <div className="flex items-center justify-end gap-2 border-t pt-4">
-            <Button disabled={busy} onClick={onClose}>
-              {m.ui_cancel()}
-            </Button>
-            <Button
-              type="primary"
-              form={FORM_ID}
-              htmlType="submit"
-              loading={busy}
-            >
-              {m.version_dialog_confirm()}
-            </Button>
-          </div>
         </Flexbox>
+        {unfound.length > 0 ? (
+          <Alert
+            type="warning"
+            title={m.version_dialog_unfound_classes({
+              classes: formatList(
+                unfound.map((name) => classLabel(name, model.id)),
+              ),
+            })}
+          />
+        ) : null}
+        {comparison &&
+        (comparison.impact.followingExperiments.length > 0 ||
+          comparison.impact.unaffectedExperimentsCount > 0) ? (
+          <Block variant="filled" padding={12} gap={8}>
+            <Text weight="medium">
+              {m.version_impact_follow({
+                count: comparison.impact.followingExperiments.length,
+              })}
+            </Text>
+            {comparison.impact.followingExperiments.length > 0 ? (
+              <Flexbox gap={4}>
+                {comparison.impact.followingExperiments.map((experiment) => (
+                  <Text key={experiment.id} size="xs" type="secondary">
+                    {m.version_impact_photos({
+                      name: experiment.name,
+                      count: experiment.unconfirmedPhotos,
+                    })}
+                  </Text>
+                ))}
+              </Flexbox>
+            ) : null}
+            {comparison.impact.unaffectedExperimentsCount > 0 ? (
+              <Text size="xs" type="tertiary">
+                {m.version_impact_unaffected({
+                  count: comparison.impact.unaffectedExperimentsCount,
+                })}
+              </Text>
+            ) : null}
+          </Block>
+        ) : null}
+        {comparison &&
+        comparison.heldOut > 0 &&
+        comparison.unknownTrainingOverlap ? (
+          <Alert
+            type="warning"
+            title={m.version_dialog_import_overlap_warning()}
+          />
+        ) : null}
+        {comparison && comparison.heldOut > 0 ? (
+          <Comparison
+            version={version.id}
+            model={model}
+            comparison={comparison}
+          />
+        ) : (
+          <Text type="secondary">{m.version_dialog_no_comparison()}</Text>
+        )}
+        {version.source.kind === "import" ? (
+          <Disclosure title={m.details_label()}>
+            <Text size="xs" type="secondary">
+              {m.version_imported_provenance({
+                description: version.source.provenance.corpus.description,
+              })}
+            </Text>
+          </Disclosure>
+        ) : null}
+        <Text size="xs" type="tertiary">
+          {m.version_dialog_effect()}
+        </Text>
       </Form>
     </Drawer>
   );
@@ -367,7 +365,7 @@ function AccuracyTable({
     })),
   ];
   return (
-    <Table aria-label={m.version_dialog_metric()} size="small">
+    <Table aria-label={m.version_dialog_metric()} size="small" narrow="cards">
       <TableHeader>
         <tr>
           <TableHead>{m.version_dialog_metric()}</TableHead>
@@ -379,25 +377,25 @@ function AccuracyTable({
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.key}>
-            <TableCell className="whitespace-nowrap">
+            <TableCell cellSlot="title" className="whitespace-nowrap">
               <Text as="span" weight={row.headline ? "semibold" : undefined}>
                 {row.label}
               </Text>
             </TableCell>
             {current ? (
-              <TableCell numeric>
+              <TableCell cellLabel={current.label} numeric>
                 <Text as="span" weight={row.headline ? "semibold" : undefined}>
                   {formatError(row.error(current.accuracy))}
                 </Text>
               </TableCell>
             ) : null}
-            <TableCell numeric>
+            <TableCell cellLabel={m.version_dialog_column_candidate()} numeric>
               <Text as="span" weight={row.headline ? "semibold" : undefined}>
                 {formatError(row.error(candidate))}
               </Text>
             </TableCell>
             {current ? (
-              <TableCell numeric>
+              <TableCell cellLabel={m.change_label()} numeric>
                 <ErrorChange
                   from={row.error(current.accuracy)}
                   to={row.error(candidate)}
@@ -460,11 +458,13 @@ function ImageTable({
   const candidateLabel = m.version_dialog_column_candidate();
 
   return (
-    <Form.Group
-      collapsible
-      defaultOpen={false}
+    <Disclosure
       title={m.version_dialog_images()}
-      description={m.version_dialog_images_description()}
+      description={
+        classes.length > 1
+          ? m.version_dialog_images_description_multiclass()
+          : m.version_dialog_images_description()
+      }
     >
       <Table aria-label={m.version_dialog_images()} size="small" narrow="cards">
         <TableHeader>
@@ -483,9 +483,11 @@ function ImageTable({
             const reviewedDetail =
               classes.length > 1
                 ? classes
-                    .map(
-                      (name) =>
-                        `${classLabel(name, model)}: ${formatCount(classCount(image.reviewed, name))}`,
+                    .map((name) =>
+                      m.version_dialog_class_value({
+                        class: classLabel(name, model),
+                        value: formatCount(classCount(image.reviewed, name)),
+                      }),
                     )
                     .join(" · ")
                 : undefined;
@@ -520,7 +522,7 @@ function ImageTable({
           })}
         </TableBody>
       </Table>
-    </Form.Group>
+    </Disclosure>
   );
 }
 
@@ -586,7 +588,10 @@ function ReadingSummaryCell({
       ? classes
           .map((name) => {
             const off = classCount(reading, name) - classCount(reviewed, name);
-            return `${classLabel(name, model)}: ${formatCountChange(off)}`;
+            return m.version_dialog_class_value({
+              class: classLabel(name, model),
+              value: formatCountChange(off),
+            });
           })
           .join(" · ")
       : undefined;
