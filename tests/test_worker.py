@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections.abc import Callable
@@ -33,6 +34,11 @@ class Workbench:
         if not self.enrolled:
             return httpx.Response(401)
         if request.url.path == "/api/worker/heartbeat":
+            from seedctl.contracts.validation import validate_wire_contract
+
+            validate_wire_contract(
+                "worker-hardware", json.loads(request.content)["hardware"], "hardware"
+            )
             return httpx.Response(200)
         if request.url.path == "/api/worker/training/claim":
             return httpx.Response(200, json={"run": None})

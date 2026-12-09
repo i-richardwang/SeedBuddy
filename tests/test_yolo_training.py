@@ -1,6 +1,7 @@
 import hashlib
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -246,7 +247,11 @@ def test_interrupted_training_resumes_after_its_last_completed_epoch(
     assert resumed == [1, 2, 3]
     assert yolo.instances[1].source == output / "weights" / "last.pt"
     options = dict(yolo.instances[1].train_options)
-    assert _reading(options.pop("trainer")) == (Trainer, {"tiling": READING})
+    profile = training.hardware_profile("mps", tile_size=READING.tile, nbs=nbs)
+    assert _reading(options.pop("trainer")) == (
+        Trainer,
+        {"tiling": READING, "profile": profile},
+    )
     assert options == {
         "resume": True,
         "data": str(dataset),
@@ -277,7 +282,13 @@ def test_a_tiled_recipe_trains_on_tiles_and_publishes_both_sizes(
     )
 
     options = yolo.instances[0].train_options
-    assert _reading(options["trainer"]) == (Trainer, {"tiling": Tiling(768, 384)})
+    assert _reading(options["trainer"]) == (
+        Trainer,
+        {
+            "tiling": Tiling(768, 384),
+            "profile": training.hardware_profile(None, tile_size=384),
+        },
+    )
     assert options["imgsz"] == 384
     assert "tile" not in options
     inference = json.loads(result.summary.read_text())["inference"]
@@ -317,6 +328,7 @@ def test_native_patch_parameters_route_to_trainer_and_publish_agnostic_nms(
         Trainer,
         {
             "tiling": Tiling(4608, 640),
+            "profile": training.hardware_profile("mps", tile_size=640),
             "patches_per_image": 6,
             "foreground_sampling": 0.85,
             "rot90": True,
@@ -492,7 +504,11 @@ def test_training_reports_epochs_and_publishes_validated_settings(
         "confidence"
     ] == pytest.approx(0.2)
     options = dict(instances[0].train_options)
-    assert _reading(options.pop("trainer")) == (Trainer, {"tiling": READING})
+    profile = training.hardware_profile("mps", tile_size=READING.tile)
+    assert _reading(options.pop("trainer")) == (
+        Trainer,
+        {"tiling": READING, "profile": profile},
+    )
     assert options == {
         **PARAMETERS,
         "data": str(dataset),
@@ -503,7 +519,12 @@ def test_training_reports_epochs_and_publishes_validated_settings(
     }
     assert _reading(instances[1].val_options["validator"]) == (
         Trainer,
-        {"tiling": READING},
+        {
+            "tiling": READING,
+            "max_cache_bytes": training.hardware_profile(
+                "mps", tile_size=768
+            ).frame_cache_bytes,
+        },
     )
     assert instances[1].val_options["batch"] == 4
     execution = json.loads((output / "execution.json").read_text())
@@ -554,3 +575,89 @@ def test_a_requested_resume_never_silently_discards_an_invalid_checkpoint(
             device=None,
             resume_required=True,
         )
+
+
+def test_auto_microbatch_and_separate_confidence_calibration(tmp_path, monkeypatch):
+    yolo = _checkpointing_yolo(monkeypatch)
+    calls = []
+
+    def validate(self, **options):
+        calls.append(options)
+        metrics = _Metrics()
+        if options["agnostic_nms"]:
+            metrics.box.mp = 0.1
+            metrics.box.f1_curve = [[0.0, 0.0, 1.0]]
+        return metrics
+
+    monkeypatch.setattr(yolo, "val", validate)
+    profile = replace(
+        training.hardware_profile("cpu"), train_batch=2, frame_cache_bytes=2048
+    )
+    monkeypatch.setattr(training, "hardware_profile", lambda *args, **kwargs: profile)
+    model, digest = _base_model(tmp_path)
+    parameters = {k: v for k, v in PARAMETERS.items() if k != "batch"}
+    parameters.update(agnostic_nms=True, nbs=16)
+    result = train_yolo_detector(
+        _dataset(tmp_path),
+        tmp_path / "run",
+        parameters=parameters,
+        model=model,
+        model_digest=digest,
+        runtime_version="8.4.131",
+        device="cpu",
+        resume_required=False,
+    )
+    assert yolo.instances[0].train_options["batch"] == 2
+    assert [(c["name"], c["end2end"], c["agnostic_nms"]) for c in calls] == [
+        ("validation-one-to-many", False, False),
+        ("calibration-agnostic-nms", False, True),
+    ]
+    assert {k: v for k, v in calls[0].items() if k not in ("name", "agnostic_nms")} == {
+        k: v for k, v in calls[1].items() if k not in ("name", "agnostic_nms")
+    }
+    summary = json.loads(result.summary.read_text())
+    assert summary["validation"]["precision"] == 0.5
+    assert summary["inference"]["confidence"] == 0.4
+    assert summary["training"]["parameters"] == parameters
+
+
+def test_resuming_auto_batch_run_keeps_checkpoint_hyperparameters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    yolo = _checkpointing_yolo(monkeypatch)
+    profile = replace(
+        training.hardware_profile("mps"), train_batch=4, frame_cache_bytes=2048
+    )
+    monkeypatch.setattr(training, "hardware_profile", lambda *args, **kwargs: profile)
+    model, digest = _base_model(tmp_path)
+    dataset = _dataset(tmp_path)
+    output = tmp_path / "run"
+    parameters = {k: v for k, v in PARAMETERS.items() if k != "batch"}
+
+    yolo.interrupt_after = 1
+    with pytest.raises(YoloTrainingInterruptedError):
+        train_yolo_detector(
+            dataset,
+            output,
+            parameters=parameters,
+            model=model,
+            model_digest=digest,
+            runtime_version="8.4.131",
+            device="mps",
+            resume_required=False,
+        )
+    assert yolo.instances[0].train_options["batch"] == 4
+
+    yolo.interrupt_after = 0
+    train_yolo_detector(
+        dataset,
+        output,
+        parameters=parameters,
+        model=model,
+        model_digest=digest,
+        runtime_version="8.4.131",
+        device="mps",
+        resume_required=True,
+    )
+    assert yolo.instances[1].train_options["resume"] is True
+    assert "batch" not in yolo.instances[1].train_options

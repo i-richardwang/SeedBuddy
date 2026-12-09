@@ -6,6 +6,12 @@ import {
   TrainingRunConflictError,
   TrainingRunNotFoundError,
 } from "../../domain/training/errors";
+import type { TrainingOverrides } from "../../domain/training/parameters";
+import {
+  corpusTrainingProfile,
+  resolveTrainingRecipe,
+  type TrainingPresetId,
+} from "../../domain/training/recipes";
 import {
   ACTIVE_TRAINING_RUN_STATUSES,
   type TrainingEpochReport,
@@ -220,17 +226,13 @@ export async function activeTrainingRun(
 
 export async function createTrainingRun(
   modelId: string,
-  {
-    tagIds,
-    recipe,
-    targetWorkerId,
-  }: {
-    tagIds?: string[];
-    recipe: TrainingRecipe;
-    targetWorkerId: string | null;
-  },
+  input: { tagIds?: string[]; targetWorkerId: string | null } & (
+    | { recipe: TrainingRecipe }
+    | { presetId: TrainingPresetId; overrides?: TrainingOverrides }
+  ),
   user: string,
 ): Promise<TrainingRun> {
+  const { tagIds, targetWorkerId } = input;
   await settleTrainingSnapshotDishAnalysis(modelId, tagIds);
   return transaction(async (db) => {
     await validateTrainingTarget(targetWorkerId, user, db);
@@ -249,6 +251,14 @@ export async function createTrainingRun(
       at,
       db,
     );
+    const recipe =
+      "recipe" in input
+        ? input.recipe
+        : resolveTrainingRecipe(
+            input.presetId,
+            input.overrides ?? {},
+            corpusTrainingProfile(snapshot.images),
+          );
     const scopeLabel = tags
       .map((tag) => tag.name)
       .sort()
@@ -269,6 +279,7 @@ export async function createTrainingRun(
         .values({
           id: runId,
           scopeLabel,
+          presetId: "presetId" in input ? input.presetId : null,
           modelId: snapshot.modelId,
           attempt: 0,
           targetWorkerId,

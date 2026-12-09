@@ -4,6 +4,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from seedctl.contracts.validation import validate_wire_contract
+
 ModelArea = Literal["image", "dish"]
 MODEL_AREAS: tuple[ModelArea, ...] = ("image", "dish")
 
@@ -16,6 +18,11 @@ class ImageCoverage:
     y: float
     radius: float
     margin: float
+
+    @classmethod
+    def from_document(cls, value: Any, context: str = "coverage") -> ImageCoverage:
+        validate_wire_contract("image-coverage", value, context)
+        return cls.decode(value, context)
 
     @classmethod
     def decode(cls, value: Any, context: str) -> ImageCoverage:

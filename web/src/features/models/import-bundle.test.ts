@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { strToU8, zipSync } from "fflate";
 
 import type { ModelBundle } from "../../domain/models/bundle";
-import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
+import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import * as modelFunctions from "../../functions/models";
 import { importModelBundle, readModelBundle } from "./import-bundle";
 
@@ -18,7 +18,7 @@ const manifest: ModelBundle = {
     confidence: 0.5,
     endToEnd: false,
   },
-  training: YOLO26N_WHOLE_RECIPE,
+  training: STANDARD_RECIPE,
   validation: {
     map50: 0.9,
     map50To95: 0.8,

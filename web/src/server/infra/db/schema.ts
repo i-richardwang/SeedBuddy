@@ -54,6 +54,7 @@ import type {
   ModelVersion,
 } from "../../../domain/models/schema";
 import type { ExternalCorpus } from "../../../domain/training/history";
+import type { TrainingPresetId } from "../../../domain/training/recipes";
 import {
   IMAGE_SPLITS,
   TRAINING_ATTEMPT_OUTCOMES,
@@ -62,6 +63,7 @@ import {
   type TrainingCheckpoint,
   type TrainingRecipe,
 } from "../../../domain/training/schema";
+import type { WorkerHardware } from "../../../domain/workers/schema";
 
 const instant = (name: string) =>
   timestamp(name, { withTimezone: true, mode: "date" }).notNull();
@@ -1138,6 +1140,7 @@ export const workerSessions = pgTable(
     sessionId: text("session_id").notNull(),
     startedAt: instant("started_at"),
     runtime: jsonb("runtime").$type<RuntimeDescriptor>().notNull(),
+    hardware: jsonb("hardware").$type<WorkerHardware>(),
     lastSeenAt: instant("last_seen_at"),
   },
   (table) => [index("worker_sessions_seen_idx").on(table.lastSeenAt)],
@@ -1340,6 +1343,7 @@ export const trainingJobs = pgTable(
     id: text("id").primaryKey(),
     modelId: text("model_id").notNull(),
     recordKind: text("record_kind").generatedAlwaysAs(sql`'managed'`),
+    presetId: text("preset_id").$type<TrainingPresetId>(),
     // Distinct tag selections can produce identical content-addressed snapshots.
     scopeLabel: text("scope_label").notNull().default(""),
     attempt: integer("attempt").notNull(),

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { z } from "zod";
 
+import historicalClaim from "../../tests/fixtures/contracts/training-claim.json";
 import journal from "../drizzle/meta/_journal.json";
 import { detectionResultSchema } from "../src/domain/detection/schema";
 import { sheetRows } from "../src/domain/experiments/sheet";
@@ -11,7 +12,6 @@ import {
   DEFAULT_MODEL_ANNOTATION,
   modelVersionSchema,
 } from "../src/domain/models/schema";
-import { YOLO26N_WHOLE_RECIPE } from "../src/domain/training/recipes";
 import { experimentWorkbook } from "../src/features/experiments/workbook";
 import {
   changesetDetail,
@@ -358,7 +358,7 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
   const treatment = crypto.randomUUID();
   const unit = crypto.randomUUID();
   const day = crypto.randomUUID();
-  const recipe = YOLO26N_WHOLE_RECIPE;
+  const recipe = historicalClaim.run.recipe;
   const producer = {
     modelVersionId: "traditional-v1",
     artifactDigest: digest,
@@ -527,13 +527,15 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
     const legacyVersions = await db.execute(
       sql`select id, created_at, artifact is null as retired from model_versions order by id`,
     );
-    const integrity = await Bun.file(
-      "drizzle/0023_product_integrity.sql",
-    ).text();
-    await db.transaction(async (tx) => {
-      for (const statement of integrity.split("--> statement-breakpoint"))
-        if (statement.trim()) await tx.execute(sql.raw(statement));
-    });
+    for (const { tag } of journal.entries.filter(
+      ({ tag }) => tag > MIGRATION,
+    )) {
+      const migration = await Bun.file(`drizzle/${tag}.sql`).text();
+      await db.transaction(async (tx) => {
+        for (const statement of migration.split("--> statement-breakpoint"))
+          if (statement.trim()) await tx.execute(sql.raw(statement));
+      });
+    }
     expect(
       await db.execute(
         sql`select id, created_at, retired_at is not null as retired from model_versions order by id`,
@@ -858,12 +860,12 @@ for (const populated of [false, true]) {
   const condition = populated
     ? "a populated 0021 database"
     : "a fresh database";
-  test(`0022 and 0023 upgrade ${condition} in PGlite`, () =>
+  test(`current migrations upgrade ${condition} in PGlite`, () =>
     verifyFullUpgrade("pglite://", populated));
   const url =
     process.env.TEST_DATABASE_URL ?? process.env.SEEDBUDDY_TEST_DATABASE_URL;
   test.skipIf(!url)(
-    `0022 and 0023 upgrade ${condition} in PostgreSQL`,
+    `current migrations upgrade ${condition} in PostgreSQL`,
     async () => {
       const name = `convergence_${crypto.randomUUID().replaceAll("-", "")}`;
       const admin = postgres(url!, { max: 1, onnotice: () => {} });

@@ -25,6 +25,7 @@ from seedctl.detectors.ultralytics import (
     EpochReport,
     YoloTrainingInterruptedError,
 )
+from seedctl.detectors.ultralytics.hardware import WorkerHardware
 from seedctl.io.image_io import CANONICAL_EXTENSION
 from seedctl.training.documents import TrainingClaim, TrainingSnapshot
 from seedctl.worker import session as worker_session
@@ -108,7 +109,10 @@ def _snapshot_image(
 
 
 SESSION = WorkerSession(
-    "trainer-session", "2026-08-27T00:00:00.000Z", RuntimeDescriptor("a" * 64)
+    "trainer-session",
+    "2026-08-27T00:00:00.000Z",
+    RuntimeDescriptor("a" * 64),
+    WorkerHardware("cpu", "Test CPU", 8 * 1024**3, "fp32"),
 )
 
 

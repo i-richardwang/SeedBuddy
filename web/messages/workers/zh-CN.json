@@ -22,6 +22,7 @@
   "worker_enroll_shown_once": "只显示这一次。持有令牌即可以这个计算节点的身份连接。",
   "worker_enroll_token_label": "令牌",
   "worker_foreground": "在前台运行",
+  "worker_hardware_label": "硬件",
   "worker_install_command_description": "在计算节点上运行。它将安装本工作台自带的计算节点程序，并替换现有版本。",
   "worker_install_command_label": "安装命令",
   "worker_install_guide": "安装指引",

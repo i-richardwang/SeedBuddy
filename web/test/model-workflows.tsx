@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { SEED_DETECTOR } from "../src/domain/models/builtins";
 import type { VersionOverview } from "../src/domain/models/read-model";
-import { YOLO26N_WHOLE_RECIPE } from "../src/domain/training/recipes";
+import { STANDARD_RECIPE } from "../src/domain/training/recipes";
 import { m } from "../src/paraglide/messages";
 import { ModalHost } from "../src/ui/kit/Modal";
 import { body, button, byRole, press, render, unmount } from "./dom";
@@ -129,7 +129,7 @@ await render(
             kind: "offline",
             modelId,
             createdAt,
-            recipe: YOLO26N_WHOLE_RECIPE,
+            recipe: STANDARD_RECIPE,
             externalCorpus: {
               snapshotId: null,
               fingerprint: null,

@@ -19,7 +19,7 @@ mock.module("../src/functions/training", () => ({
 }));
 const { ResumeTrainingDialog } =
   await import("../src/features/training/ResumeTrainingDialog");
-const { YOLO26N_WHOLE_RECIPE } = await import("../src/domain/training/recipes");
+const { STANDARD_RECIPE } = await import("../src/domain/training/recipes");
 const { m } = await import("../src/paraglide/messages");
 type Run = import("../src/domain/training/schema").TrainingRun;
 
@@ -33,12 +33,12 @@ const paused: Run = {
   targetWorkerId: "gpu-1",
   lastProgressAt: null,
   checkpoint: { attempt: 2, epoch: 7, workerId: "gpu-1" },
-  recipe: YOLO26N_WHOLE_RECIPE,
+  recipe: STANDARD_RECIPE,
   state: { status: "paused" },
 };
 const detail = (run: Run, workerId = "gpu-1") => ({
   run,
-  workers: [{ workerId, online: true, personal: false }],
+  workers: [{ workerId, online: true, personal: false, hardware: null }],
 });
 const submit = () =>
   act(async () => {

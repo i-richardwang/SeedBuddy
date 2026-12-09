@@ -35,6 +35,7 @@
   "worker_enroll_shown_once": "Shown only this once. Anyone with the token can act as this worker.",
   "worker_enroll_token_label": "Token",
   "worker_foreground": "Run in the foreground",
+  "worker_hardware_label": "Hardware",
   "worker_install_command_description": "Run this on the worker. It installs the worker package this workbench ships, replacing the one already there.",
   "worker_install_command_label": "Install command",
   "worker_install_guide": "Install guide",

@@ -3,43 +3,67 @@
 from __future__ import annotations
 
 import os
+import platform
 import queue
+import subprocess
 import threading
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import psutil
+
 DeviceType = Literal["cuda", "mps", "cpu"]
 
 _PREFETCH_POLL_SECONDS = 0.05
+GIB = 1024**3
+MIB = 1024**2
+
+
+@dataclass(frozen=True)
+class WorkerHardware:
+    accelerator: DeviceType
+    device_name: str
+    memory_bytes: int | None
+    precision: Literal["bf16", "fp16", "fp32"] | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "accelerator": self.accelerator,
+            "deviceName": self.device_name,
+            "memoryBytes": self.memory_bytes,
+            "precision": self.precision,
+        }
 
 
 @dataclass(frozen=True)
 class HardwareProfile:
     """Device-specific execution policy derived from the active accelerator."""
 
-    device_type: DeviceType
+    hardware: WorkerHardware
     amp: bool | Literal["bf16"]
     channels_last: bool
     workers: int
     threaded_prefetch: bool
     infer_batch: int
-    vram_bytes: int | None = None
+    train_batch: int
+    frame_cache_bytes: int
 
     @property
     def uses_mps_bf16_autocast(self) -> bool:
-        return self.device_type == "mps" and self.amp == "bf16"
+        return self.hardware.accelerator == "mps" and self.amp == "bf16"
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "deviceType": self.device_type,
+            **self.hardware.to_dict(),
             "amp": self.amp,
             "channelsLast": self.channels_last,
             "workers": self.workers,
             "threadedPrefetch": self.threaded_prefetch,
             "inferBatch": self.infer_batch,
-            "vramBytes": self.vram_bytes,
+            "trainBatch": self.train_batch,
+            "frameCacheBytes": self.frame_cache_bytes,
         }
 
 
@@ -65,33 +89,90 @@ def resolve_device_type(device: str | None) -> DeviceType:
     return "cpu"
 
 
-def _cuda_capabilities(device: str | None) -> tuple[bool, int | None]:
-    try:
-        import torch
-    except ImportError:
-        return False, None
-    if not torch.cuda.is_available():
-        return False, None
-    index = 0
-    if device:
-        first = str(device).strip().lower().removeprefix("cuda:").split(",")[0]
-        if first.isdigit():
-            index = int(first)
-    try:
-        # Match Ultralytics' native-only check so Turing/Pascal GPUs fall back to FP16.
-        bf16 = bool(torch.cuda.is_bf16_supported(including_emulation=False))
-        vram_bytes = int(torch.cuda.get_device_properties(index).total_memory)
-        return bf16, vram_bytes
-    except Exception:  # noqa: BLE001 - fall back conservatively on driver probe errors
-        return False, None
+def _cpu_name(fallback: str) -> str:
+    if platform.system() == "Darwin":
+        try:
+            name = subprocess.check_output(
+                ["sysctl", "-n", "machdep.cpu.brand_string"], text=True, timeout=2
+            ).strip()
+            if name:
+                return name[:160]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return fallback
 
 
-def hardware_profile(device: str | None, *, tile_size: int = 640) -> HardwareProfile:
-    """Return the execution profile for Mac (MPS), NVIDIA (CUDA), or CPU."""
-    device_type = resolve_device_type(device)
+def detect_worker_hardware(device: str | None = None) -> WorkerHardware:
+    accelerator = resolve_device_type(device)
+    if accelerator == "cuda":
+        first = str(device or "").lower().removeprefix("cuda:").split(",")[0]
+        index = int(first) if first.isdigit() else 0
+        try:
+            import torch
+
+            props = torch.cuda.get_device_properties(index)
+            with torch.cuda.device(index):
+                bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+            return WorkerHardware(
+                "cuda", props.name[:160], props.total_memory, "bf16" if bf16 else "fp16"
+            )
+        except (ImportError, RuntimeError, AssertionError, ValueError, OSError):
+            return WorkerHardware("cuda", "CUDA", None, None)
+    if accelerator == "mps":
+        try:
+            import torch
+
+            memory = torch.mps.recommended_max_memory()
+        except (ImportError, RuntimeError, AttributeError, OSError):
+            memory = None
+        return WorkerHardware(
+            "mps",
+            _cpu_name("Apple Silicon"),
+            memory or None,
+            "bf16",
+        )
+    return WorkerHardware(
+        "cpu",
+        _cpu_name(platform.processor()[:160] or "CPU"),
+        psutil.virtual_memory().total,
+        "fp32",
+    )
+
+
+def recommend_train_batch(
+    hardware: WorkerHardware, *, tile_size: int, nbs: int | None = None
+) -> int:
+    if hardware.accelerator == "cpu":
+        return max(1, min(2 if tile_size > 1024 else 4, nbs or 4))
+    if hardware.memory_bytes is None:
+        return 1
+    is_mps = hardware.accelerator == "mps"
+    budget = hardware.memory_bytes * (0.65 if is_mps else 0.78)
+    per_sample = (
+        0.88 * GIB * (tile_size / 800) ** 2 * (2 if hardware.precision == "fp32" else 1)
+    )
+    capacity = int((budget - 0.55 * GIB) // per_sample)
+    cap = max(1, min(capacity, 16 if is_mps else 32, nbs or 32))
+    return next(batch for batch in (32, 16, 8, 4, 2, 1) if batch <= cap)
+
+
+def hardware_profile(
+    device: str | None, *, tile_size: int = 640, nbs: int | None = None
+) -> HardwareProfile:
+    hardware = detect_worker_hardware(device)
+    device_type = hardware.accelerator
+    train_batch = recommend_train_batch(hardware, tile_size=tile_size, nbs=nbs)
+    memory = hardware.memory_bytes or 0
+    cache = (
+        min(4 * GIB, max(512 * MIB, int(memory * 0.2)))
+        if device_type == "mps"
+        else min(12 * GIB, max(GIB, int(psutil.virtual_memory().total * 0.25)))
+    )
     if device_type == "mps":
         return HardwareProfile(
-            device_type="mps",
+            hardware=hardware,
+            train_batch=train_batch,
+            frame_cache_bytes=cache,
             amp="bf16",
             channels_last=False,
             workers=0,  # Ultralytics forces workers=0 on MPS; threaded prefetch fills the gap.
@@ -100,25 +181,26 @@ def hardware_profile(device: str | None, *, tile_size: int = 640) -> HardwarePro
         )
 
     if device_type == "cuda":
-        bf16, vram_bytes = _cuda_capabilities(device)
-        vram_gb = (vram_bytes / 1e9) if vram_bytes is not None else 12.0
         infer_batch = (
             32
-            if tile_size <= 1024 and vram_gb >= 12
+            if tile_size <= 1024 and memory >= 12 * 10**9
             else (16 if tile_size <= 1024 else 4)
         )
         return HardwareProfile(
-            device_type="cuda",
-            amp="bf16" if bf16 else True,
+            hardware=hardware,
+            train_batch=train_batch,
+            frame_cache_bytes=cache,
+            amp="bf16" if hardware.precision == "bf16" else True,
             channels_last=True,
-            workers=min(8, os.cpu_count() or 4),
+            workers=min(8, os.cpu_count() or 1),
             threaded_prefetch=False,
-            infer_batch=infer_batch,
-            vram_bytes=vram_bytes,
+            infer_batch=infer_batch if memory else 1,
         )
 
     return HardwareProfile(
-        device_type="cpu",
+        hardware=hardware,
+        train_batch=train_batch,
+        frame_cache_bytes=cache,
         amp=False,
         channels_last=False,
         workers=0,

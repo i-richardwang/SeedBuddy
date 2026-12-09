@@ -11,6 +11,7 @@ import pytest
 from conftest import detection_document
 
 from seedctl.detectors.contract import RuntimeDescriptor
+from seedctl.detectors.ultralytics.hardware import WorkerHardware
 from seedctl.worker import inference
 from seedctl.worker.connection import WorkerConnection
 from seedctl.worker.inference import InferenceRunner
@@ -19,7 +20,12 @@ from seedctl.worker.inference_protocol import Assignment, InferenceClient
 from seedctl.worker.session import LeaseLostError, WorkerClient, WorkerSession
 
 RUNTIME = RuntimeDescriptor(fingerprint="b" * 64)
-SESSION = WorkerSession("test-session", "2026-08-27T00:00:00+00:00", RUNTIME)
+SESSION = WorkerSession(
+    "test-session",
+    "2026-08-27T00:00:00+00:00",
+    RUNTIME,
+    WorkerHardware("cpu", "Test CPU", 8 * 1024**3, "fp32"),
+)
 MANIFEST = json.loads(
     (
         Path(__file__).parent / "fixtures/contracts/inference-assignment-yolo.json"

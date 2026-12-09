@@ -10,14 +10,16 @@ mock.module("@tanstack/react-router", () => ({
   useRouter: () => ({ invalidate: async () => {} }),
 }));
 mock.module("../src/functions/training", () => ({
-  getTrainingCounts: async () => ({ confirmedTrain: 0, validation: 1 }),
+  getTrainingCounts: async () => ({
+    confirmedTrain: 0,
+    validation: 1,
+    medianFrameLongEdge: null,
+  }),
   createTrainingRun: async (value: unknown) => {
     submissions.push(value);
   },
 }));
 const { TrainDialog } = await import("../src/features/training/TrainDialog");
-const { TRAINING_PRESETS, DEFAULT_TRAINING_PRESET_ID } =
-  await import("../src/domain/training/recipes");
 const { m } = await import("../src/paraglide/messages");
 
 try {
@@ -30,8 +32,7 @@ try {
         tags: [{ id: crypto.randomUUID(), name: "Limited training scope" }],
         confirmedTrain: 1,
         validation: 1,
-        trainingPresets: TRAINING_PRESETS,
-        defaultTrainingPresetId: DEFAULT_TRAINING_PRESET_ID,
+        medianFrameLongEdge: 1025,
         training: {
           active: null,
           workers: [],
@@ -130,40 +131,20 @@ try {
     "advanced parameters start closed",
   );
   assert.ok(!body.textContent?.includes(m.parameter_nbs()));
-  assert.equal(
-    restore(m.training_parameters_group()),
-    undefined,
-    "nothing to restore",
-  );
-
-  assert.equal(value(m.parameter_batch()), "4");
-  await press(field(m.parameter_batch()).querySelector("button"));
-  await lowest(m.parameter_patience());
-  assert.equal(value(m.parameter_patience()), "0");
-  await choose(m.training_preset_small());
-  assert.equal(value(m.parameter_batch()), "5", "an adjustment survives");
-  assert.equal(value(m.parameter_imgsz()), "2048");
-  await choose(m.training_preset_nano());
-  assert.equal(value(m.parameter_batch()), "5");
-  assert.equal(
-    value(m.parameter_patience()),
-    "20",
-    "an adjustment the other preset already made is dropped",
-  );
-
+  assert.ok(!body.textContent?.includes(m.parameter_patience()));
   await press(advanced);
-  assert.equal(value(m.parameter_nbs()), "64");
-  assert.equal(restore(m.training_advanced_parameters()), undefined);
-  await press(field(m.parameter_nbs()).querySelector("button"));
-  await press(restore(m.training_parameters_group()));
-  assert.equal(value(m.parameter_batch()), "4", "a group restores its fields");
-  assert.equal(value(m.parameter_nbs()), "65", "and only its own");
-  assert.equal(restore(m.training_parameters_group()), undefined);
-  assert.ok(restore(m.training_advanced_parameters()));
-
+  assert.equal(value(m.parameter_batch()), "");
+  assert.equal(
+    field(m.parameter_batch()).querySelector("input")?.placeholder,
+    m.auto_label(),
+  );
+  assert.equal(value(m.parameter_imgsz()), "1056");
   await lowest(m.parameter_lr0());
-  await choose(m.training_preset_small());
+  await choose(m.training_preset_fast());
   assert.equal(value(m.parameter_lr0()), "0.00001");
+  assert.equal(value(m.parameter_tile()), "640");
+  assert.ok(restore(m.training_parameters_group()));
+  await press(advanced);
   await act(async () => {
     form.dispatchEvent(
       new browser.Event("submit", { bubbles: true, cancelable: true }),
@@ -174,8 +155,8 @@ try {
       data: {
         model: "test",
         tags: [],
-        presetId: "yolo26s-whole-2048-v1",
-        overrides: { nbs: 65, lr0: 0.00001 },
+        presetId: "fast",
+        overrides: { lr0: 0.00001 },
         targetWorkerId: null,
       },
     },
@@ -190,11 +171,33 @@ try {
         tags: [],
         confirmedTrain: 1,
         validation: 1,
-        trainingPresets: TRAINING_PRESETS,
-        defaultTrainingPresetId: DEFAULT_TRAINING_PRESET_ID,
+        medianFrameLongEdge: 1025,
         training: {
           active: null,
-          workers: [{ workerId: "desktop", personal: true, online: true }],
+          workers: [
+            {
+              workerId: "shared-cpu",
+              personal: false,
+              online: true,
+              hardware: {
+                accelerator: "cpu",
+                deviceName: "CPU",
+                memoryBytes: 32 * 1024 ** 3,
+                precision: "fp32",
+              },
+            },
+            {
+              workerId: "desktop",
+              personal: true,
+              online: true,
+              hardware: {
+                accelerator: "mps",
+                deviceName: "Apple M1 Pro",
+                memoryBytes: 11 * 1024 ** 3,
+                precision: "bf16",
+              },
+            },
+          ],
         },
       }}
     />,
@@ -205,6 +208,28 @@ try {
   );
   assert.ok(body.textContent?.includes(m.training_worker_personal_hint()));
   assert.ok(field(m.worker_label()).textContent?.includes("desktop"));
+  assert.ok(
+    field(m.worker_label()).textContent?.includes("Apple M1 Pro (11 GiB)"),
+  );
+  assert.ok(body.textContent?.includes(m.training_guard_mps()));
+  await act(async () => {
+    body
+      .querySelector("form")!
+      .dispatchEvent(
+        new browser.Event("submit", { bubbles: true, cancelable: true }),
+      );
+  });
+  assert.deepEqual(submissions[1], {
+    data: {
+      model: "personal-test",
+      tags: [],
+      presetId: "standard",
+      overrides: {},
+      targetWorkerId: "desktop",
+    },
+  });
+  await choose(m.training_preset_fast());
+  assert.ok(!body.textContent?.includes(m.training_guard_mps()));
   console.log("training presets behave");
 } finally {
   await unmount();

@@ -12,6 +12,7 @@ import { toast } from "../../ui/kit/Toast";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { controlRun } from "./run-control";
 import {
+  TrainingHardwareWarning,
   TrainingWorkerSelect,
   trainingWorkerHint,
 } from "./TrainingWorkerSelect";
@@ -97,16 +98,12 @@ function ResumeTrainingSession({
         id={FORM_ID}
         onSubmit={(event) => {
           event.preventDefault();
-          const restart = !checkpointAvailable || effectiveFrom === "start";
-          const nextWorkerId = restart
-            ? effectiveTarget
-            : (saved?.workerId ?? null);
           void action.run(
             () =>
               controlRun(detail, {
                 action: "resume",
-                targetWorkerId: nextWorkerId,
-                restart,
+                targetWorkerId: workerId,
+                restart: effectiveFrom === "start",
               }),
             retry ? m.training_not_retried() : m.training_not_continued(),
             {
@@ -180,6 +177,11 @@ function ResumeTrainingSession({
             ) : null}
           </>
         )}
+        <TrainingHardwareWarning
+          workers={workers}
+          targetWorkerId={workerId}
+          parameters={run.recipe.parameters}
+        />
       </Form>
     </FormDialog>
   );

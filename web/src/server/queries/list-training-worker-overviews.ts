@@ -23,6 +23,7 @@ export async function listTrainingWorkerOverviews(
         workerId,
         online: !!worker && workerPresence(worker.lastSeenAt, at) === "online",
         personal: owner !== null,
+        hardware: worker?.hardware ?? null,
       },
     ];
   });

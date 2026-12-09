@@ -121,6 +121,11 @@
               "minimum": 1,
               "maximum": 64
             },
+            "erasing": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
             "nbs": {
               "type": "integer",
               "minimum": 1,
@@ -261,7 +266,6 @@
           "required": [
             "epochs",
             "patience",
-            "batch",
             "imgsz",
             "optimizer",
             "lr0",

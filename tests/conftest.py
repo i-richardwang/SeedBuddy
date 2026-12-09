@@ -176,7 +176,7 @@ PARAMETERS = {
 
 @pytest.fixture
 def recipe(request: pytest.FixtureRequest) -> dict[str, Any]:
-    filename = getattr(request, "param", "yolo26n-whole-v1.recipe.json")
+    filename = getattr(request, "param", "standard.recipe.json")
     path = Path(__file__).parents[1] / "configs/yolo26" / filename
     return json.loads(path.read_text())
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { YOLO26N_WHOLE_RECIPE } from "../../../domain/training/recipes";
+import { STANDARD_RECIPE } from "../../../domain/training/recipes";
 import { issueApiKey } from "../../auth/api-keys";
 import { database } from "../../infra/db/client";
 import { createModel } from "../../models/public";
@@ -33,7 +33,7 @@ test("HTTP uploads and MCP registration share a candidate without creating train
   const bundle = trainingBundle(
     weights,
     {
-      training: YOLO26N_WHOLE_RECIPE,
+      training: STANDARD_RECIPE,
       inference: {
         confidence: 0.3,
         imageSize: 1536,

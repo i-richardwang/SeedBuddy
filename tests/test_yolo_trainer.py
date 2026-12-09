@@ -26,6 +26,7 @@ from seedctl.detectors.ultralytics.dataset import (
     export_dataset_images,
     prepare_yolo_dataset,
 )
+from seedctl.detectors.ultralytics.hardware import hardware_profile
 from seedctl.detectors.ultralytics.image_loading import (
     StoredImageDataset,
     rot90_boxes_xywh,
@@ -52,16 +53,19 @@ def test_validation_uses_actual_per_device_batch(monkeypatch, actual_batch):
 
     monkeypatch.setattr(DetectionTrainer, "get_dataloader", loader)
     trainer = object.__new__(StoredImageDetectionTrainer)
+
+    trainer.profile = hardware_profile("mps", tile_size=800)
     trainer.train_loader = SimpleNamespace(batch_size=actual_batch)
     trainer.validator = None
     train = trainer.get_dataloader("train", batch_size=4, mode="train")
     val = trainer.get_dataloader("val", batch_size=8, mode="val")
     assert train.batch_size == 4
-    assert val.batch_size == actual_batch
-    assert calls == [(4, 0, "train"), (actual_batch, 0, "val")]
+    assert val.batch_size == 16
+    assert calls == [(4, 0, "train"), (16, 0, "val")]
 
     # OOM recovery must update both train_loader and any existing validator dataloader.
     trainer.validator = SimpleNamespace(dataloader=val, args=SimpleNamespace(batch=4))
+    trainer._oom_retries = 1
     trainer.train_loader = SimpleNamespace(batch_size=1)
     reduced = trainer.get_dataloader("val", batch_size=2, mode="val")
     assert trainer.validator.dataloader is reduced
@@ -72,6 +76,7 @@ def test_validation_uses_actual_per_device_batch(monkeypatch, actual_batch):
 def test_validator_creation_sets_the_same_final_evaluation_batch(tmp_path):
     trainer = object.__new__(StoredImageDetectionTrainer)
     trainer.tiling = Tiling(640, 640)
+    trainer.profile = hardware_profile("cpu")
     trainer.test_loader = SimpleNamespace(batch_size=1)
     trainer.save_dir = tmp_path
     trainer.args = get_cfg()
@@ -114,6 +119,7 @@ def _dataset(
         area="image" if coverage is None else "dish",
     )
     trainer = object.__new__(StoredImageDetectionTrainer)
+    trainer.profile = hardware_profile("cpu")
     trainer.tiling = tiling
     trainer.args = get_cfg(overrides={"imgsz": tiling.tile})
     trainer.model = SimpleNamespace(stride=np.array([32]))
@@ -217,9 +223,12 @@ def test_standalone_validation_reads_the_same_tiles_without_changing_global_load
 ):
     monkeypatch.setattr(image_loading, "read_image", _coordinates)
     training = _dataset(tmp_path, COVERAGE, FRAME)
-    validator = object.__new__(StoredImageValidator)
-    validator.tiling = FRAME
-    validator.args = get_cfg(overrides={"imgsz": 70})
+    validator = StoredImageValidator(
+        tiling=FRAME,
+        args=get_cfg(overrides={"imgsz": 70}),
+        max_cache_bytes=100,
+        save_dir=tmp_path,
+    )
     validator.stride = 32
     validator.data = {"names": dict(enumerate(SEED_CLASSES)), "channels": 3}
     validation = validator.build_dataset(
@@ -229,6 +238,11 @@ def test_standalone_validation_reads_the_same_tiles_without_changing_global_load
         validation.get_image_and_label(0)["img"],
         training.get_image_and_label(0)["img"],
     )
+    assert (
+        validation._frame_cache is not None
+        and validation._frame_cache._max_bytes == 100
+    )
+    assert not list((tmp_path / "dataset/.seedctl-frame-cache").glob("*.npy"))
     # Stale .npy cache files must not override canonical pixels or crop windows.
     np.save(validation.npy_files[0], np.zeros((9, 13), dtype=np.uint8))
     validation._latest = None
@@ -552,31 +566,37 @@ def test_validated_mmap_frame_cache_writes_once_and_reuses_memmap(
 def test_trainer_hardware_configuration_and_val_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import torch
+
     from seedctl.detectors.ultralytics import hardware
 
     # Pure Mac (MPS) enables bf16 autocast and threaded prefetch.
     mac_trainer: Any = object.__new__(StoredImageDetectionTrainer)
     mac_trainer.tiling = Tiling(4608, 640)
-    mac_trainer.device = SimpleNamespace(type="mps")
+    mac_trainer.device = torch.device("mps")
     mac_trainer.args = get_cfg(overrides={"amp": True, "workers": 0})
+    mac_trainer.profile = hardware_profile("mps")
     mac_trainer._configure_hardware()
     assert mac_trainer.args.amp == "bf16"
     assert mac_trainer._use_mps_bf16() is True
-    assert mac_trainer.hardware.threaded_prefetch is True
+    assert mac_trainer.profile.threaded_prefetch is True
 
     # Pure NVIDIA (CUDA) enables Tensor Core bf16/fp16, channels_last, and multi-workers.
     monkeypatch.setattr(
-        hardware, "_cuda_capabilities", lambda _dev: (True, 24 * 1024**3)
+        hardware,
+        "detect_worker_hardware",
+        lambda _dev: hardware.WorkerHardware("cuda", "Ada", 24 * 1024**3, "bf16"),
     )
     cuda_trainer: Any = object.__new__(StoredImageDetectionTrainer)
     cuda_trainer.tiling = Tiling(4608, 640)
-    cuda_trainer.device = SimpleNamespace(type="cuda")
+    cuda_trainer.device = torch.device("cuda")
     cuda_trainer.args = get_cfg(overrides={"amp": True, "workers": 8})
+    cuda_trainer.profile = hardware_profile("cuda")
     cuda_trainer._configure_hardware()
     assert cuda_trainer.args.amp == "bf16"
     assert cuda_trainer.args.channels_last is True
     assert cuda_trainer._use_mps_bf16() is False
-    assert cuda_trainer.hardware.threaded_prefetch is False
+    assert cuda_trainer.profile.threaded_prefetch is False
 
     # val_interval skips intermediate epochs returning fitness=None so best.pt is never overwritten.
     calls: list[int] = []
@@ -613,3 +633,33 @@ def test_trainer_hardware_configuration_and_val_interval(
     resumed.epoch = 1  # epoch 2 (normally skipped, but first epoch after resume)
     _, resumed_fitness = resumed.validate()
     assert resumed_fitness == 0.5 and calls[-1] == 2
+
+
+def test_validation_prunes_dish_corners_and_completes_each_frame(tmp_path):
+    tiling = Tiling(256, 32)
+    dataset = _dataset(tmp_path, COVERAGE, tiling)
+    file = dataset.im_files[0]
+    window = dataset._windows[file]
+    expected = tiling.tiles_for_dish(256, 256, COVERAGE, window)
+    assert 0 < len(expected) < len(tiling.tiles(256, 256))
+    assert {row["tile"] for row in dataset.labels} == set(expected)
+    assert all(row["tiles"] == len(expected) for row in dataset.labels)
+
+
+def test_cache_budget_counts_headers_and_entries_from_other_loaders(tmp_path):
+    from seedctl.detectors.ultralytics.image_loading import _MmapFrameCache
+
+    def make_frame():
+        return np.zeros((4, 4, 3), dtype=np.uint8)
+
+    first = _MmapFrameCache(tmp_path, 400)
+    second = _MmapFrameCache(tmp_path, 400)
+    try:
+        for cache, file in [(first, "a"), (second, "b"), (first, "c")]:
+            assert np.array_equal(cache.load(file, file, make_frame), make_frame())
+        entries = list(tmp_path.glob("*.npy"))
+        assert len(entries) == 2
+        assert sum(f.stat().st_size for f in entries) <= 400
+    finally:
+        first.close()
+        second.close()

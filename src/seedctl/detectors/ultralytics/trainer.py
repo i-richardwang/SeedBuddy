@@ -15,10 +15,10 @@ from ultralytics.utils.torch_utils import unwrap_model
 from seedctl.detectors.ultralytics.hardware import (
     HardwareProfile,
     ThreadedPrefetchLoader,
-    hardware_profile,
     mps_bf16_autocast_context,
 )
 from seedctl.detectors.ultralytics.image_loading import (
+    DEFAULT_MAX_FRAME_CACHE_BYTES,
     StoredImageDataset,
     stored_dataset,
 )
@@ -43,9 +43,16 @@ class StoredImageValidator(DetectionValidator):
     _use_frame_cache: bool = False
     _datasets: list[StoredImageDataset] | None = None
 
-    def __init__(self, *args, tiling: Tiling, **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        tiling: Tiling,
+        max_cache_bytes: int = DEFAULT_MAX_FRAME_CACHE_BYTES,
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.tiling = tiling
+        self._max_cache_bytes = max_cache_bytes
         self._reads: dict[str, list[dict[str, torch.Tensor]]] = {}
         self._use_frame_cache = True
         self._datasets = []
@@ -76,6 +83,7 @@ class StoredImageValidator(DetectionValidator):
             tiling=self.tiling,
             mode=mode,
             stride=self.stride,
+            max_cache_bytes=self._max_cache_bytes,
             frame_cache_dir=_frame_cache_dir(img_path, enabled=self._use_frame_cache),
         )
         if self._datasets is not None:
@@ -142,7 +150,6 @@ class StoredImageDetectionTrainer(DetectionTrainer):
     _foreground_sampling: float = 0.0
     _rot90: bool = False
     _val_interval: int = 1
-    _hardware: HardwareProfile | None = None
     _has_validated: bool = False
     _datasets: list[StoredImageDataset] | None = None
 
@@ -150,6 +157,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
         self,
         *args,
         tiling: Tiling,
+        profile: HardwareProfile,
         patches_per_image: int | None = None,
         foreground_sampling: float = 0.0,
         rot90: bool = False,
@@ -162,24 +170,18 @@ class StoredImageDetectionTrainer(DetectionTrainer):
         self._rot90 = bool(rot90)
         self._val_interval = max(1, int(val_interval))
         self._use_frame_cache = True
-        self._hardware = None
+        self.profile = profile
         self._has_validated = False
         self._datasets = []
         super().__init__(*args, **kwargs)
         self._configure_hardware()
 
-    @property
-    def hardware(self) -> HardwareProfile | None:
-        return self._hardware
-
     def _configure_hardware(self) -> None:
-        device_spec = self.device.type if getattr(self, "device", None) else None
-        profile = hardware_profile(device_spec, tile_size=self.tiling.tile)
-        self._hardware = profile
+        profile = self.profile
         amp_disabled = self.args.amp in {False, "fp32"}
-        if profile.device_type == "mps" and not amp_disabled:
+        if profile.hardware.accelerator == "mps" and not amp_disabled:
             self.args.amp = profile.amp
-        elif profile.device_type == "cuda":
+        elif profile.hardware.accelerator == "cuda":
             if not amp_disabled and self.args.amp is True:
                 self.args.amp = profile.amp
             if profile.channels_last:
@@ -188,11 +190,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
                 self.args.workers = min(int(self.args.workers), profile.workers)
 
     def _use_mps_bf16(self) -> bool:
-        return (
-            self._hardware is not None
-            and self._hardware.uses_mps_bf16_autocast
-            and self.args.amp == "bf16"
-        )
+        return self.profile.uses_mps_bf16_autocast and self.args.amp == "bf16"
 
     def _close_datasets(self) -> None:
         for name in ("train_loader", "test_loader"):
@@ -233,6 +231,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
             mode=mode,
             stride=stride,
             rect=mode == "val",
+            max_cache_bytes=self.profile.frame_cache_bytes,
             frame_cache_dir=_frame_cache_dir(img_path, enabled=self._use_frame_cache),
             patches_per_image=self._patches_per_image,
             foreground_sampling=self._foreground_sampling,
@@ -244,12 +243,13 @@ class StoredImageDetectionTrainer(DetectionTrainer):
 
     def get_dataloader(self, dataset_path, batch_size=16, rank=0, mode="train"):
         if mode == "val":
-            batch_size = min(batch_size, self.train_loader.batch_size)
+            batch_size = self.profile.infer_batch
+            if getattr(self, "_oom_retries", 0) > 0:
+                batch_size = min(batch_size, self.train_loader.batch_size)
         loader = super().get_dataloader(dataset_path, batch_size, rank, mode)
         if (
             mode == "train"
-            and self._hardware is not None
-            and self._hardware.threaded_prefetch
+            and self.profile.threaded_prefetch
             and getattr(loader, "num_workers", 0) == 0
         ):
             loader = ThreadedPrefetchLoader(loader, max_prefetch=3)
@@ -287,6 +287,7 @@ class StoredImageDetectionTrainer(DetectionTrainer):
             save_dir=self.save_dir,
             args=copy(self.args),
             _callbacks=self.callbacks,
+            max_cache_bytes=self.profile.frame_cache_bytes,
             tiling=self.tiling,
         )
         validator.args.batch = self.test_loader.batch_size

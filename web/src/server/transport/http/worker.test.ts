@@ -16,7 +16,7 @@ import {
 } from "../../../domain/training/errors";
 import {
   resolveTrainingRecipe,
-  TRAINING_PRESETS,
+  trainingPresetIdSchema,
 } from "../../../domain/training/recipes";
 import { trainingRunSchema } from "../../../domain/training/schema";
 import { WorkerSessionConflictError } from "../../../domain/workers/errors";
@@ -61,7 +61,7 @@ import { reviewedCorpus } from "../../testing/corpus";
 import { FIXTURE_EDGE, imageBytes, imageDigest } from "../../testing/images";
 import { completionFrom, trainingBundle } from "../../testing/model-bundle";
 import { seedVersion } from "../../testing/models";
-import { ULTRALYTICS_RUNTIME } from "../../testing/workers";
+import { TEST_HARDWARE, ULTRALYTICS_RUNTIME } from "../../testing/workers";
 import { collectTrainingArtifactParts } from "../../training/public";
 import { createTrainingRun } from "../../training/runs";
 import { readTrainingSnapshot } from "../../training/snapshots";
@@ -162,6 +162,7 @@ test("inference HTTP routes carry an image from upload to detection", async () =
       body: JSON.stringify({
         startedAt: "2026-01-01T00:00:00Z",
         runtime: runtime,
+        hardware: TEST_HARDWARE,
       }),
     }),
   } as never);
@@ -492,12 +493,12 @@ test("the shared training claim fixture is the Web training contract", async () 
   expect(trainingRunSchema.parse(fixture.run)).toEqual(fixture.run);
 });
 
-test.each([...TRAINING_PRESETS])(
-  "training HTTP routes publish $id and serve its weights idempotently",
-  async (preset) => {
-    const recipe = resolveTrainingRecipe(preset.id, {});
+test.each(trainingPresetIdSchema.options)(
+  "training HTTP routes publish %s and serve its weights idempotently",
+  async (presetId) => {
+    const recipe = resolveTrainingRecipe(presetId, {});
     const { version: sourceVersion, tag } = await reviewedCorpus(
-      `training-api-${preset.id}`,
+      `training-api-${presetId}`,
       ["first", "second"],
     );
 
@@ -516,7 +517,7 @@ test.each([...TRAINING_PRESETS])(
       { tagIds: [tag.id], recipe, targetWorkerId: null },
       account,
     );
-    const { token } = await enrollWorker(`api-trainer-${preset.id}`, null);
+    const { token } = await enrollWorker(`api-trainer-${presetId}`, null);
     const authorization = `Bearer ${token}`;
 
     const headers = {
@@ -534,6 +535,7 @@ test.each([...TRAINING_PRESETS])(
         body: JSON.stringify({
           startedAt: "2026-08-27T00:00:00.000Z",
           runtime: ULTRALYTICS_RUNTIME,
+          hardware: TEST_HARDWARE,
         }),
       }),
     } as never);

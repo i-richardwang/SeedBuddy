@@ -32,6 +32,7 @@ export type ModelDetail<Review = unknown> = ModelHeader &
     | ({ tab: "review" } & Review)
     | {
         tab: "versions";
+        medianFrameLongEdge: number | null;
         versions: VersionOverview[];
         tags: ModelTag[];
         training: TrainingReadiness;

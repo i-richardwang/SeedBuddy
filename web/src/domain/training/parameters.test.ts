@@ -5,16 +5,13 @@ import {
   PARAMETER_GROUPS,
 } from "../../features/training/parameter-fields";
 import {
-  effectiveOverrides,
   trainingOverridesSchema,
   trainingParametersSchema,
 } from "./parameters";
-import { TRAINING_PRESETS, YOLO26N_WHOLE_RECIPE } from "./recipes";
+import { effectiveOverrides, STANDARD_RECIPE } from "./recipes";
 
 test("editable fields accept preset values without exposing model identity", () => {
-  const parameters = trainingParametersSchema.parse(
-    YOLO26N_WHOLE_RECIPE.parameters,
-  );
+  const parameters = trainingParametersSchema.parse(STANDARD_RECIPE.parameters);
   const overrides = Object.fromEntries(
     Object.keys(trainingOverridesSchema.shape)
       .filter((key) => key in parameters)
@@ -23,7 +20,8 @@ test("editable fields accept preset values without exposing model identity", () 
 
   expect(Object.keys(overrides).sort()).toEqual(
     [
-      "batch",
+      "tile",
+      "erasing",
       "epochs",
       "imgsz",
       "lr0",
@@ -59,15 +57,21 @@ test("every parameter belongs to exactly one group, and every editable one is of
 });
 
 test("omitted accumulation settings retain runtime semantics without rewriting a recipe", () => {
-  const { nbs: _, ...parameters } = YOLO26N_WHOLE_RECIPE.parameters;
+  const { nbs: _, ...parameters } = STANDARD_RECIPE.parameters;
   expect(trainingParametersSchema.parse(parameters)).toEqual(parameters);
 });
 
 test("adjustments carried to another preset drop those it already makes", () => {
   expect(
-    effectiveOverrides(
-      { batch: 1, epochs: 80, nbs: 8 },
-      TRAINING_PRESETS[1].recipe.parameters,
-    ),
+    effectiveOverrides("fast", { batch: null, epochs: 80, nbs: 16 }),
   ).toEqual({ epochs: 80 });
+});
+
+test("whole-frame and fixed budgets survive a corpus change", () => {
+  const explicit = { tile: null, epochs: 50, imgsz: 4096 };
+  expect(effectiveOverrides("standard", explicit)).toEqual(explicit);
+  for (const field of PARAMETER_FIELDS)
+    expect(field.clearValue === null).toBe(
+      trainingOverridesSchema.shape[field.key].safeParse(null).success,
+    );
 });

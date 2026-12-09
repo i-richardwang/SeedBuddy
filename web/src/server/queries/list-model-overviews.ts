@@ -1,10 +1,12 @@
 import { and, eq, type SQLWrapper, sql } from "drizzle-orm";
 
 import type { ModelOverview } from "../../domain/models/read-model";
+import { corpusTrainingProfile } from "../../domain/training/recipes";
 import { pendingImageCount } from "../annotations/public";
 import { withTags } from "../corpus/public";
+import { resolveDishCoverage } from "../images/public";
 import { type Executor, snapshot } from "../infra/db/client";
-import { annotations, modelSamples, models } from "../infra/db/schema";
+import { annotations, images, modelSamples, models } from "../infra/db/schema";
 import { modelRecordCounts, toModel, toModelRecords } from "../models/public";
 
 export function confirmedSampleCounts(
@@ -41,10 +43,54 @@ export function confirmedSampleCounts(
     );
 }
 
+export async function medianTrainingFrame(
+  model: string,
+  db: Executor,
+  tags?: string[],
+) {
+  const rows = await db
+    .select({
+      area: models.area,
+      width: images.width,
+      height: images.height,
+      dishOverride: images.dishOverride,
+      dishAnalysis: images.dishAnalysis,
+    })
+    .from(modelSamples)
+    .innerJoin(models, eq(models.id, modelSamples.modelId))
+    .innerJoin(images, eq(images.id, modelSamples.imageId))
+    .innerJoin(
+      annotations,
+      and(
+        eq(annotations.modelId, modelSamples.modelId),
+        eq(annotations.imageId, modelSamples.imageId),
+      ),
+    )
+    .where(
+      and(
+        eq(modelSamples.modelId, model),
+        eq(modelSamples.split, "train"),
+        eq(annotations.complete, true),
+        withTags(tags),
+      ),
+    );
+  return corpusTrainingProfile(
+    rows.map((row) => ({
+      ...row,
+      split: "train",
+      coverage: row.area === "dish" ? resolveDishCoverage(row).coverage : null,
+    })),
+  ).medianFrameLongEdge;
+}
+
 export function scopedTrainingCounts(model: string, tags: string[]) {
-  return snapshot(
-    async (db) => (await confirmedSampleCounts(model, db, tags))[0]!,
-  );
+  return snapshot(async (db) => {
+    const [[counts], medianFrameLongEdge] = await Promise.all([
+      confirmedSampleCounts(model, db, tags),
+      medianTrainingFrame(model, db, tags),
+    ]);
+    return { ...counts!, medianFrameLongEdge };
+  });
 }
 
 export function listModelOverviews(): Promise<ModelOverview[]> {

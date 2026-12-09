@@ -75,6 +75,7 @@ export function toTrainingRecord(
     return {
       kind: "managed",
       scopeLabel: job.scopeLabel,
+      presetId: job.presetId,
       run: toTrainingRun({
         ...job,
         snapshotId: record.snapshotId,

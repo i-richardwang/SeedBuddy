@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 import {
+  TRAINING_SIZE_STEP,
   type TrainingOverrides,
   type TrainingParameters,
+  trainingOverridesSchema,
   trainingParametersSchema,
 } from "../../domain/training/parameters";
 import { m } from "../../paraglide/messages";
@@ -41,6 +43,7 @@ export const PARAMETER_GROUPS = [
       "close_mosaic",
       "mixup",
       "copy_paste",
+      "erasing",
       "scale",
       "degrees",
       "rot90",
@@ -72,6 +75,7 @@ export interface ParameterField {
   max: number;
   step: number;
   advanced: boolean;
+  clearValue: null | undefined;
   help?: () => string;
 }
 
@@ -79,11 +83,20 @@ export interface ParameterField {
 const properties = z.toJSONSchema(trainingParametersSchema).properties!;
 const FIELD_OPTIONS = {
   epochs: { step: 1, advanced: false },
-  imgsz: { step: 32, advanced: false, help: m.parameter_imgsz_help },
-  tile: { step: 32, advanced: false, help: m.parameter_tile_help },
+  imgsz: {
+    step: TRAINING_SIZE_STEP,
+    advanced: false,
+    help: m.parameter_imgsz_help,
+  },
+  tile: {
+    step: TRAINING_SIZE_STEP,
+    advanced: false,
+    help: m.parameter_tile_help,
+  },
   batch: { step: 1, advanced: false },
   patience: { step: 1, advanced: false, help: m.parameter_patience_help },
   lr0: { step: 0.00001, advanced: false },
+  erasing: { step: 0.05, advanced: true },
   warmup_epochs: { step: 0.1, advanced: true },
   nbs: { step: 1, advanced: true, help: m.parameter_nbs_help },
 } satisfies Record<
@@ -103,6 +116,9 @@ export const PARAMETER_FIELDS: ParameterField[] = (
   return {
     key,
     label: () => parameterLabel(key),
+    clearValue: trainingOverridesSchema.shape[key].safeParse(null).success
+      ? null
+      : undefined,
     min: property.minimum,
     max: property.maximum,
     ...FIELD_OPTIONS[key],

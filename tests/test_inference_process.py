@@ -10,6 +10,7 @@ import psutil
 import pytest
 
 from seedctl.detectors.contract import RuntimeDescriptor
+from seedctl.detectors.ultralytics.hardware import WorkerHardware
 from seedctl.worker.inference_process import InferenceProcess
 from seedctl.worker.session import DEFAULT_POLL_SECONDS, WorkerSession, WorkerSettings
 
@@ -44,6 +45,7 @@ def process(tmp_path: Path, monkeypatch, target, processes) -> InferenceProcess:
         "test",
         "2026-10-27T00:00:00Z",
         RuntimeDescriptor("b" * 64),
+        WorkerHardware("cpu", "Test CPU", 8 * 1024**3, "fp32"),
     )
     monkeypatch.setattr("seedctl.worker.inference_process._execute", target)
     return InferenceProcess(settings, session, processes)

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { hardwareLabel } from "../../domain/workers/fitness";
 import type { WorkerPresence } from "../../domain/workers/presence";
 import type { WorkerOverview } from "../../domain/workers/read-model";
 import type { WorkerActivity } from "../../domain/workers/schema";
@@ -52,6 +53,7 @@ export function WorkersTable({
           <TableHead>{m.worker_label()}</TableHead>
           <TableHead>{m.worker_owner_label()}</TableHead>
           <TableHead className="w-28">{m.status_label()}</TableHead>
+          <TableHead>{m.worker_hardware_label()}</TableHead>
           <TableHead>{m.worker_column_activity()}</TableHead>
           <TableHead className="w-36">{m.worker_column_seen()}</TableHead>
           <TableHead className="w-12">
@@ -79,6 +81,13 @@ function WorkerRow({ worker }: { worker: WorkerOverview }) {
         <Status tone={workerPresenceTone(worker.presence)}>
           {workerPresenceLabel(worker.presence)}
         </Status>
+      </TableCell>
+      <TableCell cellLabel={m.worker_hardware_label()}>
+        {worker.hardware ? (
+          `${hardwareLabel(worker.hardware)} · ${worker.hardware.accelerator.toUpperCase()}`
+        ) : (
+          <Absent />
+        )}
       </TableCell>
       <TableCell cellLabel={m.worker_column_activity()}>
         <Activity activity={worker.activity} presence={worker.presence} />

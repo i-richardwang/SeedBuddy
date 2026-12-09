@@ -20,7 +20,7 @@ import { localeLabel } from "./labels";
 
 const SCHEMES: { value: ColorScheme; icon: typeof Sun; label: () => string }[] =
   [
-    { value: "system", icon: Monitor, label: m.account_color_scheme_system },
+    { value: "system", icon: Monitor, label: m.auto_label },
     { value: "light", icon: Sun, label: m.account_color_scheme_light },
     { value: "dark", icon: Moon, label: m.account_color_scheme_dark },
   ];

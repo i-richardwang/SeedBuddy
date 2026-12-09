@@ -17,6 +17,7 @@ from seedctl.detectors.ultralytics.checkpoints import (
     EPOCH_JOURNAL,
     LAST_CHECKPOINT,
 )
+from seedctl.detectors.ultralytics.hardware import hardware_profile
 from seedctl.detectors.ultralytics.runtime import (
     load_training_trainer,
     load_training_validator,
@@ -295,6 +296,9 @@ def train_yolo_detector(
     output.parent.mkdir(parents=True, exist_ok=True)
 
     yolo = load_yolo()
+    profile = hardware_profile(
+        device, tile_size=tiling.tile, nbs=fixed_parameters.get("nbs")
+    )
     train_options: dict[str, object]
     if completed:
         checkpoint_path = output / LAST_CHECKPOINT
@@ -324,8 +328,9 @@ def train_yolo_detector(
             "name": output.name,
             "exist_ok": False,
         }
-    if device is not None:
-        train_options["device"] = device
+        if "batch" not in fixed_parameters:
+            train_options["batch"] = profile.train_batch
+    train_options["device"] = device or profile.hardware.accelerator
 
     journal = output / EPOCH_JOURNAL
 
@@ -340,10 +345,8 @@ def train_yolo_detector(
             "trainBatchPerDevice": trainer.train_loader.batch_size,
             "validationBatch": trainer.test_loader.batch_size,
             "accumulate": trainer.accumulate,
+            "hardware": profile.to_dict(),
         }
-        hardware = getattr(trainer, "hardware", None)
-        if hardware is not None:
-            execution["hardware"] = hardware.to_dict()
         if execution == last_execution:
             return
         last_execution = execution
@@ -380,7 +383,8 @@ def train_yolo_detector(
             on_epoch(report)
     trainer_kwargs = _trainer_adapter_kwargs(tiling, fixed_parameters)
     trainer_model.train(
-        trainer=partial(load_training_trainer(), **trainer_kwargs), **train_options
+        trainer=partial(load_training_trainer(), profile=profile, **trainer_kwargs),
+        **train_options,
     )
     trainer = trainer_model.trainer
     save_dir = Path(trainer.save_dir)
@@ -404,7 +408,11 @@ def train_yolo_detector(
         on_validation_start()
     agnostic_nms = bool(fixed_parameters.get("agnostic_nms", False))
     val_options: dict[str, object] = {
-        "validator": partial(load_training_validator(), tiling=tiling),
+        "validator": partial(
+            load_training_validator(),
+            tiling=tiling,
+            max_cache_bytes=profile.frame_cache_bytes,
+        ),
         "data": str(data_path),
         "batch": trainer.test_loader.batch_size,
         "imgsz": trained_args.imgsz,
@@ -415,11 +423,12 @@ def train_yolo_detector(
         "name": "validation-one-to-many",
         "exist_ok": False,
     }
-    if agnostic_nms:
-        val_options["agnostic_nms"] = True
-    metrics = validator_model.val(**val_options)
-    confidence = best_f1_confidence(metrics)
+    metrics = validator_model.val(**val_options, agnostic_nms=False)
     metric_values = _validation_summary(metrics)
+    if agnostic_nms:
+        val_options["name"] = "calibration-agnostic-nms"
+        metrics = validator_model.val(**val_options, agnostic_nms=True)
+    confidence = best_f1_confidence(metrics)
 
     inference: dict[str, Any] = {
         "ready": confidence is not None,

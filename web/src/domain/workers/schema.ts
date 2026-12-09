@@ -16,13 +16,24 @@ export const attemptClaimSchema = workerSessionSchema.extend({
 type AttemptClaim = z.infer<typeof attemptClaimSchema>;
 export type AttemptOwner = WorkerIdentity & AttemptClaim;
 
+export const workerHardwareSchema = z.strictObject({
+  accelerator: z.enum(["cuda", "mps", "cpu"]),
+  deviceName: z.string().trim().min(1).max(160),
+  /** Accelerator VRAM (CUDA) or recommended working set / system RAM (MPS, CPU) in bytes. */
+  memoryBytes: z.int().positive().nullable(),
+  precision: z.enum(["bf16", "fp16", "fp32"]).nullable(),
+});
+export type WorkerHardware = z.infer<typeof workerHardwareSchema>;
+
 export const workerReportSchema = workerSessionSchema.extend({
   startedAt: timestampSchema,
   runtime: runtimeDescriptorSchema,
+  hardware: workerHardwareSchema,
 });
 
 export const workerSchema = workerReportSchema.extend({
   workerId: resourceIdSchema,
+  hardware: workerHardwareSchema.nullable(),
   lastSeenAt: timestampSchema,
 });
 
