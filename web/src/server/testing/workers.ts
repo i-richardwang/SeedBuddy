@@ -1,6 +1,7 @@
 import type { RuntimeDescriptor } from "../../domain/inference/schema";
 import type {
   Worker,
+  WorkerHardware,
   WorkerHeartbeat,
   WorkerIdentity,
 } from "../../domain/workers/schema";
@@ -16,12 +17,23 @@ export const ULTRALYTICS_RUNTIME: RuntimeDescriptor = {
   fingerprint: "e".repeat(64),
 };
 
-export function testHeartbeat(workerId: string): WorkerHeartbeat {
+export const TEST_HARDWARE: WorkerHardware = {
+  accelerator: "cuda",
+  deviceName: "NVIDIA GeForce RTX 4090",
+  memoryBytes: 24 * 1024 ** 3,
+  precision: "bf16",
+};
+
+export function testHeartbeat(
+  workerId: string,
+  hardware: WorkerHardware = TEST_HARDWARE,
+): WorkerHeartbeat {
   return {
     workerId,
     sessionId: `session-${workerId}`,
     startedAt: "2026-08-27T00:00:00.000Z",
     runtime: TEST_RUNTIME,
+    hardware,
   };
 }
 
@@ -44,12 +56,14 @@ export async function recordTestHeartbeat(
 export function trainingHeartbeat(
   identity: WorkerIdentity,
   startedAt: Date,
+  hardware: WorkerHardware = TEST_HARDWARE,
 ): WorkerHeartbeat {
   return {
     workerId: identity.workerId,
     sessionId: identity.sessionId,
     startedAt: startedAt.toISOString(),
     runtime: ULTRALYTICS_RUNTIME,
+    hardware,
   };
 }
 

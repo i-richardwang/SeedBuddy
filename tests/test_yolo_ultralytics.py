@@ -18,13 +18,19 @@ ultralytics = pytest.importorskip("ultralytics")
 
 @pytest.mark.parametrize(
     "recipe",
-    ["yolo26n-whole-v1.recipe.json", "yolo26s-whole-2048-v1.recipe.json"],
+    ["standard.recipe.json", "fast.recipe.json"],
     indirect=True,
 )
 def test_seed_recipe_parameters_are_accepted_ultralytics_arguments(recipe) -> None:
     from ultralytics.cfg import get_cfg
 
-    parameters = recipe["parameters"]
+    from seedctl.detectors.ultralytics.training import _TRAINER_ONLY_PARAMETERS
+
+    parameters = {
+        k: v
+        for k, v in recipe["parameters"].items()
+        if k not in _TRAINER_ONLY_PARAMETERS
+    }
 
     cfg = get_cfg(overrides=dict(parameters))
 

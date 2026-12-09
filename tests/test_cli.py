@@ -112,3 +112,109 @@ def test_local_commands_reject_misfiled_manifest(
     assert main([*args, "--data-root", str(tmp_path), "--output", str(output)]) == 2
     assert "Manifest describes another" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_managed_training_sends_preset_and_repeated_tag_ids(monkeypatch):
+    from types import SimpleNamespace
+
+    from seedctl.cli import training
+
+    calls = []
+    monkeypatch.setattr(
+        training,
+        "client",
+        lambda _: SimpleNamespace(call=lambda name, args: calls.append((name, args))),
+    )
+    assert (
+        main(
+            [
+                "training",
+                "start",
+                "--model",
+                "seeds",
+                "--tag-id",
+                "a",
+                "--tag-id",
+                "b",
+                "--worker",
+                "gpu",
+            ]
+        )
+        == 0
+    )
+    assert calls == [
+        (
+            "start-training-run",
+            {
+                "model": "seeds",
+                "preset": "standard",
+                "tagIds": ["a", "b"],
+                "targetWorkerId": "gpu",
+            },
+        )
+    ]
+
+
+def test_local_preset_freezes_cropped_profile_and_reuses_the_saved_recipe(
+    tmp_path, monkeypatch, capsys
+):
+    from seedctl.cli import training
+
+    root = tmp_path / "corpus"
+    output = tmp_path / "run"
+    entries = []
+    for variant, split in enumerate(("train", "val")):
+        digest = write_blob(root, encoded_image(1400, 1100, variant))
+        annotation = annotation_document(digest, [], width=1400, height=1100)
+        entry = manifest_entry(
+            digest, width=1400, height=1100, split=split, annotation=annotation
+        )
+        entry["coverage"] = {
+            "kind": "dish",
+            "circle": {"x": 600, "y": 500, "radius": 350},
+            "margin": 0,
+        }
+        entries.append(entry)
+    path = write_manifest(root, "seeds", entries, tag="Spring")
+    manifest = json.loads(path.read_text())
+    manifest["model"]["area"] = "dish"
+    path.write_text(json.dumps(manifest))
+    calls = []
+
+    def interrupt(*args, **kwargs):
+        calls.append(kwargs["parameters"])
+        raise RuntimeError("simulated interruption")
+
+    monkeypatch.setattr(training, "train_yolo_detector", interrupt)
+    args = [
+        "training",
+        "local",
+        "--model",
+        "seeds",
+        "--preset",
+        "standard",
+        "--tag",
+        "Spring",
+        "--data-root",
+        str(root),
+        "--output",
+        str(output),
+    ]
+    assert main(args) == 2
+    assert "simulated interruption" in capsys.readouterr().err
+    frozen = json.loads((output / "input.json").read_text())["spec"]["recipe"]
+    assert frozen["parameters"]["imgsz"] == 704
+    assert "tile" not in frozen["parameters"] and "batch" not in frozen["parameters"]
+    record = (output / "record.json").read_bytes()
+    assert json.loads(record)["recipe"] == frozen
+    monkeypatch.setattr(
+        training,
+        "compile_training_recipe",
+        lambda *a, **kw: pytest.fail("recompiled on resume"),
+    )
+    assert main([*args, "--resume"]) == 2
+    assert calls == [frozen["parameters"]] * 2
+    assert (output / "record.json").read_bytes() == record
+    args[args.index("standard")] = "fast"
+    assert main([*args, "--resume"]) == 2
+    assert "Resume inputs differ" in capsys.readouterr().err

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 
+import historicalClaim from "../../tests/fixtures/contracts/training-claim.json";
 import { SEED_DETECTOR } from "../src/domain/models/builtins";
-import { YOLO26N_WHOLE_RECIPE } from "../src/domain/training/recipes";
 
 test("registry migration preserves existing weights, version identity and current selection", async () => {
   const db = new PGlite();
@@ -28,7 +28,7 @@ test("registry migration preserves existing weights, version identity and curren
         maxDetections: 500,
         endToEnd: false,
       },
-      training: YOLO26N_WHOLE_RECIPE,
+      training: historicalClaim.run.recipe,
       validation: {
         precision: 0.5,
         recall: 0.4,
@@ -57,7 +57,7 @@ test("registry migration preserves existing weights, version identity and curren
     );
     await db.query(
       "insert into training_runs(id,model_id,dataset_snapshot_id,created_at,attempt,recipe,status) values('train-existing',$1,'snapshot-existing',now(),1,$2,'queued')",
-      [model.id, JSON.stringify(YOLO26N_WHOLE_RECIPE)],
+      [model.id, JSON.stringify(historicalClaim.run.recipe)],
     );
     await db.query(
       "insert into model_versions(id,model_id,created_at,source,artifact) values('train-existing',$1,now(),$2,$3)",

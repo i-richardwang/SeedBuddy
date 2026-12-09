@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { signInAs } from "../testing/auth";
 import {
   recordTestHeartbeat,
+  TEST_HARDWARE,
   testHeartbeat,
   ULTRALYTICS_RUNTIME,
 } from "../testing/workers";
@@ -31,6 +32,7 @@ test("a personal worker is offered only to the account it belongs to", async () 
   expect(await offered(owner.id)).toEqual({
     workerId: "offered-laptop",
     online: true,
+    hardware: TEST_HARDWARE,
     personal: true,
   });
   expect(await offered(other.id)).toBeUndefined();

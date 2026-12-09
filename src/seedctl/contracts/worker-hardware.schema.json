@@ -1,0 +1,54 @@
+{
+  "$id": "https://seedbuddy.local/contracts/worker-hardware.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "accelerator": {
+      "type": "string",
+      "enum": [
+        "cuda",
+        "mps",
+        "cpu"
+      ]
+    },
+    "deviceName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "memoryBytes": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "precision": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "bf16",
+            "fp16",
+            "fp32"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "accelerator",
+    "deviceName",
+    "memoryBytes",
+    "precision"
+  ],
+  "additionalProperties": false
+}

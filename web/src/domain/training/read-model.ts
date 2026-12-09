@@ -2,12 +2,14 @@ import type { ModelArea } from "../models/area";
 import type { Model } from "../models/schema";
 import type { TrainingWorkerOverview } from "../workers/read-model";
 import type { ObservedEpoch, OfflineRun } from "./history";
+import type { TrainingPresetId } from "./recipes";
 import type { TrainingAttempt, TrainingRun } from "./schema";
 import type { TrainingRunStall } from "./stall";
 
 interface ManagedRecord {
   kind: "managed";
   scopeLabel: string;
+  presetId: TrainingPresetId | null;
   run: TrainingRun;
 }
 interface OfflineRecord {

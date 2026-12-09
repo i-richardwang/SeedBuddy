@@ -107,6 +107,7 @@ const PARAMETER_LABELS = {
   epochs: m.parameter_epochs,
   patience: m.parameter_patience,
   batch: m.parameter_batch,
+  erasing: m.parameter_erasing,
   nbs: m.parameter_nbs,
   imgsz: m.parameter_imgsz,
   tile: m.parameter_tile,
@@ -142,6 +143,8 @@ export function parameterLabel(key: keyof TrainingParameters): string {
 
 export function unsetParameterLabel(key: keyof TrainingParameters): string {
   switch (key) {
+    case "batch":
+      return m.auto_label();
     case "tile":
       return m.parameter_tile_unset();
     case "patches_per_image":
@@ -158,22 +161,14 @@ export function unsetParameterLabel(key: keyof TrainingParameters): string {
   }
 }
 
-const PRESET_PRESENTATION = {
-  "yolo26n-whole-v1": {
-    label: m.training_preset_nano,
-    description: m.training_preset_nano_description,
+const PRESET_LABELS = {
+  standard: {
+    label: m.training_preset_standard,
+    description: m.training_preset_standard_description,
   },
-  "yolo26s-whole-2048-v1": {
-    label: m.training_preset_small,
-    description: m.training_preset_small_description,
-  },
-  "yolo26s-tiled-3072-v1": {
-    label: m.training_preset_tiled,
-    description: m.training_preset_tiled_description,
-  },
-  "yolo26s-native-patch-v1": {
-    label: m.training_preset_native_patch,
-    description: m.training_preset_native_patch_description,
+  fast: {
+    label: m.training_preset_fast,
+    description: m.training_preset_fast_description,
   },
 } as const satisfies Record<
   TrainingPresetId,
@@ -184,9 +179,9 @@ const PRESET_PRESENTATION = {
 >;
 
 export function trainingPresetLabel(id: TrainingPresetId): string {
-  return PRESET_PRESENTATION[id].label();
+  return PRESET_LABELS[id].label();
 }
 
 export function trainingPresetDescription(id: TrainingPresetId): string {
-  return PRESET_PRESENTATION[id].description();
+  return PRESET_LABELS[id].description();
 }

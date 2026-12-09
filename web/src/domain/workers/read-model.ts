@@ -1,5 +1,5 @@
 import type { WorkerPresence } from "./presence";
-import type { WorkerActivity } from "./schema";
+import type { WorkerActivity, WorkerHardware } from "./schema";
 
 export interface WorkerOverview {
   workerId: string;
@@ -9,6 +9,7 @@ export interface WorkerOverview {
   presence: WorkerPresence;
   lastSeenSeconds: number | null;
   activity: WorkerActivity | null;
+  hardware: WorkerHardware | null;
 }
 export interface WorkerPresenceDetail {
   workers: WorkerOverview[];
@@ -18,4 +19,5 @@ export interface TrainingWorkerOverview {
   workerId: string;
   online: boolean;
   personal: boolean;
+  hardware: WorkerHardware | null;
 }

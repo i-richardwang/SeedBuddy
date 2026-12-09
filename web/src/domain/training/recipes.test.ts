@@ -1,112 +1,116 @@
 import { expect, test } from "bun:test";
 
-import { trainingOverridesSchema } from "./parameters";
+import { coverageWindow } from "../images/coverage";
 import {
+  corpusTrainingProfile,
   DEFAULT_TRAINING_PRESET_ID,
   resolveTrainingRecipe,
-  TRAINING_PRESETS,
+  TRAINING_PLAN,
   trainingPresetIdSchema,
 } from "./recipes";
 
-test("presets resolve independent recipes with explicit accumulation settings", () => {
-  const nano = resolveTrainingRecipe(DEFAULT_TRAINING_PRESET_ID, {});
-  expect(nano.parameters.nbs).toBe(64);
-  const small = resolveTrainingRecipe("yolo26s-whole-2048-v1", {});
-  expect(small.baseModel.reference).toBe("yolo26s.pt");
-  expect(small.parameters).toMatchObject({
-    imgsz: 2048,
-    batch: 1,
-    nbs: 8,
-    warmup_epochs: 0,
-    patience: 0,
-    epochs: 50,
+test("only the train split contributes, using clipped dish dimensions", () => {
+  const coverage = {
+    kind: "dish",
+    circle: { x: 5, y: 100, radius: 49.5 },
+    margin: 0.1,
+  } as const;
+  const frame = { width: 4000, height: 2000 };
+  expect(coverageWindow(coverage, frame)).toEqual({
+    x: 0,
+    y: 45,
+    width: 60,
+    height: 110,
   });
-  small.parameters.batch = 2;
   expect(
-    resolveTrainingRecipe("yolo26s-whole-2048-v1", {}).parameters.batch,
-  ).toBe(1);
-  expect(TRAINING_PRESETS.map((preset) => preset.id)).toHaveLength(4);
-  const nativePatch = resolveTrainingRecipe("yolo26s-native-patch-v1", {});
-  expect(nativePatch.parameters).toMatchObject({
-    imgsz: 4608,
-    tile: 640,
-    batch: 16,
-    nbs: 32,
-    patches_per_image: 6,
-    foreground_sampling: 0.85,
-    rot90: true,
-    agnostic_nms: true,
-    val_interval: 3,
-  });
-});
-
-test("a tiled preset states the resolution and the tiles it reads through", () => {
-  const tiled = resolveTrainingRecipe("yolo26s-tiled-3072-v1", {});
-  expect(tiled.parameters).toMatchObject({ imgsz: 3072, tile: 1536 });
-  expect(
-    resolveTrainingRecipe("yolo26s-tiled-3072-v1", { tile: 1024 }).parameters
-      .tile,
-  ).toBe(1024);
-  expect(
-    resolveTrainingRecipe("yolo26s-whole-2048-v1", {}).parameters.tile,
-  ).toBeUndefined();
-  expect(
-    resolveTrainingRecipe("yolo26s-whole-2048-v1", { tile: 1024 }).parameters
-      .tile,
-  ).toBe(1024);
+    corpusTrainingProfile([
+      { ...frame, split: "train", coverage },
+      { ...frame, split: "train", coverage: null },
+      { ...frame, split: "val", coverage: null },
+    ]),
+  ).toEqual({ trainImages: 2, medianFrameLongEdge: 2055 });
   expect(() =>
-    resolveTrainingRecipe("yolo26s-tiled-3072-v1", { tile: 1000 }),
-  ).toThrow();
+    coverageWindow(
+      { ...coverage, circle: { x: 6000, y: 5000, radius: 50 } },
+      frame,
+    ),
+  ).toThrow(/outside the image/);
+  expect(corpusTrainingProfile([])).toEqual({
+    trainImages: 0,
+    medianFrameLongEdge: null,
+  });
 });
 
-test("only supplied editable values override a preset", () => {
-  const recipe = resolveTrainingRecipe("yolo26s-whole-2048-v1", {
-    batch: 2,
-    nbs: 16,
-    warmup_epochs: 1,
-    epochs: undefined,
+test("standard and fast compile independent copies with adaptive micro-batches", () => {
+  expect(DEFAULT_TRAINING_PRESET_ID).toBe("standard");
+  expect(trainingPresetIdSchema.options).toEqual(["standard", "fast"]);
+  for (const id of trainingPresetIdSchema.options) {
+    const { recipe } = TRAINING_PLAN.presets[id];
+    const compiled = resolveTrainingRecipe(id, {});
+    expect(compiled).toEqual(recipe);
+    expect(compiled.parameters.batch).toBeUndefined();
+    expect(compiled.parameters.erasing).toBe(0);
+    compiled.parameters.batch = 2;
+    expect(recipe.parameters.batch).toBeUndefined();
+  }
+});
+
+test("training budgets use resolved geometry, nominal batch and both epoch limits", () => {
+  const compile = (n: number, edge: number) =>
+    resolveTrainingRecipe(
+      "standard",
+      {},
+      { trainImages: n, medianFrameLongEdge: edge },
+    ).parameters;
+  expect(compile(100, 1057)).toMatchObject({
+    imgsz: 1088,
+    tile: 800,
+    epochs: 64,
   });
-  expect(recipe.parameters).toMatchObject({
-    batch: 2,
-    nbs: 16,
-    warmup_epochs: 1,
-    epochs: 50,
+  expect(compile(1, 9000)).toMatchObject({ imgsz: 4096, epochs: 80 });
+  expect(compile(500, 1200).epochs).toBe(30);
+  expect(compile(100, 180)).toMatchObject({ imgsz: 640, epochs: 80 });
+  for (const key of ["tile", "patches_per_image", "foreground_sampling"])
+    expect(compile(100, 800)).not.toHaveProperty(key);
+  expect(
+    resolveTrainingRecipe(
+      "fast",
+      {},
+      { trainImages: 160, medianFrameLongEdge: 2000 },
+    ).parameters.epochs,
+  ).toBe(20);
+});
+
+test("explicit values win, null clears optional keys, and zero is preserved", () => {
+  const profile = { trainImages: 100, medianFrameLongEdge: 380 };
+  const p = resolveTrainingRecipe(
+    "standard",
+    { imgsz: 2048, tile: 640, epochs: 7, nbs: null, batch: 2, erasing: 0 },
+    profile,
+  ).parameters;
+  expect(p).toMatchObject({
     imgsz: 2048,
+    tile: 640,
+    epochs: 7,
+    batch: 2,
+    erasing: 0,
   });
-  expect(() => trainingPresetIdSchema.parse("unknown")).toThrow();
-  for (const overrides of [
-    { batch: 0 },
-    { nbs: 0 },
-    { nbs: 1.5 },
-    { nbs: 1025 },
-    { warmup_epochs: 11 },
-    { optimizer: "auto" },
-    { baseModel: {} },
-    { runtime: {} },
-  ]) {
-    expect(() => trainingOverridesSchema.parse(overrides)).toThrow();
+  expect(p).not.toHaveProperty("nbs");
+  for (const tile of [null, 2048, 4096]) {
+    const whole = resolveTrainingRecipe(
+      "fast",
+      { imgsz: 2048, tile, batch: null, erasing: null },
+      profile,
+    ).parameters;
+    for (const key of [
+      "tile",
+      "patches_per_image",
+      "foreground_sampling",
+      "batch",
+      "erasing",
+    ])
+      expect(whole).not.toHaveProperty(key);
   }
-});
-
-test("high-resolution recipes accept stride-aligned sizes up to 6144", () => {
-  for (const imgsz of [2560, 3072, 4608, 6144]) {
-    expect(
-      resolveTrainingRecipe("yolo26s-whole-2048-v1", { imgsz }).parameters
-        .imgsz,
-    ).toBe(imgsz);
-  }
-  for (const imgsz of [2561, 6176]) {
-    expect(() =>
-      resolveTrainingRecipe("yolo26s-whole-2048-v1", { imgsz }),
-    ).toThrow();
-  }
-});
-
-test("a null tile disables tiled training while omission inherits the preset", () => {
-  expect(
-    resolveTrainingRecipe("yolo26s-tiled-3072-v1", {}).parameters.tile,
-  ).toBe(1536);
-  expect(
-    resolveTrainingRecipe("yolo26s-tiled-3072-v1", { tile: null }).parameters,
-  ).not.toHaveProperty("tile");
+  expect(() => resolveTrainingRecipe("standard", { tile: 1000 })).toThrow();
+  expect(() => resolveTrainingRecipe("standard", { imgsz: 6176 })).toThrow();
 });

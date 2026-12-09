@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 
+import historicalClaim from "../../tests/fixtures/contracts/training-claim.json";
 import journal from "../drizzle/meta/_journal.json";
-import { YOLO26N_WHOLE_RECIPE } from "../src/domain/training/recipes";
 
 const MIGRATION = "0013_empty_dead_classes";
 const TWO_STATES = ["ungerminated", "germinated"];
@@ -39,7 +39,7 @@ const trainedArtifact = {
     endToEnd: false,
     mode: "whole_image",
   },
-  training: YOLO26N_WHOLE_RECIPE,
+  training: historicalClaim.run.recipe,
   validation: {
     precision: 0.5,
     recall: 0.4,

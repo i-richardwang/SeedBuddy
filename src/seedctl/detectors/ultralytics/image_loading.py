@@ -4,25 +4,25 @@ from __future__ import annotations
 
 import hashlib
 import mmap
-import os
 import random
 from collections.abc import Callable
 from copy import copy, deepcopy
 from functools import cached_property
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import numpy as np
+from filelock import FileLock
 from ultralytics.data.dataset import YOLODataset
 from ultralytics.utils import colorstr
 
+from seedctl.contracts.coverage import ImageCoverage
 from seedctl.detectors.ultralytics.dataset import read_export
 from seedctl.image_geometry.tiles import Tiling
 from seedctl.image_geometry.window import PixelWindow
 from seedctl.io.image_io import read_image
 
-_DEFAULT_MAX_FRAME_CACHE_BYTES = 12 * 1024**3  # 12 GiB cap for mmap frame cache
+DEFAULT_MAX_FRAME_CACHE_BYTES = 12 * 1024**3  # 12 GiB cap for mmap frame cache
 
 
 def rot90_boxes_xywh(boxes: np.ndarray, k: int) -> np.ndarray:
@@ -63,16 +63,14 @@ class _MmapFrameCache:
         self._directory = directory
         self._max_bytes = max_bytes
         self._mmaps: dict[str, np.ndarray] = {}
-        self._disk_bytes: int | None = None
         self._budget_exceeded = False
 
     def __getstate__(self) -> dict[str, Any]:
-        # Drop live memory maps and cached usage when pickling across CUDA DataLoader workers.
+        # Drop live memory maps when pickling across CUDA DataLoader workers.
         return {
             "_directory": self._directory,
             "_max_bytes": self._max_bytes,
             "_mmaps": {},
-            "_disk_bytes": None,
             "_budget_exceeded": False,
         }
 
@@ -84,15 +82,6 @@ class _MmapFrameCache:
     def _entry_path(self, identity: str) -> Path:
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
         return self._directory / f"{digest}.npy"
-
-    def _used_bytes(self) -> int:
-        if self._disk_bytes is None:
-            self._disk_bytes = sum(
-                entry.stat().st_size
-                for entry in self._directory.glob("*.npy")
-                if entry.is_file()
-            )
-        return self._disk_bytes
 
     def _open_mapped(self, file: str, cache_path: Path) -> np.ndarray | None:
         try:
@@ -114,39 +103,38 @@ class _MmapFrameCache:
             mapped = self._open_mapped(file, cache_path)
             if mapped is not None:
                 return mapped
-            try:
-                cache_path.unlink(missing_ok=True)
-                self._disk_bytes = None
-            except OSError:
-                pass
 
         if self._budget_exceeded:
             return None
 
         pixels = np.ascontiguousarray(build())
-        temp_path: Path | None = None
         try:
             self._directory.mkdir(parents=True, exist_ok=True)
-            if self._used_bytes() + pixels.nbytes > self._max_bytes:
-                self._budget_exceeded = True
-                return pixels
-            temp_path = self._directory / f".tmp-{os.getpid()}-{uuid4().hex}.npy"
-            with temp_path.open("wb") as stream:
-                np.save(stream, pixels)
-            written = temp_path.stat().st_size
-            os.replace(temp_path, cache_path)
-            temp_path = None
-            self._disk_bytes = (self._disk_bytes or 0) + written
-            mapped = self._open_mapped(file, cache_path)
-            return mapped if mapped is not None else pixels
-        except OSError:
-            if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
-            # Another worker may have published and memory-mapped the same immutable file first.
-            if cache_path.is_file():
+            # All loader processes and validation passes share this directory and its limit.
+            with FileLock(self._directory / "frames.lock"):
+                if cache_path.exists():
+                    mapped = self._open_mapped(file, cache_path)
+                    if mapped is not None:
+                        return mapped
+                    cache_path.unlink()
+                used = sum(
+                    entry.stat().st_size for entry in self._directory.glob("*.npy")
+                )
+                staging = self._directory / "frame.partial"
+                try:
+                    with staging.open("wb") as stream:
+                        header = np.lib.format.header_data_from_array_1_0(pixels)
+                        np.lib.format.write_array_header_1_0(stream, header)
+                        if used + stream.tell() + pixels.nbytes > self._max_bytes:
+                            self._budget_exceeded = True
+                            return pixels
+                        pixels.tofile(stream)
+                    staging.replace(cache_path)
+                finally:
+                    staging.unlink(missing_ok=True)
                 mapped = self._open_mapped(file, cache_path)
-                if mapped is not None:
-                    return mapped
+                return mapped if mapped is not None else pixels
+        except OSError:
             self._budget_exceeded = True
             return pixels
 
@@ -162,7 +150,7 @@ class StoredImageDataset(YOLODataset):
         patches_per_image: int | None = None,
         foreground_sampling: float = 0.0,
         rot90: bool = False,
-        max_cache_bytes: int = _DEFAULT_MAX_FRAME_CACHE_BYTES,
+        max_cache_bytes: int = DEFAULT_MAX_FRAME_CACHE_BYTES,
         **kwargs,
     ) -> None:
         self.tiling = tiling
@@ -204,6 +192,11 @@ class StoredImageDataset(YOLODataset):
         self._windows = {
             file: PixelWindow(**image["window"]) for file, image in expected.items()
         }
+        self._coverages = {
+            file: ImageCoverage.from_document(image["coverage"], file)
+            for file, image in expected.items()
+            if "coverage" in image
+        }
         samples = []
         for label in labels:
             file = label["im_file"]
@@ -226,7 +219,15 @@ class StoredImageDataset(YOLODataset):
                 else grid_passes
             )
             return [{"shape": drawn}] * passes
-        tiles = self.tiling.tiles(width, height)
+        coverage = self._coverages.get(file)
+        tiles = (
+            (
+                self.tiling.tiles_for_dish(width, height, coverage, self._windows[file])
+                or self.tiling.tiles(width, height)
+            )
+            if coverage is not None
+            else self.tiling.tiles(width, height)
+        )
         return [
             {
                 "shape": (tile.window.height, tile.window.width),
@@ -411,6 +412,7 @@ def stored_dataset(
     patches_per_image: int | None = None,
     foreground_sampling: float = 0.0,
     rot90: bool = False,
+    max_cache_bytes: int = DEFAULT_MAX_FRAME_CACHE_BYTES,
 ):
     return StoredImageDataset(
         img_path=img_path,
@@ -433,4 +435,5 @@ def stored_dataset(
         patches_per_image=patches_per_image,
         foreground_sampling=foreground_sampling,
         rot90=rot90,
+        max_cache_bytes=max_cache_bytes,
     )

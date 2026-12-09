@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
+import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import { signInAs } from "../testing/auth";
 import { reviewedCorpus } from "../testing/corpus";
 import { singleClassVersion } from "../testing/models";
@@ -36,7 +36,7 @@ test("a run's detail judges whether it has stalled as of its reading", async () 
   );
   const run = await createTrainingRun(
     modelId,
-    { recipe: YOLO26N_WHOLE_RECIPE, targetWorkerId: null },
+    { recipe: STANDARD_RECIPE, targetWorkerId: null },
     account,
   );
   const heartbeat = {
@@ -81,7 +81,7 @@ test("a paused run names the run of its model it waits for", async () => {
   );
   const paused = await createTrainingRun(
     modelId,
-    { recipe: YOLO26N_WHOLE_RECIPE, targetWorkerId: null },
+    { recipe: STANDARD_RECIPE, targetWorkerId: null },
     account,
   );
   await controlTrainingRun(modelId, paused.id, 0, { action: "pause" }, account);
@@ -91,7 +91,7 @@ test("a paused run names the run of its model it waits for", async () => {
 
   const active = await createTrainingRun(
     modelId,
-    { recipe: YOLO26N_WHOLE_RECIPE, targetWorkerId: null },
+    { recipe: STANDARD_RECIPE, targetWorkerId: null },
     account,
   );
   expect(await blockedBy()).toBe(active.id);

@@ -108,3 +108,17 @@ export interface DishAnalysis {
   recipe: string;
   circle: DishCircle | null;
 }
+
+export function coverageWindow(
+  { circle, margin }: ImageCoverage,
+  { width, height }: Pick<ImageFrame, "width" | "height">,
+): ImageRectangle {
+  const reach = circle.radius * (1 + margin);
+  const x = Math.max(0, Math.floor(circle.x - reach));
+  const y = Math.max(0, Math.floor(circle.y - reach));
+  const right = Math.min(width, Math.ceil(circle.x + reach));
+  const bottom = Math.min(height, Math.ceil(circle.y + reach));
+  if (right <= x || bottom <= y)
+    throw new RangeError("Dish coverage lies outside the image");
+  return { x, y, width: right - x, height: bottom - y };
+}

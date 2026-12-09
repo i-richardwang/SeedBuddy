@@ -13,8 +13,13 @@ import httpx
 
 from seedctl.contracts.identifiers import WORKER_DEVICE
 from seedctl.contracts.protocol import WORKER_ATTEMPT_HEADER, WORKER_SESSION_HEADER
+from seedctl.contracts.validation import outbound
 from seedctl.detectors.contract import RuntimeDescriptor
 from seedctl.detectors.ultralytics.detector import ultralytics_runtime_descriptor
+from seedctl.detectors.ultralytics.hardware import (
+    WorkerHardware,
+    detect_worker_hardware,
+)
 from seedctl.io.http import error_message, require_success
 from seedctl.worker.connection import (
     WorkerConnection,
@@ -60,19 +65,22 @@ class WorkerSession:
     session_id: str
     started_at: str
     runtime: RuntimeDescriptor
+    hardware: WorkerHardware
 
     @classmethod
-    def create(cls) -> WorkerSession:
+    def create(cls, device: str | None = None) -> WorkerSession:
         return cls(
             f"session-{uuid4()}",
             datetime.now(UTC).isoformat(),
             ultralytics_runtime_descriptor(),
+            detect_worker_hardware(device),
         )
 
     def heartbeat(self) -> dict[str, object]:
         return {
             "startedAt": self.started_at,
             "runtime": self.runtime.to_dict(),
+            "hardware": outbound("worker-hardware", self.hardware.to_dict()),
         }
 
 

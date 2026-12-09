@@ -4,10 +4,7 @@ import { z } from "zod";
 import { resourceIdSchema } from "../domain/identifiers/schema";
 import { modelRefSchema } from "../domain/models/schema";
 import { trainingOverridesSchema } from "../domain/training/parameters";
-import {
-  resolveTrainingRecipe,
-  trainingPresetIdSchema,
-} from "../domain/training/recipes";
+import { trainingPresetIdSchema } from "../domain/training/recipes";
 import { trainingControlSchema } from "../domain/training/schema";
 import {
   scopedTrainingCounts,
@@ -45,7 +42,8 @@ export const createTrainingRun = createServerFn({ method: "POST" })
       data.model,
       {
         tagIds: data.tags,
-        recipe: resolveTrainingRecipe(data.presetId, data.overrides),
+        presetId: data.presetId,
+        overrides: data.overrides,
         targetWorkerId: data.targetWorkerId,
       },
       (await requireAccount()).id,

@@ -24,6 +24,7 @@ import { observeImagesForModel } from "../testing/experiments";
 import { imageDigest, storeTexts } from "../testing/images";
 import { seedVersion } from "../testing/models";
 import { recipe, trainer, trainingModel } from "../testing/training";
+import { TEST_HARDWARE } from "../testing/workers";
 import { enrollWorker } from "../workers/public";
 import { type AgentCallResult, executeAgentOperation } from "./execution";
 import { agentOperations, describeAgentOperations } from "./operations";
@@ -779,7 +780,12 @@ describe("agent operations", () => {
         ) as TrainingWorkerOverview[]
       ).filter((worker) => worker.workerId === "agent-laptop");
     expect(await offered(account)).toEqual([
-      { workerId: "agent-laptop", online: true, personal: true },
+      {
+        workerId: "agent-laptop",
+        online: true,
+        personal: true,
+        hardware: TEST_HARDWARE,
+      },
     ]);
     expect(await offered(other)).toEqual([]);
 
@@ -802,6 +808,42 @@ describe("agent operations", () => {
         control: { action: "cancel" },
       },
       account,
+    );
+    expect(run.recipe).toEqual(recipe);
+    const startWith = (options: Record<string, unknown>) =>
+      executeAgentOperation(
+        "start-training-run",
+        { model: modelId, targetWorkerId: null, ...options },
+        account,
+      );
+    expect((await startWith({ recipe, preset: "standard" })).ok).toBe(false);
+    expect((await startWith({ recipe, overrides: {} })).ok).toBe(false);
+    const compiled = output(
+      await startWith({ preset: "fast", overrides: { epochs: 8, erasing: 0 } }),
+    ) as TrainingRun;
+    expect(compiled.recipe.parameters).toMatchObject({
+      epochs: 8,
+      erasing: 0,
+      imgsz: 640,
+    });
+    expect(compiled.recipe.parameters.tile).toBeUndefined();
+    const getRun = async (runId: string) =>
+      output(
+        await executeAgentOperation("get-training-run", { runId }, account),
+      );
+    expect(await getRun(compiled.id)).toMatchObject({ preset: "fast" });
+    expect(await getRun(run.id)).toMatchObject({ preset: null });
+    output(
+      await executeAgentOperation(
+        "control-training-run",
+        {
+          model: modelId,
+          runId: compiled.id,
+          attempt: compiled.attempt,
+          control: { action: "cancel" },
+        },
+        account,
+      ),
     );
   });
 });

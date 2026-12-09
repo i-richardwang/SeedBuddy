@@ -10,16 +10,15 @@ const OPTIMIZERS = [
   "RMSProp",
 ] as const;
 
-const sideSchema = z
-  .int()
-  .min(320)
-  .max(6144)
-  .multipleOf(32, "Image and tile sizes must be multiples of 32");
+export const TRAINING_SIZE_STEP = 32;
+
+const sideSchema = z.int().min(320).max(6144).multipleOf(TRAINING_SIZE_STEP);
 
 export const trainingParametersSchema = z.strictObject({
   epochs: z.int().min(1).max(300),
   patience: z.int().min(0).max(300),
-  batch: z.int().min(1).max(64),
+  batch: z.int().min(1).max(64).optional(),
+  erasing: z.number().min(0).max(1).optional(),
   // Omission delegates accumulation to the recipe's pinned runtime.
   nbs: z.int().min(1).max(1024).optional(),
   // Long-edge target resolution in pixels.
@@ -57,33 +56,29 @@ export const trainingParametersSchema = z.strictObject({
 
 export type TrainingParameters = z.infer<typeof trainingParametersSchema>;
 
-export const trainingOverridesSchema = trainingParametersSchema
-  .pick({
-    epochs: true,
-    imgsz: true,
-    tile: true,
-    batch: true,
-    patience: true,
-    lr0: true,
-    warmup_epochs: true,
-    nbs: true,
-  })
-  .extend({
-    tile: sideSchema.nullable(),
-    nbs: trainingParametersSchema.shape.nbs.nullable(),
+const {
+  epochs,
+  imgsz,
+  tile,
+  batch,
+  erasing,
+  patience,
+  lr0,
+  warmup_epochs,
+  nbs,
+} = trainingParametersSchema.shape;
+export const trainingOverridesSchema = z
+  .strictObject({
+    epochs,
+    imgsz,
+    tile: tile.nullable(),
+    batch: batch.nullable(),
+    erasing: erasing.nullable(),
+    patience,
+    lr0,
+    warmup_epochs,
+    nbs: nbs.nullable(),
   })
   .partial();
 
 export type TrainingOverrides = z.infer<typeof trainingOverridesSchema>;
-
-export function effectiveOverrides(
-  overrides: TrainingOverrides,
-  parameters: TrainingParameters,
-): TrainingOverrides {
-  return Object.fromEntries(
-    Object.entries(overrides).filter(
-      ([key, value]) =>
-        value !== (parameters[key as keyof TrainingOverrides] ?? null),
-    ),
-  );
-}

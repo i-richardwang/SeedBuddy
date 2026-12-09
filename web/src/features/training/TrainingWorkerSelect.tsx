@@ -1,5 +1,11 @@
+import type { TrainingParameters } from "../../domain/training/parameters";
+import {
+  hardwareLabel,
+  trainingWorkerWarning,
+} from "../../domain/workers/fitness";
 import type { TrainingWorkerOverview } from "../../domain/workers/read-model";
 import { m } from "../../paraglide/messages";
+import { Alert } from "../../ui/kit/Alert";
 import { Select } from "../../ui/kit/Select";
 
 export function trainingWorkerHint(
@@ -43,9 +49,30 @@ export function TrainingWorkerSelect({
         { value: "", label: m.training_worker_auto() },
         ...workers.map((worker) => ({
           value: worker.workerId,
-          label: workerLabel(worker),
+          label: worker.hardware
+            ? `${workerLabel(worker)} · ${hardwareLabel(worker.hardware)}`
+            : workerLabel(worker),
         })),
       ]}
     />
   );
+}
+
+export function TrainingHardwareWarning({
+  workers,
+  targetWorkerId,
+  parameters,
+}: {
+  workers: TrainingWorkerOverview[];
+  targetWorkerId: string | null;
+  parameters: TrainingParameters;
+}) {
+  const reason = trainingWorkerWarning(workers, targetWorkerId, parameters);
+  if (!reason) return null;
+  const messages = {
+    cpu_only: m.training_guard_cpu,
+    low_cuda_memory: m.training_guard_cuda,
+    low_mps_memory: m.training_guard_mps,
+  };
+  return <Alert type="warning" title={messages[reason]()} />;
 }

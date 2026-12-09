@@ -37,6 +37,7 @@ import {
 import { registerTrainedVersion, singleClassVersion } from "../testing/models";
 import {
   recordTestHeartbeat,
+  TEST_HARDWARE,
   testHeartbeat,
   ULTRALYTICS_RUNTIME,
 } from "../testing/workers";
@@ -263,6 +264,7 @@ test("worker cooldown survives a session restart while another worker takes over
   );
   const restarted = await recordTestHeartbeat({
     ...w,
+    hardware: TEST_HARDWARE,
     sessionId: crypto.randomUUID(),
     startedAt: later(2).toISOString(),
   });

@@ -6,7 +6,7 @@ import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from seedctl.contracts.annotation import AnnotationInstance
 from seedctl.contracts.coverage import MODEL_AREAS, ImageCoverage, ModelArea
@@ -27,6 +27,7 @@ class YoloManifestImage(TypedDict):
     image: str
     label: str
     instances: int
+    coverage: NotRequired[dict[str, Any]]
     window: dict[str, int]
 
 
@@ -45,6 +46,14 @@ class DatasetImage:
     file_path: Path
     split: Literal["train", "val"]
     coverage: ImageCoverage | None
+
+
+def dataset_window(image: DatasetImage | AnnotatedImage) -> PixelWindow:
+    return (
+        coverage_window(image.coverage, image.width, image.height)
+        if image.coverage is not None
+        else PixelWindow.whole(image.width, image.height)
+    )
 
 
 def _label_rows(
@@ -99,11 +108,7 @@ def export_dataset_images(
             require_image_dimensions(
                 image_shape(source), image.width, image.height, image.digest
             )
-            window = (
-                coverage_window(image.coverage, image.width, image.height)
-                if image.coverage is not None
-                else PixelWindow.whole(image.width, image.height)
-            )
+            window = dataset_window(image)
 
             image_destination = (
                 working / "images" / split / f"{image.digest}{CANONICAL_EXTENSION}"
@@ -128,6 +133,8 @@ def export_dataset_images(
                 instances=len(rows),
                 window=window.to_dict(),
             )
+            if image.coverage is not None:
+                entry["coverage"] = image.coverage.to_dict()
             manifest_images.append(entry)
 
         manifest = YoloDatasetManifest(

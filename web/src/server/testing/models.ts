@@ -9,7 +9,7 @@ import {
   DEFAULT_MODEL_ANNOTATION,
   DEFAULT_MODEL_AREA,
 } from "../../domain/models/schema";
-import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
+import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import { database, operationTime, transaction } from "../infra/db/client";
 import {
   trainingJobs,
@@ -98,7 +98,7 @@ export async function registerTrainedVersion(
         map50To95: 0.4,
         fitness: 0.44,
       },
-      training: YOLO26N_WHOLE_RECIPE,
+      training: STANDARD_RECIPE,
     },
   };
   return transaction(async (db) => {
@@ -121,7 +121,7 @@ export async function registerTrainedVersion(
         snapshotId,
         kind: "managed",
         trainMembershipKnown: true,
-        recipe: YOLO26N_WHOLE_RECIPE,
+        recipe: STANDARD_RECIPE,
         createdAt: new Date(value.createdAt),
       })
       .onConflictDoNothing();

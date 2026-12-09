@@ -197,7 +197,7 @@ describe("experiment MCP authorization", () => {
       scope: "models",
     });
     expect(await offered(accessToken)).toEqual([
-      { workerId: "mcp-laptop", online: false, personal: true },
+      { workerId: "mcp-laptop", online: false, personal: true, hardware: null },
     ]);
     expect(
       await offered(

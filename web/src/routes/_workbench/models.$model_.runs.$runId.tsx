@@ -24,7 +24,6 @@ import type {
   ManagedTrainingDetail,
   TrainingRecordDetail,
 } from "../../domain/training/read-model";
-import { TRAINING_PRESETS } from "../../domain/training/recipes";
 import {
   isTrainingRunActive,
   isTrainingRunResumable,
@@ -74,16 +73,11 @@ import { Timestamp } from "../../ui/Timestamp";
 function runHeadline(detail: TrainingRecordDetail): string {
   const date = detail.run.createdAt.slice(0, 10);
   if (detail.kind === "offline") return `${m.training_offline()} · ${date}`;
-  const matched = TRAINING_PRESETS.find(
-    (preset) =>
-      preset.recipe.baseModel.reference ===
-        detail.run.recipe.baseModel.reference &&
-      preset.recipe.parameters.tile === detail.run.recipe.parameters.tile,
-  );
-  const base = matched
-    ? trainingPresetLabel(matched.id)
-    : m.version_source_training();
-  return `${base} · ${date}`;
+  const base = detail.presetId
+    ? trainingPresetLabel(detail.presetId)
+    : detail.run.recipe.baseModel.reference;
+  const batch = detail.run.recipe.parameters.batch ?? m.auto_label();
+  return `${base} · ${m.parameter_batch()} ${batch} · ${date}`;
 }
 
 export const Route = createFileRoute("/_workbench/models/$model_/runs/$runId")({

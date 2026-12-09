@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import type { TrainingReadiness } from "../../domain/corpus/read-model";
 import type { ModelTag } from "../../domain/corpus/schema";
 import {
-  effectiveOverrides,
   type TrainingOverrides,
   trainingOverridesSchema,
 } from "../../domain/training/parameters";
-import type {
-  TrainingPreset,
-  TrainingPresetId,
+import {
+  DEFAULT_TRAINING_PRESET_ID,
+  effectiveOverrides,
+  resolveTrainingRecipe,
+  type TrainingPresetId,
+  trainingPresetIdSchema,
 } from "../../domain/training/recipes";
+import { selectPreferredTrainingWorker } from "../../domain/workers/fitness";
 import { createTrainingRun, getTrainingCounts } from "../../functions/training";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
@@ -27,6 +30,7 @@ import { toast } from "../../ui/kit/Toast";
 import { trainingPresetDescription, trainingPresetLabel } from "./labels";
 import { TrainingParametersForm } from "./TrainingParametersForm";
 import {
+  TrainingHardwareWarning,
   TrainingWorkerSelect,
   trainingWorkerHint,
 } from "./TrainingWorkerSelect";
@@ -38,8 +42,7 @@ interface TrainingSet {
   validation: number;
   model: string;
   tags: ModelTag[];
-  trainingPresets: readonly TrainingPreset[];
-  defaultTrainingPresetId: TrainingPresetId;
+  medianFrameLongEdge: number | null;
   training: TrainingReadiness;
 }
 
@@ -72,8 +75,7 @@ function TrainSession({
     confirmedTrain,
     validation,
     tags,
-    trainingPresets,
-    defaultTrainingPresetId,
+    medianFrameLongEdge,
     training,
   },
   open,
@@ -86,21 +88,21 @@ function TrainSession({
   afterClose: () => void;
 }) {
   const action = useAsyncAction({ report: "inline" });
-  const [presetId, setPresetId] = useState(defaultTrainingPresetId);
+  const [presetId, setPresetId] = useState<TrainingPresetId>(
+    DEFAULT_TRAINING_PRESET_ID,
+  );
   const [overrides, setOverrides] = useState<TrainingOverrides>({});
-  const presetOf = (id: TrainingPresetId) =>
-    trainingPresets.find((candidate) => candidate.id === id)!;
-  const preset = presetOf(presetId);
-  const [targetWorkerId, setTargetWorkerId] = useState<string | null>(() =>
-    training.workers.some((w) => w.online && !w.personal)
-      ? null
-      : (training.workers.find((w) => w.online && w.personal)?.workerId ??
-        null),
+  const [targetWorkerId, setTargetWorkerId] = useState(() =>
+    selectPreferredTrainingWorker(training.workers),
   );
   const [scope, setScope] = useState<string[]>([]);
   const [scoped, setScoped] = useState<{
     scope: string[];
-    counts: { confirmedTrain: number; validation: number } | null;
+    counts: {
+      confirmedTrain: number;
+      validation: number;
+      medianFrameLongEdge: number | null;
+    } | null;
   } | null>(null);
   useEffect(() => {
     if (!scope.length) return;
@@ -118,17 +120,40 @@ function TrainSession({
     };
   }, [model, scope]);
   const counts = !scope.length
-    ? { confirmedTrain, validation }
+    ? { confirmedTrain, validation, medianFrameLongEdge }
     : scoped?.scope === scope
       ? scoped.counts
       : null;
   const countsReady = Boolean(counts?.confirmedTrain && counts.validation);
-  const valid =
-    countsReady && trainingOverridesSchema.safeParse(overrides).success;
+  const profile = counts
+    ? {
+        trainImages: counts.confirmedTrain,
+        medianFrameLongEdge: counts.medianFrameLongEdge,
+      }
+    : undefined;
+  const parsed = trainingOverridesSchema.safeParse(overrides);
+  const valid = countsReady && parsed.success;
+  const invalidFields = new Set(
+    parsed.error?.issues.map((issue) => issue.path[0]),
+  );
+  const validOverrides =
+    parsed.data ??
+    Object.fromEntries(
+      Object.entries(overrides).filter(([key]) => !invalidFields.has(key)),
+    );
+  const { parameters } = resolveTrainingRecipe(
+    presetId,
+    validOverrides,
+    profile,
+  );
   // Automatic assignment only schedules onto shared (non-personal) workers.
   const awaitsSharedWorker =
     targetWorkerId === null &&
     !training.workers.some((worker) => worker.online && !worker.personal);
+
+  function updateOverrides(id: TrainingPresetId, draft: TrainingOverrides) {
+    setOverrides(effectiveOverrides(id, draft));
+  }
 
   const submit = () => {
     if (!valid) return;
@@ -243,15 +268,13 @@ function TrainSession({
           <Select
             value={presetId}
             disabled={action.busy}
-            options={trainingPresets.map((option) => ({
-              value: option.id,
-              label: trainingPresetLabel(option.id),
+            options={trainingPresetIdSchema.options.map((id) => ({
+              value: id,
+              label: trainingPresetLabel(id),
             }))}
             onChange={(id) => {
               setPresetId(id);
-              setOverrides(
-                effectiveOverrides(overrides, presetOf(id).recipe.parameters),
-              );
+              updateOverrides(id, overrides);
             }}
           />
         </Form.Field>
@@ -266,10 +289,28 @@ function TrainSession({
             disabled={action.busy}
           />
         </Form.Field>
+        <TrainingHardwareWarning
+          workers={training.workers}
+          targetWorkerId={targetWorkerId}
+          parameters={parameters}
+        />
+        {counts && parsed.success && (
+          <Text size="xs">
+            {m.training_plan({
+              size: parameters.imgsz,
+              framing: parameters.tile
+                ? m.training_plan_tile({ size: parameters.tile })
+                : m.parameter_tile_unset(),
+              epochs: parameters.epochs,
+              batch: parameters.batch ?? m.auto_label(),
+            })}
+          </Text>
+        )}
         <TrainingParametersForm
-          parameters={preset.recipe.parameters}
+          parameters={parameters}
+          issues={parsed.error?.issues ?? []}
           overrides={overrides}
-          onChange={setOverrides}
+          onChange={(draft) => updateOverrides(presetId, draft)}
           disabled={action.busy}
         />
       </Form>

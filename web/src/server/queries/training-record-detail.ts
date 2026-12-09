@@ -46,6 +46,7 @@ export async function trainingRecordDetail(
       senderId: history.senderId,
       senderName: history.senderName,
       scopeLabel: history.scopeLabel,
+      presetId: history.presetId,
       stall: trainingRunStall(run, {
         at,
         leaseHeld:

@@ -8,11 +8,17 @@ import {
   offlineRunSchema,
   recordImportSchema,
 } from "../../domain/training/history";
+import { trainingOverridesSchema } from "../../domain/training/parameters";
+import {
+  DEFAULT_TRAINING_PRESET_ID,
+  trainingPresetIdSchema,
+} from "../../domain/training/recipes";
 import {
   trainingControlSchema,
   trainingRecipeSchema,
   trainingRunSchema,
 } from "../../domain/training/schema";
+import { workerHardwareSchema } from "../../domain/workers/schema";
 import {
   listModelTrainingRuns,
   listTrainingWorkerOverviews,
@@ -39,13 +45,14 @@ export const trainingOperations = [
     scopes: ["models"],
     name: "list-training-workers",
     description:
-      "List shared Workers and the caller's personal Workers with online status.",
+      "List shared Workers and the caller's personal Workers with online status and their last reported hardware.",
     input: z.strictObject({}),
     output: z.array(
       z.strictObject({
         workerId: resourceIdSchema,
         online: z.boolean(),
         personal: z.boolean(),
+        hardware: workerHardwareSchema.nullable(),
       }),
     ),
     handler: (_input, user) => listTrainingWorkerOverviews(user),
@@ -55,16 +62,37 @@ export const trainingOperations = [
     transaction: "service",
     name: "start-training-run",
     description:
-      "Freeze confirmed corpus samples in the optional tag scope and queue a training run on any shared Worker or an eligible `targetWorkerId` from `list-training-workers`. Returns immediately with the run ID.",
+      "Queue training on a frozen snapshot of confirmed samples in the optional tag scope. Pass a preset (standard by default, or fast) with optional overrides, or pass a complete recipe alone. Set targetWorkerId to null for any shared Worker or choose one from list-training-workers.",
     destructive: false,
-    input: modelRefSchema.extend({
-      tagIds: z.array(z.uuid()).optional(),
-      recipe: trainingRecipeSchema,
-      targetWorkerId: resourceIdSchema.nullable(),
-    }),
+    input: modelRefSchema
+      .extend({
+        tagIds: z.array(z.uuid()).optional(),
+        recipe: trainingRecipeSchema.optional(),
+        preset: trainingPresetIdSchema.optional(),
+        overrides: trainingOverridesSchema.optional(),
+        targetWorkerId: resourceIdSchema.nullable(),
+      })
+      .refine(
+        ({ recipe, preset, overrides }) =>
+          !recipe || (preset === undefined && overrides === undefined),
+        "Pass either a complete recipe or a preset with overrides",
+      ),
     output: trainingRunSchema,
-    handler: ({ model, tagIds, recipe, targetWorkerId }, user) =>
-      createTrainingRun(model, { tagIds, recipe, targetWorkerId }, user),
+    handler: (
+      { model, tagIds, recipe, preset, overrides, targetWorkerId },
+      user,
+    ) =>
+      createTrainingRun(
+        model,
+        {
+          tagIds,
+          targetWorkerId,
+          ...(recipe
+            ? { recipe }
+            : { presetId: preset ?? DEFAULT_TRAINING_PRESET_ID, overrides }),
+        },
+        user,
+      ),
   }),
   command({
     scopes: ["models"],
@@ -84,7 +112,11 @@ export const trainingOperations = [
       "Read training state, current execution identity and epoch metrics",
     input: z.strictObject({ runId: resourceIdSchema }),
     output: z.discriminatedUnion("kind", [
-      trainingRunSchema.extend({ ...historyFields, scopeLabel: z.string() }),
+      trainingRunSchema.extend({
+        ...historyFields,
+        scopeLabel: z.string(),
+        preset: trainingPresetIdSchema.nullable(),
+      }),
       offlineRunSchema.extend(historyFields),
     ]),
     handler: async ({ runId }) => {
@@ -97,7 +129,13 @@ export const trainingOperations = [
         selectedEpoch,
       }));
       return history.kind === "managed"
-        ? { ...history.run, epochs, outputs, scopeLabel: history.scopeLabel }
+        ? {
+            ...history.run,
+            epochs,
+            outputs,
+            scopeLabel: history.scopeLabel,
+            preset: history.presetId,
+          }
         : { ...history.run, epochs, outputs };
     },
   }),

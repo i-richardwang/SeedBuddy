@@ -1,0 +1,83 @@
+{
+  "$id": "https://seedbuddy.local/contracts/training-overrides.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "epochs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300
+    },
+    "imgsz": {
+      "type": "integer",
+      "minimum": 320,
+      "maximum": 6144,
+      "multipleOf": 32
+    },
+    "tile": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 6144,
+          "multipleOf": 32
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "batch": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "erasing": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "patience": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 300
+    },
+    "lr0": {
+      "type": "number",
+      "minimum": 0.00001,
+      "maximum": 0.1
+    },
+    "warmup_epochs": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "nbs": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}

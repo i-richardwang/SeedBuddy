@@ -6,7 +6,7 @@ import {
   modelBundleSchema,
 } from "../../domain/models/bundle";
 import { ModelUploadNotFoundError } from "../../domain/models/errors";
-import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
+import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import { storeAnnotation } from "../annotations/public";
 import { addModelSamples, setSampleSplit } from "../corpus/public";
 import { blobExists, putImmutableBlob } from "../infra/blobs/store";
@@ -46,7 +46,7 @@ function bundle(): ModelBundle {
       maxDetections: 500,
       endToEnd: false,
     },
-    training: YOLO26N_WHOLE_RECIPE,
+    training: STANDARD_RECIPE,
     validation: {
       precision: 0.5,
       recall: 0.6,

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from statistics import median
 from typing import Any
 from uuid import uuid4
 
@@ -12,19 +13,34 @@ from seedctl.cli.output import json_output
 from seedctl.contracts.validation import outbound
 from seedctl.corpus.manifest import load_scoped_corpus_manifest
 from seedctl.detectors.ultralytics import train_yolo_detector
-from seedctl.detectors.ultralytics.dataset import prepare_yolo_dataset
+from seedctl.detectors.ultralytics.dataset import dataset_window, prepare_yolo_dataset
 from seedctl.io.files import write_text_atomically
 from seedctl.models.bundle import training_bundle, training_provenance, write_bundle
 from seedctl.training.history import read_epochs
-from seedctl.training.recipe import TrainingRecipe
+from seedctl.training.recipe import (
+    DEFAULT_PRESET,
+    PRESET_IDS,
+    TrainingRecipe,
+    compile_training_recipe,
+)
 
 
-def _run(args: argparse.Namespace) -> int:
-    spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+def _training_spec(args: argparse.Namespace) -> dict[str, Any]:
+    tag_field = "tag" if args.training_command == "local" else "tagIds"
+    if args.model is not None:
+        spec = {"model": args.model, "preset": args.preset or DEFAULT_PRESET}
+        if args.tags is not None:
+            spec[tag_field] = args.tags
+        return spec
+    if args.preset is not None or args.tags is not None:
+        raise ValueError("--preset and tag options require --model")
+    spec = json.loads(args.spec.read_text(encoding="utf-8"))
     required = {"model", "recipe"}
-    allowed = required | ({"tag"} if args.training_command == "local" else {"tagIds"})
+    allowed = required | {tag_field}
     if not isinstance(spec, dict) or not required <= spec.keys() <= allowed:
         raise ValueError(f"Training spec requires {', '.join(sorted(required))}")
+    if not isinstance(spec["model"], str) or not spec["model"]:
+        raise ValueError("Training spec requires a model ID")
     if "tag" in spec and not isinstance(spec["tag"], str):
         raise ValueError("Local training tag must be a tag name")
     if "tagIds" in spec and not (
@@ -32,40 +48,60 @@ def _run(args: argparse.Namespace) -> int:
         and all(isinstance(tag, str) for tag in spec["tagIds"])
     ):
         raise ValueError("Training tags must be a list of tag IDs")
-    if args.training_command != "local":
-        json_output(
-            client(args).call(
-                "start-training-run",
-                {
-                    **spec,
-                    "recipe": outbound("training-recipe", spec["recipe"]),
-                    "targetWorkerId": args.worker,
-                },
-            )
-        )
-        return 0
-    recipe = TrainingRecipe.from_document(spec["recipe"])
+    spec["recipe"] = outbound("training-recipe", spec["recipe"])
+    return spec
+
+
+def _start(args: argparse.Namespace) -> int:
+    spec = _training_spec(args)
+    json_output(
+        client(args).call("start-training-run", {**spec, "targetWorkerId": args.worker})
+    )
+    return 0
+
+
+def _local(args: argparse.Namespace) -> int:
+    spec = _training_spec(args)
     output = Path(args.output).resolve()
     data_root = args.data_root or Path("data")
     manifest = load_scoped_corpus_manifest(data_root, spec["model"], spec.get("tag"))
-    identity = {"spec": spec, "corpus": manifest.to_dict()}
-    identity_text = json.dumps(identity, sort_keys=True, separators=(",", ":"))
     input_path = output / "input.json"
-    if output.exists():
-        if not args.resume:
+    corpus = manifest.to_dict()
+    if args.resume:
+        if not input_path.is_file():
+            raise ValueError("Cannot resume without saved training inputs")
+        saved = json.loads(input_path.read_text(encoding="utf-8"))
+        saved_spec = saved.get("spec") if isinstance(saved, dict) else None
+        if not isinstance(saved_spec, dict) or "recipe" not in saved_spec:
+            raise ValueError("Saved training inputs lack a recipe")
+        if "preset" in spec:
+            spec["recipe"] = saved_spec["recipe"]
+        if saved != {"spec": spec, "corpus": corpus}:
+            raise ValueError("Resume inputs differ from the saved recipe or corpus")
+    else:
+        if output.exists():
             raise ValueError(
                 "Training output exists; use --resume to continue its fixed inputs"
             )
-        if (
-            not input_path.is_file()
-            or input_path.read_text(encoding="utf-8") != identity_text
-        ):
-            raise ValueError("Resume inputs differ from the saved recipe or corpus")
-    else:
-        if args.resume:
-            raise ValueError("Cannot resume a missing training directory")
+        if "preset" in spec:
+            windows = (
+                dataset_window(image)
+                for image in manifest.annotated
+                if image.split == "train"
+            )
+            edges = [max(window.width, window.height) for window in windows]
+            spec["recipe"] = compile_training_recipe(
+                spec["preset"],
+                train_images=len(edges),
+                median_frame_long_edge=median(edges) if edges else None,
+            ).to_dict()
+    recipe = TrainingRecipe.from_document(spec["recipe"])
+    identity = {"spec": spec, "corpus": corpus}
+    if not args.resume:
         output.mkdir(parents=True)
-        input_path.write_text(identity_text, encoding="utf-8")
+        write_text_atomically(
+            input_path, json.dumps(identity, sort_keys=True, separators=(",", ":"))
+        )
     dataset = prepare_yolo_dataset(
         manifest.annotated,
         manifest.classes,
@@ -192,23 +228,38 @@ def _remote(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_recipe_options(parser: argparse.ArgumentParser) -> None:
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--spec", type=Path, help="JSON specification with a complete training recipe"
+    )
+    source.add_argument("--model", help="Model ID for adaptive training")
+    parser.add_argument(
+        "--preset",
+        choices=PRESET_IDS,
+        help=f"Training preset (default: {DEFAULT_PRESET})",
+    )
+
+
 def add_training_commands(commands: Any) -> None:
     parser = commands.add_parser(
         "training", help="Run local training or control workbench training"
     )
     sub = parser.add_subparsers(dest="training_command", required=True)
     start = sub.add_parser("start", help="Queue a managed training run")
-    start.add_argument("--spec", required=True)
+    _add_recipe_options(start)
+    start.add_argument("--tag-id", dest="tags", metavar="ID", action="append")
     start.add_argument("--worker")
     connection_options(start)
-    start.set_defaults(handler=_run)
+    start.set_defaults(handler=_start)
     local = sub.add_parser("local", help="Train on a local corpus")
-    local.add_argument("--spec", required=True)
+    _add_recipe_options(local)
+    local.add_argument("--tag", dest="tags", metavar="NAME")
     local.add_argument("--output", required=True)
     local.add_argument("--data-root", type=Path)
     local.add_argument("--device")
     local.add_argument("--resume", action="store_true")
-    local.set_defaults(handler=_run)
+    local.set_defaults(handler=_local)
     history = sub.add_parser(
         "import", help="Record offline epochs without transferring weights"
     )

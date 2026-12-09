@@ -1,0 +1,105 @@
+{
+  "defaultPreset": "standard",
+  "minImageSize": 640,
+  "sizeStep": 32,
+  "defaultNominalBatch": 16,
+  "tiledParameters": [
+    "tile",
+    "patches_per_image",
+    "foreground_sampling"
+  ],
+  "presets": {
+    "standard": {
+      "recipe": {
+        "baseModel": {
+          "reference": "yolo26s.pt",
+          "digest": "646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b"
+        },
+        "parameters": {
+          "epochs": 50,
+          "patience": 0,
+          "erasing": 0,
+          "nbs": 16,
+          "imgsz": 4096,
+          "tile": 800,
+          "patches_per_image": 8,
+          "foreground_sampling": 0.85,
+          "rot90": true,
+          "optimizer": "AdamW",
+          "lr0": 0.001,
+          "cos_lr": true,
+          "warmup_epochs": 2,
+          "mosaic": 0,
+          "mixup": 0,
+          "copy_paste": 0,
+          "max_det": 300,
+          "agnostic_nms": true,
+          "val_interval": 3,
+          "seed": 0,
+          "deterministic": false,
+          "scale": 0.2,
+          "degrees": 0,
+          "flipud": 0.5,
+          "fliplr": 0.5,
+          "translate": 0.1,
+          "hsv_h": 0.02,
+          "hsv_s": 0.6,
+          "hsv_v": 0.45
+        },
+        "runtime": {
+          "framework": "ultralytics",
+          "version": "8.4.131"
+        }
+      },
+      "targetSteps": 3200,
+      "minEpochs": 30,
+      "maxEpochs": 80
+    },
+    "fast": {
+      "recipe": {
+        "baseModel": {
+          "reference": "yolo26s.pt",
+          "digest": "646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b"
+        },
+        "parameters": {
+          "epochs": 20,
+          "patience": 0,
+          "erasing": 0,
+          "nbs": 16,
+          "imgsz": 3072,
+          "tile": 640,
+          "patches_per_image": 4,
+          "foreground_sampling": 0.85,
+          "rot90": true,
+          "optimizer": "AdamW",
+          "lr0": 0.001,
+          "cos_lr": true,
+          "warmup_epochs": 1,
+          "mosaic": 0,
+          "mixup": 0,
+          "copy_paste": 0,
+          "max_det": 300,
+          "agnostic_nms": true,
+          "val_interval": 5,
+          "seed": 0,
+          "deterministic": false,
+          "scale": 0.2,
+          "degrees": 0,
+          "flipud": 0.5,
+          "fliplr": 0.5,
+          "translate": 0.1,
+          "hsv_h": 0.02,
+          "hsv_s": 0.6,
+          "hsv_v": 0.45
+        },
+        "runtime": {
+          "framework": "ultralytics",
+          "version": "8.4.131"
+        }
+      },
+      "targetSteps": 800,
+      "minEpochs": 12,
+      "maxEpochs": 30
+    }
+  }
+}

@@ -37,7 +37,7 @@ class Worker:
         self.processes = processes
         self.client = WorkerClient(
             settings.connection,
-            WorkerSession.create(),
+            WorkerSession.create(settings.device),
             transport=transport,
         )
         self.inference = InferenceClient(self.client)

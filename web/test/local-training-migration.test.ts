@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 
+import historicalClaim from "../../tests/fixtures/contracts/training-claim.json";
 import { SEED_DETECTOR } from "../src/domain/models/builtins";
-import { YOLO26N_WHOLE_RECIPE } from "../src/domain/training/recipes";
 
 test("local training migration binds recovery to its owner and pauses active executions", async () => {
   const db = new PGlite();
@@ -41,7 +41,7 @@ test("local training migration binds recovery to its owner and pauses active exe
       "insert into training_runs(id,model_id,dataset_snapshot_id,created_at,attempt,recipe,status,worker_id,session_id,lease_expires_at,phase,progress,checkpoint) values('train-existing',$1,'snapshot-existing',now(),1,$2,'running','gpu-1','session-1',now()+interval '5 minutes','training',0.2,$3)",
       [
         model.id,
-        JSON.stringify(YOLO26N_WHOLE_RECIPE),
+        JSON.stringify(historicalClaim.run.recipe),
         JSON.stringify({
           attempt: 1,
           epoch: 3,
@@ -67,7 +67,7 @@ test("local training migration binds recovery to its owner and pauses active exe
         worker_id: null,
         session_id: null,
         checkpoint: { attempt: 1, epoch: 3, workerId: "gpu-1" },
-        recipe: YOLO26N_WHOLE_RECIPE,
+        recipe: historicalClaim.run.recipe,
       },
     ]);
     expect(

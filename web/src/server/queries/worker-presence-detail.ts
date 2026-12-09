@@ -115,6 +115,7 @@ export async function workerPresenceDetail(
             presence: "offline" as const,
             lastSeenSeconds: null,
             activity: null,
+            hardware: null,
           };
         }
         return {
@@ -122,6 +123,7 @@ export async function workerPresenceDetail(
           presence: workerPresence(session.lastSeenAt, at),
           lastSeenSeconds: age(session.lastSeenAt),
           activity: inference.get(workerId) ?? training.get(workerId) ?? null,
+          hardware: session.hardware,
         };
       }),
     };

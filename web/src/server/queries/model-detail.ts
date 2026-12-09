@@ -39,7 +39,10 @@ import {
 } from "../models/public";
 import { findVersionComparisons } from "./find-version-comparisons";
 import { experimentChildCount } from "./list-experiment-overviews";
-import { confirmedSampleCounts } from "./list-model-overviews";
+import {
+  confirmedSampleCounts,
+  medianTrainingFrame,
+} from "./list-model-overviews";
 import { listTrainingRunOverviews } from "./list-training-run-overviews";
 import { reviewedSinceLastRun, trainingReadiness } from "./training-readiness";
 
@@ -156,24 +159,26 @@ export async function modelDetail(
         reviewedSinceLastRun: newlyConfirmed,
       };
     }
-    const [versions, runs, activeExperimentsCount, training] =
-      await Promise.all([
-        listVersionOverviews(modelId, row.model.currentVersionId, db),
-        listTrainingRunOverviews({ modelId }, db),
-        db.$count(
-          experiments,
-          and(experimentScope, isNull(experiments.archivedAt)),
-        ),
-        trainingReadiness(
-          modelId,
-          user,
-          await operationTime(db, suppliedAt),
-          db,
-        ),
-      ]);
+    const [
+      versions,
+      runs,
+      activeExperimentsCount,
+      training,
+      medianFrameLongEdge,
+    ] = await Promise.all([
+      listVersionOverviews(modelId, row.model.currentVersionId, db),
+      listTrainingRunOverviews({ modelId }, db),
+      db.$count(
+        experiments,
+        and(experimentScope, isNull(experiments.archivedAt)),
+      ),
+      trainingReadiness(modelId, user, await operationTime(db, suppliedAt), db),
+      medianTrainingFrame(modelId, db),
+    ]);
     return {
       ...header,
       tab,
+      medianFrameLongEdge,
       versions,
       tags,
       runs,

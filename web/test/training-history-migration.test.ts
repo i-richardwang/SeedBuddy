@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 
-import { YOLO26N_WHOLE_RECIPE } from "../src/domain/training/recipes";
+import historicalClaim from "../../tests/fixtures/contracts/training-claim.json";
 
 test("a populated managed job keeps its recipe, attempt and epoch history when training records are introduced", async () => {
   const db = new PGlite();
@@ -17,7 +17,7 @@ test("a populated managed job keeps its recipe, attempt and epoch history when t
     `);
     await db.query(
       "insert into training_runs(id,model_id,dataset_snapshot_id,created_at,recipe,status,attempt) values ('train-old','detector','frozen',now(),$1,'paused',2)",
-      [JSON.stringify(YOLO26N_WHOLE_RECIPE)],
+      [JSON.stringify(historicalClaim.run.recipe)],
     );
     await db.exec(`insert into training_epochs(run_id,attempt,epoch,recorded_at,train_box_loss,train_classification_loss,train_regression_loss,val_box_loss,val_classification_loss,val_regression_loss,precision,recall,map50,map50_95,fitness,learning_rate)
       values ('train-old',2,1,now(),1,1,1,1,1,1,0.5,0.5,0.6,0.4,0.42,0.001)`);
@@ -32,7 +32,7 @@ test("a populated managed job keeps its recipe, attempt and epoch history when t
       kind: "ultralytics",
       digest,
       weights: { digest, bytes: 128 },
-      training: YOLO26N_WHOLE_RECIPE,
+      training: historicalClaim.run.recipe,
     };
     await db.query(
       "insert into model_versions(id,model_id,classes,created_at,source,artifact,weights_key) values ('published','detector','[\"seed\"]',now(),$1,$2,'weights')",
@@ -43,7 +43,7 @@ test("a populated managed job keeps its recipe, attempt and epoch history when t
       [
         JSON.stringify({
           provenance: { selectedEpoch: 1 },
-          training: YOLO26N_WHOLE_RECIPE,
+          training: historicalClaim.run.recipe,
         }),
       ],
     );
@@ -69,7 +69,7 @@ test("a populated managed job keeps its recipe, attempt and epoch history when t
     ).toEqual([
       {
         id: "train-old",
-        recipe: YOLO26N_WHOLE_RECIPE,
+        recipe: historicalClaim.run.recipe,
         attempt: 2,
         status: "succeeded",
         fitness: 0.42,

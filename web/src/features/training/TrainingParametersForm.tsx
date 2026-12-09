@@ -1,7 +1,8 @@
-import {
-  type TrainingOverrides,
-  type TrainingParameters,
-  trainingOverridesSchema,
+import type { z } from "zod";
+
+import type {
+  TrainingOverrides,
+  TrainingParameters,
 } from "../../domain/training/parameters";
 import { m } from "../../paraglide/messages";
 import { Button } from "../../ui/kit/Button";
@@ -14,6 +15,7 @@ import { PARAMETER_FIELDS, type ParameterField } from "./parameter-fields";
 interface TrainingParametersFormProps {
   parameters: TrainingParameters;
   overrides: TrainingOverrides;
+  issues: z.core.$ZodIssue[];
   onChange: (value: TrainingOverrides) => void;
   disabled: boolean;
 }
@@ -24,47 +26,41 @@ const ADVANCED_FIELDS = PARAMETER_FIELDS.filter((field) => field.advanced);
 
 export function TrainingParametersForm(props: TrainingParametersFormProps) {
   return (
-    <>
+    <Form.Group
+      title={m.training_advanced_parameters()}
+      collapsible
+      defaultOpen={false}
+    >
       <ParametersGroup
         {...props}
         title={m.training_parameters_group()}
         fields={BASIC_FIELDS}
-        collapsible
-        defaultOpen
       />
       <ParametersGroup
         {...props}
-        title={m.training_advanced_parameters()}
+        title={m.training_optimizer_settings()}
         fields={ADVANCED_FIELDS}
-        collapsible
-        defaultOpen={false}
       />
-    </>
+    </Form.Group>
   );
 }
 
 function ParametersGroup({
   parameters,
+  issues,
   overrides,
   onChange,
   disabled,
   title,
-  collapsible,
-  defaultOpen,
   fields,
 }: TrainingParametersFormProps & {
   title: string;
-  collapsible?: boolean;
-  defaultOpen?: boolean;
   fields: ParameterField[];
 }) {
-  const errors = trainingOverridesSchema.safeParse(overrides).error?.issues;
   const adjusted = fields.some((field) => overrides[field.key] !== undefined);
   return (
     <Form.Group
       title={title}
-      collapsible={collapsible}
-      defaultOpen={defaultOpen}
       extra={
         adjusted ? (
           <Button
@@ -83,47 +79,44 @@ function ParametersGroup({
       }
     >
       <div className="grid gap-4 mobile:grid-cols-2">
-        {fields.map((field) => (
-          <Form.Field
-            key={field.key}
-            label={field.label()}
-            hint={field.help?.()}
-          >
-            <InputNumber
-              value={
-                field.key in overrides
-                  ? (overrides[field.key] ?? null)
-                  : (parameters[field.key] ?? null)
-              }
-              placeholder={unsetParameterLabel(field.key)}
-              min={field.min}
-              max={field.max}
-              step={field.step}
-              format={{ maximumFractionDigits: 5 }}
-              disabled={disabled}
-              onChange={(value) => {
-                const next = { ...overrides };
-                if (
-                  value === null &&
-                  (field.key === "tile" || field.key === "nbs") &&
-                  parameters[field.key] !== undefined
-                )
-                  next[field.key] = null;
-                else if (value === null || value === parameters[field.key])
-                  delete next[field.key];
-                else next[field.key] = value;
-                onChange(next);
-              }}
-            />
-            {errors?.some((issue) => issue.path[0] === field.key) && (
-              <Text type="error" size="xs">
-                {field.key === "imgsz" || field.key === "tile"
-                  ? m.training_size_step()
-                  : m.training_value_invalid()}
-              </Text>
-            )}
-          </Form.Field>
-        ))}
+        {fields.map((field) => {
+          const issue = issues.find((issue) => issue.path[0] === field.key);
+          return (
+            <Form.Field
+              key={field.key}
+              label={field.label()}
+              hint={field.help?.()}
+            >
+              <InputNumber
+                value={
+                  field.key in overrides
+                    ? (overrides[field.key] ?? null)
+                    : (parameters[field.key] ?? null)
+                }
+                placeholder={unsetParameterLabel(field.key)}
+                min={field.min}
+                max={field.max}
+                step={field.step}
+                format={{ maximumFractionDigits: 5 }}
+                disabled={disabled}
+                onChange={(value) => {
+                  const next = { ...overrides };
+                  const edit = value ?? field.clearValue;
+                  if (edit === undefined) delete next[field.key];
+                  else Object.assign(next, { [field.key]: edit });
+                  onChange(next);
+                }}
+              />
+              {issue && (
+                <Text type="error" size="xs">
+                  {issue.code === "not_multiple_of"
+                    ? m.training_size_step()
+                    : m.training_value_invalid()}
+                </Text>
+              )}
+            </Form.Field>
+          );
+        })}
       </div>
     </Form.Group>
   );

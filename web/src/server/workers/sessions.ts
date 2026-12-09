@@ -17,6 +17,7 @@ function toWorker(row: typeof workerSessions.$inferSelect): Worker {
     sessionId: row.sessionId,
     startedAt: row.startedAt.toISOString(),
     runtime: row.runtime,
+    hardware: row.hardware,
     lastSeenAt: row.lastSeenAt.toISOString(),
   });
 }
@@ -36,6 +37,7 @@ export async function recordWorkerHeartbeat(
       sessionId: worker.sessionId,
       startedAt: new Date(worker.startedAt),
       runtime: worker.runtime,
+      hardware: worker.hardware,
       lastSeenAt: at,
     };
     const [stored] = await db

@@ -1,25 +1,39 @@
 import { expect, test } from "bun:test";
 
 import { instancesFromDetection } from "../../domain/annotation/detection";
-import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
+import { coverageWindow } from "../../domain/images/coverage";
+import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import type { TrainingWorkerOverview } from "../../domain/workers/read-model";
 import {
   cancelAnnotationRun,
   createAnnotationRun,
 } from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/documents";
-import { setSampleSplit } from "../corpus/public";
+import {
+  addModelSamples,
+  createModelTag,
+  setSampleSplit,
+} from "../corpus/public";
 import { recordCultureEvents } from "../experiments/public";
+import { createModel } from "../models/public";
 import { readAnnotationReading } from "../readings/public";
 import { signInAs } from "../testing/auth";
 import { observeSamples } from "../testing/corpus";
 import { observeImages, unitsOf } from "../testing/experiments";
-import { imageDigest, resultFor } from "../testing/images";
+import {
+  analyzedWithDish,
+  FIXTURE_COVERAGE,
+  FIXTURE_EDGE,
+  imageDigest,
+  resultFor,
+  storeTexts,
+} from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { singleClassVersion } from "../testing/models";
 import { readAnnotation } from "../testing/records";
 import {
   recordTestHeartbeat,
+  TEST_HARDWARE,
   testHeartbeat,
   ULTRALYTICS_RUNTIME,
 } from "../testing/workers";
@@ -28,6 +42,7 @@ import {
   createTrainingRun,
   failTrainingRun,
 } from "../training/runs";
+import { scopedTrainingCounts } from "./list-model-overviews";
 import { modelDetail } from "./model-detail";
 
 const account = (await signInAs("member")).user.id;
@@ -106,12 +121,17 @@ test("the overview derives review progress and training readiness", async () => 
   const online = (workers: TrainingWorkerOverview[]) =>
     workers.filter((worker) => worker.online);
   expect(online(overview.training.workers)).toEqual([
-    { workerId: "overview-worker", online: true, personal: false },
+    {
+      workerId: "overview-worker",
+      online: true,
+      personal: false,
+      hardware: TEST_HARDWARE,
+    },
   ]);
 
   const run = await createTrainingRun(
     version.modelId,
-    { recipe: YOLO26N_WHOLE_RECIPE, targetWorkerId: null, tagIds: [tag.id] },
+    { recipe: STANDARD_RECIPE, targetWorkerId: null, tagIds: [tag.id] },
     account,
   );
   overview = await modelDetail(version.modelId, account, at);
@@ -129,8 +149,18 @@ test("the overview derives review progress and training readiness", async () => 
   overview = await modelDetail(version.modelId, account, at);
   expect(overview?.training.active).toBeNull();
   expect(online(overview?.training.workers ?? [])).toEqual([
-    { workerId: "overview-trainer", online: true, personal: false },
-    { workerId: "overview-worker", online: true, personal: false },
+    {
+      workerId: "overview-trainer",
+      online: true,
+      personal: false,
+      hardware: TEST_HARDWARE,
+    },
+    {
+      workerId: "overview-worker",
+      online: true,
+      personal: false,
+      hardware: TEST_HARDWARE,
+    },
   ]);
 
   const a = { digest: await imageDigest("ov-a"), modelId: version.modelId };
@@ -230,4 +260,62 @@ test("samples tab keeps a normally harvested experiment eligible for import", as
   expect(tab?.experiments.map((item) => item.id)).toContain(
     observed.experiment.id,
   );
+});
+
+test("the preview uses confirmed training frames in the tag scope and model area", async () => {
+  const [train, val, unconfirmed] = await storeTexts([
+    "profile-train",
+    "profile-val",
+    "profile-unconfirmed",
+  ]);
+  await analyzedWithDish(train!);
+  for (const area of ["dish", "image"] as const) {
+    const { id: model } = await createModel({
+      id: `training-profile-${area}`,
+      name: area,
+      classes: ["seed"],
+      area,
+    });
+    const tag = await createModelTag({ model, name: "Training subset" });
+    await addModelSamples({
+      model,
+      tags: [tag.id],
+      images: [train!, val!, unconfirmed!].map((digest) => ({
+        digest,
+        filename: digest,
+      })),
+    });
+    for (const [digest, split] of [
+      [train!, "train"],
+      [val!, "val"],
+      [unconfirmed!, "train"],
+    ] as const) {
+      await setSampleSplit({ model, digest, split });
+      if (digest !== unconfirmed)
+        await storeAnnotation(
+          { modelId: model, digest },
+          [],
+          null,
+          "reviewer",
+          true,
+        );
+    }
+    const edge =
+      area === "dish"
+        ? coverageWindow(FIXTURE_COVERAGE, {
+            width: FIXTURE_EDGE,
+            height: FIXTURE_EDGE,
+          }).width
+        : FIXTURE_EDGE;
+    expect(await scopedTrainingCounts(model, [tag.id])).toMatchObject({
+      confirmedTrain: 1,
+      validation: 1,
+      medianFrameLongEdge: edge,
+    });
+    expect((await modelDetail(model, account))?.medianFrameLongEdge).toBe(edge);
+    expect(
+      (await scopedTrainingCounts(model, [crypto.randomUUID()]))
+        .medianFrameLongEdge,
+    ).toBeNull();
+  }
 });

@@ -16,6 +16,21 @@ export default defineConfig(({ command }) => {
     server: {
       port: 3000,
     },
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [
+                  { name: "charts", test: /node_modules[\\/]recharts[\\/]/ },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
     plugins: [
       paraglideVitePlugin(paraglideOptions),
       tanstackStart({

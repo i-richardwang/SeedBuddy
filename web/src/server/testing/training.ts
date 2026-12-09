@@ -1,4 +1,4 @@
-import { YOLO26N_WHOLE_RECIPE } from "../../domain/training/recipes";
+import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { lockCorpus } from "../models/public";
 import { createTrainingSnapshot } from "../training/snapshots";
@@ -45,9 +45,9 @@ export async function trainer(workerId: string) {
 }
 
 export const recipe = {
-  ...YOLO26N_WHOLE_RECIPE,
+  ...STANDARD_RECIPE,
   parameters: {
-    ...YOLO26N_WHOLE_RECIPE.parameters,
+    ...STANDARD_RECIPE.parameters,
     epochs: 3,
     imgsz: 768,
     batch: 4,

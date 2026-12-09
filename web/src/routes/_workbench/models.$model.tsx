@@ -8,10 +8,6 @@ import {
   sampleFiltersSchema,
 } from "../../domain/corpus/filters";
 import { MODEL_TABS, type ModelDetail } from "../../domain/models/read-model";
-import {
-  DEFAULT_TRAINING_PRESET_ID,
-  TRAINING_PRESETS,
-} from "../../domain/training/recipes";
 import { AddSamplesDialog } from "../../features/corpus/AddSamplesDialog";
 import { CorpusTable } from "../../features/corpus/CorpusTable";
 import { ManageTagsDialog } from "../../features/corpus/ManageTagsDialog";
@@ -558,8 +554,7 @@ function ModelPage() {
             training: detail.training,
             confirmedTrain: detail.confirmedTrain,
             validation: detail.validation,
-            trainingPresets: TRAINING_PRESETS,
-            defaultTrainingPresetId: DEFAULT_TRAINING_PRESET_ID,
+            medianFrameLongEdge: detail.medianFrameLongEdge,
           }}
           open={dialog === "train"}
           onClose={close}
