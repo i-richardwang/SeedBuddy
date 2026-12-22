@@ -5,6 +5,8 @@ import type { z } from "zod";
 import type { DetectionResult } from "../../domain/detection/schema";
 import type { inferenceAssignmentSchema } from "../../domain/inference/assignments";
 import { InferenceAttemptConflictError } from "../../domain/inference/errors";
+import { WorkerSessionConflictError } from "../../domain/workers/errors";
+import { WORKER_SESSION_LEASE_SECONDS } from "../../domain/workers/presence";
 import type { Worker } from "../../domain/workers/schema";
 import { storeAnnotation } from "../annotations/public";
 import { addModelSamples, setSampleSplit } from "../corpus/public";
@@ -51,10 +53,8 @@ import {
   claimInferenceTask,
   completeInferenceTask,
   failInferenceTask,
-  renewInferenceTask,
 } from "./attempts";
 import { lockDetection } from "./lock";
-import { INFERENCE_LEASE_SECONDS } from "./policy";
 import {
   maintainInferenceTasks,
   readInferenceTask,
@@ -84,17 +84,29 @@ function result(a: InferenceAssignment, worker: Worker): DetectionResult {
     instances: [],
   };
 }
-async function worker(name: string) {
-  return recordTestHeartbeat({
-    ...testHeartbeat(name),
-    runtime: ULTRALYTICS_RUNTIME,
-  });
+async function worker(name: string, at = start) {
+  return recordTestHeartbeat(
+    { ...testHeartbeat(name), runtime: ULTRALYTICS_RUNTIME },
+    at,
+  );
+}
+/** Heartbeats as a worker running this assignment does. */
+async function beat(w: Worker, a: InferenceAssignment, at: Date) {
+  return recordTestHeartbeat(
+    {
+      ...w,
+      hardware: TEST_HARDWARE,
+      activeWork: { kind: "inference", ...target(a), attempt: a.attempt },
+    },
+    at,
+  );
 }
 async function claimImage(
   w: Worker,
   digest: string,
   at = start,
 ): Promise<InferenceAssignment> {
+  await recordTestHeartbeat({ ...w, hardware: TEST_HARDWARE }, at);
   for (let n = 0; n < 1000; n++) {
     const a = await claimInferenceTask(w, at);
     if (!a) throw new Error(`No work for ${digest}`);
@@ -126,39 +138,28 @@ test("a slot returns its existing attempt on a repeated claim; another worker ca
 });
 
 test("offline ownership expires and is reclaimed without a maintenance process", async () => {
-  const { a, t, o } = await setup("offline");
-  const second = await worker("offline-other");
-  await claimInferenceTask(second, later(INFERENCE_LEASE_SECONDS + 1));
-  const resumed = await claimImage(
-    second,
-    a.image,
-    later(INFERENCE_LEASE_SECONDS + 7),
-  );
+  const { w, a, t, o } = await setup("offline");
+  const lapsed = WORKER_SESSION_LEASE_SECONDS;
+  const second = await worker("offline-other", later(lapsed));
+  await maintainInferenceTasks(later(lapsed - 1));
+  expect((await readInferenceTask(t))?.status).toBe("running");
+  await claimInferenceTask(second, later(lapsed));
+  const resumed = await claimImage(second, a.image, later(lapsed + 6));
   expect(resumed.attempt).toBe(a.attempt + 1);
-  await expect(renewInferenceTask(t, o, later(100))).rejects.toBeInstanceOf(
-    InferenceAttemptConflictError,
-  );
+  // The first worker comes back: its session lives on, but the work does not return to it.
+  expect((await beat(w, a, later(lapsed + 7))).activeWorkHeld).toBe(false);
+  await expect(
+    completeInferenceTask(t, result(a, w), o, later(lapsed + 7)),
+  ).rejects.toBeInstanceOf(InferenceAttemptConflictError);
   const state = await readInferenceTask(t);
   expect(state?.attempts[0]?.failure?.code).toBe("lease_expired");
 });
 
-test("heartbeats and renewals cannot extend a stuck execution beyond its fixed deadline", async () => {
+test("heartbeats cannot extend a stuck execution beyond its fixed deadline", async () => {
   const { w, a, t, o } = await setup("stuck");
   const deadline = new Date(a.deadlineAt);
-  for (
-    let ms = start.getTime() + 30_000;
-    ms < deadline.getTime();
-    ms += 30_000
-  ) {
-    const receipt = await renewInferenceTask(t, o, new Date(ms));
-    expect(receipt.deadlineAt).toBe(a.deadlineAt);
-    expect(new Date(receipt.leaseExpiresAt).getTime()).toBeLessThanOrEqual(
-      deadline.getTime(),
-    );
-  }
-  await expect(renewInferenceTask(t, o, deadline)).rejects.toBeInstanceOf(
-    InferenceAttemptConflictError,
-  );
+  for (let ms = start.getTime(); ms <= deadline.getTime(); ms += 30_000)
+    expect((await beat(w, a, new Date(ms))).activeWorkHeld).toBe(true);
   await expect(
     completeInferenceTask(t, result(a, w), o, deadline),
   ).rejects.toBeInstanceOf(InferenceAttemptConflictError);
@@ -166,6 +167,7 @@ test("heartbeats and renewals cannot extend a stuck execution beyond its fixed d
   expect((await readInferenceTask(t))?.attempts[0]?.failure?.code).toBe(
     "timeout",
   );
+  expect((await beat(w, a, deadline)).activeWorkHeld).toBe(false);
   const second = await worker("stuck-other");
   const resumed = await claimImage(
     second,
@@ -193,9 +195,8 @@ test("a new attempt fences the old attempt even within the same worker session",
   );
   const next = await claimImage(w, a.image, later(62));
   expect(next.attempt).toBe(a.attempt + 1);
-  await expect(renewInferenceTask(t, o, later(63))).rejects.toBeInstanceOf(
-    InferenceAttemptConflictError,
-  );
+  expect((await beat(w, a, later(63))).activeWorkHeld).toBe(false);
+  expect((await beat(w, next, later(63))).activeWorkHeld).toBe(true);
   await expect(
     completeInferenceTask(t, result(a, w), o, later(63)),
   ).rejects.toBeInstanceOf(InferenceAttemptConflictError);
@@ -266,12 +267,15 @@ test("worker cooldown survives a session restart while another worker takes over
     o,
     later(1),
   );
-  const restarted = await recordTestHeartbeat({
-    ...w,
-    hardware: TEST_HARDWARE,
-    sessionId: crypto.randomUUID(),
-    startedAt: later(2).toISOString(),
-  });
+  const restarted = await recordTestHeartbeat(
+    {
+      ...w,
+      hardware: TEST_HARDWARE,
+      sessionId: crypto.randomUUID(),
+      startedAt: later(2).toISOString(),
+    },
+    later(2),
+  );
   expect(await claimInferenceTask(restarted, later(7))).toBeNull();
   const replacement = await claimImage(
     await worker("restart-cooldown-other"),
@@ -313,7 +317,7 @@ test("concurrent completion and expiry leave one coherent terminal attempt", asy
   const { w, a, t, o } = await setup("completion-race");
   await Promise.allSettled([
     completeInferenceTask(t, result(a, w), o, later(1)),
-    maintainInferenceTasks(later(91)),
+    maintainInferenceTasks(later(WORKER_SESSION_LEASE_SECONDS + 1)),
   ]);
   const state = await readInferenceTask(t);
   expect(["succeeded", "queued"]).toContain(state!.status);
@@ -378,8 +382,8 @@ test("concurrent claims serialize one slot and distribute different slots withou
     "parallel-b",
     "parallel-c",
   ]);
-  const one = await worker("parallel-one");
-  const two = await worker("parallel-two");
+  const one = await worker("parallel-one", later(4000));
+  const two = await worker("parallel-two", later(4000));
   const [first, repeated] = await Promise.all([
     claimInferenceTask(one, later(4000)),
     claimInferenceTask(one, later(4000)),
@@ -395,19 +399,57 @@ test("concurrent claims serialize one slot and distribute different slots withou
   expect(target(held!)).not.toEqual(target(other!));
 });
 
-test("renewal racing reclamation cannot both succeed and lose its lease", async () => {
-  const { t, o } = await setup("renew-race");
-  const [renewed] = await Promise.allSettled([
-    renewInferenceTask(t, o, later(80)),
-    maintainInferenceTasks(later(91)),
+test("a heartbeat racing reclamation leaves the worker and the task in agreement", async () => {
+  const { w, a, t } = await setup("beat-race");
+  const [receipt] = await Promise.all([
+    beat(w, a, later(WORKER_SESSION_LEASE_SECONDS - 1)),
+    maintainInferenceTasks(later(WORKER_SESSION_LEASE_SECONDS + 1)),
   ]);
-  const task = await readInferenceTask(t);
-  if (renewed.status === "fulfilled") {
-    expect(task?.status).toBe("running");
-    expect(task?.attempts[0]?.leaseExpiresAt).toBe(later(170).toISOString());
-  } else {
-    expect(task?.status).toBe("queued");
-  }
+  const last = await beat(w, a, later(WORKER_SESSION_LEASE_SECONDS + 2));
+  expect((await readInferenceTask(t))?.status).toBe(
+    last.activeWorkHeld ? "running" : "queued",
+  );
+  if (last.activeWorkHeld) expect(receipt.activeWorkHeld).toBe(true);
+});
+
+test("a restarted worker loses its attempt at once and can take new work", async () => {
+  const { w, a, t, o } = await setup("replaced-session");
+  const restarted = await recordTestHeartbeat(
+    {
+      ...w,
+      hardware: TEST_HARDWARE,
+      sessionId: "session-restarted",
+      startedAt: later(1).toISOString(),
+      activeWork: { kind: "inference", ...t, attempt: a.attempt },
+    },
+    later(1),
+  );
+  expect(restarted.activeWorkHeld).toBe(false);
+  await expect(
+    completeInferenceTask(t, result(a, w), o, later(1)),
+  ).rejects.toBeInstanceOf(WorkerSessionConflictError);
+  await maintainInferenceTasks(later(1));
+  expect((await readInferenceTask(t))?.attempts[0]?.failure?.code).toBe(
+    "session_replaced",
+  );
+});
+
+test("a slot whose task was deleted takes the next one", async () => {
+  const { w, a, t } = await setup("deleted-task");
+  const db = await database();
+  await db
+    .delete(inferenceTasks)
+    .where(
+      and(
+        eq(inferenceTasks.imageId, t.digest),
+        eq(inferenceTasks.modelVersionId, t.versionId),
+      ),
+    );
+  const next = await claimInferenceTask(w, later(1));
+  expect(next).not.toBeNull();
+  expect((await beat(w, next!, later(1))).activeWorkHeld).toBe(true);
+  if (next!.attempt !== a.attempt || next!.image !== a.image)
+    expect((await beat(w, a, later(1))).activeWorkHeld).toBe(false);
 });
 
 type InferenceAssignment = z.infer<typeof inferenceAssignmentSchema>;

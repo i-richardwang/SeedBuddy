@@ -2,7 +2,6 @@ export {
   claimInferenceTask,
   completeInferenceTask,
   failInferenceTask,
-  renewInferenceTask,
 } from "./attempts";
 export { unknownTrainingMembership, validationBenchmark } from "./benchmark";
 export {

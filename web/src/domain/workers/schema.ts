@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isAdmin, type WorkbenchUser } from "../auth/schema";
 import { resourceIdSchema } from "../identifiers/schema";
+import { imageDigestSchema } from "../images/schema";
 import { runtimeDescriptorSchema } from "../inference/schema";
 import { timestampSchema } from "../time";
 
@@ -36,6 +37,36 @@ export const workerSchema = workerReportSchema.extend({
   hardware: workerHardwareSchema.nullable(),
   lastSeenAt: timestampSchema,
 });
+
+/** The one piece of work a worker session holds; its kind and key name a task, its attempt fences it. */
+export const activeWorkSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("inference"),
+    versionId: resourceIdSchema,
+    digest: imageDigestSchema,
+    attempt: z.int().positive(),
+  }),
+  z.strictObject({
+    kind: z.literal("training"),
+    runId: resourceIdSchema,
+    attempt: z.int().positive(),
+  }),
+]);
+export type ActiveWork = z.infer<typeof activeWorkSchema>;
+
+export const workerHeartbeatSchema = workerReportSchema
+  .omit({ sessionId: true })
+  .extend({ activeWork: activeWorkSchema.optional() });
+
+/** `activeWorkHeld` answers for the work the heartbeat named, or is null when it named none. */
+export const workerHeartbeatReceiptSchema = workerSchema.extend({
+  leaseExpiresAt: timestampSchema,
+  serverTime: timestampSchema,
+  activeWorkHeld: z.boolean().nullable(),
+});
+export type WorkerHeartbeatReceipt = z.infer<
+  typeof workerHeartbeatReceiptSchema
+>;
 
 export const workerRefSchema = z.strictObject({ workerId: resourceIdSchema });
 
@@ -72,7 +103,10 @@ export interface WorkerIdentity {
   sessionId: string;
 }
 type WorkerReport = z.infer<typeof workerReportSchema>;
-export type WorkerHeartbeat = WorkerReport & { workerId: string };
+export type WorkerHeartbeat = WorkerReport & {
+  workerId: string;
+  activeWork?: ActiveWork;
+};
 export type Worker = z.infer<typeof workerSchema>;
 
 /** Returned once at enrollment; `token` cannot be retrieved again. */

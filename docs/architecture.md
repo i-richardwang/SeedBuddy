@@ -42,6 +42,10 @@ Worker setup offers platform-specific commands for macOS, Linux with CUDA, and W
 
 Image uploads commit canonical AVIF metadata before returning. Maintenance analyzes pending images and the first preview request generates the display image. Image and weight uploads write immutable objects outside their metadata transactions. [Image storage](images.md)
 
+## Worker sessions
+
+A Worker process is one session. The session carries the only lease and names the one task or run it holds, so inference and training share a single slot. Heartbeats keep both alive and report revoked work back to the Worker. Tasks and runs keep their own tables, attempts, deadlines and progress. [Worker control planes](backend-architecture.md#worker-control-planes)
+
 ## Annotation lifetime
 
 - A connected MCP agent uses a revocable OAuth grant independent of its browser session. Review lists active runs, their progress, and the last activity. A reviewer can cancel a run. Maintenance cancels idle runs after two hours. [Agent API](agent-api.md)

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import vectors from "../../../../tests/fixtures/contracts/training-recipe-vectors.json";
 import { coverageWindow } from "../images/coverage";
 import {
   corpusTrainingProfile,
@@ -8,6 +9,7 @@ import {
   TRAINING_PLAN,
   trainingPresetIdSchema,
 } from "./recipes";
+import { trainingRecipeSchema } from "./schema";
 
 test("only the train split contributes, using clipped dish dimensions", () => {
   const coverage = {
@@ -114,3 +116,16 @@ test("explicit values win, null clears optional keys, and zero is preserved", ()
   expect(() => resolveTrainingRecipe("standard", { tile: 1000 })).toThrow();
   expect(() => resolveTrainingRecipe("standard", { imgsz: 6176 })).toThrow();
 });
+
+test.each(vectors)(
+  "matches the vector shared with seedctl: $name",
+  ({ preset, overrides, profile, recipe }) => {
+    expect(
+      resolveTrainingRecipe(
+        trainingPresetIdSchema.parse(preset),
+        overrides,
+        profile,
+      ),
+    ).toStrictEqual(trainingRecipeSchema.parse(recipe));
+  },
+);

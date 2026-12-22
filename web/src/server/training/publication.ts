@@ -21,7 +21,7 @@ import {
   trainedWeightsKey,
 } from "../models/public";
 import { readTrainingArtifactParts } from "./artifacts";
-import { lockTrainingRun, transitionTrainingRun } from "./runs";
+import { lockTrainingRunAndWorker, transitionTrainingRun } from "./runs";
 import { requireOwnedRunningRun, requireTrainingRun } from "./runs-access";
 import { readSnapshotTask } from "./snapshots";
 
@@ -83,7 +83,7 @@ export async function completeTrainingRun(
   const digest = artifactDigest(weights, document.inference);
   await putImmutableBlob(weightsKey, weights);
   const run = await transaction(async (db) => {
-    const locked = await lockTrainingRun(runId, db);
+    const locked = await lockTrainingRunAndWorker(runId, db);
     const at = await operationTime(db);
     const completed = await completedPublication(locked, document, owner, db);
     if (completed) return completed;
@@ -119,7 +119,7 @@ export async function completeTrainingRun(
       },
     );
     return transitionTrainingRun(
-      runId,
+      locked,
       { status: "succeeded", modelVersionId: version.id },
       at,
       db,

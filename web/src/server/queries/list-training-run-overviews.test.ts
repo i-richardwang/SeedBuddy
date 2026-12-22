@@ -56,6 +56,7 @@ test("training overviews count epochs only from the current attempt", async () =
   await recordTrainingEpoch(run.id, epochReport(1), owner, start);
   await recordTrainingEpoch(run.id, epochReport(2), owner, start);
   const expired = new Date(start.getTime() + 10 * 60 * 1000);
+  await trainer(owner.workerId, expired);
   const nextOwner = { ...owner, attempt: 2 };
   expect((await claimTrainingRun(nextOwner, expired))?.id).toBe(run.id);
   await enterTrainingPhase(run.id, "training", nextOwner, expired);

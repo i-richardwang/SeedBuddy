@@ -1,5 +1,5 @@
 {
-  "revision": 6,
+  "revision": 7,
   "header": "SeedBuddy-Worker-Protocol",
   "sessionHeader": "SeedBuddy-Worker-Session",
   "attemptHeader": "SeedBuddy-Attempt"

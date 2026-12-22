@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, gt, inArray, not, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 
 import {
   TrainingRunConflictError,
@@ -29,13 +29,17 @@ import {
   transaction,
 } from "../infra/db/client";
 import {
-  inferenceAttempts,
   trainingAttempts,
   trainingJobs,
   trainingRecords,
 } from "../infra/db/schema";
 import { lockCorpus } from "../models/public";
-import { leaseIsHeld, lockWorkerSession } from "../workers/public";
+import {
+  claimSlot,
+  lockWorker,
+  lockWorkerSession,
+  releaseSlot,
+} from "../workers/public";
 import { finishAttempt } from "./attempts";
 import { latestTrainingEpoch, saveTrainingEpochs } from "./epochs";
 import {
@@ -44,7 +48,13 @@ import {
   selectTrainingJob,
   toTrainingRun,
 } from "./records";
-import { ownershipConflict, requireTrainingRun } from "./runs-access";
+import {
+  ownershipConflict,
+  readTrainingRun,
+  requireOwnedRunningRun,
+  requireTrainingRun,
+  runIsHeld,
+} from "./runs-access";
 import {
   createTrainingSnapshot,
   settleTrainingSnapshotDishAnalysis,
@@ -52,7 +62,6 @@ import {
 import { sentToWorker, validateTrainingTarget } from "./targets";
 
 const MESSAGE_LIMIT = 2000;
-const LEASE_MILLISECONDS = 5 * 60 * 1000;
 const PHASE_PROGRESS: Record<TrainingPhase, number> = {
   preparing: 0,
   training: 0.05,
@@ -76,7 +85,6 @@ function stateColumns(
   | "status"
   | "workerId"
   | "sessionId"
-  | "leaseExpiresAt"
   | "phase"
   | "progress"
   | "error"
@@ -85,7 +93,6 @@ function stateColumns(
   const cleared = {
     workerId: null,
     sessionId: null,
-    leaseExpiresAt: null,
     phase: null,
     progress: null,
     error: null,
@@ -102,7 +109,6 @@ function stateColumns(
         status: state.status,
         workerId: state.workerId,
         sessionId: state.sessionId,
-        leaseExpiresAt: new Date(state.leaseExpiresAt),
         phase: state.phase,
         progress: state.progress,
       };
@@ -117,9 +123,10 @@ function stateColumns(
   }
 }
 
+/** Moves a locked run to another state. A run that stops running frees its worker's slot. */
 export async function transitionTrainingRun(
-  runId: string,
-  state: TrainingRun["state"],
+  current: TrainingRun,
+  state: Exclude<TrainingRun["state"], { status: "running" }>,
   at: Date,
   db: Executor,
 ): Promise<TrainingRun> {
@@ -133,12 +140,18 @@ export async function transitionTrainingRun(
           : {}),
       })
       .from(trainingRecords)
-      .where(and(eq(trainingJobs.id, runId), jobRecord))
+      .where(and(eq(trainingJobs.id, current.id), jobRecord))
       .returning(jobFields),
     "training_jobs",
   );
   const run = toTrainingRun(row);
-  if (state.status !== "running" && state.status !== "queued") {
+  if (current.state.status === "running")
+    await releaseSlot(
+      current.state,
+      { kind: "training", runId: current.id, attempt: current.attempt },
+      db,
+    );
+  if (state.status !== "queued") {
     await finishAttempt(
       run,
       state.status,
@@ -156,7 +169,7 @@ function ownedBy(owner: AttemptOwner, at: Date) {
     eq(trainingJobs.workerId, owner.workerId),
     eq(trainingJobs.sessionId, owner.sessionId),
     eq(trainingJobs.attempt, owner.attempt),
-    leaseIsHeld(trainingJobs, at),
+    runIsHeld(at),
   );
 }
 
@@ -179,22 +192,6 @@ async function fencedUpdate(
     throw ownershipConflict(runId, owner);
   }
   return toTrainingRun(row);
-}
-
-function leaseUntil(at: Date): Date {
-  return new Date(at.getTime() + LEASE_MILLISECONDS);
-}
-
-export async function trainingLeaseIsHeld(
-  runId: string,
-  at: Date,
-  db: Executor,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ held: leaseIsHeld(trainingJobs, at) })
-    .from(trainingJobs)
-    .where(eq(trainingJobs.id, runId));
-  return row?.held === true;
 }
 
 export async function latestTrainingTime(
@@ -298,36 +295,26 @@ export async function createTrainingRun(
   });
 }
 
-/** Claims the oldest eligible run; idempotent for an active session, starts a new attempt after lease expiry. */
+/** Gives the worker its current run again, or fills its empty slot with the oldest eligible run. */
 export async function claimTrainingRun(
   owner: WorkerIdentity,
   suppliedAt?: Date,
 ): Promise<TrainingRun | null> {
   return transaction(async (db) => {
-    await lockWorkerSession(owner, db);
+    const { slot } = await lockWorkerSession(owner, db);
     const at = await operationTime(db, suppliedAt);
-    const [inference] = await db
-      .select({ attempt: inferenceAttempts.attempt })
-      .from(inferenceAttempts)
-      .where(
+    if (slot?.kind === "inference") return null;
+    if (slot) {
+      const [held] = await selectTrainingJob(db).where(
         and(
-          eq(inferenceAttempts.workerId, owner.workerId),
-          eq(inferenceAttempts.status, "running"),
-          gt(inferenceAttempts.deadlineAt, at),
-          leaseIsHeld(inferenceAttempts, at),
+          eq(trainingJobs.id, slot.runId),
+          ownedBy({ ...owner, attempt: slot.attempt }, at),
         ),
-      )
-      .limit(1);
-    if (inference) return null;
-    const [owned] = await selectTrainingJob(db).where(
-      and(
-        eq(trainingJobs.status, "running"),
-        eq(trainingJobs.workerId, owner.workerId),
-        eq(trainingJobs.sessionId, owner.sessionId),
-        leaseIsHeld(trainingJobs, at),
-      ),
-    );
-    if (owned) return toTrainingRun(owned);
+      );
+      if (held) return toTrainingRun(held);
+      await releaseSlot(owner, slot, db);
+    }
+    // The slot is empty, so any run still marked as running on this worker has lost its session.
     const [candidate] = await selectTrainingJob(db)
       .where(
         and(
@@ -336,7 +323,7 @@ export async function claimTrainingRun(
             eq(trainingJobs.status, "queued"),
             and(
               eq(trainingJobs.status, "running"),
-              not(leaseIsHeld(trainingJobs, at)),
+              eq(trainingJobs.workerId, owner.workerId),
             ),
           ),
         ),
@@ -364,7 +351,6 @@ export async function claimTrainingRun(
             status: "running",
             workerId: owner.workerId,
             sessionId: owner.sessionId,
-            leaseExpiresAt: leaseUntil(at).toISOString(),
             phase: "preparing",
             progress: 0,
           }),
@@ -372,6 +358,12 @@ export async function claimTrainingRun(
         .where(eq(trainingJobs.id, candidate.id))
         .returning(),
       "training_jobs",
+    );
+    await claimSlot(
+      owner,
+      { kind: "training", runId: row.id, attempt: row.attempt },
+      at,
+      db,
     );
     return toTrainingRun({
       ...row,
@@ -394,21 +386,23 @@ export async function lockTrainingRun(
   return toTrainingRun(row);
 }
 
-export async function renewTrainingRun(
+/**
+ * Locks a run that may stop running, after the worker session holding it (see `lockWorker`). The
+ * holder is read before either lock, so a run claimed again in between is refused.
+ */
+export async function lockTrainingRunAndWorker(
   runId: string,
-  owner: AttemptOwner,
-  suppliedAt?: Date,
+  db: Executor,
 ): Promise<TrainingRun> {
-  return transaction(async (db) => {
-    const at = await operationTime(db, suppliedAt);
-    return fencedUpdate(
-      runId,
-      owner,
-      { leaseExpiresAt: leaseUntil(at) },
-      at,
-      db,
+  const seen = await readTrainingRun(runId, db);
+  if (seen?.state.status === "running")
+    await lockWorker(seen.state.workerId, db);
+  const run = await lockTrainingRun(runId, db);
+  if (run.attempt !== seen?.attempt)
+    throw new TrainingRunConflictError(
+      "Training changed; refresh before controlling it",
     );
-  });
+  return run;
 }
 
 export async function enterTrainingPhase(
@@ -439,7 +433,6 @@ export async function enterTrainingPhase(
           status: "running",
           workerId: owner.workerId,
           sessionId: owner.sessionId,
-          leaseExpiresAt: leaseUntil(at).toISOString(),
           phase,
           progress: Math.max(current.state.progress, PHASE_PROGRESS[phase]),
         }),
@@ -485,7 +478,6 @@ export async function recordTrainingEpoch(
           status: "running",
           workerId: owner.workerId,
           sessionId: owner.sessionId,
-          leaseExpiresAt: leaseUntil(at).toISOString(),
           phase: "training",
           progress: Math.max(
             current.state.progress,
@@ -519,15 +511,14 @@ export async function failTrainingRun(
   owner: AttemptOwner,
 ): Promise<TrainingRun> {
   return transaction(async (db) => {
+    const run = await lockTrainingRunAndWorker(runId, db);
     const at = await operationTime(db);
-    const run = await fencedUpdate(
-      runId,
-      owner,
-      stateColumns({ status: "failed", error: error.slice(0, MESSAGE_LIMIT) }),
+    await requireOwnedRunningRun(run, owner, db, at);
+    return transitionTrainingRun(
+      run,
+      { status: "failed", error: error.slice(0, MESSAGE_LIMIT) },
       at,
       db,
     );
-    await finishAttempt(run, "failed", error.slice(0, MESSAGE_LIMIT), at, db);
-    return run;
   });
 }

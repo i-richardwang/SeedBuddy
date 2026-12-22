@@ -706,7 +706,7 @@ test("an empty scan stays pending until explicit whole-image confirmation", asyn
   });
 });
 
-test("concurrent claims prefer distinct regions, reuse oldest leases, and expire after five minutes", async () => {
+test("concurrent claims prefer distinct regions, reuse the oldest hint, and expire after five minutes", async () => {
   const [digest] = await storeTexts(["lease-tasks"]);
   const model = await createModel({
     id: crypto.randomUUID(),
@@ -733,7 +733,7 @@ test("concurrent claims prefer distinct regions, reuse oldest leases, and expire
   expect(new Set([a, b, c, d].map((task) => task.taskId)).size).toBe(4);
   const first = [a.taskId, b.taskId].sort()[0]!;
   expect((await claim(30)).taskId).toBe(first);
-  // The oldest claim is now on the second task. Once all leases expire,
+  // The oldest claim is now on the second task. Once all hints expire,
   // the first task is again selected in stable task order.
   expect((await claim(5 * 60_000 + 31)).taskId).toBe(first);
   await cancelAnnotationRun(ref);

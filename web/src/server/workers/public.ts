@@ -9,9 +9,9 @@ export {
 } from "./enrollment";
 export { shippedWorkerPackage, type WorkerPackage } from "./package";
 export {
-  currentWorkerSession,
-  leaseIsHeld,
   listWorkers,
+  lockWorker,
   lockWorkerSession,
   recordWorkerHeartbeat,
 } from "./sessions";
+export { claimSlot, releaseSlot, slotIsHeld } from "./slots";

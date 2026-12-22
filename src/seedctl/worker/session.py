@@ -13,7 +13,7 @@ import httpx
 
 from seedctl.contracts.identifiers import WORKER_DEVICE
 from seedctl.contracts.protocol import WORKER_ATTEMPT_HEADER, WORKER_SESSION_HEADER
-from seedctl.contracts.validation import outbound
+from seedctl.contracts.validation import outbound, validate_wire_contract
 from seedctl.detectors.contract import RuntimeDescriptor
 from seedctl.detectors.ultralytics.detector import ultralytics_runtime_descriptor
 from seedctl.detectors.ultralytics.hardware import (
@@ -22,19 +22,24 @@ from seedctl.detectors.ultralytics.hardware import (
 )
 from seedctl.io.http import error_message, require_success
 from seedctl.worker.connection import (
+    RETRYABLE_STATUS_CODES,
     WorkerConnection,
     WorkerHttpClient,
 )
 
 DEFAULT_POLL_SECONDS = 5.0
-LEASE_REFRESH_SECONDS = 30.0
-LEASE_RETRY_SECONDS = 210.0
-LEASE_REQUEST_SECONDS = 8.0
+HEARTBEAT_SECONDS = 20.0
+HEARTBEAT_REQUEST_SECONDS = 8.0
 INITIAL_BACKOFF = 1.0
+MAX_BACKOFF = 15.0
 
 
 class LeaseLostError(RuntimeError):
-    pass
+    """The workbench no longer counts this session, or its current work, as ours."""
+
+
+def timestamp(value: str) -> float:
+    return datetime.fromisoformat(value).timestamp()
 
 
 @dataclass(frozen=True)
@@ -80,7 +85,7 @@ class WorkerSession:
         return {
             "startedAt": self.started_at,
             "runtime": self.runtime.to_dict(),
-            "hardware": outbound("worker-hardware", self.hardware.to_dict()),
+            "hardware": self.hardware.to_dict(),
         }
 
 
@@ -98,18 +103,38 @@ class WorkerClient(WorkerHttpClient):
             transport=transport,
         )
         self._client.headers[WORKER_SESSION_HEADER] = session.session_id
+        # Local monotonic times: when the last accepted heartbeat left and its lease ends.
+        self.beat_at = self.lease_until = float("-inf")
 
-    def lease_headers(self, attempt: int) -> dict[str, str]:
+    def attempt_headers(self, attempt: int) -> dict[str, str]:
         return {WORKER_ATTEMPT_HEADER: str(attempt)}
 
-    def heartbeat(self, *, deadline: float | None = None) -> None:
+    def heartbeat(
+        self, work: dict[str, object] | None = None, *, deadline: float | None = None
+    ) -> None:
+        """Renew the session's lease, and raise LeaseLostError if it no longer holds `work`."""
+        sent_at = time.monotonic()
+        report = self.session.heartbeat()
+        if work is not None:
+            report["activeWork"] = work
         response = self.request(
             "POST",
             "api/worker/heartbeat",
-            json=self.session.heartbeat(),
+            json=outbound("worker-heartbeat", report),
             deadline=deadline,
         )
         self.require_current_session(response)
+        receipt = response.json()
+        validate_wire_contract("worker-heartbeat-receipt", receipt, "heartbeat")
+        if work is not None and not receipt["activeWorkHeld"]:
+            raise LeaseLostError("The workbench stopped or reassigned this work")
+        # Only the lease's length crosses machines, so clock skew does not matter.
+        self.beat_at = sent_at
+        self.lease_until = (
+            sent_at
+            + timestamp(receipt["leaseExpiresAt"])
+            - timestamp(receipt["serverTime"])
+        )
 
     @staticmethod
     def require_current_session(response: httpx.Response) -> None:
@@ -119,63 +144,55 @@ class WorkerClient(WorkerHttpClient):
 
 
 @contextmanager
-def keep_lease(
-    client: WorkerClient,
-    renew: Callable[[], None],
-    *,
-    cancelled: Callable[[], bool],
+def keep_work(
+    client: WorkerClient, work: dict[str, object]
 ) -> Iterator[Callable[[], bool]]:
+    """Heartbeat for `work` while the body runs, and yield a check for having lost it.
+
+    Transient failures are retried until the session's lease lapses. A loss turns the body's
+    failure into LeaseLostError. It does not fail a body that finished: the workbench accepted
+    its last write, which is itself what ends the work.
+    """
     closed = threading.Event()
-    error: Exception | None = None
+    loss: Exception | None = None
 
-    def retry(operation: Callable[[], None]) -> None:
-        deadline = time.monotonic() + LEASE_RETRY_SECONDS
-        delay = INITIAL_BACKOFF
-        while not closed.is_set():
+    def beat() -> None:
+        nonlocal loss
+        pause = client.beat_at + HEARTBEAT_SECONDS - time.monotonic()
+        backoff = INITIAL_BACKOFF
+        while not closed.wait(max(0.0, pause)):
+            now = time.monotonic()
             try:
-                operation()
-                return
-            except (httpx.TransportError, httpx.HTTPStatusError) as failure:
-                if (
-                    isinstance(failure, httpx.HTTPStatusError)
-                    and not failure.response.is_server_error
-                ):
-                    raise
-                until = time.monotonic() + delay
-                if until >= deadline:
-                    raise
-                while (remaining := until - time.monotonic()) > 0:
-                    if closed.wait(min(remaining, 0.25)):
-                        return
-                    if cancelled():
-                        raise LeaseLostError(
-                            "Worker stopped during lease renewal"
-                        ) from failure
-                delay = min(delay * 2, 30)
+                if now >= client.lease_until:
+                    raise LeaseLostError("The session lease lapsed without a heartbeat")
+                client.heartbeat(
+                    work,
+                    deadline=min(now + HEARTBEAT_REQUEST_SECONDS, client.lease_until),
+                )
+            except Exception as failure:  # noqa: BLE001 - reported by the working thread
+                if not _is_transient(failure):
+                    loss = failure
+                    return
+                pause = min(backoff, client.lease_until - time.monotonic())
+                backoff = min(backoff * 2, MAX_BACKOFF)
+            else:
+                pause = HEARTBEAT_SECONDS
+                backoff = INITIAL_BACKOFF
 
-    retry(renew)
-
-    def renew_and_heartbeat() -> None:
-        # Renew again after a heartbeat blip so a recovered cycle always starts a fresh lease.
-        renew()
-        if not closed.is_set():
-            client.heartbeat(deadline=time.monotonic() + LEASE_REQUEST_SECONDS)
-
-    def refresh() -> None:
-        nonlocal error
-        while not closed.wait(LEASE_REFRESH_SECONDS):
-            try:
-                retry(renew_and_heartbeat)
-            except Exception as failure:  # noqa: BLE001
-                error = failure
-                return
-
-    thread = threading.Thread(target=refresh, name="worker-lease", daemon=True)
+    thread = threading.Thread(target=beat, name="worker-heartbeat", daemon=True)
     thread.start()
     try:
-        yield lambda: error is not None or cancelled()
+        yield lambda: loss is not None
+    except Exception:
+        if loss is not None:
+            raise LeaseLostError(str(loss)) from loss
+        raise
     finally:
         closed.set()
         thread.join()
-        if error is not None:
-            raise LeaseLostError("Lease refresh failed") from error
+
+
+def _is_transient(failure: Exception) -> bool:
+    if isinstance(failure, httpx.HTTPStatusError):
+        return failure.response.status_code in RETRYABLE_STATUS_CODES
+    return isinstance(failure, httpx.TransportError)

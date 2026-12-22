@@ -14,7 +14,6 @@ export {
   failTrainingRun,
   latestTrainingTime,
   recordTrainingEpoch,
-  renewTrainingRun,
-  trainingLeaseIsHeld,
 } from "./runs";
+export { runIsHeld, trainingRunIsHeld } from "./runs-access";
 export { snapshotForRun, verifyTrainingSnapshotImage } from "./snapshots";

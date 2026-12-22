@@ -65,7 +65,10 @@ import {
   type TrainingCheckpoint,
   type TrainingRecipe,
 } from "../../../domain/training/schema";
-import type { WorkerHardware } from "../../../domain/workers/schema";
+import type {
+  ActiveWork,
+  WorkerHardware,
+} from "../../../domain/workers/schema";
 
 const instant = (name: string) =>
   timestamp(name, { withTimezone: true, mode: "date" }).notNull();
@@ -1261,8 +1264,21 @@ export const workerSessions = pgTable(
     runtime: jsonb("runtime").$type<RuntimeDescriptor>().notNull(),
     hardware: jsonb("hardware").$type<WorkerHardware>(),
     lastSeenAt: instant("last_seen_at"),
+    leaseExpiresAt: instant("lease_expires_at"),
+    // The work this session holds; null while idle.
+    slot: jsonb("slot").$type<ActiveWork>(),
   },
-  (table) => [index("worker_sessions_seen_idx").on(table.lastSeenAt)],
+  (table) => [
+    index("worker_sessions_seen_idx").on(table.lastSeenAt),
+    check(
+      "worker_sessions_slot_check",
+      sql`${table.slot} is null or coalesce(jsonb_typeof(slot->'attempt') = 'number' and case slot->>'kind'
+        when 'inference' then jsonb_typeof(slot->'versionId') = 'string' and slot->>'digest' ~ '^[0-9a-f]{64}$'
+        when 'training' then jsonb_typeof(slot->'runId') = 'string'
+        else false
+      end, false)`,
+    ),
+  ],
 );
 
 export const inferenceTasks = pgTable(
@@ -1317,7 +1333,6 @@ export const inferenceAttempts = pgTable(
     framingDigest: text("framing_digest").notNull(),
     startedAt: instant("started_at"),
     deadlineAt: instant("deadline_at"),
-    leaseExpiresAt: instant("lease_expires_at"),
     finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }),
     status: text("status", {
       enum: ["running", "succeeded", "failed"],
@@ -1337,13 +1352,12 @@ export const inferenceAttempts = pgTable(
     uniqueIndex("inference_attempts_one_per_task")
       .on(t.imageId, t.modelVersionId)
       .where(sql`${t.status} = 'running'`),
-    index("inference_attempts_expiry_idx").on(t.status, t.leaseExpiresAt),
     index("inference_attempts_worker_failure_idx")
       .on(t.workerId, t.finishedAt)
       .where(sql`${t.status} = 'failed'`),
     check(
       "inference_attempts_deadline_check",
-      sql`${t.attempt} > 0 and ${t.startedAt} < ${t.deadlineAt} and ${t.leaseExpiresAt} <= ${t.deadlineAt}`,
+      sql`${t.attempt} > 0 and ${t.startedAt} < ${t.deadlineAt}`,
     ),
     check(
       "inference_attempts_framing_check",
@@ -1503,10 +1517,6 @@ export const trainingJobs = pgTable(
     status: text("status", { enum: TRAINING_RUN_STATUSES }).notNull(),
     workerId: text("worker_id"),
     sessionId: text("session_id"),
-    leaseExpiresAt: timestamp("lease_expires_at", {
-      withTimezone: true,
-      mode: "date",
-    }),
     phase: text("phase", { enum: TRAINING_PHASES }),
     progress: real("progress"),
     error: text("error"),
@@ -1536,12 +1546,12 @@ export const trainingJobs = pgTable(
     check(
       "training_jobs_state_check",
       sql`case ${table.status}
-        when 'queued' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
-        when 'paused' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
-        when 'cancelled' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
-        when 'running' then ${table.workerId} is not null and ${table.sessionId} is not null and ${table.leaseExpiresAt} is not null and ${table.phase} in ('preparing', 'training', 'validating') and ${table.progress} is not null and ${table.progress} between 0 and 1 and ${table.error} is null and ${table.modelVersionId} is null
-        when 'succeeded' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is not null
-        when 'failed' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and length(${table.error}) between 1 and 2000 and ${table.modelVersionId} is null
+        when 'queued' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
+        when 'paused' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
+        when 'cancelled' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
+        when 'running' then ${table.workerId} is not null and ${table.sessionId} is not null and ${table.phase} in ('preparing', 'training', 'validating') and ${table.progress} is not null and ${table.progress} between 0 and 1 and ${table.error} is null and ${table.modelVersionId} is null
+        when 'succeeded' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is not null
+        when 'failed' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and length(${table.error}) between 1 and 2000 and ${table.modelVersionId} is null
         else false
       end`,
     ),

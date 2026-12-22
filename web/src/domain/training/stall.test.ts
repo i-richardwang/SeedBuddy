@@ -16,14 +16,13 @@ function running(
       status: "running",
       workerId: "trainer",
       sessionId: "trainer-session",
-      leaseExpiresAt: new Date(AT.getTime() + 4 * 60_000).toISOString(),
       phase: "training",
       progress: 0.5,
     },
   };
 }
 
-const held = { at: AT, leaseHeld: true };
+const held = { at: AT, held: true };
 
 test("a running run moving within the threshold is not stalled", () => {
   expect(
@@ -39,7 +38,7 @@ test("a running run without progress past the threshold has stalled", () => {
 });
 
 test("a run its worker no longer holds has lost its worker", () => {
-  const lost = { at: AT, leaseHeld: false };
+  const lost = { at: AT, held: false };
   expect(trainingRunStall(running(minutesBefore(1)), lost)).toBe("worker-lost");
   expect(
     trainingRunStall(running(minutesBefore(TRAINING_STALL_MINUTES + 1)), lost),
@@ -47,7 +46,7 @@ test("a run its worker no longer holds has lost its worker", () => {
 });
 
 test("only a running run can stall", () => {
-  const unheld = { at: AT, leaseHeld: false };
+  const unheld = { at: AT, held: false };
   expect(
     trainingRunStall(
       { lastProgressAt: minutesBefore(60), state: { status: "paused" } },

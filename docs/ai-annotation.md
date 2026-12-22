@@ -23,7 +23,7 @@ The image workbench has three annotation layers.
 
 1. **Tiled sweep** (initial full-area coverage or explicit redraws): `annotation-start` → loop `annotation-next` / `annotation-context` / `annotation-view` / `annotation-preview` / `annotation-submit`.
    - At most one active run per `(digest, model)`; settings and coverage freeze at run start. Accepted regions persist durably across conversations; completing the final region submits reviewable changes against the starting revision. Whole-image scans carry a coverage decision even when they contain zero boxes. A scoped redraw with no edits can finish without a changeset.
-   - `annotation-next` leases a pending region for five minutes in the serving process. Concurrent agents receive distinct available regions. If all pending regions are leased, a retry receives the oldest claim. Keep the returned task ID when retrying a preview or submission.
+   - `annotation-next` hands out a pending region and remembers it for five minutes in the serving process, so concurrent agents receive distinct regions. If every pending region was handed out, a retry receives the oldest one. The hint reserves nothing: the first accepted submission wins. Keep the returned task ID when retrying a preview or submission.
    - Coordinates in `annotation-preview` are `[ymin, xmin, ymax, xmax]` normalized `0–1000` relative to `CLEAN`.
 2. **Local calibration** (targeted fixes): `annotation-inspect` + `changeset-create` / `changeset-append` / `changeset-submit`.
    - Uses native-resolution crops and original-image pixel coordinates `{ x, y, width, height }`.

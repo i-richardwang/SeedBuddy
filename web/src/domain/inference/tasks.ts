@@ -32,7 +32,6 @@ export const inferenceTaskSchema = inferenceTargetSchema.extend({
       sessionId: z.string(),
       startedAt: timestampSchema,
       deadlineAt: timestampSchema,
-      leaseExpiresAt: timestampSchema,
       finishedAt: timestampSchema.nullable(),
       status: z.enum(["running", "succeeded", "failed"]),
       failure: inferenceFailureSchema.nullable(),

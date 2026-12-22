@@ -31,7 +31,6 @@ test("only queued and running training states are active", () => {
         status: "running",
         workerId: "trainer",
         sessionId: "trainer-session",
-        leaseExpiresAt: "2026-08-28T00:00:00.000Z",
         phase: "training",
         progress: 0.5,
       },

@@ -251,7 +251,7 @@ export function registerAnnotationTools(server: McpServer, actor: string) {
   );
   register(
     "annotation-next",
-    "Return the next pending region `taskId` and progress for an active run. Claims an available region for five minutes. When all pending regions are leased, returns the oldest claim.",
+    "Return the next pending region `taskId` and progress for an active run. Concurrent agents are sent to distinct regions for five minutes. When every pending region was handed out, returns the one handed out longest ago.",
     z.strictObject({ ref: toolRefSchema }),
     { readOnlyHint: false },
     async (args) => json(await nextAnnotationTask(domainRef(args.ref))),

@@ -1,17 +1,25 @@
-import { and, desc, eq, gt, lt, or, type SQLWrapper, sql } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { desc, eq, lt, or, sql } from "drizzle-orm";
 
 import { WorkerSessionConflictError } from "../../domain/workers/errors";
+import { WORKER_SESSION_LEASE_SECONDS } from "../../domain/workers/presence";
 import {
+  type ActiveWork,
   type Worker,
   type WorkerHeartbeat,
+  type WorkerHeartbeatReceipt,
   type WorkerIdentity,
+  workerHeartbeatReceiptSchema,
   workerSchema,
 } from "../../domain/workers/schema";
+import { canonicalJson } from "../../lib/json/canonical";
 import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { workerSessions } from "../infra/db/schema";
 
-function toWorker(row: typeof workerSessions.$inferSelect): Worker {
+type SessionRow = typeof workerSessions.$inferSelect;
+
+export type LockedWorkerSession = Worker & { slot: ActiveWork | null };
+
+function toWorker(row: SessionRow): Worker {
   return workerSchema.parse({
     workerId: row.workerId,
     sessionId: row.sessionId,
@@ -22,106 +30,89 @@ function toWorker(row: typeof workerSessions.$inferSelect): Worker {
   });
 }
 
-/** Records heartbeat; one active session per worker—newer sessions supersede older ones and fence their heartbeats. */
+/**
+ * Renews the session's lease and says whether it still holds the work it names. A newer session
+ * supersedes an older one and fences its heartbeats. The slot survives only an unbroken session:
+ * a takeover or a lapsed lease empties it, so work once lost is never held again.
+ */
 export async function recordWorkerHeartbeat(
   heartbeat: WorkerHeartbeat,
   suppliedAt?: Date,
-): Promise<Worker> {
+): Promise<WorkerHeartbeatReceipt> {
   return transaction(async (db) => {
     const at = await operationTime(db, suppliedAt);
-    const worker = workerSchema.parse({
-      ...heartbeat,
-      lastSeenAt: at.toISOString(),
-    });
+    const startedAt = new Date(heartbeat.startedAt);
     const row = {
-      sessionId: worker.sessionId,
-      startedAt: new Date(worker.startedAt),
-      runtime: worker.runtime,
-      hardware: worker.hardware,
+      sessionId: heartbeat.sessionId,
+      startedAt,
+      runtime: heartbeat.runtime,
+      hardware: heartbeat.hardware,
       lastSeenAt: at,
+      leaseExpiresAt: new Date(
+        at.getTime() + WORKER_SESSION_LEASE_SECONDS * 1000,
+      ),
     };
     const [stored] = await db
       .insert(workerSessions)
-      .values({ workerId: worker.workerId, ...row })
+      .values({ workerId: heartbeat.workerId, ...row })
       .onConflictDoUpdate({
         target: workerSessions.workerId,
-        set: row,
+        set: {
+          ...row,
+          slot: sql`case when ${workerSessions.sessionId} = ${heartbeat.sessionId}
+            and ${workerSessions.leaseExpiresAt} > ${at.toISOString()}::timestamptz
+            then ${workerSessions.slot} end`,
+        },
         setWhere: or(
-          eq(workerSessions.sessionId, worker.sessionId),
-          lt(workerSessions.startedAt, new Date(worker.startedAt)),
+          eq(workerSessions.sessionId, heartbeat.sessionId),
+          lt(workerSessions.startedAt, startedAt),
         ),
       })
       .returning();
     if (!stored) {
       throw new WorkerSessionConflictError(
-        `Worker ${worker.workerId} has a newer active session`,
+        `Worker ${heartbeat.workerId} has a newer active session`,
       );
     }
-    return toWorker(stored);
+    return workerHeartbeatReceiptSchema.parse({
+      ...toWorker(stored),
+      leaseExpiresAt: stored.leaseExpiresAt.toISOString(),
+      serverTime: at.toISOString(),
+      activeWorkHeld: heartbeat.activeWork
+        ? canonicalJson(stored.slot) === canonicalJson(heartbeat.activeWork)
+        : null,
+    });
   });
 }
 
-function sessionRow(identity: WorkerIdentity, db: Executor) {
-  return db
+/**
+ * Locks a worker's session, or returns null when it has none. Lock order: a transaction that
+ * locks a worker session and a task or run takes the session first, and only one session.
+ */
+export async function lockWorker(
+  workerId: string,
+  db: Executor,
+): Promise<LockedWorkerSession | null> {
+  const [row] = await db
     .select()
     .from(workerSessions)
-    .where(
-      and(
-        eq(workerSessions.workerId, identity.workerId),
-        eq(workerSessions.sessionId, identity.sessionId),
-      ),
-    );
+    .where(eq(workerSessions.workerId, workerId))
+    .for("update");
+  return row ? { ...toWorker(row), slot: row.slot } : null;
 }
 
-function sessionOf(
+/** Locks the worker's session and refuses any session but the current one. */
+export async function lockWorkerSession(
   identity: WorkerIdentity,
-  row: typeof workerSessions.$inferSelect | undefined,
-): Worker {
-  if (!row) {
+  db: Executor,
+): Promise<LockedWorkerSession> {
+  const session = await lockWorker(identity.workerId, db);
+  if (session?.sessionId !== identity.sessionId) {
     throw new WorkerSessionConflictError(
       `Worker ${identity.workerId} must heartbeat as ${identity.sessionId} before owning work`,
     );
   }
-  return toWorker(row);
-}
-
-export async function currentWorkerSession(
-  identity: WorkerIdentity,
-  db: Executor,
-): Promise<Worker> {
-  const [row] = await sessionRow(identity, db);
-  return sessionOf(identity, row);
-}
-
-/** Locks the current session row to serialize task claims per worker. */
-export async function lockWorkerSession(
-  identity: WorkerIdentity,
-  db: Executor,
-): Promise<Worker> {
-  const [row] = await sessionRow(identity, db).for("update");
-  return sessionOf(identity, row);
-}
-
-interface SessionRef {
-  workerId: string | SQLWrapper;
-  sessionId: string | SQLWrapper;
-}
-
-/** Fencing predicate: true only while this session remains active in worker_sessions. */
-function sessionIsCurrent(session: SessionRef) {
-  return sql`exists (
-    select 1 from ${workerSessions}
-    where ${workerSessions.workerId} = ${session.workerId}
-      and ${workerSessions.sessionId} = ${session.sessionId}
-  )`;
-}
-
-/** True while lease is unexpired and its session is still current. */
-export function leaseIsHeld(
-  lease: SessionRef & { leaseExpiresAt: AnyPgColumn },
-  at: Date,
-) {
-  return sql<boolean>`(${gt(lease.leaseExpiresAt, at)} and ${sessionIsCurrent(lease)})`;
+  return session;
 }
 
 export async function listWorkers(db: Executor): Promise<Worker[]> {

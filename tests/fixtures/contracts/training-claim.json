@@ -34,7 +34,6 @@
       "status": "running",
       "workerId": "trainer",
       "sessionId": "trainer-session",
-      "leaseExpiresAt": "2026-08-27T00:05:00.000Z",
       "phase": "preparing",
       "progress": 0.0
     },

@@ -41,7 +41,7 @@ import {
 import { requireModel } from "../models/public";
 import { readReadings } from "../readings/public";
 import { inProgress } from "./access";
-import { clearRunLeases } from "./tasks";
+import { clearRunDispatchHints } from "./tasks";
 
 export async function createAnnotationRun(
   request: StartAnnotationRun,
@@ -197,7 +197,7 @@ export async function cancelAnnotationRun(
       .where(eq(annotationPreviews.runId, cancelled.id));
     return cancelled.id;
   });
-  clearRunLeases(id);
+  clearRunDispatchHints(id);
 }
 
 export async function expireStaleAnnotationRuns(
@@ -225,6 +225,6 @@ export async function expireStaleAnnotationRuns(
         .where(inArray(annotationPreviews.runId, ids));
     return ids;
   });
-  for (const id of expired) clearRunLeases(id);
+  for (const id of expired) clearRunDispatchHints(id);
   return expired.length;
 }

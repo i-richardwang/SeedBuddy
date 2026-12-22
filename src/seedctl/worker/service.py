@@ -99,7 +99,7 @@ def run_worker(
             try:
                 worked = worker.serve_once(control.stopped, control.draining)
             except YoloTrainingInterruptedError:
-                LOGGER.info("training interrupted; the lease will be reclaimed")
+                LOGGER.info("training interrupted; this worker will claim it again")
                 worked = False
             except WORKER_ERRORS as error:
                 LOGGER.error("worker error: %s", error)

@@ -20,7 +20,7 @@ let receivedHeartbeat = false;
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch(request) {
+  async fetch(request) {
     if (request.headers.get("Authorization") !== "Bearer test-token")
       return new Response(null, { status: 401 });
     const { pathname } = new URL(request.url);
@@ -28,7 +28,19 @@ const server = Bun.serve({
       return Response.json({ workerId: "smoke" });
     if (request.method === "POST" && pathname === "/api/worker/heartbeat") {
       receivedHeartbeat = true;
-      return new Response(null, { status: 204 });
+      const { activeWork, ...report } = (await request.json()) as {
+        activeWork?: unknown;
+      };
+      const at = Date.now();
+      return Response.json({
+        ...report,
+        workerId: "smoke",
+        sessionId: request.headers.get("SeedBuddy-Worker-Session"),
+        lastSeenAt: new Date(at).toISOString(),
+        leaseExpiresAt: new Date(at + 180_000).toISOString(),
+        serverTime: new Date(at).toISOString(),
+        activeWorkHeld: activeWork ? false : null,
+      });
     }
     // Revoke enrollment on the first work request after the Worker is online.
     return new Response(null, { status: 401 });

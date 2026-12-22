@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,24 @@ def processes():
 
     with ProcessScope() as scope:
         yield scope
+
+
+def heartbeat_receipt(
+    held: bool | None = None, *, lease_seconds: float = 180
+) -> dict[str, Any]:
+    """The workbench's answer to a heartbeat; `held` answers for the work the heartbeat named."""
+    now = datetime(2026, 8, 27, tzinfo=UTC)
+    return {
+        "workerId": "trainer",
+        "sessionId": "trainer-session",
+        "startedAt": now.isoformat(),
+        "runtime": {"fingerprint": "a" * 64},
+        "hardware": None,
+        "lastSeenAt": now.isoformat(),
+        "leaseExpiresAt": (now + timedelta(seconds=lease_seconds)).isoformat(),
+        "serverTime": now.isoformat(),
+        "activeWorkHeld": held,
+    }
 
 
 def annotation_document(

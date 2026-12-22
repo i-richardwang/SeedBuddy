@@ -30,12 +30,7 @@ from seedctl.training.documents import (
 from seedctl.worker.images import ImageCache, wait_for
 from seedctl.worker.local_training import attempt_directory, prepare_local_training
 from seedctl.worker.process import ProcessScope
-from seedctl.worker.session import (
-    LEASE_REQUEST_SECONDS,
-    LeaseLostError,
-    WorkerClient,
-    keep_lease,
-)
+from seedctl.worker.session import LeaseLostError, WorkerClient, keep_work
 from seedctl.worker.training_process import run_training_process
 
 LOGGER = logging.getLogger(__name__)
@@ -70,7 +65,7 @@ class TrainingClient:
         response = self.worker.request(
             "GET",
             f"api/worker/training/runs/{claim.run_id}/snapshot",
-            headers=self.worker.lease_headers(claim.attempt),
+            headers=self.worker.attempt_headers(claim.attempt),
         )
         self.worker.require_current_session(response)
         return TrainingSnapshot.from_document(response.json())
@@ -79,19 +74,10 @@ class TrainingClient:
         response = self.worker.request(
             "POST",
             f"api/worker/training/runs/{claim.run_id}/phase",
-            headers=self.worker.lease_headers(claim.attempt),
+            headers=self.worker.attempt_headers(claim.attempt),
             json={
                 "phase": phase,
             },
-        )
-        self.worker.require_current_session(response)
-
-    def renew_lease(self, claim: TrainingClaim) -> None:
-        response = self.worker.request(
-            "POST",
-            f"api/worker/training/runs/{claim.run_id}/lease",
-            deadline=time.monotonic() + LEASE_REQUEST_SECONDS,
-            headers=self.worker.lease_headers(claim.attempt),
         )
         self.worker.require_current_session(response)
 
@@ -99,7 +85,7 @@ class TrainingClient:
         response = self.worker.request(
             "POST",
             f"api/worker/training/runs/{claim.run_id}/epochs",
-            headers=self.worker.lease_headers(claim.attempt),
+            headers=self.worker.attempt_headers(claim.attempt),
             json={
                 **outbound("training-epoch-report", report.to_dict()),
             },
@@ -110,7 +96,7 @@ class TrainingClient:
         response = self.worker.request(
             "GET",
             f"api/worker/training/runs/{claim.run_id}/images/{digest}",
-            headers=self.worker.lease_headers(claim.attempt),
+            headers=self.worker.attempt_headers(claim.attempt),
         )
         self.worker.require_current_session(response)
         return response.content
@@ -124,7 +110,7 @@ class TrainingClient:
         if weights_descriptor(weights) != document["weights"]:
             raise ValueError("Weights differ from the training completion")
         descriptor = document["weights"]
-        headers = self.worker.lease_headers(claim.attempt)
+        headers = self.worker.attempt_headers(claim.attempt)
         url = f"api/worker/training/runs/{claim.run_id}/artifact"
         with weights.open("rb") as stream:
             for part, chunk in enumerate(
@@ -149,7 +135,7 @@ class TrainingClient:
         response = self.worker.request(
             "POST",
             f"api/worker/training/runs/{claim.run_id}/fail",
-            headers=self.worker.lease_headers(claim.attempt),
+            headers=self.worker.attempt_headers(claim.attempt),
             json={"error": error[:2000]},
         )
         if response.status_code == 409:
@@ -285,11 +271,16 @@ def serve_training_claim(
     root.mkdir(parents=True, exist_ok=True)
     os.utime(root)  # Reset mtime so stale-run pruning ages from the latest claim.
     try:
-        with keep_lease(
-            client.worker,
-            lambda: client.renew_lease(claim),
-            cancelled=stopped.is_set,
-        ) as cancelled:
+        work: dict[str, object] = {
+            "kind": "training",
+            "runId": claim.run_id,
+            "attempt": claim.attempt,
+        }
+        with keep_work(client.worker, work) as lost:
+
+            def cancelled() -> bool:
+                return lost() or stopped.is_set()
+
             client.enter_phase(claim, "preparing")
             prepare_local_training(claim, root)
             bundle = root / "artifact"

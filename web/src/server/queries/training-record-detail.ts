@@ -9,7 +9,7 @@ import { toModel } from "../models/public";
 import {
   activeTrainingRun,
   listTrainingAttempts,
-  trainingLeaseIsHeld,
+  trainingRunIsHeld,
 } from "../training/public";
 import { listTrainingWorkerOverviews } from "./list-training-worker-overviews";
 import { readTrainingHistory } from "./training-history";
@@ -49,9 +49,7 @@ export async function trainingRecordDetail(
       presetId: history.presetId,
       stall: trainingRunStall(run, {
         at,
-        leaseHeld:
-          run.state.status === "running" &&
-          (await trainingLeaseIsHeld(runId, at, db)),
+        held: await trainingRunIsHeld(runId, at, db),
       }),
       blockedByRunId: resumable
         ? ((await activeTrainingRun(modelId, db))?.id ?? null)

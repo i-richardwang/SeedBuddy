@@ -10,14 +10,11 @@ import {
 import { attemptIsActive } from "../inference/public";
 import { type Executor, operationTime, snapshot } from "../infra/db/client";
 import { inferenceAttempts, models, trainingJobs } from "../infra/db/schema";
-import {
-  leaseIsHeld,
-  listEnrolledWorkers,
-  listWorkers,
-} from "../workers/public";
+import { runIsHeld } from "../training/public";
+import { listEnrolledWorkers, listWorkers } from "../workers/public";
 import { imageFilenames } from "./image-filenames";
 
-// Keyed by workerId because active leases belong to the worker's current session.
+// Keyed by workerId because only a worker's current session holds work.
 async function inferenceActivity(
   at: Date,
   db: Executor,
@@ -61,8 +58,7 @@ async function trainingActivity(
     })
     .from(trainingJobs)
     .innerJoin(models, eq(models.id, trainingJobs.modelId))
-
-    .where(leaseIsHeld(trainingJobs, at));
+    .where(runIsHeld(at));
   return new Map(
     rows.flatMap((row) =>
       row.workerId

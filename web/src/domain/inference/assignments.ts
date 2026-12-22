@@ -19,7 +19,6 @@ export const inferenceAssignmentSchema = z.strictObject({
   image: imageDigestSchema,
   coverage: imageCoverageSchema.nullable(),
   attempt: z.number().int().positive(),
-  leaseExpiresAt: timestampSchema,
   deadlineAt: timestampSchema,
   serverTime: timestampSchema,
 });

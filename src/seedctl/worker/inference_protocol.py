@@ -2,18 +2,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
 from seedctl.contracts.coverage import ImageCoverage, decode_coverage
 from seedctl.contracts.validation import outbound, validate_wire_contract
 from seedctl.io.http import require_success
 from seedctl.worker.model_store import ModelManifest
-from seedctl.worker.session import WorkerClient
-
-
-def timestamp(value: str) -> float:
-    return datetime.fromisoformat(value).timestamp()
+from seedctl.worker.session import WorkerClient, timestamp
 
 
 @dataclass(frozen=True)
@@ -22,7 +17,6 @@ class Assignment:
     image: str
     coverage: ImageCoverage | None
     attempt: int
-    lease_expires_at: str
     deadline_at: str
     server_time: str
 
@@ -38,21 +32,25 @@ class Assignment:
             value["image"],
             decode_coverage(value["coverage"], f"{context}.coverage"),
             value["attempt"],
-            value["leaseExpiresAt"],
             value["deadlineAt"],
             value["serverTime"],
         )
-        if (
-            not timestamp(result.server_time)
-            < timestamp(result.lease_expires_at)
-            <= timestamp(result.deadline_at)
-        ):
-            raise ValueError(f"{context} has invalid execution deadlines")
+        if timestamp(result.server_time) >= timestamp(result.deadline_at):
+            raise ValueError(f"{context} has an invalid execution deadline")
         return result
 
     @property
     def version_id(self) -> str:
         return self.manifest.model_version_id
+
+    @property
+    def active_work(self) -> dict[str, object]:
+        return {
+            "kind": "inference",
+            "versionId": self.version_id,
+            "digest": self.image,
+            "attempt": self.attempt,
+        }
 
 
 class InferenceClient:
@@ -85,19 +83,6 @@ class InferenceClient:
         require_success(response)
         return response.content
 
-    def renew(self, assignment: Assignment, deadline: float) -> dict[str, str]:
-        response = self.worker.request(
-            "POST",
-            f"api/worker/inference/claims/{assignment.version_id}/{assignment.image}/lease",
-            headers=self.worker.lease_headers(assignment.attempt),
-            deadline=deadline,
-        )
-        self.worker.require_current_session(response)
-        return response.json()
-
-    def heartbeat(self, deadline: float) -> None:
-        self.worker.heartbeat(deadline=deadline)
-
     def put_result(
         self, assignment: Assignment, document: dict[str, Any], deadline: float
     ) -> None:
@@ -105,7 +90,7 @@ class InferenceClient:
         response = self.worker.request(
             "PUT",
             f"api/worker/inference/results/{assignment.version_id}/{assignment.image}",
-            headers=self.worker.lease_headers(assignment.attempt),
+            headers=self.worker.attempt_headers(assignment.attempt),
             json=document,
             deadline=deadline,
         )
@@ -117,7 +102,7 @@ class InferenceClient:
         response = self.worker.request(
             "POST",
             f"api/worker/inference/claims/{assignment.version_id}/{assignment.image}/fail",
-            headers=self.worker.lease_headers(assignment.attempt),
+            headers=self.worker.attempt_headers(assignment.attempt),
             json={
                 "failure": {"code": code, "message": message[:2000] or code},
             },

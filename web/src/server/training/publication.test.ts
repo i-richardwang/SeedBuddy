@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
-import { modelUploads, trainingJobs } from "../infra/db/schema";
+import { modelUploads, trainingJobs, workerSessions } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
 import { collectUnreferencedModelWeights } from "../models/public";
 import { signInAs } from "../testing/auth";
@@ -104,9 +104,9 @@ test.each([
       }
     } else if (reason === "expired") {
       await db
-        .update(trainingJobs)
+        .update(workerSessions)
         .set({ leaseExpiresAt: new Date(0) })
-        .where(eq(trainingJobs.id, run.id));
+        .where(eq(workerSessions.workerId, owner.workerId));
     } else {
       sender = await trainer("publication-foreign-sender");
     }

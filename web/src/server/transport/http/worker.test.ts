@@ -20,19 +20,20 @@ import {
 } from "../../../domain/training/recipes";
 import { trainingRunSchema } from "../../../domain/training/schema";
 import { WorkerSessionConflictError } from "../../../domain/workers/errors";
+import { WORKER_SESSION_LEASE_SECONDS } from "../../../domain/workers/presence";
 import {
   WORKER_ATTEMPT_HEADER,
   WORKER_PROTOCOL,
   WORKER_PROTOCOL_HEADER,
   WORKER_SESSION_HEADER,
 } from "../../../domain/workers/protocol";
+import { workerHeartbeatReceiptSchema } from "../../../domain/workers/schema";
 import { Route as InferenceStoreRoute } from "../../../routes/api.images";
 import {
   Route as InferenceHeartbeatRoute,
   Route as TrainingHeartbeatRoute,
 } from "../../../routes/api.worker.heartbeat";
 import { Route as InferenceClaimRoute } from "../../../routes/api.worker.inference.claim";
-import { Route as InferenceLeaseRoute } from "../../../routes/api.worker.inference.claims.$versionId.$digest.lease";
 import { Route as InferenceImageRoute } from "../../../routes/api.worker.inference.images.$digest";
 import { Route as TrainingWeightsRoute } from "../../../routes/api.worker.inference.model-versions.$versionId.weights";
 import { Route as InferenceResultRoute } from "../../../routes/api.worker.inference.results.$versionId.$digest";
@@ -42,7 +43,6 @@ import { Route as TrainingArtifactRoute } from "../../../routes/api.worker.train
 import { Route as TrainingArtifactPartsRoute } from "../../../routes/api.worker.training.runs.$runId.artifact-parts";
 import { Route as TrainingEpochsRoute } from "../../../routes/api.worker.training.runs.$runId.epochs";
 import { Route as TrainingImageRoute } from "../../../routes/api.worker.training.runs.$runId.images.$digest";
-import { Route as TrainingLeaseRoute } from "../../../routes/api.worker.training.runs.$runId.lease";
 import { Route as TrainingPhaseRoute } from "../../../routes/api.worker.training.runs.$runId.phase";
 import { Route as TrainingSnapshotRoute } from "../../../routes/api.worker.training.runs.$runId.snapshot";
 import { setUserStatus } from "../../auth/users";
@@ -228,27 +228,32 @@ test("inference HTTP routes carry an image from upload to detection", async () =
     artifact: version.artifact,
   });
   expect(assignment.image).toBe(digest);
-  const renewed = await workerRoute(
-    InferenceLeaseRoute,
+  const beat = await workerRoute(
+    InferenceHeartbeatRoute,
     "POST",
   )({
-    params: { versionId: version.id, digest },
-    request: workerRequest(
-      `http://localhost/api/worker/inference/claims/${version.id}/${digest}/lease`,
-      {
-        method: "POST",
-        headers: {
-          authorization,
-          [WORKER_SESSION_HEADER]: "api-session",
-          [WORKER_ATTEMPT_HEADER]: String(assignment.attempt),
+    request: workerRequest("http://localhost/api/worker/heartbeat", {
+      method: "POST",
+      headers: { authorization, [WORKER_SESSION_HEADER]: "api-session" },
+      body: JSON.stringify({
+        startedAt: "2026-01-01T00:00:00Z",
+        runtime,
+        hardware: TEST_HARDWARE,
+        activeWork: {
+          kind: "inference",
+          versionId: version.id,
+          digest,
+          attempt: assignment.attempt,
         },
-      },
-    ),
+      }),
+    }),
   } as never);
-  expect(renewed.status).toBe(200);
+  expect(beat.status).toBe(200);
+  const receipt = workerHeartbeatReceiptSchema.parse(await beat.json());
+  expect(receipt.activeWorkHeld).toBe(true);
   expect(
-    new Date((await renewed.json()).leaseExpiresAt).getTime(),
-  ).toBeGreaterThan(Date.now());
+    Date.parse(receipt.leaseExpiresAt) - Date.parse(receipt.serverTime),
+  ).toBe(WORKER_SESSION_LEASE_SECONDS * 1000);
   expect(
     (
       await workerRoute(
@@ -524,7 +529,7 @@ test.each(trainingPresetIdSchema.options)(
       authorization,
       [WORKER_SESSION_HEADER]: "api-trainer-session",
     };
-    const leaseHeaders = { ...headers, [WORKER_ATTEMPT_HEADER]: "1" };
+    const attemptHeaders = { ...headers, [WORKER_ATTEMPT_HEADER]: "1" };
     const heartbeat = await workerRoute(
       TrainingHeartbeatRoute,
       "POST",
@@ -562,7 +567,7 @@ test.each(trainingPresetIdSchema.options)(
       params: { runId: created.id },
       request: workerRequest(
         `http://localhost/api/worker/training/runs/${created.id}/snapshot`,
-        { headers: leaseHeaders },
+        { headers: attemptHeaders },
       ),
     } as never);
     const snapshotImages = (await snapshot.json()).images;
@@ -576,7 +581,7 @@ test.each(trainingPresetIdSchema.options)(
       params: { runId: created.id, digest },
       request: workerRequest(
         `http://localhost/api/worker/training/runs/${created.id}/images/${digest}`,
-        { headers: leaseHeaders },
+        { headers: attemptHeaders },
       ),
     } as never);
     expect(image.status).toBe(200);
@@ -591,7 +596,7 @@ test.each(trainingPresetIdSchema.options)(
       params: { runId: created.id },
       request: workerRequest("http://localhost/phase", {
         method: "POST",
-        headers: leaseHeaders,
+        headers: attemptHeaders,
         body: JSON.stringify({ phase: "training" }),
       }),
     } as never);
@@ -604,7 +609,7 @@ test.each(trainingPresetIdSchema.options)(
       params: { runId: created.id },
       request: workerRequest("http://localhost/epochs", {
         method: "POST",
-        headers: leaseHeaders,
+        headers: attemptHeaders,
         body: JSON.stringify({
           epoch: 1,
           train: { box: 1.2, classification: 2.4, regression: 1.1 },
@@ -625,19 +630,6 @@ test.each(trainingPresetIdSchema.options)(
       0.05 + 0.85 / recipe.parameters.epochs,
     );
 
-    const lease = await workerRoute(
-      TrainingLeaseRoute,
-      "POST",
-    )({
-      params: { runId: created.id },
-      request: workerRequest("http://localhost/lease", {
-        method: "POST",
-        headers: leaseHeaders,
-      }),
-    } as never);
-    expect(lease.status).toBe(200);
-    expect((await lease.json()).state.progress).toBeCloseTo(reported.progress);
-
     const validationPhase = await workerRoute(
       TrainingPhaseRoute,
       "POST",
@@ -645,7 +637,7 @@ test.each(trainingPresetIdSchema.options)(
       params: { runId: created.id },
       request: workerRequest("http://localhost/phase", {
         method: "POST",
-        headers: leaseHeaders,
+        headers: attemptHeaders,
         body: JSON.stringify({ phase: "validating" }),
       }),
     } as never);
@@ -702,7 +694,7 @@ test.each(trainingPresetIdSchema.options)(
       request: workerRequest(`http://localhost/artifact-parts?${partQuery}`, {
         method: "PUT",
         headers: {
-          ...leaseHeaders,
+          ...attemptHeaders,
           "content-length": String(bundle.weights.bytes),
           "x-artifact-part-sha256": bundle.weights.digest,
         },
@@ -718,7 +710,7 @@ test.each(trainingPresetIdSchema.options)(
       request: workerRequest(`http://localhost/artifact`, {
         method: "POST",
         headers: {
-          ...leaseHeaders,
+          ...attemptHeaders,
           "content-length": String(
             new TextEncoder().encode(JSON.stringify(bundle)).byteLength,
           ),
@@ -742,7 +734,7 @@ test.each(trainingPresetIdSchema.options)(
       request: workerRequest(`http://localhost/artifact`, {
         method: "POST",
         headers: {
-          ...leaseHeaders,
+          ...attemptHeaders,
           "content-length": String(
             new TextEncoder().encode(JSON.stringify(bundle)).byteLength,
           ),
@@ -760,7 +752,7 @@ test.each(trainingPresetIdSchema.options)(
     )({
       params: { versionId },
       request: workerRequest("http://localhost/weights", {
-        headers: leaseHeaders,
+        headers: attemptHeaders,
       }),
     });
     expect(await weights.text()).toBe("weights");
@@ -790,17 +782,18 @@ test("training HTTP routes distinguish invalid requests from lease conflicts", a
   expect(invalid.status).toBe(400);
 
   const conflict = await workerRoute(
-    TrainingLeaseRoute,
+    TrainingPhaseRoute,
     "POST",
   )({
     params: { runId: "train-missing" },
-    request: workerRequest("http://localhost/lease", {
+    request: workerRequest("http://localhost/phase", {
       method: "POST",
       headers: {
         authorization,
         [WORKER_SESSION_HEADER]: "trainer-session",
         [WORKER_ATTEMPT_HEADER]: "1",
       },
+      body: JSON.stringify({ phase: "training" }),
     }),
   } as never);
   expect(conflict.status).toBe(404);

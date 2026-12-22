@@ -18,8 +18,8 @@ import {
   removeWorker,
 } from "./enrollment";
 import {
-  currentWorkerSession,
   listWorkers,
+  lockWorkerSession,
   recordWorkerHeartbeat,
 } from "./sessions";
 
@@ -39,14 +39,14 @@ test("an enrolled worker's token proves which worker it is, until it is removed"
 
   const heartbeat = testHeartbeat("enrolled-bench");
   await recordWorkerHeartbeat(heartbeat);
-  expect(
-    (await currentWorkerSession(heartbeat, await database())).workerId,
-  ).toBe("enrolled-bench");
+  expect((await lockWorkerSession(heartbeat, await database())).workerId).toBe(
+    "enrolled-bench",
+  );
 
   await removeWorker("enrolled-bench");
   expect(await authenticateWorker(token)).toBeNull();
   await expect(
-    currentWorkerSession(heartbeat, await database()),
+    lockWorkerSession(heartbeat, await database()),
   ).rejects.toBeInstanceOf(WorkerSessionConflictError);
   expect(
     (await listWorkers(await database())).map((worker) => worker.workerId),

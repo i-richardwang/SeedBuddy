@@ -37,7 +37,7 @@ Annotation tools publish output schemas and return machine-readable `structuredC
 
 - Domain errors (`ValidationError`, `ConflictError`, `NotFoundError`) project to coarse transport codes (`invalid_request`, `conflict`, `not_found`, `unauthorized`, `internal_error`); MCP returns `isError: true` with JSON text content.
 - All raw-body uploads enforce exact `Content-Length` (`411` missing/invalid, `413` over limit, `400` truncated).
-- Image, corpus transfer, agent, enrollment, and worker routes return `{"error":{"code":"…","message":"…"}}`. Worker protocol mismatch returns 426, suspended accounts 403, and lost leases 409.
+- Image, corpus transfer, agent, enrollment, and worker routes return `{"error":{"code":"…","message":"…"}}`. Worker protocol mismatch returns 426, suspended accounts 403, and work the session no longer holds 409.
 
 ## Transfer surface
 
@@ -68,9 +68,9 @@ Use `list-model-tags`, `create-model-tag`, `rename-model-tag` and `delete-model-
 
 `start-training-run` requires `model` and a nullable `targetWorkerId`. Supply optional `tagIds` to scope the confirmed corpus. Choose `preset` (`standard` by default, or `fast`) with optional `overrides`, or supply a complete `recipe` on its own. The service compiles the preset against the frozen snapshot. In `overrides`, omit a field to inherit the preset value. Use `tile: null` for whole-frame training or `batch: null` for a worker-selected micro-batch. Both presets use automatic batching by default. For example, `{"model":"seed-detector","targetWorkerId":null,"preset":"fast","overrides":{"epochs":15}}` queues 15 epochs on a shared worker.
 
-Protocol v6 workers report `hardware` with `accelerator` (`cuda`, `mps` or `cpu`), `deviceName`, `memoryBytes` and `precision`. A worker reports `null` for device measurements it cannot obtain. `list-training-workers` includes the most recent report or `null` if hardware is unknown. `get-training-run` includes the recorded `preset` for managed runs, or `null` for a custom recipe or an older run with no recorded preset. `control-training-run` takes the model, run ID, expected attempt and control action.
+Protocol v7 workers report `hardware` with `accelerator` (`cuda`, `mps` or `cpu`), `deviceName`, `memoryBytes` and `precision`. A worker reports `null` for device measurements it cannot obtain. `list-training-workers` includes the most recent report or `null` if hardware is unknown. `get-training-run` includes the recorded `preset` for managed runs, or `null` for a custom recipe or an older run with no recorded preset. `control-training-run` takes the model, run ID, expected attempt and control action.
 
-Pause and cancel check the recorded sender, when present, and allow an administrator to intervene. Training and model operations execute under the authenticated account (`list-training-workers` returns shared Workers + caller's personal Workers; targeting another user's personal Worker returns `conflict`). `import-training-record` accepts up to 300 epoch observations per batch and rejects conflicting duplicate metrics.
+A paused or cancelled run stops on its worker within one heartbeat, about 20 seconds. Pause and cancel check the recorded sender, when present, and allow an administrator to intervene. Training and model operations execute under the authenticated account (`list-training-workers` returns shared Workers + caller's personal Workers; targeting another user's personal Worker returns `conflict`). `import-training-record` accepts up to 300 epoch observations per batch and rejects conflicting duplicate metrics.
 
 `list-training-runs` and `get-training-run` return a `kind` of `managed` or `offline`. Managed runs include execution state and a snapshot ID. Offline records include their declared external corpus. The detail response includes measured epochs and output versions.
 

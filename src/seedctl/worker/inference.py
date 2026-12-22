@@ -8,12 +8,11 @@ import cv2
 import httpx
 
 from seedctl.worker.inference_process import InferenceExecutionError, InferenceProcess
-from seedctl.worker.inference_protocol import InferenceClient, timestamp
-from seedctl.worker.session import LeaseLostError
+from seedctl.worker.inference_protocol import InferenceClient
+from seedctl.worker.session import LeaseLostError, keep_work, timestamp
 
 WORKER_ERRORS = (OSError, ValueError, RuntimeError, cv2.error, httpx.HTTPError)
 LOGGER = logging.getLogger(__name__)
-RENEW_SECONDS = 20.0
 
 
 class InferenceRunner:
@@ -35,12 +34,6 @@ class InferenceRunner:
             + timestamp(assignment.deadline_at)
             - timestamp(assignment.server_time)
         )
-        lease_until = (
-            claimed_at
-            + timestamp(assignment.lease_expires_at)
-            - timestamp(assignment.server_time)
-        )
-        next_renewal = claimed_at + RENEW_SECONDS
         LOGGER.info(
             "claimed %s with %s attempt %s",
             assignment.image,
@@ -48,37 +41,27 @@ class InferenceRunner:
             assignment.attempt,
         )
 
-        def check() -> None:
-            nonlocal lease_until, next_renewal
-            now = time.monotonic()
-            if stopped.is_set():
-                raise InferenceExecutionError("interrupted", "Worker is stopping")
-            if now >= deadline:
-                raise InferenceExecutionError(
-                    "timeout", "Inference execution exceeded its deadline"
-                )
-            if now >= lease_until:
-                raise LeaseLostError("Inference lease expired locally")
-            if now >= next_renewal:
-                renewed_at = time.monotonic()
-                receipt = self.client.renew(assignment, lease_until)
-                if receipt["deadlineAt"] != assignment.deadline_at:
-                    raise LeaseLostError(
-                        "Server changed the inference execution deadline"
-                    )
-                duration = timestamp(receipt["leaseExpiresAt"]) - timestamp(
-                    receipt["serverTime"]
-                )
-                lease_until = min(deadline, renewed_at + duration)
-                next_renewal = renewed_at + RENEW_SECONDS
-                self.client.heartbeat(lease_until)
-                if time.monotonic() >= lease_until:
-                    raise LeaseLostError("Inference lease expired during renewal")
+        def report_until() -> float:
+            return min(deadline, self.client.worker.lease_until)
 
         try:
-            result = self.process.run(assignment, deadline, check)
-            check()
-            self.client.put_result(assignment, result, lease_until)
+            with keep_work(self.client.worker, assignment.active_work) as lost:
+
+                def check() -> None:
+                    if stopped.is_set():
+                        raise InferenceExecutionError(
+                            "interrupted", "Worker is stopping"
+                        )
+                    if time.monotonic() >= deadline:
+                        raise InferenceExecutionError(
+                            "timeout", "Inference execution exceeded its deadline"
+                        )
+                    if lost():
+                        raise LeaseLostError("Inference work was lost")
+
+                result = self.process.run(assignment, deadline, check)
+                check()
+                self.client.put_result(assignment, result, report_until())
             LOGGER.info(
                 "detected %s with %s attempt %s",
                 assignment.image,
@@ -87,12 +70,15 @@ class InferenceRunner:
             )
         except InferenceExecutionError as error:
             self.process.close()
-            if time.monotonic() < lease_until:
-                self.client.fail(assignment, error.code, str(error), lease_until)
+            if time.monotonic() < report_until():
+                self.client.fail(assignment, error.code, str(error), report_until())
             LOGGER.error("inference attempt %s failed: %s", assignment.attempt, error)
         except WORKER_ERRORS as error:
             self.process.close()
-            if not isinstance(error, LeaseLostError) and time.monotonic() < lease_until:
+            if (
+                not isinstance(error, LeaseLostError)
+                and time.monotonic() < report_until()
+            ):
                 try:
                     self.client.fail(
                         assignment,
@@ -100,11 +86,11 @@ class InferenceRunner:
                         if isinstance(error, httpx.HTTPError)
                         else "execution",
                         str(error),
-                        lease_until,
+                        report_until(),
                     )
                 except WORKER_ERRORS:
                     LOGGER.warning(
-                        "could not report failure of attempt %s; its lease will expire",
+                        "could not report failure of attempt %s; the workbench will expire it",
                         assignment.attempt,
                     )
             raise
