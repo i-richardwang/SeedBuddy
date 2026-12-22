@@ -47,7 +47,10 @@ async function openPostgres(server: string): Promise<MigrationDatabase> {
   const db = postgres(url.href, { max: 1, onnotice: () => {} });
   let application: ReturnType<typeof connect> | undefined;
   return {
-    exec: (statements) => db.unsafe(statements),
+    // Await inside an async wrapper so postgres.js's lazy Query executes even under `expect().rejects`.
+    exec: async (statements) => {
+      await db.unsafe(statements);
+    },
     rows: async <T>(query: string, values: unknown[] = []) => [
       ...(await db.unsafe<T[] & postgres.Row[]>(query, values as never[])),
     ],
