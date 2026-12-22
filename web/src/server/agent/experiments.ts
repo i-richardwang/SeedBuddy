@@ -391,7 +391,7 @@ export const experimentOperations = [
     destructive: true,
     input: manualReadingsRequestSchema,
     output: z.array(manualReadingSchema),
-    handler: (input, db) => recordManualReadings(input, db),
+    handler: (input, db, user) => recordManualReadings(input, db, user),
   }),
   command({
     scopes: ["experiments"],
@@ -402,7 +402,7 @@ export const experimentOperations = [
     destructive: false,
     input: cultureEventsRequestSchema,
     output: cultureEventsResultSchema,
-    handler: (input, db) => recordCultureEvents(input, db),
+    handler: (input, db, user) => recordCultureEvents(input, db, user),
   }),
   command({
     scopes: ["experiments"],

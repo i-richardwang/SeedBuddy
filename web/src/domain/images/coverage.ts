@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import recipe from "../../../../src/seedctl/contracts/dish-recipe.json";
+import { canonicalJson } from "../../lib/json/canonical";
+import { sha256Hex } from "../../lib/sha256";
 import type { ImageFrame, ImageRectangle } from "./geometry";
 
 export const dishRecipeSchema = z.strictObject({
@@ -55,6 +57,18 @@ export const imageCoverageSchema = z.strictObject({
   margin: z.number().finite().nonnegative().max(1),
 });
 export type ImageCoverage = z.infer<typeof imageCoverageSchema>;
+
+export const FULL_FRAMING = "full";
+/**
+ * Identifies the part of an image a detection reads, so two detections are comparable
+ * only under equal keys. Stored keys depend on this exact form, `coverageMargin` included:
+ * changing either needs a migration that recomputes them.
+ */
+export function framingDigest(coverage: ImageCoverage | null): string {
+  return coverage
+    ? sha256Hex(new TextEncoder().encode(canonicalJson(coverage)))
+    : FULL_FRAMING;
+}
 
 export function dishCoverage(
   frame: Pick<ImageFrame, "width" | "height">,

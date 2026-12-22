@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -11,6 +11,7 @@ import {
   jsonb,
   type PgTableExtraConfigValue,
   pgTable,
+  pgView,
   primaryKey,
   real,
   serial,
@@ -532,6 +533,9 @@ export const images = pgTable(
       withTimezone: true,
       mode: "date",
     }),
+    // Framing key of the override or analysis beside it. An analysis from an older recipe
+    // keeps its key, so readers go through `dishFramingKey` rather than this column.
+    dishFramingDigest: text("dish_framing_digest"),
     unclear: boolean("unclear").notNull().default(false),
     receivedAt: instant("received_at"),
   },
@@ -558,6 +562,11 @@ export const images = pgTable(
         and (${table.dishAnalysis}->'circle'->>'radius')::double precision > 0
       ))
     )`,
+    ),
+    check(
+      "images_dish_framing_check",
+      sql`(${table.dishFramingDigest} is null) = (${table.dishOverride} is null and ${table.dishAnalysis} is null)
+      and (${table.dishFramingDigest} = 'full' or ${table.dishFramingDigest} ~ '^[0-9a-f]{64}$')`,
     ),
     check("images_size_check", sql`${table.width} > 0 and ${table.height} > 0`),
     index("images_received_idx").on(table.receivedAt),
@@ -621,6 +630,8 @@ export const inferenceOutcomes = pgTable(
     modelVersionId: text("model_version_id")
       .notNull()
       .references(() => modelVersions.id),
+    // The framing the version read. The row is fresh while it equals the image's current one.
+    framingDigest: text("framing_digest").notNull(),
     document: jsonb("document").$type<DetectionResult>().notNull(),
     tally: jsonb("tally")
       .$type<Tally>()
@@ -636,12 +647,17 @@ export const inferenceOutcomes = pgTable(
       sql`document->'image'->>'digest' = ${table.imageId} and document->'producer'->>'modelVersionId' = ${table.modelVersionId}`,
     ),
     check(
+      "inference_outcomes_framing_check",
+      sql`${table.framingDigest} in ('full', 'legacy') or ${table.framingDigest} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
       "inference_outcomes_shape_check",
       sql`document ? 'instances' and not document ? 'error'`,
     ),
   ],
 );
 
+/** Points at the revision that speaks for an image and model. Read it through `annotationHeads`. */
 export const annotations = pgTable(
   "annotations",
   {
@@ -652,13 +668,6 @@ export const annotations = pgTable(
       .notNull()
       .references(() => models.id),
     revisionId: uuid("revision_id").notNull(),
-    complete: boolean("complete").notNull().default(true),
-    document: jsonb("document").$type<AnnotationDocument>().notNull(),
-    tally: jsonb("tally")
-      .$type<Tally>()
-      .notNull()
-      .generatedAlwaysAs(sql`document_tally(document)`),
-    updatedAt: instant("updated_at"),
   },
   (table) => [
     index("annotations_model_idx").on(table.modelId),
@@ -672,10 +681,6 @@ export const annotations = pgTable(
         annotationRevisions.modelId,
       ],
     }),
-    check(
-      "annotations_image_check",
-      sql`document->'image'->>'digest' = ${table.imageId}`,
-    ),
   ],
 );
 
@@ -783,6 +788,11 @@ export const annotationRevisions = pgTable(
     complete: boolean("complete").notNull(),
     ops: jsonb("ops").$type<SemanticOp[]>().notNull(),
     delta: jsonb("delta").$type<BoxDelta>().notNull(),
+    document: jsonb("document").$type<AnnotationDocument>().notNull(),
+    tally: jsonb("tally")
+      .$type<Tally>()
+      .notNull()
+      .generatedAlwaysAs(sql`document_tally(document)`),
     createdAt: instant("created_at"),
   },
   (t) => [
@@ -797,8 +807,31 @@ export const annotationRevisions = pgTable(
       foreignColumns: [t.id, t.imageId, t.modelId],
     }),
     check("revision_source", sql`${t.source} in ('human','import','revert')`),
+    check(
+      "revision_document_image",
+      sql`document->'image'->>'digest' = ${t.imageId}`,
+    ),
   ],
 );
+
+/** The revision each head points at. */
+export const annotationHeads = pgView("annotation_heads").as((db) =>
+  db
+    .select({
+      imageId: annotations.imageId,
+      modelId: annotations.modelId,
+      revisionId: annotations.revisionId,
+      complete: annotationRevisions.complete,
+      document: annotationRevisions.document,
+      tally: annotationRevisions.tally,
+    })
+    .from(annotations)
+    .innerJoin(
+      annotationRevisions,
+      eq(annotationRevisions.id, annotations.revisionId),
+    ),
+);
+
 export const experiments = pgTable(
   "experiments",
   {
@@ -814,6 +847,9 @@ export const experiments = pgTable(
       .references(() => models.id),
     pinnedVersionId: text("pinned_version_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+    archived: boolean("archived")
+      .notNull()
+      .generatedAlwaysAs(sql`archived_at is not null`),
     countsUnclear: boolean("counts_unclear").notNull().default(false),
     createdAt: instant("created_at"),
   },
@@ -826,6 +862,11 @@ export const experiments = pgTable(
     index("experiments_model_idx").on(table.modelId),
     index("experiments_archived_idx").on(table.archivedAt),
     unique("experiments_id_inoculated").on(table.id, table.inoculatedOn),
+    unique("experiments_id_model_archived").on(
+      table.id,
+      table.modelId,
+      table.archived,
+    ),
     uniqueIndex("experiments_name").on(sql`lower(${table.name})`),
     check(
       "experiments_name_check",
@@ -988,6 +1029,9 @@ export const experimentCultureEvents = pgTable(
     observationId: uuid("observation_id").notNull(),
     type: text("type", { enum: CULTURE_EVENT_TYPES }).notNull(),
     recordedAt: instant("recorded_at"),
+    recordedBy: text("recorded_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     primaryKey({ columns: [table.experimentId, table.id] }),
@@ -1064,6 +1108,62 @@ export const experimentObservationImages = pgTable(
   ],
 );
 
+/**
+ * What each photograph of an archived experiment read when it was archived. An active
+ * experiment follows live evidence and holds no pins; the `archived` key enforces that.
+ */
+export const experimentArchivedImagePins = pgTable(
+  "experiment_archived_image_pins",
+  {
+    experimentId: uuid("experiment_id").notNull(),
+    observationImageId: uuid("observation_image_id").notNull(),
+    archived: boolean("archived").notNull().default(true),
+    modelId: text("model_id").notNull(),
+    imageId: text("image_id").notNull(),
+    // The confirmed annotation, or null when the image had none.
+    revisionId: uuid("revision_id"),
+    detection: jsonb("detection").$type<DetectionResult>(),
+    detectionTally: jsonb("detection_tally")
+      .$type<Tally>()
+      .generatedAlwaysAs(sql`document_tally(detection)`),
+    unclear: boolean("unclear").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.experimentId, table.observationImageId] }),
+    foreignKey({
+      name: "archived_pins_observation_image_fk",
+      columns: [table.experimentId, table.observationImageId],
+      foreignColumns: [
+        experimentObservationImages.experimentId,
+        experimentObservationImages.id,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "archived_pins_experiment_fk",
+      columns: [table.experimentId, table.modelId, table.archived],
+      foreignColumns: [
+        experiments.id,
+        experiments.modelId,
+        experiments.archived,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "archived_pins_revision_fk",
+      columns: [table.revisionId, table.imageId, table.modelId],
+      foreignColumns: [
+        annotationRevisions.id,
+        annotationRevisions.imageId,
+        annotationRevisions.modelId,
+      ],
+    }),
+    check("archived_pins_archived_check", sql`${table.archived}`),
+    check(
+      "archived_pins_detection_check",
+      sql`${table.detection} is null or detection->'image'->>'digest' = ${table.imageId}`,
+    ),
+  ],
+);
+
 export const experimentManualReadings = pgTable(
   "experiment_manual_readings",
   {
@@ -1072,6 +1172,9 @@ export const experimentManualReadings = pgTable(
     observationId: uuid("observation_id").notNull(),
     tally: jsonb("tally").$type<Tally>().notNull(),
     recordedAt: instant("recorded_at"),
+    recordedBy: text("recorded_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     primaryKey({
@@ -1193,6 +1296,9 @@ export const inferenceAttempts = pgTable(
     // Intentionally no FK to `workers` so execution history survives worker unenrollment.
     workerId: text("worker_id").notNull(),
     sessionId: text("session_id").notNull(),
+    // Fixed at claim: the coverage the worker was sent and the key its result is stored under.
+    coverage: jsonb("coverage").$type<ImageCoverage>(),
+    framingDigest: text("framing_digest").notNull(),
     startedAt: instant("started_at"),
     deadlineAt: instant("deadline_at"),
     leaseExpiresAt: instant("lease_expires_at"),
@@ -1222,6 +1328,12 @@ export const inferenceAttempts = pgTable(
     check(
       "inference_attempts_deadline_check",
       sql`${t.attempt} > 0 and ${t.startedAt} < ${t.deadlineAt} and ${t.leaseExpiresAt} <= ${t.deadlineAt}`,
+    ),
+    check(
+      "inference_attempts_framing_check",
+      sql`case when ${t.coverage} is null
+        then ${t.framingDigest} in ('full', 'legacy')
+        else ${t.framingDigest} ~ '^[0-9a-f]{64}$' end`,
     ),
     check(
       "inference_attempts_state_check",
@@ -1265,7 +1377,9 @@ export const trainingSnapshotImages = pgTable(
       .references(() => images.id),
     split: text("split", { enum: IMAGE_SPLITS }).notNull(),
     coverage: jsonb("coverage").$type<ImageCoverage>(),
-    annotation: jsonb("annotation").$type<AnnotationDocument>().notNull(),
+    revisionId: uuid("revision_id"),
+    // Only for snapshots taken before revisions kept documents and matching none of them.
+    annotation: jsonb("annotation").$type<AnnotationDocument>(),
   },
   (table) => [
     primaryKey({ columns: [table.snapshotId, table.imageId] }),
@@ -1273,6 +1387,19 @@ export const trainingSnapshotImages = pgTable(
       columns: [table.snapshotId, table.modelId],
       foreignColumns: [trainingSnapshots.id, trainingSnapshots.modelId],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "training_snapshot_images_revision_fk",
+      columns: [table.revisionId, table.imageId, table.modelId],
+      foreignColumns: [
+        annotationRevisions.id,
+        annotationRevisions.imageId,
+        annotationRevisions.modelId,
+      ],
+    }),
+    check(
+      "training_snapshot_images_source_check",
+      sql`num_nonnulls(${table.revisionId}, ${table.annotation}) = 1`,
+    ),
     index("training_snapshot_images_image_idx").on(table.imageId),
     check(
       "training_snapshot_images_split_check",

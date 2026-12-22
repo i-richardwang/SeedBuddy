@@ -208,6 +208,7 @@ test("a late refresh preserves newer ingestion and reports the result as skipped
       .update(images)
       .set({
         dishAnalysis: newer,
+        dishFramingDigest: "a".repeat(64),
         dishAnalysisAttemptedAt: new Date(Date.now() + 1),
       })
       .where(eq(images.id, id));
@@ -230,7 +231,7 @@ test("manual framing settles an image even when a refresh is in flight", async (
       await database()
     )
       .update(images)
-      .set({ dishOverride: { kind: "full" } })
+      .set({ dishOverride: { kind: "full" }, dishFramingDigest: "full" })
       .where(eq(images.id, id));
     return completed;
   });

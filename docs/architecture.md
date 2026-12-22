@@ -26,7 +26,15 @@ See [Backend architecture](backend-architecture.md) for server rules.
 
 The corpus module owns sample membership, tags and archive transfer. Training freezes confirmed samples and their assigned splits into content-addressed snapshots. Inference scheduling and version comparison use the same live validation benchmark.
 
-Each experiment uses its pinned version when present. An active experiment without a pin follows the model default. Archiving preserves the effective version, including the absence of a version. An archived experiment without a pin therefore stays versionless when a default is later selected. Reopening preserves a pin by default. Reopening with `followDefault` clears the pin and resumes following the model default. Archive and model changes serialize with observation creation on the experiment row.
+Each experiment uses its pinned version when present. An active experiment without a pin follows the model default. Archiving preserves the effective version, including the absence of a version. An archived experiment without a pin therefore stays versionless when a default is later selected. Reopening preserves a pin by default. Reopening with `followDefault` clears the pin and resumes following the model default. Archiving also pins the evidence behind every photo. Archive and model changes serialize with observation creation on the experiment row.
+
+## Evidence and pointers
+
+Three rules govern stored evidence:
+
+- **Facts are immutable, pointers move.** An annotation revision holds its complete document and never changes. `annotations` holds only which revision is the head for an image and model. Training snapshots point at the revisions they took.
+- **A derived result carries the key of its input.** A detection records the framing it read in `framing_digest`. It is fresh while that key equals the image’s current one. Changing the framing changes the key and touches no detection.
+- **Freezing replaces following with pinning.** An active experiment follows annotation heads, fresh detections and the unclear mark. Archiving copies references to that evidence into `experiment_archived_image_pins`. Reopening deletes the pins.
 
 ## Compute and storage
 

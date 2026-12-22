@@ -5,7 +5,7 @@ import {
 } from "../../domain/training/errors";
 import type { TrainingRun } from "../../domain/training/schema";
 import type { AttemptOwner } from "../../domain/workers/schema";
-import { putImmutableBlob } from "../infra/blobs/store";
+import { blobExists, putImmutableBlob } from "../infra/blobs/store";
 import {
   database,
   type Executor,
@@ -15,8 +15,10 @@ import {
 import { documentDigest } from "../infra/digest";
 import {
   artifactDigest,
+  lockModelWeights,
   readModelVersion,
   registerModelVersion,
+  trainedWeightsKey,
 } from "../models/public";
 import { readTrainingArtifactParts } from "./artifacts";
 import { lockTrainingRun, transitionTrainingRun } from "./runs";
@@ -77,15 +79,16 @@ export async function completeTrainingRun(
     document.weights,
     owner,
   );
-  const weightsKey = `model-weights/${document.weights.digest}`;
+  const weightsKey = trainedWeightsKey(document.weights.digest);
   const digest = artifactDigest(weights, document.inference);
-  return transaction(async (db) => {
+  await putImmutableBlob(weightsKey, weights);
+  const run = await transaction(async (db) => {
     const locked = await lockTrainingRun(runId, db);
     const at = await operationTime(db);
     const completed = await completedPublication(locked, document, owner, db);
     if (completed) return completed;
     await requireOwnedRunningRun(locked, owner, db, at);
-    await putImmutableBlob(weightsKey, weights);
+    await lockModelWeights(weightsKey, db);
     const version = await registerModelVersion(
       {
         retiredAt: null,
@@ -122,4 +125,8 @@ export async function completeTrainingRun(
       db,
     );
   });
+  // An older orphan with the same bytes may have been swept while we waited for the lock.
+  if (!(await blobExists(weightsKey)))
+    await putImmutableBlob(weightsKey, weights);
+  return run;
 }

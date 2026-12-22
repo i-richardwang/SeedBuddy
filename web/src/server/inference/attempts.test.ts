@@ -12,15 +12,19 @@ import {
   archiveExperiment,
   setExperimentVersionPin,
 } from "../experiments/public";
+import { createImageAnalysisRefresher } from "../images/analysis-maintenance";
+import { DISH_RECIPE_ID } from "../images/dish-recipe";
 import { setImageDishOverride } from "../images/framing";
 import { database, transaction } from "../infra/db/client";
-import { inferenceOutcomes, inferenceTasks } from "../infra/db/schema";
+import { images, inferenceTasks } from "../infra/db/schema";
 import {
   createModel,
   retireModelVersion,
   setCurrentVersion,
 } from "../models/registry";
+import { listImageCells } from "../queries/experiment-records";
 import { workerPresenceDetail } from "../queries/public";
+import { readReadings } from "../readings/public";
 import {
   contendedTest,
   testDatabaseUrl,
@@ -31,6 +35,7 @@ import { observeImages } from "../testing/experiments";
 import {
   analyzedWithDish,
   FIXTURE_COVERAGE,
+  FIXTURE_DISH,
   FIXTURE_EDGE,
   storeTexts,
 } from "../testing/images";
@@ -51,7 +56,6 @@ import {
 import { lockDetection } from "./lock";
 import { INFERENCE_LEASE_SECONDS } from "./policy";
 import {
-  invalidateActiveDishInference,
   maintainInferenceTasks,
   readInferenceTask,
   retryInferenceTask,
@@ -560,89 +564,71 @@ test("dish-area inference waits for framing readiness and archived experiments g
   ).toMatchObject({ status: "queued" });
 });
 
-test("framing invalidation clears active dish inference while preserving archived pins, retired versions, non-dish versions and annotations", async () => {
+const detected = async (digest: string, model: string, version: string) =>
+  (await readReadings({ digest, modelId: model }, await database(), version))
+    ?.detection ?? null;
+
+test("a new framing expires dish detections and leaves whole-image and archived readings alone", async () => {
   const { id: model } = await createModel({
-    id: "dish-invalidation",
-    name: "Dish invalidation",
+    id: "dish-expiry",
+    name: "Dish expiry",
     classes: ["seed"],
     area: "dish",
   });
-  const activeDish = await registerTrainedVersion(model, "active-dish", "dish");
-  const archivedDish = await registerTrainedVersion(
-    model,
-    "archived-dish",
-    "dish",
+  const active = await registerTrainedVersion(model, "active-dish", "dish");
+  const archived = await registerTrainedVersion(model, "archived-dish", "dish");
+  const whole = await registerTrainedVersion(model, "whole-image", "image");
+  const following = await observeImages(
+    "dish-expiry-active",
+    ["dish-expiry-photo"],
+    active,
   );
-  const retiredDish = await registerTrainedVersion(
-    model,
-    "retired-dish",
-    "dish",
-  );
-  const wholeImage = await registerTrainedVersion(
-    model,
-    "whole-image",
-    "image",
-  );
-
-  const activeExp = await observeImages(
-    "dish-inv-active",
-    ["dish-inv-photo"],
-    activeDish,
-  );
-  const digest = activeExp.digests[0]!;
+  const digest = following.digests[0]!;
   await analyzedWithDish(digest);
-
-  const archivedExp = await observeImages(
-    "dish-inv-archived",
-    ["dish-inv-photo"],
-    archivedDish,
+  const frozen = await observeImages(
+    "dish-expiry-archived",
+    ["dish-expiry-photo"],
+    archived,
   );
-  await setExperimentVersionPin({
-    experiment: archivedExp.experiment.id,
-    versionId: archivedDish.id,
-  });
-  await archiveExperiment({ experiment: archivedExp.experiment.id });
-
-  const w = await worker("dish-invalidation-worker");
-  for (const v of [activeDish, archivedDish, retiredDish, wholeImage]) {
-    await setCurrentVersion({ model, version: v.id });
+  const w = await worker("dish-expiry-worker");
+  for (const version of [active, archived, whole]) {
+    await setCurrentVersion({ model, version: version.id });
     await setExperimentVersionPin({
-      experiment: activeExp.experiment.id,
-      versionId: v.id,
+      experiment: following.experiment.id,
+      versionId: version.id,
     });
     const a = await claimImage(w, digest);
-    expect(a.manifest.modelVersionId).toBe(v.id);
+    expect(a.manifest.modelVersionId).toBe(version.id);
     await completeInferenceTask(target(a), result(a, w), owner(a, w), start);
   }
+  const archivedExperiment = await archiveExperiment({
+    experiment: frozen.experiment.id,
+  });
   await setExperimentVersionPin({
-    experiment: activeExp.experiment.id,
-    versionId: activeDish.id,
-  });
-  await setCurrentVersion({ model, version: activeDish.id });
-  await retireModelVersion({ model, version: retiredDish.id });
-  await storeAnnotation({ modelId: model, digest }, [], null, "reviewer", true);
-
-  await transaction(async (db) => {
-    await setImageDishOverride({ digest, override: { kind: "full" } }, db);
-    await invalidateActiveDishInference(digest, db);
+    experiment: following.experiment.id,
+    versionId: active.id,
   });
 
-  const db = await database();
-  const remaining = await db
-    .select({ versionId: inferenceOutcomes.modelVersionId })
-    .from(inferenceOutcomes)
-    .where(eq(inferenceOutcomes.imageId, digest));
-  const ids = remaining.map((row) => row.versionId).sort();
-  expect(ids).toEqual([archivedDish.id, retiredDish.id, wholeImage.id].sort());
+  await setImageDishOverride({ digest, override: { kind: "full" } });
+
+  expect(await detected(digest, model, active.id)).toBeNull();
+  expect(await detected(digest, model, whole.id)).not.toBeNull();
   expect(
-    await readInferenceTask({ versionId: activeDish.id, digest }),
-  ).toBeNull();
-  expect(
-    await readInferenceTask({ versionId: archivedDish.id, digest }),
-  ).not.toBeNull();
-  expect(
-    await readInferenceTask({ versionId: wholeImage.id, digest }),
-  ).not.toBeNull();
+    await listImageCells(archivedExperiment, await database(), {
+      units: "all",
+    }),
+  ).toMatchObject([{ digest, state: "analyzed" }]);
+  await maintainInferenceTasks();
+  const queued = await readInferenceTask({ versionId: active.id, digest });
+  expect(queued).toMatchObject({
+    status: "queued",
+    attempt: 1,
+    attemptsInCycle: 0,
+  });
+  for (const version of [archived, whole])
+    expect(
+      await readInferenceTask({ versionId: version.id, digest }),
+    ).toMatchObject({ status: "succeeded" });
 });
 
 async function claimDishPhoto(name: string) {
@@ -662,46 +648,156 @@ async function claimDishPhoto(name: string) {
   const w = await worker(name);
   const claim = await claimImage(w, digest);
   const selectFullImage = () =>
-    transaction(async (db) => {
-      await setImageDishOverride({ digest, override: { kind: "full" } }, db);
-      await invalidateActiveDishInference(digest, db);
-    });
-  return { w, digest, version, claim, selectFullImage };
+    setImageDishOverride({ digest, override: { kind: "full" } });
+  const detection = () => detected(digest, model, version.id);
+  return { w, digest, version, claim, selectFullImage, detection };
 }
 
-test("a fresh framing claim by the same worker fences the previous result", async () => {
+test("a result read under an older framing is dropped and the image is read again", async () => {
   const {
     w,
     digest,
     claim: previous,
     selectFullImage,
+    detection,
   } = await claimDishPhoto("reframed-claim");
-  expect(previous.coverage).not.toBeNull();
+  expect(previous.coverage).toEqual(FIXTURE_COVERAGE);
   await selectFullImage();
-  expect(await readInferenceTask(target(previous))).toBeNull();
-  const next = await claimImage(w, digest, later(1));
+  const held = await claimInferenceTask(w, later(1));
+  expect(held).toMatchObject({
+    attempt: previous.attempt,
+    coverage: previous.coverage,
+  });
+  await completeInferenceTask(
+    target(previous),
+    result(previous, w),
+    owner(previous, w),
+    later(2),
+  );
+  expect(await detection()).toBeNull();
+  expect(await readInferenceTask(target(previous))).toMatchObject({
+    status: "queued",
+    attemptsInCycle: 0,
+    attempts: [{ status: "succeeded" }],
+  });
+  const next = await claimImage(w, digest, later(3));
   expect(next.attempt).toBeGreaterThan(previous.attempt);
   expect(next.coverage).toBeNull();
-  await expect(
-    completeInferenceTask(
-      target(previous),
-      result(previous, w),
-      owner(previous, w),
-      later(2),
-    ),
-  ).rejects.toBeInstanceOf(InferenceAttemptConflictError);
+  const reread = result(next, w);
+  await completeInferenceTask(target(next), reread, owner(next, w), later(4));
+  expect(await detection()).toEqual(reread);
+});
+
+test("a failure counts against the framing it read, and restoring a framing restores its detection", async () => {
+  const { w, digest, claim, selectFullImage, detection } =
+    await claimDishPhoto("failed-framing");
+  const first = result(claim, w);
+  await completeInferenceTask(target(claim), first, owner(claim, w), start);
+  await selectFullImage();
+  const second = await claimImage(w, digest, later(1));
+  await failInferenceTask(
+    target(second),
+    { code: "invalid_input", message: "corrupt" },
+    owner(second, w),
+    later(2),
+  );
+  await maintainInferenceTasks(later(3));
+  expect(await readInferenceTask(target(second))).toMatchObject({
+    status: "failed",
+  });
+
+  await analyzedWithDish(digest);
+  await (
+    await database()
+  )
+    .update(images)
+    .set({ dishOverride: null })
+    .where(eq(images.id, digest));
+  expect(await detection()).toEqual(first);
+  await maintainInferenceTasks(later(4));
+  expect(await readInferenceTask(target(second))).toMatchObject({
+    status: "succeeded",
+  });
+
+  await setImageDishOverride({
+    digest,
+    override: { kind: "dish", circle: { x: 30, y: 30, radius: 20 } },
+  });
+  await maintainInferenceTasks(later(5));
+  expect(await readInferenceTask(target(second))).toMatchObject({
+    status: "queued",
+    attemptsInCycle: 0,
+  });
+});
+
+test("a failure under an older framing starts over", async () => {
+  const { w, claim, selectFullImage } = await claimDishPhoto("failed-reframed");
+  await failInferenceTask(
+    target(claim),
+    { code: "invalid_input", message: "corrupt" },
+    owner(claim, w),
+    start,
+  );
+  await maintainInferenceTasks(later(1));
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    status: "failed",
+  });
+  await selectFullImage();
+  await maintainInferenceTasks(later(2));
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    status: "queued",
+    attempt: claim.attempt,
+    attemptsInCycle: 0,
+    error: null,
+  });
+});
+
+test("a new analysis recipe expires the detections of the old one", async () => {
+  const { w, digest, claim, detection } =
+    await claimDishPhoto("recipe-upgrade");
+  await completeInferenceTask(
+    target(claim),
+    result(claim, w),
+    owner(claim, w),
+    start,
+  );
+  expect(await detection()).not.toBeNull();
+  const db = await database();
+  const circle = { x: 30, y: 30, radius: 22 };
+  await db
+    .update(images)
+    .set({
+      dishAnalysis: { recipe: "b".repeat(64), circle: FIXTURE_DISH },
+      dishAnalysisAttemptedAt: null,
+    })
+    .where(eq(images.id, digest));
+  expect(await detection()).toBeNull();
+  await maintainInferenceTasks(later(1));
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    status: "succeeded",
+  });
+
+  const refresh = createImageAnalysisRefresher(async (image) =>
+    image.digest === digest ? { recipe: DISH_RECIPE_ID, circle } : null,
+  );
+  await refresh({ limit: 1000 });
+  await maintainInferenceTasks(later(2));
+  expect(await detection()).toBeNull();
+  const next = await claimImage(w, digest, later(3));
+  expect(next.coverage?.circle).toEqual(circle);
   await completeInferenceTask(
     target(next),
     result(next, w),
     owner(next, w),
-    later(2),
+    later(4),
   );
+  expect(await detection()).not.toBeNull();
 });
 
 contendedTest(
-  "framing invalidates the result of a worker already publishing",
+  "a framing changed while a worker publishes leaves the result stale",
   async () => {
-    const { w, digest, version, claim, selectFullImage } =
+    const { w, digest, version, claim, selectFullImage, detection } =
       await claimDishPhoto("publishing-framing");
     const held = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -722,24 +818,16 @@ contendedTest(
         ),
       );
       await waitForLockContention(testDatabaseUrl!);
-      work.push(selectFullImage());
-      await waitForLockContention(testDatabaseUrl!, 2);
+      await selectFullImage();
     } finally {
       release.resolve();
       await Promise.all(work);
     }
-    expect(
-      await (
-        await database()
-      ).$count(
-        inferenceOutcomes,
-        and(
-          eq(inferenceOutcomes.imageId, digest),
-          eq(inferenceOutcomes.modelVersionId, version.id),
-        ),
-      ),
-    ).toBe(0);
-    expect(await readInferenceTask(target(claim))).toBeNull();
+    expect(await detection()).toBeNull();
+    await maintainInferenceTasks(later(1));
+    expect(await readInferenceTask(target(claim))).toMatchObject({
+      status: "queued",
+    });
   },
 );
 

@@ -26,7 +26,7 @@ export const validationBenchmark = sql`
   join models m on m.id=c.model_id
   left join model_versions current on current.id=m.current_version_id
   join model_samples s on s.model_id=m.id and s.split='val'
-  join annotations a on a.model_id=m.id and a.image_id=s.image_id and a.complete
+  join annotation_heads a on a.model_id=m.id and a.image_id=s.image_id and a.complete
   where ${versionCanInfer(candidate)} and m.current_version_id is distinct from c.id
     and not ${trainedOn(candidate, sql`s.image_id`)}
     and not ${trainedOn(current, sql`s.image_id`)}

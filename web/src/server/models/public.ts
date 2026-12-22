@@ -4,9 +4,11 @@ export {
   artifactDigest,
   collectUnreferencedModelWeights,
   legacyUploadDigest,
+  lockModelWeights,
   openModelWeights,
   prepareModelUpload,
   registerUploadedModel,
+  trainedWeightsKey,
   uploadModelWeights,
 } from "./publication";
 export { modelRecordCounts, toModelRecords } from "./records";

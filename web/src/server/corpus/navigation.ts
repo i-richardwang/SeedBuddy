@@ -9,7 +9,7 @@ import { imageDishState } from "../images/public";
 import type { Executor } from "../infra/db/client";
 import { pendingImageStats } from "../infra/db/pending-annotations";
 import {
-  annotations,
+  annotationHeads,
   images,
   modelSamples,
   modelSampleTagItems,
@@ -50,15 +50,15 @@ export async function corpusNavigation(
         .select({
           digest: modelSamples.imageId,
           filename: modelSamples.filename,
-          complete: annotations.complete,
+          complete: annotationHeads.complete,
           pending: pendingImageStats(modelSamples.imageId, model).hasPendingAi,
         })
         .from(modelSamples)
         .leftJoin(
-          annotations,
+          annotationHeads,
           and(
-            eq(annotations.modelId, modelSamples.modelId),
-            eq(annotations.imageId, modelSamples.imageId),
+            eq(annotationHeads.modelId, modelSamples.modelId),
+            eq(annotationHeads.imageId, modelSamples.imageId),
           ),
         )
         .where(

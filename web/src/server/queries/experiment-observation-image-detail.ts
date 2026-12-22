@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { ExperimentObservationImageDetail } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
 import {
+  atArchivedPin,
   atImageUnit,
   atObservationImage,
   listObservations,
@@ -11,10 +12,13 @@ import {
 import { imageDishState } from "../images/public";
 import {
   effectiveExperimentVersion,
+  taskHasFailed,
   versionCanInfer,
 } from "../inference/public";
 import { type Executor, inSnapshot } from "../infra/db/client";
 import {
+  annotationRevisions,
+  experimentArchivedImagePins,
   experimentObservationImages,
   experiments,
   experimentUnits,
@@ -26,6 +30,11 @@ import {
 import { toModel } from "../models/public";
 import { readReview } from "../readings/public";
 
+type Evidence = Pick<
+  ExperimentObservationImageDetail,
+  "review" | "failure" | "dish" | "unclear"
+>;
+
 export function experimentObservationImageDetail(
   ref: ObservationImageRef,
   db?: Executor,
@@ -33,17 +42,15 @@ export function experimentObservationImageDetail(
   return inSnapshot(db, (db) => readObservationImage(ref, db));
 }
 
-async function readObservationImage(
-  ref: ObservationImageRef,
-  db: Executor,
-): Promise<ExperimentObservationImageDetail | null> {
-  const [row] = await db
+function observationImageRows(ref: ObservationImageRef, db: Executor) {
+  return db
     .select({
       observationImage: experimentObservationImages,
       experimentName: experiments.name,
+      archivedAt: experiments.archivedAt,
       unit: experimentUnits,
       model: models,
-      taskStatus: inferenceTasks.status,
+      taskFailed: taskHasFailed(),
       taskError: inferenceTasks.error,
       versionId: modelVersions.id,
       canInfer: versionCanInfer(),
@@ -70,19 +77,91 @@ async function readObservationImage(
       ),
     )
     .where(atObservationImage(ref.experiment, ref.observationImage));
+}
+
+type Row = Awaited<ReturnType<typeof observationImageRows>>[number];
+
+async function readFollowedEvidence(
+  row: Row,
+  db: Executor,
+): Promise<Evidence | null> {
+  const { imageId, filename } = row.observationImage;
+  const review = await readReview(
+    { digest: imageId, modelId: row.model.id },
+    filename,
+    db,
+    row.versionId,
+  );
+  return (
+    review && {
+      review,
+      failure:
+        row.canInfer && row.taskFailed && row.versionId
+          ? { digest: imageId, versionId: row.versionId, error: row.taskError }
+          : null,
+      dish: imageDishState(row),
+      unclear: row.unclear,
+    }
+  );
+}
+
+/** What the archived experiment pinned; later changes to the shared image do not reach it. */
+async function readPinnedEvidence(
+  ref: ObservationImageRef,
+  row: Row,
+  db: Executor,
+): Promise<Evidence | null> {
+  const [pin] = await db
+    .select({
+      revisionId: experimentArchivedImagePins.revisionId,
+      annotation: annotationRevisions.document,
+      detection: experimentArchivedImagePins.detection,
+      unclear: experimentArchivedImagePins.unclear,
+    })
+    .from(experimentObservationImages)
+    .innerJoin(experimentArchivedImagePins, atArchivedPin())
+    .leftJoin(
+      annotationRevisions,
+      eq(annotationRevisions.id, experimentArchivedImagePins.revisionId),
+    )
+    .where(atObservationImage(ref.experiment, ref.observationImage));
+  if (!pin) return null;
+  return {
+    review: {
+      ref: { digest: row.observationImage.imageId, modelId: row.model.id },
+      filename: row.observationImage.filename,
+      width: row.width,
+      height: row.height,
+      revisionId: pin.revisionId,
+      complete: pin.revisionId !== null,
+      annotation: pin.annotation,
+      detection: pin.detection,
+      progress: null,
+      pendingAi: [],
+      pendingScan: null,
+      validation: false,
+    },
+    failure: null,
+    dish: null,
+    unclear: pin.unclear,
+  };
+}
+
+async function readObservationImage(
+  ref: ObservationImageRef,
+  db: Executor,
+): Promise<ExperimentObservationImageDetail | null> {
+  const [row] = await observationImageRows(ref, db);
   if (!row) return null;
-  const [observation, review] = await Promise.all([
+  const [observation, evidence] = await Promise.all([
     listObservations(ref.experiment, db).then((observations) =>
       requireObservation(observations, row.observationImage.observationId),
     ),
-    readReview(
-      { digest: row.observationImage.imageId, modelId: row.model.id },
-      row.observationImage.filename,
-      db,
-      row.versionId,
-    ),
+    row.archivedAt
+      ? readPinnedEvidence(ref, row, db)
+      : readFollowedEvidence(row, db),
   ]);
-  if (!review) return null;
+  if (!evidence) return null;
   return {
     ref,
     experimentName: row.experimentName,
@@ -93,18 +172,8 @@ async function readObservationImage(
     },
     observation,
     model: toModel(row.model),
-    review,
+    ...evidence,
     effectiveVersionId: row.versionId,
     canInfer: row.canInfer,
-    failure:
-      row.canInfer && row.taskStatus === "failed" && row.versionId
-        ? {
-            digest: row.observationImage.imageId,
-            versionId: row.versionId,
-            error: row.taskError,
-          }
-        : null,
-    dish: imageDishState(row),
-    unclear: row.unclear,
   };
 }

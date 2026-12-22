@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { makeResult } from "../../domain/annotation/testing";
 import type { DetectionResult } from "../../domain/detection/schema";
 import type { DishCircle, ImageCoverage } from "../../domain/images/coverage";
-import { DISH_GEOMETRY } from "../../domain/images/coverage";
+import { DISH_GEOMETRY, framingDigest } from "../../domain/images/coverage";
 import type { Tally } from "../../domain/models/classes";
 import type { ModelVersion } from "../../domain/models/schema";
 import { DISH_RECIPE_ID } from "../images/dish-recipe";
@@ -32,7 +32,10 @@ export async function analyzedWithDish(
     await database()
   )
     .update(images)
-    .set({ dishAnalysis: { recipe: DISH_RECIPE_ID, circle } })
+    .set({
+      dishAnalysis: { recipe: DISH_RECIPE_ID, circle },
+      dishFramingDigest: framingDigest({ ...FIXTURE_COVERAGE, circle }),
+    })
     .where(eq(images.id, digest));
 }
 

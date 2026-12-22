@@ -1,9 +1,19 @@
-import { and, count, countDistinct, eq, gt, gte, inArray } from "drizzle-orm";
+import {
+  and,
+  count,
+  countDistinct,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  ne,
+} from "drizzle-orm";
 
 import { ACTIVE_TRAINING_RUN_STATUSES } from "../../domain/training/schema";
 import { WORKER_ONLINE_SECONDS } from "../../domain/workers/presence";
 import { pendingImageCount } from "../annotations/public";
-import { taskIsScheduled, versionCanInfer } from "../inference/public";
+import { currentTaskStatus, versionCanInfer } from "../inference/public";
 import { operationTime, snapshot } from "../infra/db/client";
 import {
   inferenceTasks,
@@ -56,8 +66,8 @@ export function workbenchStatus(user: string, suppliedAt?: Date) {
         .where(
           and(
             versionCanInfer(),
-            taskIsScheduled,
-            inArray(inferenceTasks.status, ["running", "queued", "failed"]),
+            ne(inferenceTasks.status, "succeeded"),
+            isNotNull(currentTaskStatus()),
           ),
         )
         .groupBy(inferenceTasks.status),

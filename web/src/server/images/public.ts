@@ -1,12 +1,13 @@
 export {
   dishFramingReadySql,
+  expectedFraming,
   imageDishState,
+  outcomeIsFresh,
   resolveDishCoverage,
 } from "./analysis";
 export {
   enableBackgroundImageAnalysis,
   ensureImageDishAnalyzed,
-  kickImageAnalysis,
   refreshImageAnalysis,
 } from "./analysis-maintenance";
 export { collectImages } from "./collection";

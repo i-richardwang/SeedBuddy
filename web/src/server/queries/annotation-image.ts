@@ -11,7 +11,7 @@ import {
 import { corpusNavigation } from "../corpus/public";
 import { atImageObservation, atImageUnit } from "../experiments/public";
 import { imageDishState } from "../images/public";
-import { runnableVersion, taskIsScheduled } from "../inference/public";
+import { currentTaskStatus, runnableVersion } from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -121,13 +121,12 @@ export function annotationImage({
     const [inference] = runnable
       ? await db
           .select({
-            status: inferenceTasks.status,
+            status: currentTaskStatus(),
             error: inferenceTasks.error,
           })
           .from(inferenceTasks)
           .where(
             and(
-              taskIsScheduled,
               eq(inferenceTasks.imageId, digest),
               eq(inferenceTasks.modelVersionId, runnable),
             ),
@@ -135,7 +134,7 @@ export function annotationImage({
       : [];
     const waiting =
       !!runnable &&
-      (inference
+      (inference?.status
         ? inference.status === "running" || inference.status === "queued"
         : runnable === current &&
           !!corpus &&

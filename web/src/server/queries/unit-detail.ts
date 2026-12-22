@@ -36,7 +36,7 @@ import {
 } from "../experiments/public";
 import type { Executor } from "../infra/db/client";
 import {
-  annotations,
+  annotationHeads,
   experimentCultureEvents,
   experimentManualReadings,
   experimentObservationImages,
@@ -68,7 +68,7 @@ export async function unitDetail(
   }
   const own = { units: { units: [unit.id] } };
   const [images, manualReadings] = await Promise.all([
-    listImageCells(ref.experiment, db, own),
+    listImageCells(design.experiment, db, own),
     listManualReadings(ref.experiment, db, own),
   ]);
   const sizes = await readImageSizes(
@@ -142,9 +142,10 @@ async function readNavigation(
     .from(ranked)
     .where(eq(ranked.id, unitId));
   const { position, total, previous, next } = stand!;
-  const review = observation
-    ? await readReviewQueue(ranked, experiment, position, observation, db)
-    : { toReview: 0, nextToReview: null };
+  const review =
+    observation && experiment.archivedAt === null
+      ? await readReviewQueue(ranked, experiment, position, observation, db)
+      : { toReview: 0, nextToReview: null };
   return { treatment, position, total, previous, next, ...review };
 }
 
@@ -249,10 +250,10 @@ async function readReviewQueue(
     )
     .innerJoin(storedImages, eq(storedImages.id, photo.imageId))
     .leftJoin(
-      annotations,
+      annotationHeads,
       and(
-        eq(annotations.imageId, photo.imageId),
-        eq(annotations.modelId, modelId),
+        eq(annotationHeads.imageId, photo.imageId),
+        eq(annotationHeads.modelId, modelId),
       ),
     )
     .leftJoin(
@@ -274,8 +275,8 @@ async function readReviewQueue(
         ),
         or(
           pendingImageStats(photo.imageId, modelId).hasPendingAi,
-          isNull(annotations.imageId),
-          eq(annotations.complete, false),
+          isNull(annotationHeads.imageId),
+          eq(annotationHeads.complete, false),
         ),
       ),
     )

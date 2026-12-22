@@ -1,5 +1,6 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
+import type { AnnotationDocument } from "../../domain/annotation/schema";
 import type { ModelArea } from "../../domain/models/area";
 import type { Model } from "../../domain/models/schema";
 import { TrainingRunConflictError } from "../../domain/training/errors";
@@ -17,6 +18,7 @@ import {
 import { ensureImageDishAnalyzed } from "../images/public";
 import { database, type Executor, snapshot } from "../infra/db/client";
 import {
+  annotationRevisions,
   images,
   models,
   trainingSnapshotImages,
@@ -33,10 +35,14 @@ async function snapshotImages(snapshotId: string, db: Executor) {
       height: images.height,
       split: trainingSnapshotImages.split,
       coverage: trainingSnapshotImages.coverage,
-      annotation: trainingSnapshotImages.annotation,
+      annotation: sql<AnnotationDocument>`coalesce(${annotationRevisions.document}, ${trainingSnapshotImages.annotation})`,
     })
     .from(trainingSnapshotImages)
     .innerJoin(images, eq(images.id, trainingSnapshotImages.imageId))
+    .leftJoin(
+      annotationRevisions,
+      eq(annotationRevisions.id, trainingSnapshotImages.revisionId),
+    )
     .where(eq(trainingSnapshotImages.snapshotId, snapshotId))
     .orderBy(asc(trainingSnapshotImages.imageId));
 }
@@ -124,17 +130,20 @@ export async function createTrainingSnapshot(
     area,
     createdAt: at,
   });
+  const revisions = new Map(
+    reviewed.map(({ digest, revisionId }) => [digest, revisionId]),
+  );
   for (let offset = 0; offset < members.length; offset += 500)
     await db.insert(trainingSnapshotImages).values(
       members
         .slice(offset, offset + 500)
-        .map(({ digest, split, coverage, annotation }) => ({
+        .map(({ digest, split, coverage }) => ({
           snapshotId,
           modelId,
           imageId: digest,
           split,
           coverage,
-          annotation,
+          revisionId: revisions.get(digest)!,
         })),
     );
   const fallbacks =

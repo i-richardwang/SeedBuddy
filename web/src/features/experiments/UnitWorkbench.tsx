@@ -119,15 +119,17 @@ export function UnitWorkbench({
 }) {
   const { experiment, unit, treatments, navigation, shown } = series;
 
+  const active = experiment.archivedAt === null;
   useRouteRefresh(
     5000,
-    shown !== null &&
+    active &&
+      shown !== null &&
       ((shown.canInfer &&
         shown.review.detection === null &&
         !shown.review.complete &&
         shown.failure === null) ||
         shown.review.progress !== null ||
-        (shown.model.area === "dish" && shown.dish.status === "pending")),
+        (shown.model.area === "dish" && shown.dish?.status === "pending")),
   );
 
   const treatment = treatments.find((item) => item.id === unit.treatment)!;
@@ -143,7 +145,6 @@ export function UnitWorkbench({
     series.observations,
     frame,
   );
-  const active = experiment.archivedAt === null;
   const at = series.observations.findIndex(
     (item) => item.observation.id === series.observation,
   );
@@ -596,7 +597,7 @@ export function UnitWorkbench({
     );
   }
 
-  if (!shown || !active) {
+  if (!shown?.dish) {
     const image = inView?.image;
     return (
       <Workbench title={title}>

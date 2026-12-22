@@ -8,13 +8,13 @@ import {
   resolveDishCoverage,
 } from "../images/public";
 import {
+  currentTaskStatus,
   currentVersion,
   runnableVersion,
-  taskIsScheduled,
 } from "../inference/public";
 import { database, type Executor } from "../infra/db/client";
 import {
-  annotations,
+  annotationHeads,
   images,
   inferenceTasks,
   modelSamples,
@@ -41,9 +41,9 @@ const membershipFields = {
   >`array(select ${modelSampleTagItems.tagId}::text from ${modelSampleTagItems} where ${modelSampleTagItems.modelId}=${modelSamples.modelId} and ${modelSampleTagItems.imageId}=${modelSamples.imageId} order by ${modelSampleTagItems.tagId})`,
 };
 const confirmedAnnotation = and(
-  eq(annotations.modelId, modelSamples.modelId),
-  eq(annotations.imageId, modelSamples.imageId),
-  eq(annotations.complete, true),
+  eq(annotationHeads.modelId, modelSamples.modelId),
+  eq(annotationHeads.imageId, modelSamples.imageId),
+  eq(annotationHeads.complete, true),
 );
 function scope(modelId: string, tagIds?: string[]) {
   return and(eq(modelSamples.modelId, modelId), withTags(tagIds));
@@ -61,10 +61,10 @@ export async function listCorpusSamples(modelId: string, tagIds?: string[]) {
     .select({
       ...sampleFields,
       ...membershipFields,
-      confirmed: sql<boolean>`${annotations.imageId} is not null`,
+      confirmed: sql<boolean>`${annotationHeads.imageId} is not null`,
     })
     .from(modelSamples)
-    .leftJoin(annotations, confirmedAnnotation)
+    .leftJoin(annotationHeads, confirmedAnnotation)
     .where(scope(modelId, tagIds))
     .orderBy(...sampleOrder());
 }
@@ -83,13 +83,13 @@ export async function listManifestRecords(
           ...sampleFields,
           ...geometry,
           bytes: images.bytes,
-          annotation: annotations.document,
+          annotation: annotationHeads.document,
           detection: detection.detection,
           unclear: images.unclear,
         })
         .from(modelSamples)
         .innerJoin(images, eq(images.id, modelSamples.imageId))
-        .leftJoin(annotations, confirmedAnnotation)
+        .leftJoin(annotationHeads, confirmedAnnotation)
         .$dynamic(),
     )
     .where(scope(modelId, tagIds))
@@ -122,7 +122,7 @@ export async function listSampleOverviews(
             ...sampleFields,
             ...membershipFields,
             ...geometry,
-            inferenceStatus: inferenceTasks.status,
+            inferenceStatus: currentTaskStatus(),
             complete: readings.complete,
             annotationCount: sql<
               number | null
@@ -139,7 +139,6 @@ export async function listSampleOverviews(
           .leftJoin(
             inferenceTasks,
             and(
-              taskIsScheduled,
               eq(inferenceTasks.imageId, modelSamples.imageId),
               eq(
                 inferenceTasks.modelVersionId,
@@ -189,7 +188,7 @@ export async function listPendingReviewedDishDigests(
     .select({ digest: modelSamples.imageId })
     .from(modelSamples)
     .innerJoin(images, eq(images.id, modelSamples.imageId))
-    .innerJoin(annotations, confirmedAnnotation)
+    .innerJoin(annotationHeads, confirmedAnnotation)
     .where(and(scope(modelId, tagIds), not(dishFramingReadySql())))
     .orderBy(asc(modelSamples.imageId));
   return rows.map((row) => row.digest);
@@ -205,18 +204,20 @@ export async function listReviewedRecords(
       digest: modelSamples.imageId,
       split: modelSamples.split,
       ...geometry,
-      annotation: annotations.document,
+      annotation: annotationHeads.document,
+      revisionId: annotationHeads.revisionId,
     })
     .from(modelSamples)
     .innerJoin(images, eq(images.id, modelSamples.imageId))
-    .innerJoin(annotations, confirmedAnnotation)
+    .innerJoin(annotationHeads, confirmedAnnotation)
     .where(scope(modelId, tagIds))
     .orderBy(...sampleOrder());
   const rows = await query.for("share", { of: modelSamples });
-  return rows.map(({ digest, split, annotation, ...image }) => ({
+  return rows.map(({ digest, split, annotation, revisionId, ...image }) => ({
     digest,
     split,
     annotation,
+    revisionId,
     dish: resolveDishCoverage(image),
   }));
 }

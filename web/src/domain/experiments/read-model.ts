@@ -120,7 +120,8 @@ const experimentObservationImageSchema = z.strictObject({
   observation: experimentObservationSchema,
   model: modelSchema,
   review: reviewSchema,
-  dish: dishStateSchema,
+  // Null once archived: the pinned evidence no longer depends on the framing.
+  dish: dishStateSchema.nullable(),
   effectiveVersionId: z.string().nullable(),
   canInfer: z.boolean(),
   failure: inferenceTaskFailureSchema.nullable(),

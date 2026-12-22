@@ -151,7 +151,9 @@ export const removeUnit = createServerFn({ method: "POST" })
 
 export const createCultureEvents = createServerFn({ method: "POST" })
   .validator(cultureEventsRequestSchema)
-  .handler(({ data }) => recordCultureEvents(data));
+  .handler(async ({ data }) =>
+    recordCultureEvents(data, undefined, (await requireAccount()).id),
+  );
 
 export const removeCultureEvent = createServerFn({ method: "POST" })
   .validator(cultureEventRefSchema)
@@ -173,7 +175,9 @@ export const removeObservation = createServerFn({ method: "POST" })
 
 export const updateManualReadings = createServerFn({ method: "POST" })
   .validator(manualReadingsRequestSchema)
-  .handler(({ data }) => recordManualReadings(data));
+  .handler(async ({ data }) =>
+    recordManualReadings(data, undefined, (await requireAccount()).id),
+  );
 
 export const updateObservationImages = createServerFn({ method: "POST" })
   .validator(observationImageAssignmentSchema)

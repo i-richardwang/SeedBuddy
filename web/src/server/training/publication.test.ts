@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { listBlobs } from "../infra/blobs/store";
+import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
 import { modelUploads, trainingJobs } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
+import { collectUnreferencedModelWeights } from "../models/public";
 import { signInAs } from "../testing/auth";
+import {
+  contendedTest,
+  testDatabaseUrl,
+  waitForLockContention,
+} from "../testing/contention";
 import { completionFrom, trainingBundle } from "../testing/model-bundle";
 import {
   publication,
@@ -118,6 +124,54 @@ test.each([
         account,
       );
     }
+  },
+);
+
+test("trained weights outlive collection only once a version roots them", async () => {
+  const { owner, run, bundle } = await preparedPublication("publication-gc");
+  const key = `model-weights/${bundle.weights.digest}`;
+  const soon = new Date();
+  const afterGrace = new Date(soon.getTime() + 10 * 60 * 1000);
+  // What a publication leaves behind when its transaction never commits.
+  await putImmutableBlob(key, new TextEncoder().encode("publication-gc"));
+  expect(await collectUnreferencedModelWeights(soon)).not.toContain(key);
+  expect(await collectUnreferencedModelWeights(afterGrace)).toContain(key);
+  expect(await blobExists(key)).toBeFalse();
+
+  await completeTrainingRun(run.id, bundle, owner);
+  expect(await collectUnreferencedModelWeights(afterGrace)).not.toContain(key);
+  expect(await blobExists(key)).toBeTrue();
+});
+
+contendedTest(
+  "weights are stored before publication locks the run",
+  async () => {
+    const { owner, run, bundle, db } = await preparedPublication(
+      "publication-outside",
+    );
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const lock = db.transaction(async (tx) => {
+      await tx
+        .select({ id: trainingJobs.id })
+        .from(trainingJobs)
+        .where(eq(trainingJobs.id, run.id))
+        .for("update");
+      held.resolve();
+      await release.promise;
+    });
+    await Promise.race([held.promise, lock]);
+    const publishing = completeTrainingRun(run.id, bundle, owner);
+    try {
+      await waitForLockContention(testDatabaseUrl!);
+      expect(
+        await blobExists(`model-weights/${bundle.weights.digest}`),
+      ).toBeTrue();
+    } finally {
+      release.resolve();
+      await Promise.all([lock, publishing]);
+    }
+    expect((await publishing).state.status).toBe("succeeded");
   },
 );
 

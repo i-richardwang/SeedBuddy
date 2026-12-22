@@ -32,7 +32,7 @@ import {
 } from "../infra/db/schema";
 import { documentDigest } from "../infra/digest";
 import { requireModel } from "../models/public";
-import { canonical, revisionAt } from "./revisions";
+import { revisionAt } from "./revisions";
 
 export function refuse(message: string): never {
   throw new AnnotationRunConflictError(message);
@@ -79,8 +79,6 @@ async function observedBoxes(
   db: Executor,
 ) {
   if (!baseRevisionId) return [];
-  const current = await canonical(ref, db);
-  if (current?.revisionId === baseRevisionId) return current.document.instances;
   const revision = await revisionAt(ref, baseRevisionId, db);
   return (
     revision?.instances ??

@@ -13,15 +13,16 @@ import {
 } from "drizzle-orm";
 
 import { identifierLabel } from "../../domain/identifiers/schema";
+import { outcomeIsFresh } from "../images/public";
 import { database, type Executor } from "../infra/db/client";
 import {
   pendingImageStats,
   validationImage,
 } from "../infra/db/pending-annotations";
 import {
+  annotationHeads,
   annotationRevisions,
   annotationRuns,
-  annotations,
   annotationChangesets as batches,
   changesetImages,
   changesetOps,
@@ -249,17 +250,17 @@ async function changesetItems(id: string, modelId: string, db: Executor) {
   const members = await db
     .select({
       ...getTableColumns(changesetImages),
-      revisionId: annotations.revisionId,
-      complete: sql<boolean>`coalesce(${annotations.complete}, false)`,
+      revisionId: annotationHeads.revisionId,
+      complete: sql<boolean>`coalesce(${annotationHeads.complete}, false)`,
       filename: imageFilename(changesetImages.imageId, modelId),
     })
     .from(changesetImages)
     .innerJoin(images, eq(images.id, changesetImages.imageId))
     .leftJoin(
-      annotations,
+      annotationHeads,
       and(
-        eq(annotations.imageId, changesetImages.imageId),
-        eq(annotations.modelId, modelId),
+        eq(annotationHeads.imageId, changesetImages.imageId),
+        eq(annotationHeads.modelId, modelId),
       ),
     )
     .where(eq(changesetImages.changesetId, id))
@@ -415,8 +416,8 @@ export async function pendingImageQueue(modelId: string, db: Executor) {
       digest: images.id,
       filename,
       state: sql<"reviewed" | "draft" | "detected" | "unread">`case
-      when ${annotations.complete} then 'reviewed'
-      when ${annotations.revisionId} is not null then 'draft'
+      when ${annotationHeads.complete} then 'reviewed'
+      when ${annotationHeads.revisionId} is not null then 'draft'
       when ${inferenceOutcomes.imageId} is not null then 'detected'
       else 'unread' end`,
       pendingAiCount: stats.pendingOpCount,
@@ -429,14 +430,18 @@ export async function pendingImageQueue(modelId: string, db: Executor) {
     .innerJoin(images, eq(images.id, members.digest))
     .innerJoin(models, eq(models.id, modelId))
     .leftJoin(
-      annotations,
-      and(eq(annotations.imageId, images.id), eq(annotations.modelId, modelId)),
+      annotationHeads,
+      and(
+        eq(annotationHeads.imageId, images.id),
+        eq(annotationHeads.modelId, modelId),
+      ),
     )
     .leftJoin(
       inferenceOutcomes,
       and(
         eq(inferenceOutcomes.imageId, images.id),
         eq(inferenceOutcomes.modelVersionId, models.currentVersionId),
+        outcomeIsFresh(inferenceOutcomes),
       ),
     )
     .orderBy(filename, desc(images.receivedAt), images.id);

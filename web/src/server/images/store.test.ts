@@ -68,6 +68,7 @@ test("maintenance refreshes only unavailable or obsolete analysis, including suc
     .update(images)
     .set({
       dishAnalysis: { recipe: "b".repeat(64), circle: null },
+      dishFramingDigest: "full",
       dishAnalysisAttemptedAt: null,
     })
     .where(eq(images.id, image.digest));
@@ -101,7 +102,10 @@ test("database analysis constraints distinguish unavailable metadata from comple
     await expect(
       db
         .update(images)
-        .set({ dishAnalysis: sql`${JSON.stringify(invalid)}::jsonb` })
+        .set({
+          dishAnalysis: sql`${JSON.stringify(invalid)}::jsonb`,
+          dishFramingDigest: "full",
+        })
         .where(eq(images.id, image.digest))
         .execute(),
     ).rejects.toThrow();

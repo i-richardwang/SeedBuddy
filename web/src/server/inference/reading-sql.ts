@@ -1,8 +1,11 @@
 import { type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
+import { expectedFraming, outcomeIsFresh } from "../images/public";
 import {
   experiments,
+  inferenceAttempts,
+  inferenceOutcomes,
   inferenceTasks,
   models,
   modelVersions,
@@ -35,5 +38,58 @@ export function runnableVersion(version: SQLWrapper | string) {
   >`(select v.id from model_versions v where v.id = ${version} and ${versionCanInfer(candidate)})`;
 }
 
-/** An invalidated target retains its attempt counter until demand schedules it again. */
-export const taskIsScheduled = sql<boolean>`isfinite(${inferenceTasks.availableAt})`;
+type Outcome = Parameters<typeof outcomeIsFresh>[0];
+
+/** Matches the fresh detection a version has for an image, if any. */
+export function atFreshOutcome(
+  outcome: Outcome,
+  imageId: SQLWrapper,
+  versionId: SQLWrapper,
+) {
+  return sql<boolean>`(${outcome.imageId} = ${imageId} and ${outcome.modelVersionId} = ${versionId} and ${outcomeIsFresh(outcome)})`;
+}
+
+export function hasFreshOutcome(imageId: SQLWrapper, versionId: SQLWrapper) {
+  const outcome = alias(inferenceOutcomes, "fresh_outcome");
+  return sql<boolean>`exists (select 1 from ${inferenceOutcomes} as ${outcome} where ${atFreshOutcome(outcome, imageId, versionId)})`;
+}
+
+/**
+ * Whether the latest attempt read the current framing. When it did not, the task's status
+ * describes a framing nobody asks for any more, and demand restarts it.
+ */
+export function taskIsCurrent(
+  task: {
+    imageId: SQLWrapper;
+    modelVersionId: SQLWrapper;
+    attempt: SQLWrapper;
+  } = inferenceTasks,
+) {
+  const last = alias(inferenceAttempts, "last_attempt");
+  return sql<boolean>`not exists (select 1 from ${inferenceAttempts} as ${last}
+    where ${last.imageId} = ${task.imageId} and ${last.modelVersionId} = ${task.modelVersionId} and ${last.attempt} = ${task.attempt}
+      and ${last.framingDigest} is distinct from ${expectedFraming(task.imageId, task.modelVersionId)})`;
+}
+
+export function taskHasFailed(
+  task: NonNullable<Parameters<typeof taskIsCurrent>[0]> & {
+    status: SQLWrapper;
+  } = inferenceTasks,
+) {
+  // Nested so a single-table select keeps the task's alias on its status.
+  const failed = sql`${task.status} is not distinct from 'failed' and ${taskIsCurrent(task)}`;
+  return sql<boolean>`(${failed})`;
+}
+
+/**
+ * A task's status as it bears on the current framing: a run still to come, a fresh
+ * detection or a failure. Null when the framing moved on since the task finished.
+ */
+export function currentTaskStatus(
+  task: Parameters<typeof taskHasFailed>[0] = inferenceTasks,
+) {
+  return sql<typeof inferenceTasks.$inferSelect.status | null>`case
+    when ${task.status} in ('queued', 'running') then ${task.status}
+    when ${taskHasFailed(task)} then 'failed'
+    when ${task.status} = 'succeeded' and ${hasFreshOutcome(task.imageId, task.modelVersionId)} then 'succeeded' end`;
+}

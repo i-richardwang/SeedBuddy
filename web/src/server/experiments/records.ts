@@ -38,6 +38,7 @@ import {
 } from "../../domain/experiments/schema";
 import type { Executor } from "../infra/db/client";
 import {
+  experimentArchivedImagePins,
   experimentCultureEvents,
   experimentManualReadings,
   experimentObservationImages,
@@ -543,6 +544,19 @@ export async function selectedUnits(
     );
   }
   return { units, scope };
+}
+
+export function atArchivedPin() {
+  return and(
+    eq(
+      experimentArchivedImagePins.experimentId,
+      experimentObservationImages.experimentId,
+    ),
+    eq(
+      experimentArchivedImagePins.observationImageId,
+      experimentObservationImages.id,
+    ),
+  );
 }
 
 export function atImageUnit() {

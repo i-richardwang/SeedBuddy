@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { eq, inArray, lt } from "drizzle-orm";
+import { eq, inArray, lt, sql } from "drizzle-orm";
 
 import type { ModelBundle } from "../../domain/models/bundle";
 import { classesAmong } from "../../domain/models/classes";
@@ -15,6 +15,7 @@ import {
 } from "../../domain/models/schema";
 import { canonicalJson } from "../../lib/json/canonical";
 import {
+  listBlobEntries,
   listBlobs,
   openBlob,
   putImmutableBlob,
@@ -246,30 +247,72 @@ export async function openModelWeights(versionId: string) {
   return blob;
 }
 
-/** New reservations never reuse a collected key. A reservation or published version roots its bytes. */
-export async function collectUnreferencedModelWeights(): Promise<string[]> {
+const TRAINED_WEIGHTS = "model-weights/";
+
+/** Trained weights are addressed by content, so runs with equal weights share one object. */
+export function trainedWeightsKey(digest: string): string {
+  return `${TRAINED_WEIGHTS}${digest}`;
+}
+
+/** Serializes registering a weights object with sweeping it. */
+export async function lockModelWeights(
+  key: string,
+  db: Executor,
+): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+}
+
+// Trained weights are written before the version that roots them.
+const ORPHAN_GRACE_MS = 5 * 60 * 1000;
+
+async function rootedWeights(keys: string[], db: Executor) {
+  const rows = await db
+    .select({ key: modelVersions.weightsKey })
+    .from(modelVersions)
+    .where(inArray(modelVersions.weightsKey, keys))
+    .union(
+      db
+        .select({ key: modelUploads.weightsKey })
+        .from(modelUploads)
+        .where(inArray(modelUploads.weightsKey, keys)),
+    );
+  return new Set(rows.map((row) => row.key));
+}
+
+/**
+ * Sweeps weights that neither an upload reservation nor a version roots. Reservations never
+ * reuse a collected key, so uploads need no grace period.
+ */
+export async function collectUnreferencedModelWeights(
+  suppliedAt?: Date,
+): Promise<string[]> {
   const db = await database();
-  const at = await operationTime(db);
+  const at = await operationTime(db, suppliedAt);
   await db.delete(modelUploads).where(lt(modelUploads.expiresAt, at));
+  const cutoff = at.getTime() - ORPHAN_GRACE_MS;
+  const [uploaded, trained] = await Promise.all([
+    listBlobs("model-artifacts/"),
+    listBlobEntries(TRAINED_WEIGHTS),
+  ]);
+  const keys = [
+    ...uploaded,
+    ...trained.flatMap(({ key, lastModified }) =>
+      lastModified && lastModified.getTime() <= cutoff ? [key] : [],
+    ),
+  ];
   const removed: string[] = [];
-  const keys = await listBlobs("model-artifacts/");
   for (let offset = 0; offset < keys.length; offset += 500) {
     const chunk = keys.slice(offset, offset + 500);
-    const rooted = await db
-      .select({ key: modelVersions.weightsKey })
-      .from(modelVersions)
-      .where(inArray(modelVersions.weightsKey, chunk))
-      .union(
-        db
-          .select({ key: modelUploads.weightsKey })
-          .from(modelUploads)
-          .where(inArray(modelUploads.weightsKey, chunk)),
-      );
-    const live = new Set(rooted.map((row) => row.key));
+    const live = await rootedWeights(chunk, db);
     for (const key of chunk) {
       if (live.has(key)) continue;
-      await removeBlob(key);
-      removed.push(key);
+      const swept = await transaction(async (db) => {
+        await lockModelWeights(key, db);
+        if ((await rootedWeights([key], db)).size > 0) return false;
+        await removeBlob(key);
+        return true;
+      });
+      if (swept) removed.push(key);
     }
   }
   return removed;

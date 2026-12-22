@@ -18,7 +18,7 @@ test("a photograph waits exactly while its state is pending", async () => {
   );
   await agentProposal({ digest: proposed, modelId: experiment.modelId });
   const db = await database();
-  const cells = await listImageCells(experiment.id, db, { units: "all" });
+  const cells = await listImageCells(experiment, db, { units: "all" });
   expect(
     Object.fromEntries(cells.map((cell) => [cell.digest, cell.state])),
   ).toMatchObject({

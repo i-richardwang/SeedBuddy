@@ -19,7 +19,7 @@ import {
   transaction,
 } from "../infra/db/client";
 import {
-  annotations,
+  annotationHeads,
   images,
   modelSamples,
   modelSampleTags,
@@ -171,16 +171,16 @@ export async function importCorpus(
     if (reviewing.length > 0) {
       const existing = await db
         .select({
-          digest: annotations.imageId,
-          complete: annotations.complete,
-          document: annotations.document,
+          digest: annotationHeads.imageId,
+          complete: annotationHeads.complete,
+          document: annotationHeads.document,
         })
-        .from(annotations)
+        .from(annotationHeads)
         .where(
           and(
-            eq(annotations.modelId, model.id),
+            eq(annotationHeads.modelId, model.id),
             inArray(
-              annotations.imageId,
+              annotationHeads.imageId,
               reviewing.map((i) => i.digest),
             ),
           ),

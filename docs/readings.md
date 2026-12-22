@@ -15,7 +15,9 @@ Each `(unit, observation)` cell holds at most one photo and one manual tally:
 2. **Confirmed canonical annotation** (`review`), including a confirmed image with zero boxes.
 3. **Detection from the pinned experiment version or, for a following experiment, the model default** (`detection`).
 
-Archiving freezes the experiment’s records and version binding and stops new inference demand from its observations. An archived experiment without a pin has no detection source. Reopen the experiment to edit its records. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
+A detection counts only while it matches the image’s current dish framing ([Images](images.md#dish-analysis)).
+
+Archiving freezes the experiment’s records, version binding and evidence, and stops new inference demand from its observations. Each photo keeps the confirmed annotation, detection and unclear mark it had. Later corrections to the same image change only active experiments and the corpus. An archived experiment without a pinned version has no detection source. Reopen the experiment to edit its records and follow live evidence again. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
 
 ## Baselines and rates
 
@@ -23,6 +25,10 @@ Archiving freezes the experiment’s records and version binding and stops new i
 - **Custom baseline**: A user may assign a later observation as a unit's baseline (evaluated over the **first observation's** `countedClasses`; never inferred automatically). Deleting that observation reverts the unit to the first observation.
 - **Nullability**: A baseline is missing (`gap`: `unread` | `unclear` | `event`) if that observation has no valid count over those classes or is excluded. A valid count of zero retains its source and count and has gap `zero`.
 - **Rate**: `cellCount / baselineCount` requires an included reading strictly after the effective baseline and a positive denominator. Rates above 100% retain their measured value and carry a warning in the workbench and export.
+
+## Attribution
+
+Manual tallies and culture events record the account that entered them in `recorded_by`, from the workbench and the Agent API alike. Rows from before this was recorded, or whose account was deleted, have none.
 
 ## Exclusions
 

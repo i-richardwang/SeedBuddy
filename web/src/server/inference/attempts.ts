@@ -1,6 +1,7 @@
-import { and, asc, eq, gt, lte } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, lte, not } from "drizzle-orm";
 
 import type { DetectionResult } from "../../domain/detection/schema";
+import { FULL_FRAMING, framingDigest } from "../../domain/images/coverage";
 import type { InferenceTarget } from "../../domain/inference/assignments";
 import {
   inferenceAssignmentSchema,
@@ -8,10 +9,14 @@ import {
 } from "../../domain/inference/assignments";
 import { InferenceAttemptConflictError } from "../../domain/inference/errors";
 import type { InferenceFailure } from "../../domain/inference/tasks";
-import type { ModelVersion } from "../../domain/models/schema";
+import type { ModelArea } from "../../domain/models/area";
 import type { AttemptOwner, WorkerIdentity } from "../../domain/workers/schema";
 import { canonicalJson } from "../../lib/json/canonical";
-import { resolveDishCoverage } from "../images/public";
+import {
+  expectedFraming,
+  requireStoredImage,
+  resolveDishCoverage,
+} from "../images/public";
 import {
   type Executor,
   operationTime,
@@ -19,7 +24,6 @@ import {
   transaction,
 } from "../infra/db/client";
 import {
-  images,
   inferenceAttempts,
   inferenceTasks,
   modelVersions,
@@ -28,13 +32,17 @@ import {
 import { documentDigest } from "../infra/digest";
 import { toModelVersion } from "../models/public";
 import { leaseIsHeld, lockWorkerSession } from "../workers/public";
-import { storeInferenceOutcome } from "./outcomes";
+import {
+  readExpectedFraming,
+  storeInferenceOutcome,
+  validateOutcome,
+} from "./outcomes";
 import {
   INFERENCE_LEASE_SECONDS,
   INFERENCE_WORKER_COOLDOWN_SECONDS,
   inferenceBudgetSeconds,
 } from "./policy";
-import { versionCanInfer } from "./reading-sql";
+import { hasFreshOutcome, versionCanInfer } from "./reading-sql";
 import {
   type Attempt,
   attemptIsActive,
@@ -46,21 +54,16 @@ import {
   taskKey,
 } from "./tasks";
 
-async function taskCoverage(db: Executor, task: Task, version: ModelVersion) {
-  if (version.artifact?.inference.area !== "dish") return null;
-  const image = single(
-    await db
-      .select({
-        width: images.width,
-        height: images.height,
-        dishAnalysis: images.dishAnalysis,
-        dishOverride: images.dishOverride,
-      })
-      .from(images)
-      .where(eq(images.id, task.imageId)),
-    "images",
+/** Reads the framing once, so the coverage a worker gets and the key its result carries agree. */
+async function claimFraming(
+  db: Executor,
+  task: Task,
+  area: ModelArea,
+): Promise<Pick<Attempt, "coverage" | "framingDigest">> {
+  if (area !== "dish") return { coverage: null, framingDigest: FULL_FRAMING };
+  const { coverage, fallback } = resolveDishCoverage(
+    await requireStoredImage(task.imageId, db),
   );
-  const { coverage, fallback } = resolveDishCoverage(image);
   if (fallback)
     console.info(
       `${JSON.stringify({
@@ -70,7 +73,7 @@ async function taskCoverage(db: Executor, task: Task, version: ModelVersion) {
         reason: fallback,
       })}\n`,
     );
-  return coverage;
+  return { coverage, framingDigest: framingDigest(coverage) };
 }
 
 async function assignment(
@@ -90,7 +93,7 @@ async function assignment(
   return inferenceAssignmentSchema.parse({
     manifest: inferenceModelManifest(version),
     image: task.imageId,
-    coverage: await taskCoverage(db, task, version),
+    coverage: attempt.coverage,
     attempt: attempt.attempt,
     leaseExpiresAt: attempt.leaseExpiresAt.toISOString(),
     deadlineAt: attempt.deadlineAt.toISOString(),
@@ -179,6 +182,18 @@ export async function claimInferenceTask(
           eq(inferenceTasks.status, "queued"),
           lte(inferenceTasks.availableAt, at),
           versionCanInfer(),
+          isNotNull(
+            expectedFraming(
+              inferenceTasks.imageId,
+              inferenceTasks.modelVersionId,
+            ),
+          ),
+          not(
+            hasFreshOutcome(
+              inferenceTasks.imageId,
+              inferenceTasks.modelVersionId,
+            ),
+          ),
         ),
       )
       .orderBy(
@@ -200,6 +215,11 @@ export async function claimInferenceTask(
       attempt: task.attempt + 1,
       workerId: owner.workerId,
       sessionId: owner.sessionId,
+      ...(await claimFraming(
+        db,
+        task,
+        candidate.version.artifact!.inference.area,
+      )),
       startedAt: at,
       deadlineAt,
       leaseExpiresAt: new Date(
@@ -296,7 +316,11 @@ export async function renewInferenceTask(
   });
 }
 
-/** Idempotent on receipt replay after lease expiry; fences stale uncommitted writes. */
+/**
+ * Idempotent on receipt replay after lease expiry; fences stale uncommitted writes. When the
+ * framing changed while the worker ran, the attempt still succeeds but its result is dropped
+ * and the task waits for another one.
+ */
 export async function completeInferenceTask(
   target: InferenceTarget,
   result: DetectionResult,
@@ -312,14 +336,27 @@ export async function completeInferenceTask(
       return;
     const at = await operationTime(db, suppliedAt);
     requireLive(task, attempt, at);
-    await storeInferenceOutcome(target, result, worker, at, db);
+    await validateOutcome(target, result, worker, db);
+    const expected = await readExpectedFraming(target, db);
+    const current = attempt.framingDigest === expected;
+    if (current) await storeInferenceOutcome(target, result, expected, at, db);
     await db
       .update(inferenceAttempts)
       .set({ status: "succeeded", finishedAt: at, resultDigest: digest })
       .where(attemptKey(target, attempt.attempt));
     await db
       .update(inferenceTasks)
-      .set({ status: "succeeded", finishedAt: at, error: null })
+      .set(
+        current
+          ? { status: "succeeded", finishedAt: at, error: null }
+          : {
+              status: "queued",
+              attemptsInCycle: 0,
+              availableAt: at,
+              finishedAt: null,
+              error: null,
+            },
+      )
       .where(taskKey(target));
   });
 }

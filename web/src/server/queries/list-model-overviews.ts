@@ -6,7 +6,12 @@ import { pendingImageCount } from "../annotations/public";
 import { withTags } from "../corpus/public";
 import { resolveDishCoverage } from "../images/public";
 import { type Executor, snapshot } from "../infra/db/client";
-import { annotations, images, modelSamples, models } from "../infra/db/schema";
+import {
+  annotationHeads,
+  images,
+  modelSamples,
+  models,
+} from "../infra/db/schema";
 import { modelRecordCounts, toModel, toModelRecords } from "../models/public";
 
 export function confirmedSampleCounts(
@@ -28,16 +33,16 @@ export function confirmedSampleCounts(
     })
     .from(modelSamples)
     .innerJoin(
-      annotations,
+      annotationHeads,
       and(
-        eq(annotations.modelId, modelSamples.modelId),
-        eq(annotations.imageId, modelSamples.imageId),
+        eq(annotationHeads.modelId, modelSamples.modelId),
+        eq(annotationHeads.imageId, modelSamples.imageId),
       ),
     )
     .where(
       and(
         eq(modelSamples.modelId, model),
-        eq(annotations.complete, true),
+        eq(annotationHeads.complete, true),
         withTags(tags),
       ),
     );
@@ -60,17 +65,17 @@ export async function medianTrainingFrame(
     .innerJoin(models, eq(models.id, modelSamples.modelId))
     .innerJoin(images, eq(images.id, modelSamples.imageId))
     .innerJoin(
-      annotations,
+      annotationHeads,
       and(
-        eq(annotations.modelId, modelSamples.modelId),
-        eq(annotations.imageId, modelSamples.imageId),
+        eq(annotationHeads.modelId, modelSamples.modelId),
+        eq(annotationHeads.imageId, modelSamples.imageId),
       ),
     )
     .where(
       and(
         eq(modelSamples.modelId, model),
         eq(modelSamples.split, "train"),
-        eq(annotations.complete, true),
+        eq(annotationHeads.complete, true),
         withTags(tags),
       ),
     );

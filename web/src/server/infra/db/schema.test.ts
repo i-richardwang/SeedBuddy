@@ -232,6 +232,7 @@ test("the database refuses execution failures in the detection results", async (
     await (await database()).insert(inferenceOutcomes).values({
       imageId: digest!,
       modelVersionId: version.id,
+      framingDigest: "full",
       document: {
         ...failure,
         producer: failure.producer,
