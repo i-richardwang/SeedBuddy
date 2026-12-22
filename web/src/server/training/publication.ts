@@ -5,7 +5,7 @@ import {
 } from "../../domain/training/errors";
 import type { TrainingRun } from "../../domain/training/schema";
 import type { AttemptOwner } from "../../domain/workers/schema";
-import { blobExists, putImmutableBlob } from "../infra/blobs/store";
+import { storeRootedBlob } from "../infra/blobs/rooted";
 import {
   database,
   type Executor,
@@ -69,20 +69,8 @@ export async function completeTrainingRun(
     throw new TrainingArtifactInvalidError(
       "Inference area differs from the frozen snapshot",
     );
-  const weightsKey = trainedWeightsKey(document.weights.digest);
   const completed = await completedPublication(current, document, owner, db);
-  if (completed) {
-    // Self-heal if a previous attempt crashed between DB commit and re-writing a swept blob.
-    if (!(await blobExists(weightsKey))) {
-      const weights = await readTrainingArtifactParts(
-        runId,
-        document.weights,
-        owner,
-      );
-      await putImmutableBlob(weightsKey, weights);
-    }
-    return completed;
-  }
+  if (completed) return completed;
   // Verify ownership before reading/uploading blobs without holding the lock;
   // the locked check below fences publication if revoked mid-upload.
   await requireOwnedRunningRun(current, owner, db);
@@ -92,14 +80,15 @@ export async function completeTrainingRun(
     owner,
   );
   const digest = artifactDigest(weights, document.inference);
-  await putImmutableBlob(weightsKey, weights);
-  const run = await transaction(async (db) => {
+  const weightsKey = trainedWeightsKey(document.weights.digest);
+  const publish = async (confirmStored: () => Promise<void>, db: Executor) => {
     const locked = await lockTrainingRunAndWorker(runId, db);
     const at = await operationTime(db);
     const completed = await completedPublication(locked, document, owner, db);
     if (completed) return completed;
     await requireOwnedRunningRun(locked, owner, db, at);
     await lockModelWeights(weightsKey, db);
+    await confirmStored();
     const version = await registerModelVersion(
       {
         retiredAt: null,
@@ -135,9 +124,8 @@ export async function completeTrainingRun(
       at,
       db,
     );
-  });
-  // An older orphan with the same bytes may have been swept while we waited for the lock.
-  if (!(await blobExists(weightsKey)))
-    await putImmutableBlob(weightsKey, weights);
-  return run;
+  };
+  return storeRootedBlob(weightsKey, weights, (confirm) =>
+    transaction((db) => publish(confirm, db)),
+  );
 }

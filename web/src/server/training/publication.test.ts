@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import {
-  blobExists,
-  listBlobs,
-  putImmutableBlob,
-  removeBlob,
-} from "../infra/blobs/store";
+import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
-import { modelUploads, trainingJobs, workerSessions } from "../infra/db/schema";
+import {
+  modelUploads,
+  modelVersions,
+  trainingJobs,
+  workerSessions,
+} from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
 import { collectUnreferencedModelWeights } from "../models/public";
 import { signInAs } from "../testing/auth";
@@ -25,6 +25,7 @@ import {
   trainingModel,
 } from "../testing/training";
 import { saveTrainingArtifactPart } from "./artifacts";
+import { collectTrainingArtifactParts } from "./collection";
 import { controlTrainingRun } from "./control";
 import { completeTrainingRun } from "./publication";
 import { claimTrainingRun, createTrainingRun } from "./runs";
@@ -180,6 +181,67 @@ contendedTest(
   },
 );
 
+contendedTest(
+  "weights swept before publication holds their lock are stored again, never left dangling",
+  async () => {
+    const name = "publication-swept";
+    const { owner, run, bundle, db } = await preparedPublication(name);
+    const key = `model-weights/${bundle.weights.digest}`;
+    const holdRun = () => {
+      const held = Promise.withResolvers<string>();
+      const release = Promise.withResolvers<void>();
+      const done = db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ status: trainingJobs.status })
+          .from(trainingJobs)
+          .where(eq(trainingJobs.id, run.id))
+          .for("update");
+        held.resolve(row!.status);
+        await release.promise;
+      });
+      done.catch(held.reject);
+      return { held: held.promise, release: release.resolve, done };
+    };
+    const first = holdRun();
+    await first.held;
+    // An earlier attempt left the same weights behind long ago.
+    await putImmutableBlob(key, new TextEncoder().encode(name));
+    const publishing = completeTrainingRun(run.id, bundle, owner);
+    const afterGrace = new Date(Date.now() + 10 * 60 * 1000);
+    let second: ReturnType<typeof holdRun> | undefined;
+    try {
+      await waitForLockContention(testDatabaseUrl!);
+      expect(await collectUnreferencedModelWeights(afterGrace)).toContain(key);
+      // Queued behind the publication, so it sees what that transaction left.
+      second = holdRun();
+      await waitForLockContention(testDatabaseUrl!, 2);
+      first.release();
+      expect(await second.held).toBe("running");
+      expect(
+        await db.$count(modelVersions, eq(modelVersions.weightsKey, key)),
+      ).toBe(0);
+      await waitForLockContention(testDatabaseUrl!);
+      expect(await blobExists(key)).toBeTrue();
+    } finally {
+      first.release();
+      second?.release();
+      await Promise.all([first.done, second?.done, publishing]);
+    }
+    expect((await publishing).state.status).toBe("succeeded");
+
+    const parts = await collectTrainingArtifactParts();
+    expect(parts.some((part) => part.includes(run.id))).toBeTrue();
+    expect(await collectUnreferencedModelWeights(afterGrace)).not.toContain(
+      key,
+    );
+    expect(await blobExists(key)).toBeTrue();
+    // A repeated completion needs neither the parts nor another upload.
+    expect(await completeTrainingRun(run.id, bundle, owner)).toEqual(
+      await publishing,
+    );
+  },
+);
+
 test("completed publication retries and conflicts leave upload storage unchanged", async () => {
   const { owner, run, bundle, storage } =
     await preparedPublication("publication-retry");
@@ -189,12 +251,6 @@ test("completed publication retries and conflicts leave upload storage unchanged
   expect(before.blobs).toContain(`model-weights/${bundle.weights.digest}`);
   expect(await completeTrainingRun(run.id, bundle, owner)).toEqual(completed);
   expect(await storage()).toEqual(before);
-  await removeBlob(`model-weights/${bundle.weights.digest}`);
-  expect(
-    await blobExists(`model-weights/${bundle.weights.digest}`),
-  ).toBeFalse();
-  expect(await completeTrainingRun(run.id, bundle, owner)).toEqual(completed);
-  expect(await blobExists(`model-weights/${bundle.weights.digest}`)).toBeTrue();
   await expect(
     completeTrainingRun(
       run.id,

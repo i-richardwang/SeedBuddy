@@ -21,14 +21,27 @@ CREATE FUNCTION pg_temp.dish_coverage(circle jsonb) RETURNS text LANGUAGE sql IM
     || '},"kind":"dish","margin":0.15}'
 $$;
 --> statement-breakpoint
-CREATE FUNCTION pg_temp.image_circle(override jsonb, analysis jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
-  SELECT nullif(CASE WHEN override IS NOT NULL THEN override->'circle' ELSE analysis->'circle' END, 'null'::jsonb)
+-- `resolveDishCoverage` and `dishCoverage` as of this migration, in the same double arithmetic.
+-- An override is taken as it is. An analysis counts only under the current recipe and with a
+-- circle of plausible size; anything else reads the whole image. `images_analysis_check` already
+-- holds the circle's numbers and its center.
+CREATE FUNCTION pg_temp.image_circle(override jsonb, analysis jsonb, width integer, height integer) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN jsonb_typeof(override) = 'object' THEN CASE WHEN override->>'kind' = 'dish' THEN override->'circle' END
+    WHEN analysis->>'recipe' IS DISTINCT FROM 'e1f614dbf29c61d8d11e925cb9c205a0954f90dcb547337aa49e05175268e783' THEN NULL
+    WHEN circle - ARRAY['x', 'y', 'radius'] = '{}'
+      AND (circle->>'radius')::float8 >= (floor(short * 0.32::float8) - 1) / scale
+      AND (circle->>'radius')::float8 <= (floor(short * 0.49::float8) + 1) / scale THEN circle
+  END
+  FROM (SELECT nullif(analysis->'circle', 'null') AS circle,
+      least(1::float8, 1200::float8 / greatest(width, height)) AS scale) AS frame,
+    LATERAL (SELECT greatest(1, floor(least(width, height) * scale + 0.5::float8)) AS short) AS thumbnail
 $$;
 --> statement-breakpoint
 ALTER TABLE "images" ADD COLUMN "dish_framing_digest" text;
 --> statement-breakpoint
 UPDATE images SET dish_framing_digest = coalesce(
-  encode(sha256(convert_to(pg_temp.dish_coverage(pg_temp.image_circle(dish_override, dish_analysis)), 'UTF8')), 'hex'),
+  encode(sha256(convert_to(pg_temp.dish_coverage(pg_temp.image_circle(dish_override, dish_analysis, width, height)), 'UTF8')), 'hex'),
   'full'
 )
 WHERE dish_override IS NOT NULL OR dish_analysis IS NOT NULL;
@@ -38,19 +51,23 @@ ALTER TABLE "images" ADD CONSTRAINT "images_dish_framing_check" CHECK (("images"
 --> statement-breakpoint
 ALTER TABLE "inference_outcomes" ADD COLUMN "framing_digest" text;
 --> statement-breakpoint
--- A dish detection keeps the current key only when nothing suggests the framing moved after
--- it was recorded. 'legacy' matches no framing, so the next maintenance pass reads it again.
--- A retired version cannot run again, so its detection stays readable.
+-- A dish detection keeps the current key only when the record proves it read this framing.
+-- 'legacy' matches no framing, so demand reads the image again. That holds for retired versions
+-- too, since a version can be restored. Archived experiments pin their detections below,
+-- whatever key they get here.
 UPDATE inference_outcomes o SET framing_digest = CASE
   WHEN v.artifact->'inference'->>'area' IS DISTINCT FROM 'dish' THEN 'full'
-  WHEN i.dish_framing_digest IS NULL THEN 'legacy'
-  WHEN v.retired_at IS NOT NULL THEN i.dish_framing_digest
-  WHEN i.dish_override IS NULL AND i.dish_analysis_attempted_at > o.recorded_at THEN 'legacy'
-  -- Changing the framing used to leave the detections of archived experiments in place.
-  WHEN i.dish_override IS NOT NULL AND EXISTS (
-    SELECT 1 FROM experiment_observation_images p
-    JOIN experiments e ON e.id = p.experiment_id
-    WHERE p.image_id = o.image_id AND e.archived_at IS NOT NULL AND e.pinned_version_id = o.model_version_id
+  -- An override carries no time, and setting one used to leave the detections of versions then
+  -- retired or pinned by an archived experiment in place. Either may have been undone since.
+  WHEN i.dish_override IS NOT NULL THEN 'legacy'
+  -- Nothing analyzed yet, or analyzed by an earlier recipe and due again.
+  WHEN i.dish_analysis->>'recipe' IS DISTINCT FROM 'e1f614dbf29c61d8d11e925cb9c205a0954f90dcb547337aa49e05175268e783' THEN 'legacy'
+  WHEN i.dish_analysis_attempted_at >= o.recorded_at THEN 'legacy'
+  -- The analysis replaced the framing while the detection was running.
+  WHEN EXISTS (
+    SELECT 1 FROM inference_attempts a
+    WHERE a.image_id = o.image_id AND a.model_version_id = o.model_version_id
+      AND a.finished_at = o.recorded_at AND a.started_at <= i.dish_analysis_attempted_at
   ) THEN 'legacy'
   ELSE i.dish_framing_digest
 END
@@ -65,17 +82,14 @@ ALTER TABLE "inference_attempts" ADD COLUMN "coverage" jsonb;
 --> statement-breakpoint
 ALTER TABLE "inference_attempts" ADD COLUMN "framing_digest" text;
 --> statement-breakpoint
-UPDATE inference_attempts a SET
-  framing_digest = CASE
-    WHEN v.artifact->'inference'->>'area' IS DISTINCT FROM 'dish' THEN 'full'
-    ELSE coalesce(i.dish_framing_digest, 'legacy')
-  END,
-  coverage = CASE
-    WHEN v.artifact->'inference'->>'area' = 'dish'
-      THEN pg_temp.dish_coverage(pg_temp.image_circle(i.dish_override, i.dish_analysis))::jsonb
-  END
-FROM images i, model_versions v
-WHERE i.id = a.image_id AND v.id = a.model_version_id;
+-- No attempt recorded the dish framing it was given, so a dish attempt never claims one: 'legacy'
+-- here is the baseline for history, not a framing. The result of an attempt still running is
+-- dropped and its image queued again, and a failed task starts over under a known framing.
+UPDATE inference_attempts a SET framing_digest = CASE
+  WHEN v.artifact->'inference'->>'area' IS DISTINCT FROM 'dish' THEN 'full' ELSE 'legacy'
+END
+FROM model_versions v
+WHERE v.id = a.model_version_id;
 --> statement-breakpoint
 ALTER TABLE "inference_attempts" ALTER COLUMN "framing_digest" SET NOT NULL;
 --> statement-breakpoint
@@ -83,7 +97,7 @@ ALTER TABLE "inference_attempts" ADD CONSTRAINT "inference_attempts_framing_chec
         then "inference_attempts"."framing_digest" in ('full', 'legacy')
         else "inference_attempts"."framing_digest" ~ '^[0-9a-f]{64}$' end);
 --> statement-breakpoint
-DROP FUNCTION pg_temp.image_circle(jsonb, jsonb);
+DROP FUNCTION pg_temp.image_circle(jsonb, jsonb, integer, integer);
 --> statement-breakpoint
 DROP FUNCTION pg_temp.dish_coverage(jsonb);
 --> statement-breakpoint
@@ -172,7 +186,7 @@ ALTER TABLE "annotations" DROP COLUMN "updated_at";
 CREATE VIEW "public"."annotation_heads" AS (select "annotations"."image_id", "annotations"."model_id", "annotations"."revision_id", "annotation_revisions"."complete", "annotation_revisions"."document", "annotation_revisions"."tally" from "annotations" inner join "annotation_revisions" on "annotation_revisions"."id" = "annotations"."revision_id");
 --> statement-breakpoint
 -- 3. Training snapshots point at the revision they took. A document that equals no revision
--- stays embedded.
+-- from before the snapshot stays embedded.
 ALTER TABLE "training_snapshot_images" ADD COLUMN "revision_id" uuid;
 --> statement-breakpoint
 ALTER TABLE "training_snapshot_images" ALTER COLUMN "annotation" DROP NOT NULL;
@@ -184,7 +198,8 @@ FROM (
   JOIN training_snapshots parent ON parent.id = s.snapshot_id
   JOIN annotation_revisions r
     ON r.image_id = s.image_id AND r.model_id = s.model_id AND r.document = s.annotation
-  ORDER BY s.snapshot_id, s.image_id, r.complete DESC, (r.created_at <= parent.created_at) DESC, r.sequence DESC
+    AND r.created_at <= parent.created_at
+  ORDER BY s.snapshot_id, s.image_id, r.complete DESC, r.sequence DESC
 ) AS matched
 WHERE matched.snapshot_id = t.snapshot_id AND matched.image_id = t.image_id;
 --> statement-breakpoint

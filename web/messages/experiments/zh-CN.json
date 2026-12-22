@@ -46,6 +46,33 @@
   "exp_active": "进行中",
   "exp_all_models": "全部模型",
   "exp_archive": "归档实验",
+  "exp_archive_anyway": "仍要归档",
+  "exp_archive_gaps_description": "归档后将按当前状态冻结，缺失的检测不会自动补齐。如需补齐，须重新打开实验，待检测完成后再归档。",
+  "exp_archive_gaps_failed": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 张照片检测失败"
+      }
+    }
+  ],
+  "exp_archive_gaps_title": "部分照片尚未完成，仍要归档吗？",
+  "exp_archive_gaps_unread": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 张照片没有任何读数"
+      }
+    }
+  ],
+  "exp_archive_gaps_waiting": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 张照片正在等待检测"
+      }
+    }
+  ],
   "exp_archived": "已归档",
   "exp_archived_empty": "暂无已归档实验",
   "exp_archived_plain_toast": "实验已归档",
@@ -395,6 +422,8 @@
   "unit_photo_not_unmatched": "无法撤下照片",
   "unit_photo_unmatched": "已撤下照片",
   "unit_previous": "上一个试验单元",
+  "unit_recorded_by": "录入者",
+  "unit_recorded_by_value": "{name}（{record}）",
   "unit_replace": "更换",
   "unit_replace_heading": "更换 {file}",
   "unit_retry": "重新计数",

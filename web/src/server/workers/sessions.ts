@@ -1,4 +1,4 @@
-import { desc, eq, lt, or, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 
 import { WorkerSessionConflictError } from "../../domain/workers/errors";
 import { WORKER_SESSION_LEASE_SECONDS } from "../../domain/workers/presence";
@@ -12,7 +12,12 @@ import {
   workerSchema,
 } from "../../domain/workers/schema";
 import { canonicalJson } from "../../lib/json/canonical";
-import { type Executor, operationTime, transaction } from "../infra/db/client";
+import {
+  type Executor,
+  operationTime,
+  single,
+  transaction,
+} from "../infra/db/client";
 import { workerSessions } from "../infra/db/schema";
 
 type SessionRow = typeof workerSessions.$inferSelect;
@@ -30,6 +35,20 @@ function toWorker(row: SessionRow): Worker {
   });
 }
 
+async function lockSessionRow(
+  workerId: string,
+  db: Executor,
+): Promise<SessionRow | null> {
+  const [row] = await db
+    .select()
+    .from(workerSessions)
+    .where(eq(workerSessions.workerId, workerId))
+    .for("update");
+  return row ?? null;
+}
+
+const NEVER = new Date(0);
+
 /**
  * Renews the session's lease and says whether it still holds the work it names. A newer session
  * supersedes an older one and fences its heartbeats. The slot survives only an unbroken session:
@@ -39,41 +58,49 @@ export async function recordWorkerHeartbeat(
   heartbeat: WorkerHeartbeat,
   suppliedAt?: Date,
 ): Promise<WorkerHeartbeatReceipt> {
+  const { workerId, sessionId, runtime, hardware } = heartbeat;
+  const process = {
+    sessionId,
+    startedAt: new Date(heartbeat.startedAt),
+    runtime,
+    hardware,
+  };
   return transaction(async (db) => {
-    const at = await operationTime(db, suppliedAt);
-    const startedAt = new Date(heartbeat.startedAt);
-    const row = {
-      sessionId: heartbeat.sessionId,
-      startedAt,
-      runtime: heartbeat.runtime,
-      hardware: heartbeat.hardware,
-      lastSeenAt: at,
-      leaseExpiresAt: new Date(
-        at.getTime() + WORKER_SESSION_LEASE_SECONDS * 1000,
-      ),
-    };
-    const [stored] = await db
+    // A first heartbeat has no row to lock, so it adds one whose lease has yet to start.
+    await db
       .insert(workerSessions)
-      .values({ workerId: heartbeat.workerId, ...row })
-      .onConflictDoUpdate({
-        target: workerSessions.workerId,
-        set: {
-          ...row,
-          slot: sql`case when ${workerSessions.sessionId} = ${heartbeat.sessionId}
-            and ${workerSessions.leaseExpiresAt} > ${at.toISOString()}::timestamptz
-            then ${workerSessions.slot} end`,
-        },
-        setWhere: or(
-          eq(workerSessions.sessionId, heartbeat.sessionId),
-          lt(workerSessions.startedAt, startedAt),
-        ),
+      .values({
+        workerId,
+        ...process,
+        lastSeenAt: NEVER,
+        leaseExpiresAt: NEVER,
       })
-      .returning();
-    if (!stored) {
+      .onConflictDoNothing();
+    const current = await lockSessionRow(workerId, db);
+    if (!current) throw new Error(`Worker ${workerId} was just removed`);
+    // Sampled under the lock: a heartbeat that waited past the lease must see that it lapsed, and
+    // one that waited behind another must not shorten its lease.
+    const at = await operationTime(db, suppliedAt);
+    const renews = current.sessionId === sessionId;
+    if (!renews && current.startedAt >= process.startedAt)
       throw new WorkerSessionConflictError(
-        `Worker ${heartbeat.workerId} has a newer active session`,
+        `Worker ${workerId} has a newer active session`,
       );
-    }
+    const stored = single(
+      await db
+        .update(workerSessions)
+        .set({
+          ...process,
+          lastSeenAt: at,
+          leaseExpiresAt: new Date(
+            at.getTime() + WORKER_SESSION_LEASE_SECONDS * 1000,
+          ),
+          slot: renews && current.leaseExpiresAt > at ? current.slot : null,
+        })
+        .where(eq(workerSessions.workerId, workerId))
+        .returning(),
+      "worker_sessions",
+    );
     return workerHeartbeatReceiptSchema.parse({
       ...toWorker(stored),
       leaseExpiresAt: stored.leaseExpiresAt.toISOString(),
@@ -93,11 +120,7 @@ export async function lockWorker(
   workerId: string,
   db: Executor,
 ): Promise<LockedWorkerSession | null> {
-  const [row] = await db
-    .select()
-    .from(workerSessions)
-    .where(eq(workerSessions.workerId, workerId))
-    .for("update");
+  const row = await lockSessionRow(workerId, db);
   return row ? { ...toWorker(row), slot: row.slot } : null;
 }
 

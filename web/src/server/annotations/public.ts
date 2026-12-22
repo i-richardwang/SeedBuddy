@@ -33,5 +33,6 @@ export {
   pendingImageOps,
   pendingImageScans,
   pendingImageStats,
+  pendingProposalsDigest,
 } from "./pending";
 export { listAnnotationRevisions, revisionAt } from "./revisions";

@@ -64,7 +64,10 @@ test("a Server Function is a static chain that names its caller and validates wr
   for (const source of [
     `export const a = ${post}${guard}.validator(modelCommands.create.input).handler(run);`,
     `export const a = ${post}${guard}.validator(modelRefSchema).handler(run);`,
-    `export const a = ${post}${guard}.handler(run);`,
+    `export const a = ${post}${guard}.handler(() => run());`,
+    `export const a = ${post}${guard}.handler(({ context }) => run(context.user));`,
+    `export const a = ${post}${guard}.handler(async (call) => run(call.context.user));`,
+    `export const a = ${get}${guard}.handler(run);`,
     `export const a = ${get}${guard}.validator(modelRefSchema.extend({ tab: z.string() })).handler(run);`,
   ])
     expect(functions(source)).toEqual([]);
@@ -75,8 +78,18 @@ test("a Server Function is a static chain that names its caller and validates wr
     `export const a = ${post}${guard}.validator(modelRefSchema.extend({})).handler(run);`,
     `const schema = z.null();\nexport const a = ${post}${guard}.validator(schema).handler(run);`,
     `export const a = createServerFn()${guard}.validator(z.null()).handler(run);`,
-    `const expose = (run) => ${post}${guard}.handler(run);`,
-    `const a = ${post}${guard}.handler(run);`,
+    `export const a = ${post}${guard}.handler(({ data }) => run(data));`,
+    `export const a = ${post}${guard}.handler(({ data: input, context }) => run(input, context));`,
+    `export const a = ${post}${guard}.handler(({ context, ...rest }) => run(rest, context));`,
+    `export const a = ${post}${guard}.handler((call) => run(call.data));`,
+    `export const a = ${post}${guard}.handler((call) => run(call["data"]));`,
+    `export const a = ${post}${guard}.handler(async (call) => { const { data } = call; return run(data); });`,
+    `export const a = ${post}${guard}.handler((call) => run(call));`,
+    `export const a = ${post}${guard}.handler(function ({ data }) { return run(data); });`,
+    `export const a = ${post}${guard}.handler(run);`,
+    `export const a = createServerFn()${guard}.handler(({ data }) => run(data));`,
+    `const expose = (run) => ${post}${guard}.handler(() => run());`,
+    `const a = ${post}${guard}.handler(() => run());`,
     `export const a = ${post}${guard};`,
   ])
     expect(functions(source)).toHaveLength(1);

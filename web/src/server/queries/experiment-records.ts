@@ -214,7 +214,10 @@ export async function countPhotographs(
       .groupBy(experimentObservationImages.observationId),
     onTheirDays(
       db
-        .select({ waiting: count() })
+        .select({
+          waiting: count(),
+          waitingDigest: sql<string>`md5(coalesce(string_agg(${experimentObservationImages.id}::text, ',' order by ${experimentObservationImages.id}), ''))`,
+        })
         .from(experimentObservationImages)
         .$dynamic(),
     )
@@ -239,7 +242,7 @@ export async function countPhotographs(
     byDay: new Map(held.map((row) => [row.observation, row.photographs])),
     progress: {
       photographs: held.reduce((sum, row) => sum + row.photographs, 0),
-      waiting: waiting!.waiting,
+      ...waiting!,
     },
   };
 }

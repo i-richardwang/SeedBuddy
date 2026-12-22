@@ -1,10 +1,16 @@
 import { expect, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
 
 import { database } from "../infra/db/client";
+import { inferenceTasks } from "../infra/db/schema";
 import { agentProposal } from "../testing/annotation";
 import { observedTwice } from "../testing/experiments";
-import { imageDigest } from "../testing/images";
-import { seedInferenceTaskFailure } from "../testing/inference";
+import { countedImageResult, imageDigest } from "../testing/images";
+import {
+  seedDetectionResult,
+  seedInferenceTaskFailure,
+} from "../testing/inference";
+import { ultralyticsWorker } from "../testing/workers";
 import { experimentProgressDetail } from "./experiment-progress-detail";
 import { listImageCells } from "./experiment-records";
 
@@ -28,13 +34,30 @@ test("a photograph waits exactly while its state is pending", async () => {
   expect(cells.find((cell) => cell.digest === proposed)?.hasPendingAi).toBe(
     true,
   );
-  expect(await experimentProgressDetail(experiment.id)).toEqual({
+  const before = await experimentProgressDetail(experiment.id);
+  expect(before).toMatchObject({
     photographs: cells.length,
     waiting: cells.filter((cell) => cell.state === "pending").length,
   });
-  expect(await experimentProgressDetail(experiment.id)).toEqual({
-    photographs: 3,
-    waiting: 1,
-  });
+  expect(before).toMatchObject({ photographs: 3, waiting: 1 });
+  expect(await experimentProgressDetail(experiment.id)).toEqual(before);
+
+  // One photograph is read as another starts waiting, so the counts alone stand still.
+  await seedDetectionResult(
+    { versionId: version.id, digest: proposed },
+    countedImageResult(version, proposed, 1),
+    ultralyticsWorker,
+  );
+  await db
+    .delete(inferenceTasks)
+    .where(
+      and(
+        eq(inferenceTasks.modelVersionId, version.id),
+        eq(inferenceTasks.imageId, failed),
+      ),
+    );
+  const after = await experimentProgressDetail(experiment.id);
+  expect(after).toMatchObject({ photographs: 3, waiting: 1 });
+  expect(after!.waitingDigest).not.toBe(before!.waitingDigest);
   expect(await experimentProgressDetail(crypto.randomUUID())).toBeNull();
 });

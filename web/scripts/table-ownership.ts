@@ -2,7 +2,7 @@ import { posix as path } from "node:path";
 
 import { type ParseResult, parse } from "@babel/parser";
 import traverse, { type NodePath } from "@babel/traverse";
-import type { File, Node, TemplateLiteral } from "@babel/types";
+import type { CallExpression, File, Node, TemplateLiteral } from "@babel/types";
 
 const SCHEMA = "src/server/infra/db/schema.ts";
 /** Better Auth and OAuth tables live in their own file, and `auth` writes all of them. */
@@ -57,6 +57,18 @@ const WRITE_CLAUSES = new Set([
   "set",
   "where",
   "returning",
+]);
+
+/** What the codebase calls a Drizzle client or transaction, as a variable or a property. */
+const EXECUTOR_NAMES = new Set(["db", "tx", "trx", "executor", "database"]);
+const EXECUTOR_TYPES = new Set(["Executor", "Transaction"]);
+/** Functions that answer with an executor, and those that hand one to their callback. */
+const EXECUTOR_SOURCES = new Set(["database"]);
+const EXECUTOR_LENDERS = new Set([
+  "transaction",
+  "inTransaction",
+  "snapshot",
+  "inSnapshot",
 ]);
 
 // Not `for update`, `on update` or `do update set`, which name no table of their own.
@@ -161,6 +173,64 @@ function tableNamed(
   return null;
 }
 
+function calledName({ callee }: CallExpression): string | null {
+  if (callee.type === "Identifier") return callee.name;
+  return callee.type === "MemberExpression" &&
+    callee.property.type === "Identifier"
+    ? callee.property.name
+    : null;
+}
+
+/**
+ * Whether an expression is a database client or transaction rather than a Map, Set, Headers or
+ * hash, whose `delete` and `update` look alike. What the binding is declared as decides first;
+ * only an undeclared parameter falls back to its name.
+ */
+function isExecutor(ref: NodePath<Node | null | undefined>): boolean {
+  const { node } = ref;
+  if (
+    ref.isAwaitExpression() ||
+    ref.isTSNonNullExpression() ||
+    ref.isTSAsExpression()
+  )
+    return isExecutor(
+      ref.get(ref.isAwaitExpression() ? "argument" : "expression") as NodePath,
+    );
+  if (ref.isLogicalExpression())
+    return isExecutor(ref.get("left")) || isExecutor(ref.get("right"));
+  if (node?.type === "CallExpression")
+    return EXECUTOR_SOURCES.has(calledName(node) ?? "");
+  if (node?.type === "MemberExpression")
+    return (
+      !node.computed &&
+      node.property.type === "Identifier" &&
+      EXECUTOR_NAMES.has(node.property.name)
+    );
+  if (node?.type !== "Identifier") return false;
+  const binding = ref.scope.getBinding(node.name);
+  const { identifier, path: declaration } = binding ?? {};
+  const annotation = identifier?.typeAnnotation;
+  if (annotation?.type === "TSTypeAnnotation") {
+    const type = annotation.typeAnnotation;
+    const members = type.type === "TSUnionType" ? type.types : [type];
+    return members.some(
+      (member) =>
+        member.type === "TSTypeReference" &&
+        member.typeName.type === "Identifier" &&
+        EXECUTOR_TYPES.has(member.typeName.name),
+    );
+  }
+  if (declaration?.isVariableDeclarator() && declaration.node.init)
+    return isExecutor(declaration.get("init"));
+  const call = binding?.kind === "param" ? binding.scope.path.parentPath : null;
+  if (
+    call?.isCallExpression() &&
+    EXECUTOR_LENDERS.has(calledName(call.node) ?? "")
+  )
+    return true;
+  return EXECUTOR_NAMES.has(node.name);
+}
+
 /** Template text with each interpolation replaced by its position, and SQL comments dropped. */
 function sqlText({ quasis }: TemplateLiteral): string {
   return quasis
@@ -233,12 +303,13 @@ export function checkTableOwnership(
         const table = tableNamed(file, ref.get("arguments.0") as NodePath);
         if (table !== null) return check(ref.node, table);
         const clause = ref.parentPath;
-        if (
+        const followed =
           clause.isMemberExpression() &&
           clause.node.object === ref.node &&
           clause.node.property.type === "Identifier" &&
-          WRITE_CLAUSES.has(clause.node.property.name)
-        )
+          WRITE_CLAUSES.has(clause.node.property.name);
+        // A bare `db.delete(table)` has no clause and clears the whole table.
+        if (followed || isExecutor(ref.get("callee.object") as NodePath))
           report(
             ref.node,
             "name the written table directly from the schema so its owner can be checked",

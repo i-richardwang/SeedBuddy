@@ -33,20 +33,21 @@ export const Route = createFileRoute("/_workbench/photos/")({
 });
 
 function progressKey({ photos, waiting }: InboxProgress): string {
-  return `${photos}:${waiting}`;
+  return `${photos}:${waiting.join()}`;
 }
 
 function PhotosPage() {
   const photos = Route.useLoaderData();
   const confirm = useConfirmDestructive();
-  const waiting = photos.filter(
-    (photo) => photo.dishStatus === "pending",
-  ).length;
+  const waiting = photos
+    .filter((photo) => photo.dishStatus === "pending")
+    .map((photo) => photo.digest)
+    .sort();
   useRefreshOnChange(
     async () => progressKey(await getInboxProgress()),
     progressKey({ photos: photos.length, waiting }),
     5_000,
-    waiting > 0,
+    waiting.length > 0,
   );
   return (
     <Page

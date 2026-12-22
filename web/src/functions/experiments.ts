@@ -38,6 +38,7 @@ import {
   updateUnit as updateUnitService,
 } from "../server/experiments/public";
 import {
+  experimentArchiveGaps,
   experimentPage,
   experimentProgressDetail,
   findExperimentNames,
@@ -67,6 +68,11 @@ export const getExperimentProgress = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .validator(experimentRefSchema)
   .handler(({ data }) => experimentProgressDetail(data.experiment));
+
+export const getExperimentArchiveGaps = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(experimentRefSchema)
+  .handler(({ data }) => experimentArchiveGaps(data.experiment));
 
 export const getObservationImageStamp = createServerFn({ method: "GET" })
   .middleware([signedIn])

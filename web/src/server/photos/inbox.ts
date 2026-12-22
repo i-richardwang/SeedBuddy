@@ -96,6 +96,7 @@ export async function inboxProgress(owner: string): Promise<InboxProgress> {
     await database()
   )
     .select({
+      digest: images.id,
       width: images.width,
       height: images.height,
       dishAnalysis: images.dishAnalysis,
@@ -106,7 +107,9 @@ export async function inboxProgress(owner: string): Promise<InboxProgress> {
     .where(eq(photoInbox.ownerId, owner));
   return {
     photos: rows.length,
-    waiting: rows.filter((row) => imageDishState(row).status === "pending")
-      .length,
+    waiting: rows
+      .filter((row) => imageDishState(row).status === "pending")
+      .map((row) => row.digest)
+      .sort(),
   };
 }

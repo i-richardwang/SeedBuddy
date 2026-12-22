@@ -2,12 +2,20 @@ import { expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 
-import { listBlobs } from "../infra/blobs/store";
+import { blobExists, listBlobs, removeBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import {
+  contendedTest,
+  testDatabaseUrl,
+  waitForLockContention,
+} from "../testing/contention";
+import { imageBytes } from "../testing/images";
 import { refreshImageAnalysis } from "./analysis-maintenance";
 import { DISH_RECIPE_ID } from "./dish-recipe";
 import { canonicalize } from "./ingest";
+import { imageBlobKey } from "./keys";
+import { lockImage } from "./lock";
 import { storeCanonicalImage, storeImage } from "./store";
 
 async function row(digest: string) {
@@ -112,3 +120,48 @@ test("database analysis constraints distinguish unavailable metadata from comple
   }
   expect((await row(image.digest)).dishAnalysis).toBeNull();
 });
+
+contendedTest(
+  "an image swept before its row is written is stored again, never left dangling",
+  async () => {
+    const db = await database();
+    const source = await imageBytes("swept while storing");
+    const { digest } = await canonicalize(source);
+    const key = imageBlobKey(digest);
+    const holdImage = () => {
+      const held = Promise.withResolvers<number>();
+      const release = Promise.withResolvers<void>();
+      const done = db.transaction(async (tx) => {
+        await lockImage(digest, tx);
+        held.resolve(await tx.$count(images, eq(images.id, digest)));
+        await release.promise;
+      });
+      done.catch(held.reject);
+      return { held: held.promise, release: release.resolve, done };
+    };
+    const collector = holdImage();
+    expect(await collector.held).toBe(0);
+    const storing = storeImage(source);
+    let next: ReturnType<typeof holdImage> | undefined;
+    try {
+      await waitForLockContention(testDatabaseUrl!);
+      // What the collector does to an orphan while it holds this lock.
+      expect(await blobExists(key)).toBeTrue();
+      await removeBlob(key);
+      // Queued behind the upload, so it sees what that transaction left.
+      next = holdImage();
+      await waitForLockContention(testDatabaseUrl!, 2);
+      collector.release();
+      expect(await next.held).toBe(0);
+      await waitForLockContention(testDatabaseUrl!);
+      expect(await blobExists(key)).toBeTrue();
+    } finally {
+      collector.release();
+      next?.release();
+      await Promise.all([collector.done, next?.done, storing]);
+    }
+    expect((await storing).digest).toBe(digest);
+    expect(await row(digest)).toBeDefined();
+    expect(await blobExists(key)).toBeTrue();
+  },
+);

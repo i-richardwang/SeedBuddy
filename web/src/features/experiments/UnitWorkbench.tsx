@@ -82,6 +82,7 @@ import {
 } from "./DayComparison";
 import { EnterManualReadingsDialog } from "./EnterManualReadingsDialog";
 import {
+  cultureEventLabel,
   exclusionNote,
   imageReviewLabel,
   imageReviewTone,
@@ -332,6 +333,23 @@ export function UnitWorkbench({
               />
             </DescriptionsItem>
           )}
+        {series.records.length > 0 && (
+          <DescriptionsItem label={m.unit_recorded_by()}>
+            <span className="flex flex-col">
+              {series.records.map(({ record, recordedBy }) => (
+                <span key={record}>
+                  {m.unit_recorded_by_value({
+                    name: recordedBy,
+                    record:
+                      record === "count"
+                        ? m.manual_readings_label()
+                        : cultureEventLabel(record),
+                  })}
+                </span>
+              ))}
+            </span>
+          </DescriptionsItem>
+        )}
         {day?.rate != null && (
           <DescriptionsItem label={m.summary_measure_rate()}>
             <Text

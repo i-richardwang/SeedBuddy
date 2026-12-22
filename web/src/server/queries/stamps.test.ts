@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import type { ModelTab } from "../../domain/models/read-model";
 import { STANDARD_RECIPE } from "../../domain/training/recipes";
@@ -7,8 +8,16 @@ import {
   createAnnotationRun,
 } from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/documents";
+import { decideImageSuggestions } from "../annotations/image-decisions";
+import {
+  appendChanges,
+  createChangeset,
+  submitChangeset,
+} from "../annotations/public";
 import { archiveExperiment } from "../experiments/lifecycle";
 import { markImageUnclear } from "../images/unclear";
+import { database } from "../infra/db/client";
+import { changesetImages } from "../infra/db/schema";
 import { addInboxPhoto, inboxProgress } from "../photos/inbox";
 import { agentProposal } from "../testing/annotation";
 import { signInAs } from "../testing/auth";
@@ -143,6 +152,95 @@ test("an image's stamp follows its reading, annotation, proposals and dish on bo
     null,
   );
   expect(await observationImageStamp(images[0]!)).toBeNull();
+});
+
+test("one proposal taking another's place moves the image's stamp and the review tab's", async () => {
+  const { version, digests } = await observeSamples(
+    "stamp-replaced",
+    ["stamp-replaced-a", "stamp-replaced-b"],
+    await singleClassVersion("stamp-replaced", "stamp-replaced-v1"),
+  );
+  const { modelId } = version;
+  const [digest, untouched] = digests as [string, string];
+  const db = await database();
+  const suggest = async (kind: "patch" | "scan", x: number) => {
+    const { id } = await createChangeset(modelId, kind, "agent");
+    const ids = await appendChanges(
+      id,
+      digest,
+      null,
+      kind === "scan"
+        ? []
+        : [
+            {
+              type: "add",
+              box: {
+                id: "suggested",
+                class: version.classes[0]!,
+                bbox: { x, y: 3, width: 4, height: 6 },
+              },
+            },
+          ],
+      "agent",
+    );
+    if (kind === "scan")
+      await db
+        .update(changesetImages)
+        .set({ kind, scanStatus: "pending" })
+        .where(eq(changesetImages.changesetId, id));
+    await submitChangeset(id, "agent");
+    return ids;
+  };
+  const image = (of: string) =>
+    page(
+      async () => (await annotationImage({ modelId, digest: of }))?.stamp,
+      () => annotationImageStamp({ modelId, digest: of }),
+    );
+  const [shown, other] = [image(digest), image(untouched)];
+  const review = page(
+    async () =>
+      (await modelDetail(modelId, account, undefined, "review"))?.stamp,
+    () => readModelStamp(modelId, "review"),
+  );
+  const waiting = async () => {
+    const { pendingAi, pendingScan } = (await annotationImage({
+      modelId,
+      digest,
+    }))!.review;
+    return [pendingAi.length, pendingScan !== null];
+  };
+  await other("as uploaded");
+
+  const ids = await suggest("patch", 10);
+  expect(await waiting()).toEqual([1, false]);
+  await shown("a change waits");
+  await review("a change waits");
+  await decideImageSuggestions({ modelId, digest }, "reviewer", {
+    scope: "focused",
+    kind: "reject",
+    ids,
+    expectedRevisionId: null,
+  });
+  const [replacement] = await suggest("patch", 40);
+  expect(await waiting()).toEqual([1, false]);
+  await shown("another change waits in its place");
+  await review("another change waits in its place");
+
+  await decideImageSuggestions({ modelId, digest }, "reviewer", {
+    scope: "focused",
+    kind: "reject",
+    ids: [replacement!],
+    expectedRevisionId: null,
+  });
+  await suggest("scan", 0);
+  expect(await waiting()).toEqual([0, true]);
+  await shown("a scan waits");
+  await review("a scan waits");
+  await suggest("scan", 0);
+  expect(await waiting()).toEqual([0, true]);
+  await shown("another scan waits in its place");
+  await review("another scan waits in its place");
+  await other("another image's proposals", false);
 });
 
 test("a run's stamp follows its phases, epochs, failure and the run that blocks it", async () => {
@@ -288,13 +386,16 @@ test("a heartbeat moves the ages but not the stamp", async () => {
   expect((await workerPresenceStamp(reader)).stamp).not.toBe(before.stamp);
 });
 
-test("inbox progress counts the owner's photographs and those waiting for a dish", async () => {
+test("inbox progress names the owner's photographs waiting for a dish", async () => {
   const [one, two] = await storeTexts(["stamp-inbox-a", "stamp-inbox-b"]);
   await addInboxPhoto(account, { digest: one!, filename: "a.jpg" });
   await addInboxPhoto(account, { digest: two!, filename: "b.jpg" });
-  expect(await inboxProgress(account)).toEqual({ photos: 2, waiting: 2 });
+  expect(await inboxProgress(account)).toEqual({
+    photos: 2,
+    waiting: [one!, two!].sort(),
+  });
   await analyzedWithDish(one!);
-  expect(await inboxProgress(account)).toEqual({ photos: 2, waiting: 1 });
+  expect(await inboxProgress(account)).toEqual({ photos: 2, waiting: [two!] });
   const other = (await signInAs("member")).user.id;
-  expect(await inboxProgress(other)).toEqual({ photos: 0, waiting: 0 });
+  expect(await inboxProgress(other)).toEqual({ photos: 0, waiting: [] });
 });

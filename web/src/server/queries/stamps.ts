@@ -11,7 +11,10 @@ import {
   type TrainingRunStall,
   trainingRunStall,
 } from "../../domain/training/stall";
-import { activeAnnotationRuns, pendingImageCount } from "../annotations/public";
+import {
+  activeAnnotationRuns,
+  pendingProposalsDigest,
+} from "../annotations/public";
 import { sampleProgress } from "../corpus/public";
 import { atObservationImage } from "../experiments/public";
 import { imageDishState } from "../images/public";
@@ -63,8 +66,7 @@ export async function imageStamp(
             revisionId: readings.revisionId,
             complete: readings.complete,
             progress: readings.progress,
-            pendingOps: readings.pendingOpCount,
-            pendingScan: readings.hasPendingScan,
+            proposals: pendingProposalsDigest(modelId, images.id),
             detected: detection.detected,
             task: currentTaskStatus(),
             error: inferenceTasks.error,
@@ -200,11 +202,13 @@ export async function modelStamp(
     case "samples":
       return sampleProgress(modelId, db);
     case "review": {
-      const [runs, pendingImages] = await Promise.all([
+      const [runs, [waiting]] = await Promise.all([
         activeAnnotationRuns(modelId, db),
-        pendingImageCount(modelId, db),
+        db
+          .select({ proposals: pendingProposalsDigest(modelId) })
+          .from(sql`(select 1) as one`),
       ]);
-      return documentDigest({ runs, pendingImages });
+      return documentDigest({ runs, ...waiting });
     }
     case "experiments":
       return null;

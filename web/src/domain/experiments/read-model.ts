@@ -134,6 +134,12 @@ export type ExperimentObservationImageDetail = z.infer<
   typeof experimentObservationImageSchema
 >;
 
+const dayRecordSchema = z.strictObject({
+  record: z.union([z.literal("count"), cultureEventSchema.shape.type]),
+  recordedBy: z.string(),
+});
+export type DayRecord = z.infer<typeof dayRecordSchema>;
+
 const unitDetailSchema = z.strictObject({
   experiment: experimentSchema,
   unit: unitSchema,
@@ -142,6 +148,8 @@ const unitDetailSchema = z.strictObject({
   removable: z.boolean(),
   observations: z.array(unitObservationSchema),
   observation: observationIdSchema.nullable(),
+  // Who made the manual count and culture events of that day, where that is known.
+  records: z.array(dayRecordSchema),
   shown: experimentObservationImageSchema.nullable(),
 });
 
@@ -336,9 +344,19 @@ export type ObservationFrame = z.infer<typeof observationFrameSchema>;
 const experimentProgressSchema = z.strictObject({
   photographs: z.int().min(0),
   waiting: z.int().min(0),
+  // Digests which photographs wait, so one arriving as another starts waiting still shows.
+  waitingDigest: z.string(),
 });
 
 export type ExperimentProgress = z.infer<typeof experimentProgressSchema>;
+
+/** Photographs an archive would freeze without a reading. */
+export interface ArchiveGaps {
+  waiting: number;
+  failed: number;
+  /** Neither waiting nor failed, and without a count of any kind. */
+  unread: number;
+}
 
 const experimentFrameSchema = z.strictObject({
   ...experimentBinding,

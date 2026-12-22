@@ -36,6 +36,32 @@ export function pendingImageStats(
   };
 }
 
+/**
+ * Digests which proposals wait on a model, or on one of its images, and which of them conflict.
+ * A submitted proposal never changes, so its identity stands for its contents. Unlike a count,
+ * this moves when one proposal takes another's place.
+ */
+export function pendingProposalsDigest(modelId: string, imageId?: SQLWrapper) {
+  const proposal = alias(annotationChangesets, "waiting_proposal");
+  const member = alias(changesetImages, "waiting_member");
+  const op = alias(changesetOps, "waiting_op");
+  const submitted = sql`${proposal.modelId} = ${modelId} and ${proposal.frozen}`;
+  const digest = sql`md5(concat_ws('/',
+    (select string_agg(concat_ws(':', ${op.id}, ${op.conflict}), ',' order by ${op.id})
+      from ${changesetOps} as ${op}
+      join ${annotationChangesets} as ${proposal} on ${proposal.id} = ${op.changesetId}
+      where ${submitted} and ${op.status} = 'pending'
+        ${imageId ? sql`and ${op.imageId} = ${imageId}` : sql``}),
+    'scans',
+    (select string_agg(concat_ws(':', ${member.changesetId}, ${member.imageId}), ',' order by ${member.changesetId}, ${member.imageId})
+      from ${changesetImages} as ${member}
+      join ${annotationChangesets} as ${proposal} on ${proposal.id} = ${member.changesetId}
+      where ${submitted} and ${member.scanStatus} = 'pending'
+        ${imageId ? sql`and ${member.imageId} = ${imageId}` : sql``})))`;
+  // Nested so a single-table select keeps the aliases on these columns.
+  return sql<string>`(${digest})`;
+}
+
 /** Pending operations in review order. */
 export function pendingImageOps(ref: AnnotationRef, db: Executor) {
   return db

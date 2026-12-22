@@ -10,10 +10,12 @@ import {
   updateExperiment,
 } from "../experiments/public";
 import { markImageUnclear } from "../images/public";
+import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
   INOCULATED,
+  observedTwice,
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
@@ -208,4 +210,45 @@ test("a treatment the unit is not of gives way to every unit", async () => {
     total: 3,
     next: { code: "B-1" },
   });
+});
+
+test("the day on show names who recorded its count and events, where that is known", async () => {
+  const { experiment, units, first, second } =
+    await observedTwice("Unit recorders");
+  const { user } = await signInAs("member");
+  const ref = { experiment: experiment.id, unit: units.get("A-3")! };
+  const records = async (observation: string) =>
+    (await unitSeries(ref, { observation }))?.records;
+  await recordManualReadings(
+    {
+      experiment: experiment.id,
+      observation: first.id,
+      readings: [
+        {
+          unit: ref.unit,
+          tally: Object.fromEntries(
+            first.countedClasses.map((name) => [name, 2]),
+          ),
+        },
+      ],
+    },
+    undefined,
+    user.id,
+  );
+  await recordCultureEvents(
+    {
+      experiment: experiment.id,
+      units: [ref.unit],
+      observation: first.id,
+      type: "contaminated",
+    },
+    undefined,
+    user.id,
+  );
+  expect(await records(first.id)).toEqual([
+    { record: "count", recordedBy: user.name },
+    { record: "contaminated", recordedBy: user.name },
+  ]);
+  // The fixture counted this day without an account.
+  expect(await records(second.id)).toEqual([]);
 });

@@ -17,6 +17,7 @@ import {
   TERMINAL_CULTURE_EVENT_TYPES,
 } from "../../domain/experiments/culture-events";
 import type {
+  DayRecord,
   UnitDetailRead,
   UnitNavigation,
   UnitNavigationEntry,
@@ -44,6 +45,7 @@ import {
   experimentTreatments,
   experimentUnits,
   images as storedImages,
+  users,
 } from "../infra/db/schema";
 import { experimentDesign } from "./experiment-design";
 import { experimentObservationImageDetail } from "./experiment-observation-image-detail";
@@ -96,7 +98,7 @@ export async function unitDetail(
       : series.find((item) => item.observation.id === view.observation);
   if (view.observation !== undefined && !viewing) return null;
   const treatment = view.treatment ?? null;
-  const [navigation, deletionRefusal, shown] = await Promise.all([
+  const [navigation, deletionRefusal, records, shown] = await Promise.all([
     readNavigation(
       ref,
       design.experiment,
@@ -105,6 +107,7 @@ export async function unitDetail(
       db,
     ),
     unitDeletionRefusal(ref.experiment, unit, db),
+    viewing ? readDayRecords(ref, viewing.observation.id, db) : [],
     viewing?.image
       ? experimentObservationImageDetail(
           { experiment: ref.experiment, observationImage: viewing.image.id },
@@ -120,8 +123,42 @@ export async function unitDetail(
     removable: deletionRefusal === null,
     observations: series,
     observation: viewing?.observation.id ?? null,
+    records,
     shown,
   };
+}
+
+/** Records from before they named their author, or by an account since deleted, are left out. */
+async function readDayRecords(
+  { experiment, unit }: UnitRef,
+  observation: string,
+  db: Executor,
+): Promise<DayRecord[]> {
+  const onDay = (
+    table: typeof experimentManualReadings | typeof experimentCultureEvents,
+  ) =>
+    and(
+      eq(table.experimentId, experiment),
+      eq(table.unitId, unit),
+      eq(table.observationId, observation),
+    );
+  const [counts, events] = await Promise.all([
+    db
+      .select({ recordedBy: users.name })
+      .from(experimentManualReadings)
+      .innerJoin(users, eq(users.id, experimentManualReadings.recordedBy))
+      .where(onDay(experimentManualReadings)),
+    db
+      .select({ record: experimentCultureEvents.type, recordedBy: users.name })
+      .from(experimentCultureEvents)
+      .innerJoin(users, eq(users.id, experimentCultureEvents.recordedBy))
+      .where(onDay(experimentCultureEvents))
+      .orderBy(experimentCultureEvents.recordedAt, experimentCultureEvents.id),
+  ]);
+  return [
+    ...counts.map((row) => ({ record: "count" as const, ...row })),
+    ...events,
+  ];
 }
 
 export async function readNavigation(

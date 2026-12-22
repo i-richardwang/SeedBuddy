@@ -17,7 +17,7 @@ Each `(unit, observation)` cell holds at most one photo and one manual tally:
 
 A detection counts only while it matches the image’s current dish framing ([Images](images.md#dish-analysis)).
 
-Archiving freezes the experiment’s records, version binding and evidence, and stops new inference demand from its observations. Each photo keeps the confirmed annotation, detection and unclear mark it had. Later corrections to the same image change only active experiments and the corpus. An archived experiment without a pinned version has no detection source. Reopen the experiment to edit its records and follow live evidence again. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
+Archiving freezes the experiment’s records, version binding and evidence, and stops new inference demand from its observations. Each photo keeps the confirmed annotation, detection and unclear mark it had. If photos are still waiting for detection, failed, or have no reading, the workbench lists how many and asks before archiving. Detections missing at that moment are not filled in later. Reopen the experiment, let them finish and archive it again. Later corrections to the same image change only active experiments and the corpus. An archived experiment without a pinned version has no detection source. Reopen the experiment to edit its records and follow live evidence again. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
 
 ## Baselines and rates
 
@@ -28,7 +28,7 @@ Archiving freezes the experiment’s records, version binding and evidence, and 
 
 ## Attribution
 
-Manual tallies and culture events record the account that entered them in `recorded_by`, from the workbench and the Agent API alike. Rows from before this was recorded, or whose account was deleted, have none.
+Manual tallies and culture events record the account that entered them in `recorded_by`, from the workbench and the Agent API alike. Rows from before this was recorded, or whose account was deleted, have none. The unit inspector names that account for the manual count and culture events of the observation shown.
 
 ## Exclusions
 

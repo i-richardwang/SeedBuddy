@@ -297,6 +297,35 @@ test("a write whose table cannot be read off the source is refused, and so is a 
       "export const clear = (db, table) => db.delete(table).where();",
     ).join("\n"),
   ).toContain("name the written table directly");
+  for (const source of [
+    "export const clear = (db, table) => db.delete(table);",
+    "export const clear = async (tx, table) => { await tx.delete(table); };",
+    "export function clear(client: Executor, table) { return client.delete(table); }",
+    "export function clear(client: Executor | undefined, table) { return client!.delete(table); }",
+    "export const clear = async (table) => { const client = await database(); await client.delete(table); };",
+    "export const clear = async (table) => (await database()).delete(table);",
+    "export const clear = (table) => transaction((work) => work.delete(table));",
+    "export const clear = (client: Executor, table) => client.transaction(async (nested) => { await nested.delete(table); });",
+    "export const clear = (context, table) => context.db.delete(table);",
+    "export const clear = (db, table) => db.delete(table).catch(ignore);",
+    "export const clear = (db, tables) => tables.map((table) => db.delete(table));",
+  ])
+    expect(writes("src/server/corpus/clear.ts", source), source).toEqual([
+      expect.stringContaining("name the written table directly"),
+    ]);
+  for (const source of [
+    "export const drop = (map: Map<string, string>, key) => map.delete(key);",
+    "const seen = new Set(); export const drop = (key) => seen.delete(key);",
+    "export const drop = (headers: Headers, key) => headers.delete(key);",
+    "export const drop = (url: URL, key) => url.searchParams.delete(key);",
+    "export const drop = (formData, key) => formData.delete(key);",
+    "export const drop = (hash, bytes) => hash.update(bytes);",
+    "class Cache { entries = new Map(); drop(key) { this.entries.delete(key); } }",
+    "export const drop = (key) => { const db = new Map(); db.delete(key); };",
+    "export const drop = (db: Map<string, string>, key) => db.delete(key);",
+    "export const drop = (keys, seen) => transaction(async (db) => { for (const key of keys) seen.delete(key); });",
+  ])
+    expect(writes("src/server/corpus/clear.ts", source), source).toEqual([]);
   expect(
     writes(
       "src/server/corpus/clear.ts",

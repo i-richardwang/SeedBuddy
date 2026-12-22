@@ -94,6 +94,11 @@ function checkServerFunction(ref: Call): string[] {
         property.value.value === "GET",
     );
   const validator = links.get("validator")?.node.arguments[0];
+  const handler = links.get("handler")?.get("arguments.0");
+  if (!reads && !validator && handler && mayReadInput(handler as NodePath))
+    errors.push(
+      "a write without a validator must have an inline handler that takes no data",
+    );
   if (!reads && validator) {
     const schema =
       validator.type === "MemberExpression" ? rootOf(validator) : validator;
@@ -106,6 +111,33 @@ function checkServerFunction(ref: Call): string[] {
       );
   }
   return errors;
+}
+
+/** Whether a handler may look at `data`: anything but an inline function that visibly does not. */
+function mayReadInput(handler: NodePath): boolean {
+  if (!handler.isFunction()) return true;
+  const [context] = handler.node.params;
+  if (!context) return false;
+  if (context.type === "ObjectPattern")
+    return context.properties.some(
+      (property) =>
+        property.type === "RestElement" ||
+        property.computed ||
+        property.key.type !== "Identifier" ||
+        property.key.name === "data",
+    );
+  if (context.type !== "Identifier") return true;
+  const uses = handler.scope.getBinding(context.name)?.referencePaths ?? [];
+  return uses.some(({ node, parent }) => {
+    const named =
+      parent?.type === "MemberExpression" &&
+      parent.object === node &&
+      !parent.computed &&
+      parent.property.type === "Identifier"
+        ? parent.property.name
+        : "data";
+    return named === "data";
+  });
 }
 
 function rootOf(node: { type: string; object?: unknown }): {

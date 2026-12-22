@@ -9,12 +9,17 @@ import {
   failInferenceTask,
   maintainInferenceTasks,
 } from "../src/server/inference/public";
-import { database, transaction } from "../src/server/infra/db/client";
+import {
+  database,
+  operationTime,
+  transaction,
+} from "../src/server/infra/db/client";
 import {
   inferenceAttempts,
   inferenceTasks,
   trainingJobs,
   workerSessions,
+  workers,
 } from "../src/server/infra/db/schema";
 import { signInAs } from "../src/server/testing/auth";
 import {
@@ -42,6 +47,11 @@ import {
   failTrainingRun,
   recordTrainingEpoch,
 } from "../src/server/training/public";
+import {
+  claimSlot,
+  lockWorkerSession,
+  recordWorkerHeartbeat,
+} from "../src/server/workers/public";
 
 const account = (await signInAs("member")).user.id;
 
@@ -358,3 +368,124 @@ contendedTest(
   },
   60_000,
 );
+
+/** Runs `work` while another transaction holds the worker's session row, and `meanwhile` in between. */
+async function whileSessionHeld<T>(
+  worker: Trainer,
+  waiting: number,
+  work: () => Promise<T>,
+  meanwhile: () => Promise<unknown>,
+): Promise<T> {
+  const locked = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const holder = transaction(async (db) => {
+    await lockWorkerSession(worker, db);
+    locked.resolve();
+    await release.promise;
+  });
+  await Promise.race([locked.promise, holder]);
+  const working = work();
+  try {
+    await waitForLockContention(testDatabaseUrl!, waiting);
+    await meanwhile();
+  } finally {
+    release.resolve();
+    await Promise.allSettled([holder, working]);
+  }
+  return working;
+}
+
+const databaseTime = async () => operationTime(await database());
+
+contendedTest(
+  "a heartbeat that waits past the end of its lease loses its work",
+  async () => {
+    const worker = await trainer("late-heartbeat");
+    const work = { kind: "training", runId: "late", attempt: 1 } as const;
+    const db = await database();
+    await claimSlot(worker, work, await databaseTime(), db);
+    const leaseExpiresAt = new Date((await databaseTime()).getTime() + 1_000);
+    await db
+      .update(workerSessions)
+      .set({ leaseExpiresAt })
+      .where(eq(workerSessions.workerId, worker.workerId));
+    const receipt = await whileSessionHeld(
+      worker,
+      1,
+      () =>
+        recordWorkerHeartbeat({
+          ...trainingHeartbeat(worker, new Date()),
+          activeWork: work,
+        }),
+      async () => {
+        expect((await databaseTime()).getTime()).toBeLessThan(
+          leaseExpiresAt.getTime(),
+        );
+        while ((await databaseTime()) <= leaseExpiresAt) await Bun.sleep(50);
+      },
+    );
+    expect(receipt.activeWorkHeld).toBe(false);
+    expect(await slotOf(worker)).toBeNull();
+    expect(Date.parse(receipt.serverTime)).toBeGreaterThan(
+      leaseExpiresAt.getTime(),
+    );
+  },
+);
+
+contendedTest(
+  "heartbeats that waited together never shorten the lease",
+  async () => {
+    const worker = await trainer("twin-heartbeat");
+    let released = new Date(0);
+    const receipts = await whileSessionHeld(
+      worker,
+      2,
+      () =>
+        Promise.all(
+          [0, 1].map(() =>
+            recordWorkerHeartbeat(trainingHeartbeat(worker, new Date())),
+          ),
+        ),
+      async () => {
+        await Bun.sleep(100);
+        released = await databaseTime();
+      },
+    );
+    // Both took their time after the wait, so whichever wrote last wrote the later lease.
+    for (const { serverTime } of receipts)
+      expect(Date.parse(serverTime)).toBeGreaterThanOrEqual(released.getTime());
+    const [row] = await (
+      await database()
+    )
+      .select({ leaseExpiresAt: workerSessions.leaseExpiresAt })
+      .from(workerSessions)
+      .where(eq(workerSessions.workerId, worker.workerId));
+    expect(row!.leaseExpiresAt.getTime()).toBe(
+      Math.max(
+        ...receipts.map(({ leaseExpiresAt }) => Date.parse(leaseExpiresAt)),
+      ),
+    );
+  },
+);
+
+contendedTest("two first heartbeats register one session", async () => {
+  const workerId = "first-heartbeats";
+  await (
+    await database()
+  )
+    .insert(workers)
+    .values({ id: workerId, tokenHash: workerId, enrolledAt: new Date() });
+  const heartbeat = trainingHeartbeat(
+    { workerId, sessionId: `${workerId}-session` },
+    new Date(),
+  );
+  const receipts = await Promise.all(
+    [0, 1].map(() => recordWorkerHeartbeat(heartbeat)),
+  );
+  for (const { sessionId, leaseExpiresAt, serverTime } of receipts) {
+    expect(sessionId).toBe(heartbeat.sessionId);
+    expect(Date.parse(leaseExpiresAt) - Date.parse(serverTime)).toBe(
+      WORKER_SESSION_LEASE_SECONDS * 1000,
+    );
+  }
+});
