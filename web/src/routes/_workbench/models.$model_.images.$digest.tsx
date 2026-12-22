@@ -27,6 +27,7 @@ import { SampleTags, SplitControl } from "../../features/corpus/SampleControls";
 import { modelCrumbs } from "../../features/models/crumbs";
 import {
   getAnnotationImage,
+  getAnnotationImageStamp,
   retrySampleInference,
 } from "../../functions/review";
 import { m } from "../../paraglide/messages";
@@ -35,7 +36,7 @@ import { Day } from "../../ui/Day";
 import { documentTitle } from "../../ui/documentTitle";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 import { useStep } from "../../ui/hooks/useStep";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
@@ -116,7 +117,12 @@ function AnnotationImage() {
   const returnTarget = imageReturnTarget(view.model.id, search);
   const navigateAfterWrite = useNavigateAfterWrite();
   const { pending, step, warm } = useStep(shownPictures);
-  useRouteRefresh(
+  useRefreshOnChange(
+    () =>
+      getAnnotationImageStamp({
+        data: { ...view.review.ref, version: search.version },
+      }),
+    view.stamp,
     5000,
     view.waiting ||
       view.review.progress !== null ||

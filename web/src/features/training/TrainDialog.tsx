@@ -160,7 +160,13 @@ function TrainSession({
     void action.run(
       () =>
         createTrainingRun({
-          data: { model, tags: scope, presetId, overrides, targetWorkerId },
+          data: {
+            model,
+            tagIds: scope,
+            preset: presetId,
+            overrides,
+            targetWorkerId,
+          },
         }),
       m.training_not_started(),
       {

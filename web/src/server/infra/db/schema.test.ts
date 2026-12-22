@@ -47,7 +47,7 @@ test("the database rejects a second terminal event", async () => {
   const suffix = randomUUID();
   const version = await seedVersion();
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: `Terminal invariant ${suffix}`,
     plantMaterial: "",
     explantType: "",
@@ -133,7 +133,7 @@ test("the database rejects a trained version without its provenance", async () =
 test("the database compares experiment, treatment and unit names without case", async () => {
   const suffix = randomUUID();
   const experiment = await createExperiment({
-    modelId: "seed-detector",
+    model: "seed-detector",
     name: `Case invariant ${suffix}`,
     plantMaterial: "",
     explantType: "",

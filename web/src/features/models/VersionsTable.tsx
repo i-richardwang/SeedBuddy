@@ -17,7 +17,6 @@ import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { IdentifierName } from "../../ui/IdentifierName";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Button } from "../../ui/kit/Button";
@@ -54,16 +53,6 @@ export function VersionsTable({ versions }: { versions: VersionOverview[] }) {
     ),
   );
   const hasMixedAreas = areas.size > 1;
-  useRouteRefresh(
-    10_000,
-    versions.some(
-      (item) =>
-        item.version.artifact &&
-        !item.version.retiredAt &&
-        item.comparison !== null &&
-        isReading(item.comparison),
-    ),
-  );
   return (
     <Table
       aria-label={m.model_versions()}

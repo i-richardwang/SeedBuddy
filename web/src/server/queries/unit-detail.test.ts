@@ -24,7 +24,7 @@ import { unitWorkbench } from "./unit-workbench";
 test("a unit page shows its newest image or the day asked, its place among the units, and whether it may go", async () => {
   const version = await trainedVersion("exp-observation-unit");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Unit series",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "S", replicates: 2 }],
@@ -111,7 +111,7 @@ test("a unit page shows its newest image or the day asked, its place among the u
 test("the next unit to review is the first after this one, then around again", async () => {
   const version = await trainedVersion("exp-review-queue");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Review queue",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "Q", replicates: 4 }],

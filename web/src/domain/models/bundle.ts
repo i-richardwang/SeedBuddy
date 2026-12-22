@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { resourceIdSchema, sha256Schema } from "../identifiers/schema";
 import { timestampSchema } from "../time";
-import { externalCorpusSchema } from "../training/history";
+import { externalCorpusSchema, historyBatchSchema } from "../training/history";
 import {
   detectionValidationSchema,
   trainingRecipeSchema,
@@ -49,6 +49,9 @@ export const modelImportSchema = z.strictObject({
 });
 export const modelUploadRefSchema = z.strictObject({
   uploadId: resourceIdSchema,
+});
+export const registerModelUploadSchema = modelUploadRefSchema.extend({
+  history: historyBatchSchema.optional(),
 });
 export const modelUploadSchema = z.strictObject({
   uploadId: resourceIdSchema,

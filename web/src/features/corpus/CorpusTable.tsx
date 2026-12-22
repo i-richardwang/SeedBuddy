@@ -10,7 +10,6 @@ import { setSampleSplit } from "../../functions/corpus";
 import { m } from "../../paraglide/messages";
 import { RowMenu } from "../../ui/ActionsMenu";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Button } from "../../ui/kit/Button";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
@@ -51,7 +50,6 @@ export function CorpusTable({
   model,
   tags,
   filters,
-  hasCurrentVersion,
   setFilters,
   empty,
   images,
@@ -59,7 +57,6 @@ export function CorpusTable({
   model: Model;
   tags: ModelTag[];
   filters: SampleFilters;
-  hasCurrentVersion: boolean;
   setFilters: (filters: SampleFilters) => void;
   empty: ReactNode;
   images: SampleOverview[];
@@ -67,23 +64,6 @@ export function CorpusTable({
   const splitAction = useAsyncAction();
   const [busyDigest, setBusyDigest] = useState<string | null>(null);
   const removeSample = useRemoveSample(model);
-  const pendingDish =
-    model.area === "dish" &&
-    images.some((image) => image.dishStatus === "pending");
-  const pendingInference =
-    hasCurrentVersion &&
-    images.some(
-      (image) =>
-        image.inferenceStatus === "queued" ||
-        image.inferenceStatus === "running" ||
-        (image.inferenceStatus === null &&
-          image.state !== "reviewed" &&
-          image.detectionCount === null),
-    );
-  useRouteRefresh(
-    pendingDish ? 5_000 : 10_000,
-    pendingDish || pendingInference,
-  );
   const { split, filter, tag, q } = filters;
   const hasFilters = Boolean(split || filter || tag || q);
   const clearFilters = () =>

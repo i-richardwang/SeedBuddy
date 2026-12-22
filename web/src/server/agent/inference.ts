@@ -1,6 +1,5 @@
-import { z } from "zod";
-
 import { inferenceTargetSchema } from "../../domain/inference/assignments";
+import { inferenceCommands } from "../../domain/inference/commands";
 import { inferenceTaskSchema } from "../../domain/inference/tasks";
 import { readInferenceTask, retryInferenceTask } from "../inference/public";
 import { command, query } from "./definition";
@@ -16,14 +15,10 @@ export const inferenceOperations = [
     handler: readInferenceTask,
   }),
   command({
-    scopes: ["models"],
+    ...inferenceCommands.retryTask,
     transaction: "service",
-    name: "retry-inference-task",
     description:
       "Retry a terminally failed inference task with a fresh retry budget; preserves attempt history",
-    input: inferenceTargetSchema,
-    output: z.null(),
-    destructive: true,
     handler: (target) => retryInferenceTask(target),
   }),
 ];

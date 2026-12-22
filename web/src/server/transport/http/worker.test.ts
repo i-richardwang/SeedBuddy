@@ -126,7 +126,7 @@ test("inference HTTP routes carry an image from upload to detection", async () =
 
   const version = await seedVersion();
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "API",
     plantMaterial: "",
     explantType: "",

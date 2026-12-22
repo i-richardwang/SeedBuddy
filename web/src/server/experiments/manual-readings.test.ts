@@ -38,7 +38,7 @@ import {
 test("a unit counted by hand has a number with no photograph, and the count outranks the photograph's", async () => {
   const version = await trainedVersion("exp-manual-counts");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Transplanting counts",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -151,7 +151,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
 test("a count answers the day's question in the model's classes", async () => {
   const version = await trainedVersion("exp-manual-classes");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Manual classes",
     inoculatedOn: INOCULATED,
   });
@@ -200,7 +200,7 @@ test("a count answers the day's question in the model's classes", async () => {
 test("a count is a record: it keeps its observation and unit, and holds a unit on the bench", async () => {
   const version = await trainedVersion("exp-manual-records");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Manual records",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -273,7 +273,7 @@ test("a count is a record: it keeps its observation and unit, and holds a unit o
 test("a new model cannot reinterpret existing manual counts", async () => {
   const version = await trainedVersion("manual-model-identity");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Manual model identity",
     inoculatedOn: INOCULATED,
   });
@@ -303,7 +303,7 @@ test("a new model cannot reinterpret existing manual counts", async () => {
     inoculatedOn: experiment.inoculatedOn,
     countsUnclear: experiment.countsUnclear,
     experiment: experiment.id,
-    modelId: other.id,
+    model: other.id,
   };
   await expect(updateExperiment(update)).rejects.toThrow(
     ExperimentModelConflictError,

@@ -290,6 +290,18 @@ export async function setCurrentVersion(
   });
 }
 
+/** Names the epoch an imported version was taken from. Callers hold the version row. */
+export async function recordSelectedEpoch(
+  versionId: string,
+  selectedEpoch: number | null,
+  db: Executor,
+): Promise<void> {
+  await db
+    .update(modelVersions)
+    .set({ selectedEpoch })
+    .where(eq(modelVersions.id, versionId));
+}
+
 async function changeRetirement(
   ref: ModelVersionRef,
   retire: boolean,

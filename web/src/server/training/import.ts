@@ -10,29 +10,31 @@ import type {
 } from "../../domain/training/history";
 import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { modelVersions } from "../infra/db/schema";
+import { contentDigest } from "../infra/digest";
 import {
   legacyUploadDigest,
   lockCorpus,
-  lockOfflineRecord,
+  openUploadRegistration,
+  recordSelectedEpoch,
   registerUploadedModel,
 } from "../models/public";
 import { saveTrainingEpochs } from "./epochs";
+import { lockOfflineRecord } from "./offline-record";
 
 type VersionTarget = Extract<RecordImport["target"], { kind: "version" }>;
 
+/** Registers uploaded weights and their offline training record in the same transaction. */
 export async function importModelUpload(
   uploadId: string,
   history?: TrainingHistoryBatch,
 ) {
   const legacy = await legacyUploadDigest(uploadId);
   return transaction(async (db) => {
-    const version = await registerUploadedModel(
-      uploadId,
-      legacy,
-      history?.runId,
-      await operationTime(db),
-      db,
-    );
+    const at = await operationTime(db);
+    const opened = await openUploadRegistration(uploadId, legacy, at, db);
+    const version =
+      opened.registered ??
+      (await registerDraft(opened.draft, history?.runId, at, db));
     if (history) {
       await importTrainingRecord(
         {
@@ -49,6 +51,25 @@ export async function importModelUpload(
     }
     return version;
   });
+}
+
+async function registerDraft(
+  draft: Parameters<typeof registerUploadedModel>[0],
+  runId: string | undefined,
+  at: Date,
+  db: Executor,
+) {
+  const record = await lockOfflineRecord(
+    draft.modelId,
+    runId ?? `train-${contentDigest(draft.versionId)}`,
+    {
+      recipe: draft.bundle.training,
+      corpus: draft.bundle.provenance.corpus,
+    },
+    at,
+    db,
+  );
+  return registerUploadedModel(draft, record.id, at, db);
 }
 
 async function versionRecord(
@@ -117,9 +138,6 @@ export async function importTrainingRecord(
     );
   await saveTrainingEpochs(runId, null, epochs, at, db);
   if (output)
-    await db
-      .update(modelVersions)
-      .set({ selectedEpoch: output.selectedEpoch })
-      .where(eq(modelVersions.id, output.versionId));
+    await recordSelectedEpoch(output.versionId, output.selectedEpoch, db);
   return { runId };
 }

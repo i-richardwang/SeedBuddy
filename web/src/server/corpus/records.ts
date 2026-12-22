@@ -45,6 +45,13 @@ const confirmedAnnotation = and(
   eq(annotationHeads.imageId, modelSamples.imageId),
   eq(annotationHeads.complete, true),
 );
+const currentTask = and(
+  eq(inferenceTasks.imageId, modelSamples.imageId),
+  eq(
+    inferenceTasks.modelVersionId,
+    runnableVersion(currentVersion(modelSamples.modelId)),
+  ),
+);
 function scope(modelId: string, tagIds?: string[]) {
   return and(eq(modelSamples.modelId, modelId), withTags(tagIds));
 }
@@ -136,16 +143,7 @@ export async function listSampleOverviews(
           })
           .from(modelSamples)
           .innerJoin(images, eq(images.id, modelSamples.imageId))
-          .leftJoin(
-            inferenceTasks,
-            and(
-              eq(inferenceTasks.imageId, modelSamples.imageId),
-              eq(
-                inferenceTasks.modelVersionId,
-                runnableVersion(currentVersion(modelSamples.modelId)),
-              ),
-            ),
-          )
+          .leftJoin(inferenceTasks, currentTask)
           .$dynamic(),
       ),
     )
@@ -177,6 +175,38 @@ export async function listSampleOverviews(
       pendingAiInitial: annotationCount === null && sample.hasPendingScan,
     }),
   );
+}
+
+/** Digests what the samples table shows of each sample while readings and dish analyses arrive. */
+export async function sampleProgress(
+  modelId: string,
+  db: Executor,
+): Promise<string> {
+  const readings = imageReadings({
+    imageId: modelSamples.imageId,
+    modelId: modelSamples.modelId,
+  });
+  const detection = sampleDetection();
+  const [row] = await detection
+    .join(
+      readings.join(
+        db
+          .select({
+            digest: sql<string>`md5(coalesce(string_agg(jsonb_build_array(
+              ${modelSamples.imageId}, ${modelSamples.split}, ${readings.revisionId}, ${readings.complete},
+              ${readings.pendingOpCount}, ${readings.hasPendingScan},
+              ${detection.detected}, ${currentTaskStatus()},
+              ${images.unclear}, ${images.dishAnalysis}, ${images.dishOverride}
+            )::text, ',' order by ${modelSamples.imageId}), ''))`,
+          })
+          .from(modelSamples)
+          .innerJoin(images, eq(images.id, modelSamples.imageId))
+          .leftJoin(inferenceTasks, currentTask)
+          .$dynamic(),
+      ),
+    )
+    .where(scope(modelId));
+  return row!.digest;
 }
 
 export async function listPendingReviewedDishDigests(

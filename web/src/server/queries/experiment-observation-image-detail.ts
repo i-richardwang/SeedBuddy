@@ -30,10 +30,11 @@ import {
 } from "../infra/db/schema";
 import { toModel } from "../models/public";
 import { readReview } from "../readings/public";
+import { imageStamp } from "./stamps";
 
 type Evidence = Pick<
   ExperimentObservationImageDetail,
-  "review" | "failure" | "dish" | "unclear"
+  "review" | "failure" | "dish" | "unclear" | "stamp"
 >;
 
 export function experimentObservationImageDetail(
@@ -95,14 +96,14 @@ async function readFollowedEvidence(
   db: Executor,
 ): Promise<Evidence | null> {
   const { imageId, filename } = row.observationImage;
-  const review = await readReview(
-    { digest: imageId, modelId: row.model.id },
-    filename,
-    db,
-    row.versionId,
-  );
+  const image = { digest: imageId, modelId: row.model.id };
+  const [review, stamp] = await Promise.all([
+    readReview(image, filename, db, row.versionId),
+    imageStamp(image, row.versionId, db),
+  ]);
   return (
     review && {
+      stamp,
       review: { ...review, validation: row.validation },
       failure:
         row.canInfer && row.taskFailed && row.versionId
@@ -136,6 +137,7 @@ async function readPinnedEvidence(
     .where(atObservationImage(ref.experiment, ref.observationImage));
   if (!pin) return null;
   return {
+    stamp: null,
     review: {
       ref: { digest: row.observationImage.imageId, modelId: row.model.id },
       filename: row.observationImage.filename,

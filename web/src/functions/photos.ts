@@ -1,26 +1,31 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 
-import { inboxPhotoSchema } from "../domain/photos/schema";
+import {
+  inboxPhotoSchema,
+  inboxSelectionSchema,
+} from "../domain/photos/schema";
 import {
   addInboxPhoto,
+  inboxProgress,
   listInboxPhotos,
   removeInboxPhotos,
 } from "../server/photos/public";
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
 
-export const getInboxPhotos = createServerFn({ method: "GET" }).handler(
-  async () => listInboxPhotos((await requireAccount()).id),
-);
+export const getInboxPhotos = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(async ({ context }) => listInboxPhotos(context.user.id));
+export const getInboxProgress = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(({ context }) => inboxProgress(context.user.id));
+
 export const addPhoto = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(inboxPhotoSchema)
-  .handler(async ({ data }) =>
-    addInboxPhoto((await requireAccount()).id, data),
-  );
+  .handler(async ({ data, context }) => addInboxPhoto(context.user.id, data));
 export const removePhotos = createServerFn({ method: "POST" })
-  .validator(
-    z.strictObject({ digests: z.array(inboxPhotoSchema.shape.digest).min(1) }),
-  )
-  .handler(async ({ data }) =>
-    removeInboxPhotos((await requireAccount()).id, data.digests),
+  .middleware([signedIn])
+  .validator(inboxSelectionSchema)
+  .handler(async ({ data, context }) =>
+    removeInboxPhotos(context.user.id, data.digests),
   );

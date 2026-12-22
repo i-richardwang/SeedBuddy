@@ -12,6 +12,7 @@ import {
   trainingRunIsHeld,
 } from "../training/public";
 import { listTrainingWorkerOverviews } from "./list-training-worker-overviews";
+import { trainingRunStamp } from "./stamps";
 import { readTrainingHistory } from "./training-history";
 
 export async function trainingRecordDetail(
@@ -42,6 +43,7 @@ export async function trainingRecordDetail(
     return {
       ...detail,
       kind: "managed",
+      stamp: await trainingRunStamp(run, at, db),
       run,
       senderId: history.senderId,
       senderName: history.senderName,

@@ -2,21 +2,20 @@ import { randomUUID } from "node:crypto";
 
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 
+import type { StartTrainingRun } from "../../domain/training/commands";
 import {
   TrainingRunConflictError,
   TrainingRunNotFoundError,
 } from "../../domain/training/errors";
-import type { TrainingOverrides } from "../../domain/training/parameters";
 import {
   corpusTrainingProfile,
+  DEFAULT_TRAINING_PRESET_ID,
   resolveTrainingRecipe,
-  type TrainingPresetId,
 } from "../../domain/training/recipes";
 import {
   ACTIVE_TRAINING_RUN_STATUSES,
   type TrainingEpochReport,
   type TrainingPhase,
-  type TrainingRecipe,
   type TrainingRun,
   trainingRunId,
 } from "../../domain/training/schema";
@@ -223,13 +222,13 @@ export async function activeTrainingRun(
 
 export async function createTrainingRun(
   modelId: string,
-  input: { tagIds?: string[]; targetWorkerId: string | null } & (
-    | { recipe: TrainingRecipe }
-    | { presetId: TrainingPresetId; overrides?: TrainingOverrides }
-  ),
+  request: Omit<StartTrainingRun, "model">,
   user: string,
 ): Promise<TrainingRun> {
-  const { tagIds, targetWorkerId } = input;
+  const { tagIds, targetWorkerId, overrides = {} } = request;
+  const presetId = request.recipe
+    ? null
+    : (request.preset ?? DEFAULT_TRAINING_PRESET_ID);
   await settleTrainingSnapshotDishAnalysis(modelId, tagIds);
   return transaction(async (db) => {
     await validateTrainingTarget(targetWorkerId, user, db);
@@ -249,13 +248,12 @@ export async function createTrainingRun(
       db,
     );
     const recipe =
-      "recipe" in input
-        ? input.recipe
-        : resolveTrainingRecipe(
-            input.presetId,
-            input.overrides ?? {},
-            corpusTrainingProfile(snapshot.images),
-          );
+      request.recipe ??
+      resolveTrainingRecipe(
+        presetId!,
+        overrides,
+        corpusTrainingProfile(snapshot.images),
+      );
     const scopeLabel = tags
       .map((tag) => tag.name)
       .sort()
@@ -276,7 +274,7 @@ export async function createTrainingRun(
         .values({
           id: runId,
           scopeLabel,
-          presetId: "presetId" in input ? input.presetId : null,
+          presetId,
           modelId: snapshot.modelId,
           attempt: 0,
           targetWorkerId,

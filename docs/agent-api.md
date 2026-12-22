@@ -20,7 +20,7 @@ Error body: `{"error":{"code":"…","message":"…"}}`. Status mapping: `400` (`
 
 ## MCP surface
 
-`POST /api/mcp` serves stateless Streamable HTTP MCP (`2026-07-28` and `2025-06-18`; `GET`/`DELETE` return `405 Allow: POST` after auth). The server registers experiment, model, and [annotation tools](ai-annotation.md) according to the caller’s scopes. Either `models` or `annotation` grants access to `find-images`, `list-models`, `list-model-samples`, and `list-model-tags`. Corpus and model mutations require `models`. Integrations provides these commands with your deployment URL.
+`POST /api/mcp` serves stateless Streamable HTTP MCP (`2026-07-28` and `2025-06-18`; `GET`/`DELETE` return `405 Allow: POST` after auth). The server registers experiment, model, and [annotation tools](ai-annotation.md) according to the caller’s scopes. Annotation tools are available over MCP only. Either `models` or `annotation` grants access to `find-images`, `list-models`, `list-model-samples`, and `list-model-tags`. Corpus and model mutations require `models`. Integrations provides these commands with your deployment URL.
 
 ```bash
 claude mcp add --transport http seedbuddy 'https://<workbench>/api/mcp'

@@ -22,7 +22,6 @@ import type { Model, ModelVersion } from "../../domain/models/schema";
 import { updateCurrentVersion } from "../../functions/models";
 import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
@@ -110,7 +109,6 @@ function VersionSession({
   const { busy, run } = useAsyncAction();
   const label = identifierLabel(version.id);
   const unfound = unfoundClasses(model.classes, version.classes);
-  useRouteRefresh(5_000, open && comparison !== null && isReading(comparison));
 
   if (!version.artifact || version.retiredAt)
     return (

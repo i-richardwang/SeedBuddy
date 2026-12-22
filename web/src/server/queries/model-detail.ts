@@ -44,6 +44,7 @@ import {
   medianTrainingFrame,
 } from "./list-model-overviews";
 import { listTrainingRunOverviews } from "./list-training-run-overviews";
+import { modelStamp } from "./stamps";
 import { reviewedSinceLastRun, trainingReadiness } from "./training-readiness";
 
 type LoadedModel = ModelDetail<{
@@ -84,7 +85,9 @@ export async function modelDetail(
       .from(models)
       .where(eq(models.id, modelId));
     if (!row) return null;
+    const at = await operationTime(db, suppliedAt);
     const header = {
+      stamp: await modelStamp(modelId, tab, at, db),
       model: toModel(row.model),
       records: toModelRecords(row),
       aiReview: {
@@ -172,7 +175,7 @@ export async function modelDetail(
         experiments,
         and(experimentScope, isNull(experiments.archivedAt)),
       ),
-      trainingReadiness(modelId, user, await operationTime(db, suppliedAt), db),
+      trainingReadiness(modelId, user, at, db),
       medianTrainingFrame(modelId, db),
     ]);
     return {

@@ -1,7 +1,12 @@
-export type { AgentOperation } from "./definition";
+export type { AgentOperation, AgentPanel } from "./definition";
 export {
   type AgentFailureCode,
   classifyAgentFailure,
   executeAgentOperation,
+  executeAgentTool,
 } from "./execution";
-export { agentOperations, describeAgentOperations } from "./operations";
+export {
+  agentOperations,
+  agentTools,
+  describeAgentOperations,
+} from "./operations";

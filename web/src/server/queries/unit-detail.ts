@@ -124,7 +124,7 @@ export async function unitDetail(
   };
 }
 
-async function readNavigation(
+export async function readNavigation(
   { experiment: experimentId, unit: unitId }: UnitRef,
   experiment: Experiment,
   treatment: string | null,

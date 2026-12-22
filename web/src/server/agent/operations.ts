@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { annotationOperations } from "./annotation";
 import { corpusOperations } from "./corpus";
 import type { AgentOperation } from "./definition";
 import { experimentOperations } from "./experiments";
@@ -16,9 +17,17 @@ const operations: readonly AgentOperation[] = [
   ...inferenceOperations,
 ];
 
-export const agentOperations: ReadonlyMap<string, AgentOperation> = new Map(
-  operations.map((operation) => [operation.name, operation]),
-);
+function catalog(
+  entries: readonly AgentOperation[],
+): ReadonlyMap<string, AgentOperation> {
+  return new Map(entries.map((operation) => [operation.name, operation]));
+}
+
+/** What HTTP callers and the CLI see. Annotation works by looking at images, so it is MCP only. */
+export const agentOperations = catalog(operations);
+
+/** Everything, in the order MCP lists it. */
+export const agentTools = catalog([...annotationOperations, ...operations]);
 
 export function describeAgentOperations(scopes?: readonly string[]): {
   name: string;

@@ -18,12 +18,12 @@ test("the ZIP importer preserves a tag named after its model alongside the full 
     name: "ZIP roundtrip",
     classes: ["seed"],
   });
-  const original = await createModelTag({ model, name: model });
+  const original = await createModelTag({ model, tagName: model });
   const subset = await new Response(
     (await corpusArchive(model, original.id)).archive,
   ).blob();
   const full = await new Response((await corpusArchive(model)).archive).blob();
-  await deleteModelTag({ model, tag: original.id });
+  await deleteModelTag({ model, tagId: original.id });
 
   const endpoints: {
     importCorpusManifest: (input: {

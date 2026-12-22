@@ -16,43 +16,38 @@ import {
   setUserRole,
   setUserStatus,
 } from "../server/auth/public";
-import { requireAdministrator } from "./access";
+import { administrator } from "./access";
 
-export const getUsers = createServerFn({ method: "GET" }).handler(async () => {
-  await requireAdministrator();
-  return listUsers();
-});
+export const getUsers = createServerFn({ method: "GET" })
+  .middleware([administrator])
+  .handler(() => listUsers());
 
 export const createUser = createServerFn({ method: "POST" })
+  .middleware([administrator])
   .validator(userRequestSchema)
-  .handler(async ({ data }) => {
-    await requireAdministrator();
-    return createUserService(data);
-  });
+  .handler(({ data }) => createUserService(data));
 
 export const updateUserRole = createServerFn({ method: "POST" })
+  .middleware([administrator])
   .validator(userRoleUpdateSchema)
-  .handler(async ({ data }) => setUserRole(await requireAdministrator(), data));
+  .handler(({ data, context }) => setUserRole(context.user, data));
 
 export const updateUserPassword = createServerFn({ method: "POST" })
+  .middleware([administrator])
   .validator(userPasswordUpdateSchema)
-  .handler(async ({ data }) =>
-    setUserPassword(await requireAdministrator(), data),
-  );
+  .handler(({ data, context }) => setUserPassword(context.user, data));
 
 export const updateUserStatus = createServerFn({ method: "POST" })
+  .middleware([administrator])
   .validator(userStatusUpdateSchema)
-  .handler(async ({ data }) =>
-    setUserStatus(await requireAdministrator(), data),
-  );
+  .handler(({ data, context }) => setUserStatus(context.user, data));
 
 export const removeUserSessions = createServerFn({ method: "POST" })
+  .middleware([administrator])
   .validator(userRefSchema)
-  .handler(async ({ data }) => {
-    await requireAdministrator();
-    return revokeUserSessions(data);
-  });
+  .handler(({ data }) => revokeUserSessions(data));
 
 export const removeUser = createServerFn({ method: "POST" })
+  .middleware([administrator])
   .validator(userRefSchema)
-  .handler(async ({ data }) => deleteUser(await requireAdministrator(), data));
+  .handler(({ data, context }) => deleteUser(context.user, data));

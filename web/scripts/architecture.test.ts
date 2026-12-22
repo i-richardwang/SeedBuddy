@@ -192,3 +192,131 @@ test("pure rules may name a local document but cannot access the browser documen
     ).join("\n"),
   ).toContain("must not use document");
 });
+
+const schemaFiles = [
+  "src/server/infra/db/schema.ts",
+  "src/server/infra/db/auth-schema.ts",
+  "src/server/infra/db/columns.ts",
+];
+const realSchema = await Promise.all(
+  schemaFiles.map(
+    async (file) =>
+      [
+        file,
+        await Bun.file(new URL(`../${file}`, import.meta.url)).text(),
+      ] as const,
+  ),
+);
+/** Table ownership errors for one module file beside the real schema. */
+function writes(file: string, source: string): string[] {
+  return checkArchitecture(new Map([...realSchema, [file, source]])).filter(
+    (error) => error.startsWith(`${file}:`),
+  );
+}
+
+test("a module writes its own tables, reads any, and calls a write by any name", () => {
+  expect(
+    writes(
+      "src/server/corpus/samples.ts",
+      `import { modelSamples, modelSampleTags as tags, images } from "../infra/db/schema";
+       import * as schema from "../infra/db/schema";
+       export async function run(db, seen, hash) {
+         await db.insert(modelSamples).values({});
+         await db.update(tags).set({});
+         await db.delete(schema.modelSampleTagItems).where();
+         await db.select().from(images).for("update");
+         await db.execute(sql\`select 1 from \${images} for update skip locked\`);
+         await db.execute(sql\`insert into model_samples (a) values (1) on conflict (a) do update set a = 1\`);
+         await db.execute(sql\`update \${modelSamples} set a = 1\`);
+         seen.delete(run); hash.update(run).digest("hex"); new Map().delete(run);
+       }`,
+    ),
+  ).toEqual([]);
+});
+
+test("a write to another module's table is refused however the table is spelled", () => {
+  const from = 'from "../infra/db/schema";';
+  for (const [source, table, owner] of [
+    [
+      `import { modelVersions } ${from} db.update(modelVersions).set({});`,
+      "modelVersions",
+      "models",
+    ],
+    [
+      `import { trainingRecords as records } ${from} db.insert(records).values({});`,
+      "trainingRecords",
+      "training",
+    ],
+    [
+      `import * as schema ${from} db.delete(schema.annotationRuns).where();`,
+      "annotationRuns",
+      "annotation-runs",
+    ],
+    [
+      `import { photoInbox } ${from} const inbox = photoInbox; db.delete(inbox);`,
+      "photoInbox",
+      "photos",
+    ],
+    [
+      `import { users } from "../infra/db/auth-schema"; db.update(users).set({});`,
+      "users",
+      "auth",
+    ],
+    [
+      "db.execute(sql`insert into inference_tasks (image_id) values (1)`);",
+      "inferenceTasks",
+      "inference",
+    ],
+    [
+      `import { workers } ${from} db.execute(sql\`with gone as (delete from \${workers} returning id) select 1\`);`,
+      "workers",
+      "workers",
+    ],
+    ['db.execute("truncate table experiments");', "experiments", "experiments"],
+  ] as const)
+    expect(writes("src/server/corpus/other.ts", source)).toEqual([
+      `src/server/corpus/other.ts:1: only server/${owner} may write ${table}; call its public.ts instead`,
+    ]);
+  expect(
+    writes(
+      "src/functions/images.ts",
+      'import { images } from "../server/infra/db/schema"; db.delete(images).where();',
+    ).join("\n"),
+  ).toContain("only server/images may write images");
+});
+
+test("a write whose table cannot be read off the source is refused, and so is a table without an owner", () => {
+  expect(
+    writes(
+      "src/server/corpus/clear.ts",
+      "export const clear = (db, table) => db.delete(table).where();",
+    ).join("\n"),
+  ).toContain("name the written table directly");
+  expect(
+    writes(
+      "src/server/corpus/clear.ts",
+      "db.execute(sql`delete from mystery`);",
+    ).join("\n"),
+  ).toContain("cannot tell which table this SQL writes (mystery)");
+  const [schema, ...rest] = realSchema;
+  expect(
+    checkArchitecture(
+      new Map([
+        [
+          schema![0],
+          `${schema![1]}\nexport const extra = pgTable("extra", {});`,
+        ],
+        ...rest,
+      ]),
+    ).join("\n"),
+  ).toContain("extra has no owning module");
+});
+
+test("tests may write any table to build their fixtures", () => {
+  expect(
+    writes(
+      "src/server/corpus/samples.test.ts",
+      'import { workers } from "../infra/db/schema"; db.delete(workers).where();',
+    ),
+  ).toEqual([]);
+});

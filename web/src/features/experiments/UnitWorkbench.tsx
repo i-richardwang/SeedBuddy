@@ -27,10 +27,13 @@ import type {
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
-import { createImageAnalysisRetry } from "../../functions/experiments";
+import {
+  createImageAnalysisRetry,
+  getObservationImageStamp,
+} from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 import { useStep } from "../../ui/hooks/useStep";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
@@ -120,7 +123,9 @@ export function UnitWorkbench({
   const { experiment, unit, treatments, navigation, shown } = series;
 
   const active = experiment.archivedAt === null;
-  useRouteRefresh(
+  useRefreshOnChange(
+    () => getObservationImageStamp({ data: shown!.ref }),
+    shown?.stamp ?? null,
     5000,
     active &&
       shown !== null &&

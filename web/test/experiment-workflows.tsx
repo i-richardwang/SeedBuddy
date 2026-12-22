@@ -128,10 +128,15 @@ mock.module("../src/functions/experiments", () => ({
   },
 }));
 let polling = false;
-const refresh = await import("../src/ui/hooks/useRouteRefresh");
-mock.module("../src/ui/hooks/useRouteRefresh", () => ({
+const refresh = await import("../src/ui/hooks/useRefreshOnChange");
+mock.module("../src/ui/hooks/useRefreshOnChange", () => ({
   ...refresh,
-  useRouteRefresh: (_ms: number, enabled: boolean) => {
+  useRefreshOnChange: (
+    _probe: unknown,
+    _current: unknown,
+    _ms: number,
+    enabled: boolean,
+  ) => {
     polling = enabled;
   },
 }));
@@ -210,6 +215,7 @@ const series: UnitDetail = {
     treatment: null,
   },
   shown: {
+    stamp: "before",
     dish: { circle: null, source: "auto", status: "absent" },
     ref: { experiment: source.experiment.id, observationImage: photo.id },
     experimentName: source.experiment.name,

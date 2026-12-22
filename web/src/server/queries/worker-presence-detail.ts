@@ -2,7 +2,10 @@ import { eq } from "drizzle-orm";
 
 import type { WorkbenchUser } from "../../domain/auth/schema";
 import { workerPresence } from "../../domain/workers/presence";
-import type { WorkerPresenceDetail } from "../../domain/workers/read-model";
+import type {
+  WorkerAges,
+  WorkerPresenceDetail,
+} from "../../domain/workers/read-model";
 import {
   removesWorker,
   type WorkerActivity,
@@ -10,6 +13,7 @@ import {
 import { attemptIsActive } from "../inference/public";
 import { type Executor, operationTime, snapshot } from "../infra/db/client";
 import { inferenceAttempts, models, trainingJobs } from "../infra/db/schema";
+import { documentDigest } from "../infra/digest";
 import { runIsHeld } from "../training/public";
 import { listEnrolledWorkers, listWorkers } from "../workers/public";
 import { imageFilenames } from "./image-filenames";
@@ -97,31 +101,47 @@ export async function workerPresenceDetail(
     const sessionOf = new Map(
       sessions.map((session) => [session.workerId, session]),
     );
-    return {
-      workers: enrolled.map(({ workerId, owner }) => {
-        const worker = {
-          workerId,
-          ownerName: owner?.name ?? null,
-          removable: removesWorker(reader, owner?.id ?? null),
-        };
-        const session = sessionOf.get(workerId);
-        if (!session) {
-          return {
-            ...worker,
-            presence: "offline" as const,
-            lastSeenSeconds: null,
-            activity: null,
-            hardware: null,
-          };
-        }
+    const workers = enrolled.map(({ workerId, owner }) => {
+      const worker = {
+        workerId,
+        ownerName: owner?.name ?? null,
+        removable: removesWorker(reader, owner?.id ?? null),
+      };
+      const session = sessionOf.get(workerId);
+      if (!session) {
         return {
           ...worker,
-          presence: workerPresence(session.lastSeenAt, at),
-          lastSeenSeconds: age(session.lastSeenAt),
-          activity: inference.get(workerId) ?? training.get(workerId) ?? null,
-          hardware: session.hardware,
+          presence: "offline" as const,
+          lastSeenSeconds: null,
+          activity: null,
+          hardware: null,
         };
-      }),
+      }
+      return {
+        ...worker,
+        presence: workerPresence(session.lastSeenAt, at),
+        lastSeenSeconds: age(session.lastSeenAt),
+        activity: inference.get(workerId) ?? training.get(workerId) ?? null,
+        hardware: session.hardware,
+      };
+    });
+    return {
+      stamp: documentDigest(
+        workers.map(({ lastSeenSeconds: _age, ...worker }) => worker),
+      ),
+      workers,
     };
   });
+}
+
+export async function workerPresenceStamp(
+  reader: Pick<WorkbenchUser, "id" | "role">,
+): Promise<{ stamp: string; ages: WorkerAges }> {
+  const { stamp, workers } = await workerPresenceDetail(reader);
+  return {
+    stamp,
+    ages: Object.fromEntries(
+      workers.map((worker) => [worker.workerId, worker.lastSeenSeconds]),
+    ),
+  };
 }

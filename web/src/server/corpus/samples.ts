@@ -300,8 +300,23 @@ export async function insertLockedSamples(
       .onConflictDoNothing();
   return { added: created.length, existing: digests.length - created.length };
 }
+
+/** An image a run trained on can never validate, so it leaves the validation side. Callers hold the model lock. */
+export async function reserveTrainedSamples(model: string, db: Executor) {
+  await db
+    .update(modelSamples)
+    .set({ split: "train" })
+    .where(
+      and(
+        eq(modelSamples.modelId, model),
+        eq(modelSamples.split, "val"),
+        trainedWith(model, modelSamples.imageId),
+      ),
+    );
+}
+
 export function addModelSamples(
-  { model, images: source, tags = [], newTag }: AddSamples,
+  { model, images: source, tagIds = [], tagName }: AddSamples,
   db?: Executor,
   owner?: string,
 ) {
@@ -324,7 +339,7 @@ export function addModelSamples(
         );
       photos = observed;
     }
-    await resolveTags(model, tags, db);
+    await resolveTags(model, tagIds, db);
     const unique = [...new Map(photos.map((p) => [p.digest, p])).values()].sort(
       (a, b) => a.digest.localeCompare(b.digest),
     );
@@ -338,9 +353,9 @@ export function addModelSamples(
     if (stored.length !== digests.length)
       throw new CorpusNotFoundError("Unknown image");
     const at = await operationTime(db);
-    const ids = newTag
-      ? [...tags, (await insertModelTag(model, newTag, at, db)).id]
-      : tags;
+    const ids = tagName
+      ? [...tagIds, (await insertModelTag(model, tagName, at, db)).id]
+      : tagIds;
     const result = await insertLockedSamples(model, unique, ids, at, db);
     if (owner) await releasePlacedPhotos(owner, digests, db);
     return result;

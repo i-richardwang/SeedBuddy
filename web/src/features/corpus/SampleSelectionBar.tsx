@@ -74,7 +74,7 @@ export function SampleSelectionBar({
           label: tag.name,
           onClick: () =>
             void action.run(
-              () => apply({ data: { model, tag: tag.id, digests } }),
+              () => apply({ data: { model, tagId: tag.id, digests } }),
               m.corpus_update_failed(),
             ),
         })),

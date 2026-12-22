@@ -4,6 +4,7 @@ import recipe from "../../../../src/seedctl/contracts/dish-recipe.json";
 import { canonicalJson } from "../../lib/json/canonical";
 import { sha256Hex } from "../../lib/sha256";
 import type { ImageFrame, ImageRectangle } from "./geometry";
+import { imageRefSchema } from "./schema";
 
 export const dishRecipeSchema = z.strictObject({
   thumbnailLongEdge: z.number().int().positive(),
@@ -43,6 +44,9 @@ export const dishOverrideSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("dish"), circle: dishCircleSchema }),
 ]);
 export type DishOverride = z.infer<typeof dishOverrideSchema>;
+export const dishOverrideRequestSchema = imageRefSchema.extend({
+  override: dishOverrideSchema,
+});
 export const dishStateSchema = z.strictObject({
   circle: dishCircleSchema.nullable(),
   source: z.enum(["auto", "manual"]),

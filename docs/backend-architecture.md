@@ -22,16 +22,26 @@ Routes / Server Functions / HTTP & MCP adapters
 Enforced by `web/scripts/architecture.ts` (`bun run architecture:check`):
 - **Public entries**: Domain modules and `queries/` expose a minimal `public.ts` for cross-module callers; internal siblings import directly.
 - **Queries**: Cross-module read models live in `queries/` and compose domain modules; domain modules never import `queries/`. Each model tab loads its own projection. Image search resolves model–digest pairs and reads filenames from experiment placements and corpus membership.
+- **Table ownership**: Each table has one module that may insert into, update or delete from it, declared in `TABLE_OWNERS` (`web/scripts/table-ownership.ts`). `auth` owns every table in `infra/db/auth-schema.ts`. Any module may read any table. The check follows import aliases, namespaces, `alias()` and local constants, and reads `sql` templates for written tables. A table without an owner fails too. A module that needs another module's rows changed calls a function of the owner with its transaction executor.
+- **Stamps**: `queries/stamps.ts` digests what a page is waiting to see change. The page loader takes the stamp in its own snapshot and the browser's probe calls the same function, so a reload always catches up with the answer that caused it. Worker heartbeats change the ages a probe returns and leave the stamp alone. [Async states](interface.md#composition)
 - **Corpus writes**. The operation locks the model row before resolving tags and locking image digests in order. Training freezes the selected scope under that same model lock. Each job stores its scope label independently of snapshot identity.
 - **Time & transactions**: Write paths and expiry-sensitive reads sample DB wall clock once via `operationTime(tx)` and reuse it for ownership and expiry fences. Multi-module writes share a transaction executor and follow consistent lock ordering.
 
+## Command contracts
+
+`domain/commands.ts` defines the contract type. The architecture check requires that:
+- An agent command spreads exactly one contract from `domain/**/commands` and restates none of its fields. The catalog adds only the description, the transaction boundary and the handler.
+- A Server Function is an exported top-level `createServerFn(...)` chain. TanStack Start extracts the handler from that shape at build time and strips the validator from the client. Wrapping the chain in a factory defeats the extraction and pulls `server/` into the client bundle, which fails the build.
+- Every Server Function declares `signedIn` or `administrator` from `functions/access.ts`, which runs before input validation and supplies `context.user`. Rules about one record, such as who may stop a training run, stay in the domain service.
+- A Server Function that writes validates with a schema imported from `domain/`. Writes offered only in the workbench use a plain schema there.
+
 ## Agent control plane
 
-`agent/operations.ts` defines protocol-neutral queries and commands projected to both HTTP and MCP:
+`agent/operations.ts` defines protocol-neutral queries and commands. `agentOperations` is served over HTTP and MCP. `agentTools` adds the annotation tools from `agent/annotation.ts`, which only MCP serves:
 - `transaction: "operation"` — `agent/execution.ts` wraps the handler in one transaction and validates output before commit.
 - `transaction: "service"` — the service manages its own transactions (uploads, multi-stage flows).
 - Queries never open write transactions.
-- Transport adapters authenticate and pass the acting user; the operation catalog makes no authorization decisions. Unknown HTTP operations receive a concise 404. Annotation MCP tools expose output schemas and return structured metadata alongside the human-readable result.
+- Transport adapters authenticate and pass the acting user; the operation catalog makes no authorization decisions. Unknown HTTP operations receive a concise 404. A handler may answer with `Presented(output, panels)`. The output is validated like any other and becomes `structuredContent`. MCP sends the image and description panels after the JSON text.
 
 ## Worker control planes
 

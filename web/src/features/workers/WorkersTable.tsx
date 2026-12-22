@@ -1,16 +1,20 @@
 import { Link } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { hardwareLabel } from "../../domain/workers/fitness";
 import type { WorkerPresence } from "../../domain/workers/presence";
-import type { WorkerOverview } from "../../domain/workers/read-model";
+import type {
+  WorkerAges,
+  WorkerOverview,
+  WorkerPresenceDetail,
+} from "../../domain/workers/read-model";
 import type { WorkerActivity } from "../../domain/workers/schema";
-import { removeWorker } from "../../functions/workers";
+import { getWorkerPresence, removeWorker } from "../../functions/workers";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Status } from "../../ui/kit/Status";
 import {
@@ -32,15 +36,24 @@ import {
 } from "./labels";
 
 export function WorkersTable({
+  stamp,
   workers,
   empty,
   variant = "outlined",
-}: {
-  workers: WorkerOverview[];
+}: WorkerPresenceDetail & {
   empty: ReactNode;
   variant?: "outlined" | "borderless";
 }) {
-  useRouteRefresh(5000);
+  const [ages, setAges] = useState<WorkerAges>({});
+  useRefreshOnChange(
+    async () => {
+      const presence = await getWorkerPresence();
+      setAges(presence.ages);
+      return presence.stamp;
+    },
+    stamp,
+    5000,
+  );
   return (
     <Table
       narrow="cards"
@@ -63,14 +76,24 @@ export function WorkersTable({
       </TableHeader>
       <TableBody>
         {workers.map((worker) => (
-          <WorkerRow key={worker.workerId} worker={worker} />
+          <WorkerRow
+            key={worker.workerId}
+            worker={worker}
+            age={ages[worker.workerId] ?? worker.lastSeenSeconds}
+          />
         ))}
       </TableBody>
     </Table>
   );
 }
 
-function WorkerRow({ worker }: { worker: WorkerOverview }) {
+function WorkerRow({
+  worker,
+  age,
+}: {
+  worker: WorkerOverview;
+  age: number | null;
+}) {
   return (
     <TableRow>
       <TableCell cellSlot="title">{worker.workerId}</TableCell>
@@ -96,12 +119,12 @@ function WorkerRow({ worker }: { worker: WorkerOverview }) {
         cellLabel={m.worker_column_seen()}
         className="whitespace-nowrap"
       >
-        {worker.lastSeenSeconds === null ? (
+        {age === null ? (
           <Text as="span" type="tertiary">
             {m.worker_never_seen()}
           </Text>
         ) : (
-          formatAge(worker.lastSeenSeconds)
+          formatAge(age)
         )}
       </TableCell>
       <TableCell cellSlot="actions" className="text-end">

@@ -40,7 +40,10 @@ import {
 } from "../../features/training/ParametersList";
 import { runPlacement } from "../../features/training/placement";
 import { ResumeTrainingDialog } from "../../features/training/ResumeTrainingDialog";
-import { useTrainingRunControl } from "../../features/training/run-control";
+import {
+  useTrainingRunControl,
+  useTrainingRunProgress,
+} from "../../features/training/run-control";
 import {
   TrainingAttempts,
   TrainingRunAlerts,
@@ -141,6 +144,7 @@ function RunPage() {
 }
 
 function ManagedRun({ detail }: { detail: ManagedTrainingDetail }) {
+  useTrainingRunProgress(detail);
   const control = useTrainingRunControl(detail);
   const { run, blockedByRunId } = detail;
   const active = isTrainingRunActive(run);

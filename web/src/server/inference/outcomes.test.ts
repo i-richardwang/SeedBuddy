@@ -263,7 +263,7 @@ describe("detections", () => {
     ]);
     await addModelSamples({
       model: version.modelId,
-      newTag: "ctx-two",
+      tagName: "ctx-two",
       images,
     });
     const digest = digests[0]!;

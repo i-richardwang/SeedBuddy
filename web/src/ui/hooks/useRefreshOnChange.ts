@@ -1,23 +1,10 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-/** Polls route invalidation while visible; skips ticks during active loads to avoid restarting them. */
-export function useRouteRefresh(intervalMs: number, enabled = true): void {
-  const router = useRouter();
-  useEffect(() => {
-    if (!enabled) return;
-    const refresh = () => {
-      if (document.visibilityState !== "visible" || router.state.isLoading) {
-        return;
-      }
-      void router.invalidate();
-    };
-    const timer = window.setInterval(refresh, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [enabled, intervalMs, router]);
-}
-
-/** Polls `probe` while visible and invalidates only when its result differs from `current`. */
+/**
+ * Polls `probe` while visible and reloads the route only when its answer differs from `current`,
+ * which the loader took the same way.
+ */
 export function useRefreshOnChange<T extends string | number | boolean | null>(
   probe: () => Promise<T>,
   current: T,

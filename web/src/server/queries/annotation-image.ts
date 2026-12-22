@@ -25,6 +25,7 @@ import {
 } from "../infra/db/schema";
 import { toModel } from "../models/public";
 import { readReview } from "../readings/public";
+import { imageStamp } from "./stamps";
 
 export function annotationImage({
   queue,
@@ -142,6 +143,7 @@ export function annotationImage({
           review.detection === null);
 
     return {
+      stamp: await imageStamp(ref, selectedVersionId ?? current, db),
       review: { ...review, validation: corpus?.sample.split === "val" },
       waiting,
       failure:

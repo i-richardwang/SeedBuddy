@@ -57,7 +57,7 @@ function ManageTagsSession({
     const trimmed = creating.trim();
     if (!trimmed) return;
     void run(
-      () => createModelTag({ data: { model, name: trimmed } }),
+      () => createModelTag({ data: { model, tagName: trimmed } }),
       m.corpus_update_failed(),
       {
         onSuccess: () => setCreating(""),
@@ -69,7 +69,7 @@ function ManageTagsSession({
     const trimmed = editingName.trim();
     if (!trimmed) return;
     void run(
-      () => renameModelTag({ data: { model, tag, name: trimmed } }),
+      () => renameModelTag({ data: { model, tagId: tag, tagName: trimmed } }),
       m.corpus_update_failed(),
       {
         onSuccess: cancelEdit,
@@ -85,7 +85,7 @@ function ManageTagsSession({
       confirmLabel: m.delete_action(),
       failure: m.corpus_update_failed(),
       onConfirm: async () => {
-        await deleteModelTag({ data: { model, tag: item.id } });
+        await deleteModelTag({ data: { model, tagId: item.id } });
       },
       onSuccess: () => {
         cancelEdit();

@@ -30,7 +30,6 @@ import {
 } from "../infra/db/client";
 import { modelUploads, modelVersions } from "../infra/db/schema";
 import { contentDigest, documentDigest } from "../infra/digest";
-import { lockOfflineRecord } from "./offline-record";
 import {
   readModelVersion,
   registerModelVersion,
@@ -158,32 +157,43 @@ export async function legacyUploadDigest(id: string) {
   };
 }
 
-/** Register the uploaded weights and their offline training record in the same transaction. */
-export async function registerUploadedModel(
+interface UploadRegistration {
+  uploadId: string;
+  modelId: string;
+  versionId: string;
+  bundle: ModelBundle;
+  source: ModelVersion["source"];
+  artifactDigest: string;
+  weightsKey: string;
+}
+
+/** Locks the reservation and answers with the version it already made, or what registering one needs. */
+export async function openUploadRegistration(
   uploadId: string,
   legacy: { key: string; digest: string } | null,
-  runId: string | undefined,
   at: Date,
   db: Executor,
-): Promise<ModelVersion> {
+): Promise<
+  { registered: ModelVersion } | { registered: null; draft: UploadRegistration }
+> {
   const row = await requireUpload(uploadId, at, db);
   if (row.versionId) {
     const registered = await readModelVersion(row.versionId, db);
-    if (registered) return registered;
+    if (registered) return { registered };
   }
-  const origin: ModelVersion["source"] = {
+  const source: ModelVersion["source"] = {
     kind: "import",
     bundleDigest: documentDigest(row.bundle),
     provenance: row.bundle.provenance,
   };
-  const id = modelBundleVersionId(row.modelId, row.bundle, origin);
+  const id = modelBundleVersionId(row.modelId, row.bundle, source);
   const existing = await readModelVersion(id, db);
   if (existing) {
     await db
       .update(modelUploads)
       .set({ versionId: id })
       .where(eq(modelUploads.id, uploadId));
-    return existing;
+    return { registered: existing };
   }
   const digest =
     row.artifactDigest ??
@@ -192,40 +202,55 @@ export async function registerUploadedModel(
     throw new ModelPublicationInvalidError(
       "Upload weights before registering the version",
     );
-  const record = await lockOfflineRecord(
-    row.modelId,
-    runId ?? `train-${contentDigest(id)}`,
-    { recipe: row.bundle.training, corpus: row.bundle.provenance.corpus },
-    at,
-    db,
-  );
+  return {
+    registered: null,
+    draft: {
+      uploadId,
+      modelId: row.modelId,
+      versionId: id,
+      bundle: row.bundle,
+      source,
+      artifactDigest: digest,
+      weightsKey: row.weightsKey,
+    },
+  };
+}
+
+/** Publishes an opened registration under the training record declared in the same transaction. */
+export async function registerUploadedModel(
+  draft: UploadRegistration,
+  trainingRecordId: string,
+  at: Date,
+  db: Executor,
+): Promise<ModelVersion> {
+  const { bundle } = draft;
   const version = await registerModelVersion(
     modelVersionSchema.parse({
-      id,
-      modelId: row.modelId,
-      classes: row.bundle.classes,
+      id: draft.versionId,
+      modelId: draft.modelId,
+      classes: bundle.classes,
       createdAt: at.toISOString(),
-      source: origin,
+      source: draft.source,
       artifact: {
         kind: "ultralytics",
-        digest,
-        weights: row.bundle.weights,
-        inference: row.bundle.inference,
-        validation: row.bundle.validation,
-        training: row.bundle.training,
+        digest: draft.artifactDigest,
+        weights: bundle.weights,
+        inference: bundle.inference,
+        validation: bundle.validation,
+        training: bundle.training,
       },
     }),
     db,
     {
-      trainingRecordId: record.id,
-      weightsKey: row.weightsKey,
-      selectedEpoch: row.bundle.provenance.selectedEpoch,
+      trainingRecordId,
+      weightsKey: draft.weightsKey,
+      selectedEpoch: bundle.provenance.selectedEpoch,
     },
   );
   await db
     .update(modelUploads)
-    .set({ versionId: id })
-    .where(eq(modelUploads.id, uploadId));
+    .set({ versionId: version.id })
+    .where(eq(modelUploads.id, draft.uploadId));
   return version;
 }
 

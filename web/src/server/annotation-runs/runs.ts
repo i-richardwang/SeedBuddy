@@ -200,6 +200,21 @@ export async function cancelAnnotationRun(
   clearRunDispatchHints(id);
 }
 
+/** A cancelled run keeps nothing worth keeping its image for. */
+export async function discardCancelledRuns(
+  image: string,
+  db: Executor,
+): Promise<void> {
+  await db
+    .delete(annotationRuns)
+    .where(
+      and(
+        eq(annotationRuns.imageId, image),
+        eq(annotationRuns.status, "cancelled"),
+      ),
+    );
+}
+
 export async function expireStaleAnnotationRuns(
   maxIdleMs = 2 * 60 * 60_000,
   suppliedAt?: Date,

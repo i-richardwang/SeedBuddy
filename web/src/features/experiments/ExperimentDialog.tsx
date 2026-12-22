@@ -109,7 +109,7 @@ function EditExperimentForm({
               data: {
                 experiment: experiment.id,
                 ...draft,
-                ...(!modelFixed && { modelId }),
+                ...(!modelFixed && { model: modelId }),
               },
             }),
           m.experiment_not_saved(),

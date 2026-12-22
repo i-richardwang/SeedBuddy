@@ -37,7 +37,7 @@ export const Route = createFileRoute("/_workbench/workers")({
 });
 
 function WorkersPage() {
-  const { workers } = Route.useLoaderData();
+  const { stamp, workers } = Route.useLoaderData();
   const { user } = workbench.useLoaderData();
   const [enrolling, setEnrolling] = useState(false);
   const installing = useLoadedDialog<{ install: string | null }>();
@@ -74,6 +74,7 @@ function WorkersPage() {
       >
         <WorkersTable
           variant="borderless"
+          stamp={stamp}
           workers={workers}
           empty={
             <Empty

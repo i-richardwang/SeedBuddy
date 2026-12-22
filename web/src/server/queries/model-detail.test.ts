@@ -276,10 +276,10 @@ test("the preview uses confirmed training frames in the tag scope and model area
       classes: ["seed"],
       area,
     });
-    const tag = await createModelTag({ model, name: "Training subset" });
+    const tag = await createModelTag({ model, tagName: "Training subset" });
     await addModelSamples({
       model,
-      tags: [tag.id],
+      tagIds: [tag.id],
       images: [train!, val!, unconfirmed!].map((digest) => ({
         digest,
         filename: digest,

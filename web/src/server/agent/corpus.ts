@@ -1,15 +1,7 @@
 import { z } from "zod";
 
-import {
-  addSamplesSchema,
-  createTagSchema,
-  renameTagSchema,
-  sampleSelectionSchema,
-  splitSchema,
-  tagRefSchema,
-  tagSchema,
-  tagSelectionSchema,
-} from "../../domain/corpus/schema";
+import { corpusCommands } from "../../domain/corpus/commands";
+import { tagSchema } from "../../domain/corpus/schema";
 import { resourceIdSchema } from "../../domain/identifiers/schema";
 import { imageDigestSchema } from "../../domain/images/schema";
 import { modelRefSchema } from "../../domain/models/schema";
@@ -90,108 +82,54 @@ export const corpusOperations = [
       listCorpusSamples(model, tagId ? [tagId] : []),
   }),
   command({
-    scopes: ["models"],
-    name: "add-model-samples",
+    ...corpusCommands.addSamples,
+    transaction: "operation",
     description:
       "Add stored photos or experiment photos to the model corpus, optionally assigning tags.",
-    input: addSamplesSchema.omit({ tags: true, newTag: true }).extend({
-      tagIds: addSamplesSchema.shape.tags,
-      tagName: addSamplesSchema.shape.newTag,
-    }),
-    output: z.strictObject({ added: z.int(), existing: z.int() }),
-    transaction: "operation",
-    destructive: false,
-    handler: (data, db, user) =>
-      addModelSamples(
-        { ...data, tags: data.tagIds, newTag: data.tagName },
-        db,
-        user,
-      ),
+    handler: (data, db, user) => addModelSamples(data, db, user),
   }),
   command({
-    scopes: ["models"],
-    name: "remove-model-samples",
-    description: "Remove samples while preserving annotations and snapshots.",
-    input: sampleSelectionSchema,
-    output: z.strictObject({ removed: z.int(), absent: z.int() }),
+    ...corpusCommands.removeSamples,
     transaction: "operation",
-    destructive: true,
+    description: "Remove samples while preserving annotations and snapshots.",
     handler: (data, db) => removeModelSamples(data, db),
   }),
   command({
-    scopes: ["models"],
-    name: "set-sample-split",
+    ...corpusCommands.setSplit,
+    transaction: "operation",
     description:
       "Assign train or validation. Images used for training can never enter validation.",
-    input: splitSchema,
-    output: z.null(),
-    transaction: "operation",
-    destructive: true,
     handler: (data, db) => setSampleSplit(data, db),
   }),
   command({
-    scopes: ["models"],
-    name: "create-model-tag",
+    ...corpusCommands.createTag,
+    transaction: "operation",
     description: "Create an empty tag on a model.",
-    input: createTagSchema
-      .omit({ name: true })
-      .extend({ tagName: createTagSchema.shape.name }),
-    output: tagSchema,
-    transaction: "operation",
-    destructive: false,
-    handler: (data, db) => createModelTag({ ...data, name: data.tagName }, db),
+    handler: (data, db) => createModelTag(data, db),
   }),
   command({
-    scopes: ["models"],
-    name: "rename-model-tag",
+    ...corpusCommands.renameTag,
+    transaction: "operation",
     description: "Rename a tag on this model.",
-    input: renameTagSchema.omit({ tag: true, name: true }).extend({
-      tagId: renameTagSchema.shape.tag,
-      tagName: renameTagSchema.shape.name,
-    }),
-    output: tagSchema,
-    transaction: "operation",
-    destructive: true,
-    handler: (data, db) =>
-      renameModelTag({ ...data, tag: data.tagId, name: data.tagName }, db),
+    handler: (data, db) => renameModelTag(data, db),
   }),
   command({
-    scopes: ["models"],
-    name: "delete-model-tag",
+    ...corpusCommands.deleteTag,
+    transaction: "operation",
     description:
       "Delete the tag and its assignments while keeping all samples.",
-    input: tagRefSchema
-      .omit({ tag: true })
-      .extend({ tagId: tagRefSchema.shape.tag }),
-    output: z.null(),
-    transaction: "operation",
-    destructive: true,
-    handler: (data, db) => deleteModelTag({ ...data, tag: data.tagId }, db),
+    handler: (data, db) => deleteModelTag(data, db),
   }),
   command({
-    scopes: ["models"],
-    name: "tag-model-samples",
+    ...corpusCommands.tagSamples,
+    transaction: "operation",
     description: "Attach a tag to selected samples.",
-    input: tagSelectionSchema
-      .omit({ tag: true })
-      .extend({ tagId: tagSelectionSchema.shape.tag }),
-    output: z.null(),
-    transaction: "operation",
-    destructive: false,
-    handler: (data, db) =>
-      tagModelSamples({ ...data, tag: data.tagId }, true, db),
+    handler: (data, db) => tagModelSamples(data, true, db),
   }),
   command({
-    scopes: ["models"],
-    name: "untag-model-samples",
-    description: "Remove a tag from selected samples.",
-    input: tagSelectionSchema
-      .omit({ tag: true })
-      .extend({ tagId: tagSelectionSchema.shape.tag }),
-    output: z.null(),
+    ...corpusCommands.untagSamples,
     transaction: "operation",
-    destructive: true,
-    handler: (data, db) =>
-      tagModelSamples({ ...data, tag: data.tagId }, false, db),
+    description: "Remove a tag from selected samples.",
+    handler: (data, db) => tagModelSamples(data, false, db),
   }),
 ];

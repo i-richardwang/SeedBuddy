@@ -14,20 +14,24 @@ import {
 import { documentDigest } from "../infra/digest";
 import { inProgress, lockAnnotationTask } from "./access";
 
-const conflict = (message: string): never => {
+function conflict(message: string): never {
   throw new AnnotationRunConflictError(message);
-};
+}
+
 const acceptance = (
   taskId: string,
-  run: typeof annotationRuns.$inferSelect,
-) => ({
-  taskId,
-  accepted: true,
-  ...(run.changesetId ? { changesetId: run.changesetId } : {}),
-  status: run.status,
-  completed: run.completed,
-  total: run.total,
-});
+  { changesetId, status, completed, total }: typeof annotationRuns.$inferSelect,
+) => {
+  if (status === "cancelled") return conflict("Annotation run is not active");
+  return {
+    taskId,
+    accepted: true as const,
+    ...(changesetId ? { changesetId } : {}),
+    status,
+    completed,
+    total,
+  };
+};
 
 /**
  * Where concurrent agents were last sent, kept in this process to spread them over regions. It

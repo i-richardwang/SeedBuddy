@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { InboxPhoto } from "../../domain/photos/read-model";
+import type { InboxPhoto, InboxProgress } from "../../domain/photos/read-model";
 import type { InboxPhotoInput } from "../../domain/photos/schema";
 import {
   imageDishState,
@@ -89,4 +89,24 @@ export async function listInboxPhotos(owner: string): Promise<InboxPhoto[]> {
         byFilename.compare(a.filename, b.filename) ||
         a.digest.localeCompare(b.digest),
     );
+}
+
+export async function inboxProgress(owner: string): Promise<InboxProgress> {
+  const rows = await (
+    await database()
+  )
+    .select({
+      width: images.width,
+      height: images.height,
+      dishAnalysis: images.dishAnalysis,
+      dishOverride: images.dishOverride,
+    })
+    .from(photoInbox)
+    .innerJoin(images, eq(images.id, photoInbox.imageId))
+    .where(eq(photoInbox.ownerId, owner));
+  return {
+    photos: rows.length,
+    waiting: rows.filter((row) => imageDishState(row).status === "pending")
+      .length,
+  };
 }

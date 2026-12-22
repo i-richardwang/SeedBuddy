@@ -35,7 +35,7 @@ import { createObservation } from "./observations";
 test("image assignment rejects duplicate units and reused images", async () => {
   const version = await trainedVersion("exp-assignment");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Image assignment",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -148,7 +148,7 @@ test("image assignment rejects duplicate units and reused images", async () => {
 test("a filled cell can be given a different image", async () => {
   const version = await trainedVersion("exp-replace");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Replace image",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -237,7 +237,7 @@ test("a filled cell can be given a different image", async () => {
 test("an assignment can be unassigned and the image given to another unit", async () => {
   const version = await trainedVersion("exp-unassign");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Refile",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -315,7 +315,7 @@ test("an assignment can be unassigned and the image given to another unit", asyn
 test("analyzes images for the observation's model and exposes tallies", async () => {
   const version = await trainedVersion("exp-metrics");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Metrics",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "D", replicates: 2 }],
@@ -398,7 +398,7 @@ test("analyzes images for the observation's model and exposes tallies", async ()
 test("an observation day is recorded with its photographs, or not at all", async () => {
   const version = await trainedVersion("exp-record");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Record",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],

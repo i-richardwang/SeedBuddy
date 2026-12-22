@@ -30,7 +30,7 @@ test("archived experiment refuses all record, design, baseline and version write
       writes.updateExperiment({
         ...ref,
         name: "change",
-        modelId: "other",
+        model: "other",
         explantType: "",
         inoculatedOn: experiment.inoculatedOn,
         notes: "",

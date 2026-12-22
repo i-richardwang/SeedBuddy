@@ -86,7 +86,7 @@ test("sample controls follow membership while task return and queue steps follow
   const [digest] = await storeTexts(["queue-member"]);
   await addModelSamples({
     model,
-    newTag: "Spring",
+    tagName: "Spring",
     images: [{ digest: digest!, filename: "spring.jpg" }],
   });
   const tags = await listModelTags(model);

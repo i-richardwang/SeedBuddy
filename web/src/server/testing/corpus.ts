@@ -39,8 +39,12 @@ export async function observeSamples(
   const model = observation.version.modelId;
   const tag =
     (await listModelTags(model)).find((t) => t.name === tagName) ??
-    (await createModelTag({ model, name: tagName }));
-  await addModelSamples({ model, tags: [tag.id], images: observation.images });
+    (await createModelTag({ model, tagName: tagName }));
+  await addModelSamples({
+    model,
+    tagIds: [tag.id],
+    images: observation.images,
+  });
   return { ...observation, tag };
 }
 

@@ -6,6 +6,12 @@ import {
   CorpusNotFoundError,
   TagConflictError,
 } from "../../domain/corpus/errors";
+import type {
+  CreateTag,
+  RenameTag,
+  TagRef,
+  TagSelection,
+} from "../../domain/corpus/schema";
 import {
   database,
   type Executor,
@@ -46,13 +52,10 @@ function uniqueName<T>(name: string, write: () => Promise<T>) {
     write,
   );
 }
-export function createModelTag(
-  { model, name }: { model: string; name: string },
-  db?: Executor,
-) {
+export function createModelTag({ model, tagName }: CreateTag, db?: Executor) {
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
-    return insertModelTag(model, name, await operationTime(db), db);
+    return insertModelTag(model, tagName, await operationTime(db), db);
   });
 }
 export async function insertModelTag(
@@ -75,40 +78,37 @@ function tagCondition(model: string, tag: string) {
   return and(eq(tags.modelId, model), eq(tags.id, tag));
 }
 export function renameModelTag(
-  { model, tag, name }: { model: string; tag: string; name: string },
+  { model, tagId, tagName }: RenameTag,
   db?: Executor,
 ) {
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
-    const [row] = await uniqueName(name, () =>
+    const [row] = await uniqueName(tagName, () =>
       db
         .update(tags)
-        .set({ name })
-        .where(tagCondition(model, tag))
+        .set({ name: tagName })
+        .where(tagCondition(model, tagId))
         .returning({ id: tags.id, name: tags.name }),
     );
     if (!row) throw new CorpusNotFoundError("Unknown tag");
     return row;
   });
 }
-export function deleteModelTag(
-  { model, tag }: { model: string; tag: string },
-  db?: Executor,
-) {
+export function deleteModelTag({ model, tagId }: TagRef, db?: Executor) {
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
-    await db.delete(tags).where(tagCondition(model, tag));
+    await db.delete(tags).where(tagCondition(model, tagId));
     return null;
   });
 }
 export function tagModelSamples(
-  { model, tag, digests }: { model: string; tag: string; digests: string[] },
+  { model, tagId, digests }: TagSelection,
   attach: boolean,
   db?: Executor,
 ) {
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
-    await resolveTags(model, [tag], db);
+    await resolveTags(model, [tagId], db);
     if (
       attach &&
       (await db.$count(
@@ -126,7 +126,7 @@ export function tagModelSamples(
         .values(
           [...new Set(digests)].map((imageId) => ({
             modelId: model,
-            tagId: tag,
+            tagId,
             imageId,
           })),
         )
@@ -136,7 +136,7 @@ export function tagModelSamples(
         .delete(items)
         .where(
           and(
-            eq(items.tagId, tag),
+            eq(items.tagId, tagId),
             eq(items.modelId, model),
             inArray(items.imageId, digests),
           ),

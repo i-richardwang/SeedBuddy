@@ -7,7 +7,6 @@ import type { TrainingRunOverview } from "../../domain/training/read-model";
 import type { TrainingRun } from "../../domain/training/schema";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { IdentifierName } from "../../ui/IdentifierName";
 import { Empty } from "../../ui/kit/Empty";
 import { Flexbox } from "../../ui/kit/Flex";
@@ -38,7 +37,6 @@ export function TrainingRunsTable({
   versions: VersionOverview[];
   training: TrainingReadiness;
 }) {
-  useRouteRefresh(10_000, training.active !== null);
   const outputs = new Map<string, VersionOverview[]>();
   for (const row of versions) {
     const { trainingRunId } = row;
@@ -191,10 +189,7 @@ function RunControl({
     training.active && training.active.id !== run.id
       ? training.active.id
       : null;
-  const control = useTrainingRunControl(
-    { run, senderId, blockedByRunId },
-    { poll: false },
-  );
+  const control = useTrainingRunControl({ run, senderId });
   return (
     <>
       <TrainingRunMenu

@@ -1,12 +1,132 @@
 import { parse } from "@babel/parser";
-import traverse from "@babel/traverse";
+import traverse, { type NodePath } from "@babel/traverse";
+
+type Call = NodePath<Extract<NodePath["node"], { type: "CallExpression" }>>;
+
+const CONTRACT_FIELDS = new Set([
+  "name",
+  "scopes",
+  "destructive",
+  "idempotent",
+  "input",
+  "output",
+]);
+
+function importedFrom(ref: NodePath, name: string): string | null {
+  const parent = ref.scope.getBinding(name)?.path.parent;
+  return parent?.type === "ImportDeclaration" ? parent.source.value : null;
+}
+
+/** An agent command takes its contract whole from the domain, so no surface restates or bends it. */
+function checkCommandContract(ref: Call): string | null {
+  const config = ref.get("arguments.0") as NodePath;
+  if (!config.isObjectExpression())
+    return "a command must be defined by an object literal";
+  const contracts = config.get("properties").filter((property) => {
+    if (!property.isSpreadElement()) return false;
+    const { argument } = property.node;
+    return (
+      argument.type === "MemberExpression" &&
+      argument.object.type === "Identifier" &&
+      /\/domain\/(?:[\w-]+\/)+commands$/.test(
+        importedFrom(ref, argument.object.name) ?? "",
+      )
+    );
+  });
+  if (contracts.length !== 1)
+    return "a command must spread one contract imported from domain/*/commands";
+  const restated = config.node.properties.flatMap((property) =>
+    property.type !== "SpreadElement" &&
+    property.key.type === "Identifier" &&
+    CONTRACT_FIELDS.has(property.key.name)
+      ? [property.key.name]
+      : [],
+  );
+  return restated.length
+    ? `a command takes ${restated.join(", ")} from its domain contract`
+    : null;
+}
+
+/**
+ * The bundler extracts a handler only from a static top-level chain; built any other way, server
+ * code would reach the browser. The chain also states who may call and what a write accepts.
+ */
+function checkServerFunction(ref: Call): string[] {
+  const links = new Map<string, Call>();
+  let chain: NodePath = ref;
+  while (
+    chain.parentPath?.isMemberExpression() &&
+    chain.parentPath.node.object === chain.node &&
+    chain.parentPath.node.property.type === "Identifier" &&
+    chain.parentPath.parentPath?.isCallExpression() &&
+    chain.parentPath.parentPath.node.callee === chain.parentPath.node
+  ) {
+    const call: Call = chain.parentPath.parentPath;
+    links.set(chain.parentPath.node.property.name, call);
+    chain = call;
+  }
+  const errors: string[] = [];
+  if (
+    !links.has("handler") ||
+    !chain.parentPath?.isVariableDeclarator() ||
+    !chain.parentPath.parentPath?.parentPath?.isExportNamedDeclaration()
+  )
+    errors.push(
+      "a Server Function must be one exported top-level createServerFn chain ending in its handler",
+    );
+  const guards = links.get("middleware")?.node.arguments[0];
+  if (
+    guards?.type !== "ArrayExpression" ||
+    !guards.elements.some(
+      (guard) =>
+        guard?.type === "Identifier" &&
+        importedFrom(ref, guard.name) === "./access",
+    )
+  )
+    errors.push("a Server Function must declare who may call it with ./access");
+  const options = ref.node.arguments[0];
+  const reads =
+    options?.type === "ObjectExpression" &&
+    options.properties.some(
+      (property) =>
+        property.type === "ObjectProperty" &&
+        property.value.type === "StringLiteral" &&
+        property.value.value === "GET",
+    );
+  const validator = links.get("validator")?.node.arguments[0];
+  if (!reads && validator) {
+    const schema =
+      validator.type === "MemberExpression" ? rootOf(validator) : validator;
+    if (
+      schema.type !== "Identifier" ||
+      !importedFrom(ref, schema.name)?.startsWith("../domain/")
+    )
+      errors.push(
+        "a write must validate with a schema imported from the domain",
+      );
+  }
+  return errors;
+}
+
+function rootOf(node: { type: string; object?: unknown }): {
+  type: string;
+  name: string;
+} {
+  let root = node;
+  while (root.type === "MemberExpression") root = root.object as typeof node;
+  return root as { type: string; name: string };
+}
 
 export function checkOperationContracts(
   sources: ReadonlyMap<string, string>,
 ): string[] {
   const errors: string[] = [];
   for (const [file, source] of sources) {
-    if (!file.startsWith("src/server/agent/") || file.endsWith(".test.ts"))
+    const agent = file.startsWith("src/server/agent/");
+    if (
+      !(agent || file.startsWith("src/functions/")) ||
+      file.endsWith(".test.ts")
+    )
       continue;
     const tree = parse(source, {
       sourceType: "module",
@@ -14,11 +134,17 @@ export function checkOperationContracts(
     });
     traverse(tree, {
       CallExpression(ref) {
-        if (
-          ref.node.callee.type !== "Identifier" ||
-          ref.node.callee.name !== "command"
-        )
+        if (ref.node.callee.type !== "Identifier") return;
+        const refuse = (reason: string) =>
+          errors.push(`${file}:${ref.node.loc?.start.line}: ${reason}`);
+        if (!agent) {
+          if (ref.node.callee.name === "createServerFn")
+            checkServerFunction(ref).forEach(refuse);
           return;
+        }
+        if (ref.node.callee.name !== "command") return;
+        const drift = checkCommandContract(ref);
+        if (drift) refuse(drift);
         const config = ref.get("arguments.0");
         if (!config.isObjectExpression()) return;
         const properties = config.get("properties");
@@ -47,9 +173,7 @@ export function checkOperationContracts(
           executor?.type !== "Identifier" ||
           !fn.scope.getBinding(executor.name)?.referenced
         ) {
-          errors.push(
-            `${file}:${ref.node.loc?.start.line}: an operation-owned command must use its executor parameter`,
-          );
+          refuse("an operation-owned command must use its executor parameter");
         }
       },
     });

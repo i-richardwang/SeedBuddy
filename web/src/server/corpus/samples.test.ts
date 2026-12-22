@@ -85,7 +85,7 @@ test("a previously trained image stays locked across removal, reupload and tag d
   const digest = snap.images.find((i) => i.split === "train")!.digest;
   const change = () => setSampleSplit({ model, digest, split: "val" });
   await expect(change()).rejects.toMatchObject({ category: "conflict" });
-  await deleteModelTag({ model, tag: tag.id });
+  await deleteModelTag({ model, tagId: tag.id });
   await removeModelSamples({ model, digests: [digest] });
   await addModelSamples({ model, images: [{ digest, filename: "again.jpg" }] });
   expect(
@@ -124,7 +124,7 @@ test("direct uploads work before the first experiment or version and empty tags 
     name: "Cold corpus",
     classes: ["seed"],
   });
-  await createModelTag({ model, name: "冬季 2" });
+  await createModelTag({ model, tagName: "冬季 2" });
   const [digest] = await storeTexts(["cold-corpus-image"]);
   const request = {
     model,
@@ -151,7 +151,7 @@ test("sources from another model cannot join the corpus", async () => {
     classes: ["seed"],
   });
   await expect(
-    addModelSamples({ model, images: observed.images, newTag: "foreign" }),
+    addModelSamples({ model, images: observed.images, tagName: "foreign" }),
   ).rejects.toMatchObject({ category: "invalid_request" });
   await expect(
     addModelSamples({
@@ -172,10 +172,14 @@ test("a tag can take the model ID at creation or rename", async () => {
     name: "Tag identity",
     classes: ["seed"],
   });
-  const tag = await createModelTag({ model, name: model });
-  await renameModelTag({ model, tag: tag.id, name: "ordinary" });
+  const tag = await createModelTag({ model, tagName: model });
+  await renameModelTag({ model, tagId: tag.id, tagName: "ordinary" });
   expect(
-    await renameModelTag({ model, tag: tag.id, name: model.toUpperCase() }),
+    await renameModelTag({
+      model,
+      tagId: tag.id,
+      tagName: model.toUpperCase(),
+    }),
   ).toEqual({ id: tag.id, name: model.toUpperCase() });
 });
 

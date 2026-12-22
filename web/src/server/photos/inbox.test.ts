@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { ImageNotFoundError } from "../../domain/images/errors";
+import { discardCancelledRuns } from "../annotation-runs/public";
 import { addModelSamples } from "../corpus/public";
 import {
   assignObservationImages,
@@ -46,11 +47,11 @@ test("inbox membership is private and idempotent, sorted by filename, and keeps 
   expect((await listInboxPhotos(owner)).map((p) => p.digest)).toEqual([one!]);
   await removeInboxPhotos(owner, [one!]);
   const later = new Date(Date.now() + 25 * 3600000);
-  const collected = await collectImages(later);
+  const collected = await collectImages(discardCancelledRuns, later);
   expect(collected).toContain(two);
   expect(collected).not.toContain(one);
   await removeInboxPhotos(other, [one!]);
-  expect(await collectImages(later)).toContain(one);
+  expect(await collectImages(discardCancelledRuns, later)).toContain(one);
   await expect(addInboxPhoto(owner, photo)).rejects.toBeInstanceOf(
     ImageNotFoundError,
   );

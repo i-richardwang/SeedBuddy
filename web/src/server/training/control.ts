@@ -10,8 +10,9 @@ import {
   type TrainingControl,
   type TrainingRun,
 } from "../../domain/training/schema";
+import { isAdministrator } from "../auth/public";
 import { operationTime, transaction } from "../infra/db/client";
-import { trainingJobs, users } from "../infra/db/schema";
+import { trainingJobs } from "../infra/db/schema";
 import {
   activeTrainingRun,
   lockTrainingRunAndWorker,
@@ -37,16 +38,14 @@ export async function controlTrainingRun(
         .select({ senderId: trainingJobs.senderId })
         .from(trainingJobs)
         .where(eq(trainingJobs.id, runId));
-      if (job!.senderId !== null && job!.senderId !== user) {
-        const [actor] = await db
-          .select({ role: users.role })
-          .from(users)
-          .where(eq(users.id, user));
-        if (actor?.role !== "admin")
-          throw new TrainingControlForbiddenError(
-            "Only the sender or an administrator can pause or cancel this run",
-          );
-      }
+      if (
+        job!.senderId !== null &&
+        job!.senderId !== user &&
+        !(await isAdministrator(user, db))
+      )
+        throw new TrainingControlForbiddenError(
+          "Only the sender or an administrator can pause or cancel this run",
+        );
     }
     if (run.attempt !== expectedAttempt)
       throw new TrainingRunConflictError(

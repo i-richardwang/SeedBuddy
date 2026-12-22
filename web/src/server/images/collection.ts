@@ -2,7 +2,12 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import { imageDigestSchema } from "../../domain/images/schema";
 import { listBlobEntries, removeBlob } from "../infra/blobs/store";
-import { database, operationTime, transaction } from "../infra/db/client";
+import {
+  database,
+  type Executor,
+  operationTime,
+  transaction,
+} from "../infra/db/client";
 import {
   annotationRevisions,
   annotationRuns,
@@ -32,8 +37,13 @@ function unclaimed() {
     and not exists (select 1 from ${annotations} where ${annotations.imageId} = ${images.id})`;
 }
 
+type ReleaseImage = (image: string, db: Executor) => Promise<void>;
+
 // Delete DB rows first; immutable blobs are swept only after rows are durably absent.
-async function forgetExpiredImages(now: Date): Promise<void> {
+async function forgetExpiredImages(
+  releaseImage: ReleaseImage,
+  now: Date,
+): Promise<void> {
   const cutoff = new Date(now.getTime() - GRACE_PERIOD_MS);
   const candidates = await (
     await database()
@@ -51,14 +61,7 @@ async function forgetExpiredImages(now: Date): Promise<void> {
         unclaimed(),
       );
       if (!(await db.$count(images, expired))) return;
-      await db
-        .delete(annotationRuns)
-        .where(
-          and(
-            eq(annotationRuns.imageId, id),
-            eq(annotationRuns.status, "cancelled"),
-          ),
-        );
+      await releaseImage(id, db);
       await db.delete(images).where(expired);
     });
   }
@@ -128,8 +131,15 @@ async function sweepImageBlobs(now: Date): Promise<string[]> {
   return collected;
 }
 
-export async function collectImages(suppliedAt?: Date): Promise<string[]> {
+/**
+ * `releaseImage` drops what other modules still keep for an image nothing claims, inside the
+ * transaction that deletes it.
+ */
+export async function collectImages(
+  releaseImage: ReleaseImage,
+  suppliedAt?: Date,
+): Promise<string[]> {
   const now = await operationTime(await database(), suppliedAt);
-  await forgetExpiredImages(now);
+  await forgetExpiredImages(releaseImage, now);
   return sweepImageBlobs(now);
 }

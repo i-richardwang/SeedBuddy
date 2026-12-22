@@ -1,11 +1,11 @@
 export { prepareDatabase } from "./bootstrap";
-export { lockOfflineRecord } from "./offline-record";
 export {
   artifactDigest,
   collectUnreferencedModelWeights,
   legacyUploadDigest,
   lockModelWeights,
   openModelWeights,
+  openUploadRegistration,
   prepareModelUpload,
   registerUploadedModel,
   trainedWeightsKey,
@@ -19,6 +19,7 @@ export {
   listModelVersions,
   lockCorpus,
   readModelVersion,
+  recordSelectedEpoch,
   registerModelVersion,
   requireModel,
   restoreModelVersion,

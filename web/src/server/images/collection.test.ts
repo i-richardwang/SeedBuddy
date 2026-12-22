@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import {
   cancelAnnotationRun,
   createAnnotationRun,
+  discardCancelledRuns,
   nextAnnotationTask,
 } from "../annotation-runs/public";
 import { savePreview } from "../annotation-runs/tasks";
@@ -33,7 +34,7 @@ describe("collection", () => {
 
   test("keeps unclaimed bytes while an observation is still being submitted", async () => {
     const { digest } = await storeImage(await imageBytes("waiting"));
-    expect(await collectImages()).not.toContain(digest);
+    expect(await collectImages(discardCancelledRuns)).not.toContain(digest);
     expect(await blobExists(imageBlobKey(digest))).toBe(true);
   });
 
@@ -50,7 +51,9 @@ describe("collection", () => {
     expect(
       (await listBlobs(imageRegionsPrefix(digest))).length,
     ).toBeGreaterThan(0);
-    expect(await collectImages(later())).toContain(digest);
+    expect(await collectImages(discardCancelledRuns, later())).toContain(
+      digest,
+    );
     expect(await blobExists(imageBlobKey(digest))).toBe(false);
     expect(await blobExists(imagePreviewKey(digest))).toBe(false);
     expect(await listBlobs(imageRegionsPrefix(digest))).toEqual([]);
@@ -68,7 +71,9 @@ describe("collection", () => {
     );
     const obsolete = `${imageRegionsPrefix(frame.digest)}old/tile.png`;
     await putImmutableBlob(obsolete, "obsolete");
-    expect(await collectImages(later())).not.toContain(digests[0]);
+    expect(await collectImages(discardCancelledRuns, later())).not.toContain(
+      digests[0],
+    );
     expect(await blobExists(obsolete)).toBe(false);
     expect(await blobExists(imageBlobKey(digests[0]!))).toBe(true);
     expect(await blobExists(evidence.key)).toBe(true);
@@ -85,9 +90,13 @@ describe("collection", () => {
       null,
     );
 
-    expect(await collectImages()).not.toContain(orphan.digest);
+    expect(await collectImages(discardCancelledRuns)).not.toContain(
+      orphan.digest,
+    );
     expect(await blobExists(imageBlobKey(orphan.digest))).toBe(true);
-    expect(await collectImages(later())).toContain(orphan.digest);
+    expect(await collectImages(discardCancelledRuns, later())).toContain(
+      orphan.digest,
+    );
     expect(await blobExists(imageBlobKey(orphan.digest))).toBe(false);
     expect(await blobExists(evidence.key)).toBe(false);
   });
@@ -97,13 +106,13 @@ test("an unclear mark keeps no image alive", async () => {
   const [loose] = await storeTexts(["unclear-loose"]);
   await markImageUnclear({ digest: loose! });
   const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-  expect(await collectImages(later)).toContain(loose!);
+  expect(await collectImages(discardCancelledRuns, later)).toContain(loose!);
 });
 
 test("an experiment observation image is a garbage-collection root", async () => {
   const version = await trainedVersion("exp-gc");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "GC",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "E", replicates: 1 }],
@@ -120,7 +129,7 @@ test("an experiment observation image is a garbage-collection root", async () =>
   const kept = await imageDigest("gc-e1");
   const [loose] = await storeTexts(["gc-loose"]);
   const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-  const collected = await collectImages(later);
+  const collected = await collectImages(discardCancelledRuns, later);
 
   expect(collected).toContain(loose!);
   expect(collected).not.toContain(kept);
@@ -135,9 +144,11 @@ test("a directly uploaded sample roots its image until removed from the model co
     images: [{ digest: digest!, filename: "gc.jpg" }],
   });
   const later = new Date(Date.now() + 25 * 60 * 60 * 1000);
-  expect(await collectImages(later)).not.toContain(digest);
+  expect(await collectImages(discardCancelledRuns, later)).not.toContain(
+    digest,
+  );
   await removeModelSamples({ model, digests: [digest!] });
-  expect(await collectImages(later)).toContain(digest!);
+  expect(await collectImages(discardCancelledRuns, later)).toContain(digest!);
 });
 
 test("a running annotation pins the image and cancels its previews before collection", async () => {
@@ -153,8 +164,10 @@ test("a running annotation pins the image and cancels its previews before collec
     );
   expect(await previews()).toBe(1);
   const later = new Date(Date.now() + 25 * 3600000);
-  expect(await collectImages(later)).not.toContain(digest);
+  expect(await collectImages(discardCancelledRuns, later)).not.toContain(
+    digest,
+  );
   await cancelAnnotationRun(ref);
   expect(await previews()).toBe(0);
-  expect(await collectImages(later)).toContain(digest);
+  expect(await collectImages(discardCancelledRuns, later)).toContain(digest);
 });

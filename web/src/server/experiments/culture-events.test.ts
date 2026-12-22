@@ -21,7 +21,7 @@ import { createObservation } from "./observations";
 test("at most one terminal event", async () => {
   const version = await trainedVersion("exp-terminal-events");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Terminal events",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 1 }],
@@ -73,7 +73,7 @@ test("at most one terminal event", async () => {
 test("culture events take effect until they are removed", async () => {
   const version = await trainedVersion("exp-missing");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Contamination",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -189,7 +189,7 @@ test("culture events take effect until they are removed", async () => {
 test("the same culture event can be recorded on several units", async () => {
   const version = await trainedVersion("exp-bulk-events");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Bulk events",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 3 }],
@@ -230,7 +230,7 @@ test("the same culture event can be recorded on several units", async () => {
 test("an event for a treatment's units passes over those that cannot take it", async () => {
   const version = await trainedVersion("exp-selected-events");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Selected events",
     inoculatedOn: INOCULATED,
     treatments: [

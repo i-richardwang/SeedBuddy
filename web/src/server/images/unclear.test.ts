@@ -17,7 +17,7 @@ import { clearImageUnclear, markImageUnclear } from "./unclear";
 test("a photograph found unclear is marked on its image, wherever it is shown", async () => {
   const version = await trainedVersion("exp-unclear");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Unclear",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],

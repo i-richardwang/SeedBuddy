@@ -41,6 +41,8 @@ export type TrainingRecordDetail =
   ManagedTrainingDetail | (RecordDetail & OfflineRecord);
 
 export interface ManagedTrainingDetail extends RecordDetail, ManagedRecord {
+  /** Changes when what the page waits for changes. */
+  stamp: string;
   senderId: string | null;
   senderName: string | null;
   stall: TrainingRunStall | null;

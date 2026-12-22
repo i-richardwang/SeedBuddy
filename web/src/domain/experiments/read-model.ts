@@ -114,6 +114,8 @@ export type UnitNavigation = z.infer<typeof unitNavigationSchema>;
 export type UnitNavigationEntry = z.infer<typeof unitNavigationEntrySchema>;
 
 const experimentObservationImageSchema = z.strictObject({
+  // Changes when what the page waits for changes. Null once archived, when nothing can.
+  stamp: z.string().nullable(),
   ref: observationImageRefSchema,
   experimentName: experimentNameSchema,
   unit: unitNavigationEntrySchema,

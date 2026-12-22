@@ -17,6 +17,7 @@ import {
 import {
   cancelAnnotationRun,
   createAnnotationRun,
+  discardCancelledRuns,
 } from "../annotation-runs/public";
 import { createChangeset, storeAnnotation } from "../annotations/public";
 import { setExperimentVersionPin } from "../experiments/lifecycle";
@@ -398,7 +399,7 @@ test.each(["revision", "changeset", "annotation run", "dataset snapshot"])(
         .update(images)
         .set({ receivedAt: new Date(0) })
         .where(eq(images.id, ref.digest));
-      await collectImages();
+      await collectImages(discardCancelledRuns);
       expect(
         await db
           .select({ id: images.id })

@@ -17,6 +17,7 @@ import { ImportModelDialog } from "../../features/models/ImportModelDialog";
 import { versionSourceLabel } from "../../features/models/labels";
 import { ModelMenu } from "../../features/models/ModelMenu";
 import { ModelReview } from "../../features/models/ModelReview";
+import { useModelProgress } from "../../features/models/model-progress";
 import { TrainingRunsTable } from "../../features/models/TrainingRunsTable";
 import { VersionDialog } from "../../features/models/VersionDialog";
 import { VersionsTable } from "../../features/models/VersionsTable";
@@ -121,6 +122,7 @@ export const Route = createFileRoute("/_workbench/models/$model")({
 function ModelPage() {
   const detail = Route.useLoaderData();
   const { model, records, tab, comparison } = detail;
+  useModelProgress(detail, comparison);
   const {
     version: selectedVersion,
     tag: requestedTag,
@@ -422,7 +424,6 @@ function ModelPage() {
               filters={filters}
               setFilters={setFilters}
               images={detail.samples}
-              hasCurrentVersion={detail.currentVersionId !== null}
               empty={<Empty icon={Images} title={m.corpus_empty_images()} />}
             />
           </PageSection>

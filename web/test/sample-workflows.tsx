@@ -78,8 +78,8 @@ assert.deepEqual(calls.pop(), {
   data: {
     model,
     images: { experiment: "spring" },
-    tags: [],
-    newTag: undefined,
+    tagIds: [],
+    tagName: undefined,
   },
 });
 
@@ -110,7 +110,6 @@ function Samples({ rows = images }: { rows?: SampleOverview[] }) {
       filters={filters}
       setFilters={setFilters}
       images={rows}
-      hasCurrentVersion={false}
       empty={null}
     />
   );
@@ -136,7 +135,7 @@ for (const [label, kind] of [
   await press(await waitFor(menuTag, "tag choices appear"));
   assert.deepEqual(calls.pop(), {
     kind,
-    data: { model, tag: tags[0]!.id, digests },
+    data: { model, tagId: tags[0]!.id, digests },
   });
 }
 await press(button(m.remove_action()));
@@ -159,7 +158,7 @@ assert.deepEqual(
   calls.splice(0),
   tags.map((tag) => ({
     kind: "attach",
-    data: { model, tag: tag.id, digests: [digests[0]] },
+    data: { model, tagId: tag.id, digests: [digests[0]] },
   })),
 );
 await pressKey("Escape");

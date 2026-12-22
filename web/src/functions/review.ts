@@ -2,12 +2,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import {
-  annotationInstanceSchema,
-  annotationRefSchema,
-} from "../domain/annotation/schema";
+  annotationRestoreSchema,
+  annotationRevisionRefSchema,
+  annotationSaveSchema,
+} from "../domain/annotation/requests";
+import { annotationRefSchema } from "../domain/annotation/schema";
 import { sampleFiltersSchema } from "../domain/corpus/filters";
 import { resourceIdSchema } from "../domain/identifiers/schema";
-import { inferenceTargetSchema } from "../domain/inference/assignments";
+import { inferenceCommands } from "../domain/inference/commands";
 import {
   confirmImageScan,
   restoreAnnotationRevision,
@@ -17,31 +19,16 @@ import { retryInferenceTask } from "../server/inference/public";
 import {
   annotationHistory,
   annotationImage,
+  annotationImageStamp,
   annotationRevision,
 } from "../server/queries/public";
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
+
 export const saveAnnotation = createServerFn({ method: "POST" })
-  .validator(
-    z.strictObject({
-      ref: annotationRefSchema,
-      instances: z.array(annotationInstanceSchema),
-      expectedRevisionId: z.uuid().nullable(),
-      decision: z.discriminatedUnion("kind", [
-        z.strictObject({
-          kind: z.literal("save"),
-          complete: z.boolean(),
-          settleScanId: z.uuid().optional(),
-        }),
-        z.strictObject({
-          kind: z.literal("confirmScan"),
-          changesetId: z.uuid(),
-          opIds: z.array(z.uuid()),
-        }),
-      ]),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const actor = (await requireAccount()).id;
+  .middleware([signedIn])
+  .validator(annotationSaveSchema)
+  .handler(async ({ data, context }) => {
+    const actor = context.user.id;
     if (data.decision.kind === "confirmScan") {
       const result = await confirmImageScan(data.ref, actor, {
         ...data.decision,
@@ -61,6 +48,7 @@ export const saveAnnotation = createServerFn({ method: "POST" })
   });
 
 export const getAnnotationImage = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(
     annotationRefSchema.extend({
       version: resourceIdSchema.optional().catch(undefined),
@@ -70,42 +58,45 @@ export const getAnnotationImage = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAccount();
     return annotationImage(data);
   });
 
-const revisionRequest = annotationRefSchema.extend({ revisionId: z.uuid() });
+export const getAnnotationImageStamp = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(
+    annotationRefSchema.extend({ version: resourceIdSchema.optional() }),
+  )
+  .handler(({ data }) => annotationImageStamp(data));
 
 export const getAnnotationHistory = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(annotationRefSchema)
   .handler(async ({ data }) => {
-    await requireAccount();
     return annotationHistory(data);
   });
 
 export const getAnnotationRevision = createServerFn({ method: "GET" })
-  .validator(revisionRequest)
+  .middleware([signedIn])
+  .validator(annotationRevisionRefSchema)
   .handler(async ({ data }) => {
-    await requireAccount();
     return annotationRevision(data, data.revisionId);
   });
 
 export const restoreAnnotation = createServerFn({ method: "POST" })
-  .validator(
-    revisionRequest.extend({ expectedRevisionId: z.uuid().nullable() }),
-  )
-  .handler(async ({ data }) => ({
+  .middleware([signedIn])
+  .validator(annotationRestoreSchema)
+  .handler(async ({ data, context }) => ({
     revisionId: await restoreAnnotationRevision(
       data,
       data.revisionId,
       data.expectedRevisionId,
-      (await requireAccount()).id,
+      context.user.id,
     ),
   }));
 
 export const retrySampleInference = createServerFn({ method: "POST" })
-  .validator(inferenceTargetSchema)
+  .middleware([signedIn])
+  .validator(inferenceCommands.retryTask.input)
   .handler(async ({ data }) => {
-    await requireAccount();
     await retryInferenceTask(data);
   });

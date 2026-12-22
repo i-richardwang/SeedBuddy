@@ -20,6 +20,7 @@ See [Backend architecture](backend-architecture.md) for server rules.
 ## Contracts and errors
 
 - Zod schemas in `web/src/domain/` are the single source of truth for UI forms, server validation, and generated Python JSON Schemas ([Wire contracts](backend-architecture.md#wire-contracts)).
+- A write offered to both the workbench and agents has one command contract in `web/src/domain/<module>/commands.ts`: its name, scopes, destructive and idempotent flags, input and output. The Server Function validates with that input and the agent catalog projects the whole contract. Field names are the ones external callers already use, such as `tagIds` and `preset`. Reads are not shared: the workbench reads page view models and agents read stable query results. [Command contracts](backend-architecture.md#command-contracts)
 - Domain errors inherit `web/src/domain/errors.ts` with stable codes. Server Functions serialize expected refusals as `business_failure` for UI translation; HTTP/MCP adapters map them to protocol status codes.
 
 ## Models, corpora and experiment versions

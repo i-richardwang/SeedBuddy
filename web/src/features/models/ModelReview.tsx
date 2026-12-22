@@ -8,7 +8,6 @@ import {
 } from "../../functions/changesets";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
 import { Button } from "../../ui/kit/Button";
 import { Drawer } from "../../ui/kit/Drawer";
 import { Empty, EmptyPlace } from "../../ui/kit/Empty";
@@ -64,7 +63,6 @@ export function ModelReview({
   const [shownTask, setShownTask] = useState<ReviewTaskView | null>(task);
   if (task && shownTask !== task) setShownTask(task);
 
-  useRouteRefresh(10_000, activeRuns.length > 0);
   const empty = (
     <Empty
       icon={ListChecks}

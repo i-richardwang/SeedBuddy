@@ -36,7 +36,7 @@ test("two experiments analyzing one image with one version share one inference",
   const experimentIds: string[] = [];
   for (const name of ["Shared demand A", "Shared demand B"]) {
     const experiment = await createExperiment({
-      modelId: version.modelId,
+      model: version.modelId,
       name,
       inoculatedOn: INOCULATED,
       treatments: [{ name: "S", replicates: 1 }],
@@ -81,7 +81,7 @@ test("a photograph read by a version that finds fewer classes than its model nam
   const baseline = await singleClassVersion("exp-unfound", "baseline-v1");
   const [digest] = await storeTexts(["unfound-image"]);
   const experiment = await createExperiment({
-    modelId: baseline.modelId,
+    model: baseline.modelId,
     name: "Unfound classes",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "U", replicates: 1 }],
