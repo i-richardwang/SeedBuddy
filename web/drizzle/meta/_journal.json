@@ -183,6 +183,13 @@
       "when": 1797928094284,
       "tag": "0025_immutable_evidence_and_pins",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797929954626,
+      "tag": "0026_annotation_proposal_invariants",
+      "breakpoints": true
     }
   ]
 }

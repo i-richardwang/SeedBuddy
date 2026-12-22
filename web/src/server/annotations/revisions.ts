@@ -1,14 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 
-import {
-  deltaFor,
-  diffBoxes,
-  type SemanticOp,
-} from "../../domain/annotation/changesets";
-import type {
-  AnnotationDocument,
-  AnnotationRef,
-} from "../../domain/annotation/schema";
+import { deltaFor, diffBoxes } from "../../domain/annotation/changesets";
+import type { AnnotationRef } from "../../domain/annotation/schema";
 import { type Executor, operationTime, single } from "../infra/db/client";
 import {
   annotationChangesets,
@@ -18,8 +11,9 @@ import {
   users,
 } from "../infra/db/schema";
 
-type Head = typeof annotationHeads.$inferSelect;
-export async function canonical(
+export type Head = typeof annotationHeads.$inferSelect;
+
+export async function readHead(
   ref: AnnotationRef,
   db: Executor,
 ): Promise<Head | null> {
@@ -34,42 +28,39 @@ export async function canonical(
     );
   return row ?? null;
 }
-type Revision = typeof annotationRevisions.$inferInsert;
-type Provenance = Pick<Revision, "actor" | "source" | "changesetId">;
 
-/** Caller must hold the image lock. Compound operations record all deltas in a single revision. */
-export async function writeRevision(
-  db: Executor,
+type Revision = Pick<
+  typeof annotationRevisions.$inferInsert,
+  "actor" | "source" | "changesetId" | "complete" | "ops" | "document"
+>;
+
+/** Appends to the history and moves the head. Only `commitImageAnnotation` writes revisions. */
+export async function appendRevision(
   ref: AnnotationRef,
   current: Head | null,
-  document: AnnotationDocument,
-  ops: SemanticOp[],
-  provenance: Provenance,
-  complete: boolean,
+  revision: Revision,
+  db: Executor,
   at?: Date,
 ): Promise<Head> {
   const before = current?.document.instances ?? [];
-  const deltas = diffBoxes(before, document.instances).map((op) =>
+  const deltas = diffBoxes(before, revision.document.instances).map((op) =>
     deltaFor(op, before),
   );
   const { digest: imageId, modelId } = ref;
-  const revision = single(
+  const written = single(
     await db
       .insert(annotationRevisions)
       .values({
+        ...revision,
         id: crypto.randomUUID(),
         beforeComplete: current?.complete ?? false,
-        complete,
         parentRevisionId: current?.revisionId,
         imageId,
         modelId,
-        ...provenance,
-        ops,
         delta: {
           before: deltas.flatMap((d) => d.before),
           after: deltas.flatMap((d) => d.after),
         },
-        document,
         createdAt: at ?? (await operationTime(db)),
       })
       .returning(),
@@ -77,18 +68,18 @@ export async function writeRevision(
   );
   await db
     .insert(annotations)
-    .values({ imageId, modelId, revisionId: revision.id })
+    .values({ imageId, modelId, revisionId: written.id })
     .onConflictDoUpdate({
       target: [annotations.imageId, annotations.modelId],
-      set: { revisionId: revision.id },
+      set: { revisionId: written.id },
     });
   return {
     imageId,
     modelId,
-    revisionId: revision.id,
-    complete: revision.complete,
-    document: revision.document,
-    tally: revision.tally,
+    revisionId: written.id,
+    complete: written.complete,
+    document: written.document,
+    tally: written.tally,
   };
 }
 

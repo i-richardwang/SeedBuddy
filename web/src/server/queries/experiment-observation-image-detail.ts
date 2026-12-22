@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { ExperimentObservationImageDetail } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
@@ -24,6 +24,7 @@ import {
   experimentUnits,
   images,
   inferenceTasks,
+  modelSamples,
   models,
   modelVersions,
 } from "../infra/db/schema";
@@ -54,6 +55,7 @@ function observationImageRows(ref: ObservationImageRef, db: Executor) {
       taskError: inferenceTasks.error,
       versionId: modelVersions.id,
       canInfer: versionCanInfer(),
+      validation: sql<boolean>`coalesce(${modelSamples.split} = 'val', false)`,
       unclear: images.unclear,
       width: images.width,
       height: images.height,
@@ -69,6 +71,13 @@ function observationImageRows(ref: ObservationImageRef, db: Executor) {
     .innerJoin(models, eq(models.id, experiments.modelId))
     .leftJoin(modelVersions, eq(modelVersions.id, effectiveExperimentVersion))
     .innerJoin(experimentUnits, atImageUnit())
+    .leftJoin(
+      modelSamples,
+      and(
+        eq(modelSamples.imageId, experimentObservationImages.imageId),
+        eq(modelSamples.modelId, models.id),
+      ),
+    )
     .leftJoin(
       inferenceTasks,
       and(
@@ -94,7 +103,7 @@ async function readFollowedEvidence(
   );
   return (
     review && {
-      review,
+      review: { ...review, validation: row.validation },
       failure:
         row.canInfer && row.taskFailed && row.versionId
           ? { digest: imageId, versionId: row.versionId, error: row.taskError }

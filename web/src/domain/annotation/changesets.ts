@@ -72,6 +72,10 @@ export const semanticOpSchema = z.discriminatedUnion("type", [
     ),
 ]);
 export type SemanticOp = z.infer<typeof semanticOpSchema>;
+/** A scan is judged as a whole image; a patch is judged operation by operation. */
+export const proposalKinds = ["scan", "patch"] as const;
+export type ProposalKind = (typeof proposalKinds)[number];
+
 export const scanStatuses = [
   "pending",
   "confirmed",
@@ -192,11 +196,26 @@ export function conflictsWithPending(
         box.bbox.y + box.bbox.height >= region.y),
   );
 }
+/** Why a pending operation cannot apply as it stands. */
+export type Conflict =
+  | "pending-overlap"
+  | "class-unavailable"
+  | "source-changed"
+  | "id-occupied"
+  | "site-occupied";
+
 export function applyDelta(
   current: Box[],
   delta: BoxDelta,
   mode: "protected" | "human" = "protected",
-): { instances: Box[] } | { conflict: string } {
+):
+  | { instances: Box[] }
+  | {
+      conflict: Extract<
+        Conflict,
+        "source-changed" | "id-occupied" | "site-occupied"
+      >;
+    } {
   const replaced = new Map(delta.before.map((b) => [b.id, b]));
   for (const b of delta.before) {
     const actual = current.find((x) => x.id === b.id);
@@ -329,7 +348,7 @@ export const inspectionTargetSchema = z
   );
 export type InspectionTarget = z.infer<typeof inspectionTargetSchema>;
 
-export interface BatchProgress {
+export interface ProposalProgress {
   id: string;
   createdAt: string;
   pending: number;
@@ -339,24 +358,24 @@ export interface BatchProgress {
   reverted: number;
 }
 
-export type BatchState = "pending" | "partial" | "done";
+export type ProposalState = "pending" | "partial" | "done";
 
-export function batchState(batch: BatchProgress): BatchState {
-  const waiting = batch.pending + batch.unconfirmedScans;
+export function proposalState(proposal: ProposalProgress): ProposalState {
+  const waiting = proposal.pending + proposal.unconfirmedScans;
   if (waiting === 0) return "done";
-  return batch.applied + batch.rejected + batch.reverted > 0
+  return proposal.applied + proposal.rejected + proposal.reverted > 0
     ? "partial"
     : "pending";
 }
 
-const newestFirst = (a: BatchProgress, b: BatchProgress) =>
+const newestFirst = (a: ProposalProgress, b: ProposalProgress) =>
   Date.parse(b.createdAt) - Date.parse(a.createdAt);
 
-export function sortBatches<T extends BatchProgress>(
-  batches: readonly T[],
+export function sortProposals<T extends ProposalProgress>(
+  proposals: readonly T[],
 ): T[] {
-  const rank = (batch: T) => (batchState(batch) === "done" ? 1 : 0);
-  return [...batches].sort((a, b) => rank(a) - rank(b) || newestFirst(a, b));
+  const rank = (proposal: T) => (proposalState(proposal) === "done" ? 1 : 0);
+  return [...proposals].sort((a, b) => rank(a) - rank(b) || newestFirst(a, b));
 }
 
 /** Project operations recorded against the same observed image. */

@@ -25,6 +25,7 @@ import {
 import {
   type BoxDelta,
   operationStatuses,
+  proposalKinds,
   type SemanticOp,
   scanStatuses,
 } from "../../../domain/annotation/changesets";
@@ -716,6 +717,7 @@ export const changesetImages = pgTable(
     baseRevisionId: uuid("base_revision_id").references(
       () => annotationRevisions.id,
     ),
+    kind: text("kind", { enum: proposalKinds }).notNull(),
     scanStatus: text("scan_status", {
       enum: scanStatuses,
     }),
@@ -726,9 +728,14 @@ export const changesetImages = pgTable(
   (t) => [
     index("changeset_images_image_idx").on(t.imageId),
     primaryKey({ columns: [t.changesetId, t.imageId] }),
+    // A scan confirmed from an edited canvas owns no revision, so its receipt stays null.
     check(
-      "changeset_image_scan_status",
-      sql`${t.scanStatus} in ('pending','confirmed','rejected','superseded','reverted')`,
+      "changeset_image_state_check",
+      sql`case ${t.kind}
+        when 'patch' then ${t.scanStatus} is null and ${t.confirmedRevisionId} is null
+        when 'scan' then ${t.scanStatus} is not null and ${t.scanStatus} in ('pending', 'confirmed', 'rejected', 'superseded', 'reverted') and (${t.scanStatus} in ('confirmed', 'reverted') or ${t.confirmedRevisionId} is null)
+        else false
+      end`,
     ),
   ],
 );
@@ -751,7 +758,10 @@ export const changesetOps = pgTable(
       .notNull()
       .default("pending"),
     decidedBy: text("decided_by"),
+    /** Why a pending operation cannot apply as it stands. Derived on every image commit. */
     conflict: text("conflict"),
+    /** Why a settled operation ended as it did, or why its revert was refused. Never derived. */
+    resolutionReason: text("resolution_reason"),
   },
   (t) => [
     foreignKey({
@@ -762,8 +772,14 @@ export const changesetOps = pgTable(
     index("changeset_ops_revision_idx").on(t.appliedRevisionId),
     index("changeset_ops_image").on(t.imageId, t.status),
     check(
-      "changeset_op_status",
-      sql`${t.status} in ('pending','applied','rejected','reverted')`,
+      "changeset_op_state_check",
+      sql`case ${t.status}
+        when 'pending' then ${t.appliedRevisionId} is null and ${t.appliedDelta} is null and ${t.decidedBy} is null and ${t.resolutionReason} is null
+        when 'applied' then ${t.appliedRevisionId} is not null and ${t.appliedDelta} is not null and ${t.decidedBy} is not null and ${t.conflict} is null
+        when 'rejected' then ${t.appliedRevisionId} is null and ${t.appliedDelta} is null and ${t.decidedBy} is not null and ${t.conflict} is null
+        when 'reverted' then ${t.appliedRevisionId} is not null and ${t.appliedDelta} is not null and ${t.decidedBy} is not null and ${t.conflict} is null
+        else false
+      end`,
     ),
   ],
 );

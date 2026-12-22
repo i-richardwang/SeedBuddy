@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { MAX_CLASSES } from "../../domain/models/classes";
+import { classForShortcut } from "./class-keys";
 
 const KEY_OWNERS =
   "[role='listbox'], [role='menu'], [role='dialog'], [role='alertdialog']";
@@ -136,6 +137,79 @@ export function useReviewKeys(handlers: {
       window.removeEventListener("blur", blur);
     };
   }, []);
+}
+
+/** Editing shortcuts. Returns whether Space is held to pan. */
+export function useEditKeys(
+  enabled: boolean,
+  handlers: {
+    undo: () => void;
+    redo: () => void;
+    /** Absent while a suggestion under review owns these keys. */
+    box?: {
+      classes: readonly string[];
+      reclassify: (name: string) => void;
+      remove: () => void;
+      deselect: () => void;
+    };
+  },
+): boolean {
+  const [panning, setPanning] = useState(false);
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (isOwnedKey(event.target) || event.altKey) return;
+    if (event.metaKey || event.ctrlKey) {
+      if (event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      (event.shiftKey ? handlers.redo : handlers.undo)();
+      return;
+    }
+    if (event.key === " ") {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest(KEY_HANDLERS)
+      )
+        return;
+      event.preventDefault();
+      setPanning(true);
+      return;
+    }
+    const { box } = handlers;
+    if (!box) return;
+    if (event.key === "Escape") {
+      box.deselect();
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      box.remove();
+      return;
+    }
+    const name = classForShortcut(box.classes, event.key);
+    if (name) box.reclassify(name);
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const down = (event: KeyboardEvent) => onKeyDown(event);
+    const release = () => setPanning(false);
+    const up = (event: KeyboardEvent) => {
+      if (event.key === " ") release();
+    };
+    const onVisibility = () => {
+      if (document.hidden) release();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      release();
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enabled]);
+  return panning;
 }
 
 export const PEEK_KEY = "h";

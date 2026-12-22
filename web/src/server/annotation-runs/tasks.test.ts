@@ -439,7 +439,7 @@ test("a dish sweep can remove only canonical boxes in scanned cores", async () =
     { op: { type: "remove" }, delta: { before: [center] } },
   ]);
   expect((await readAnnotation(ref))?.instances).toEqual([corner, center]);
-  await acceptPendingBatch(ref, batch.batch.id);
+  await acceptPendingBatch(ref, batch.proposal.id);
   expect((await readAnnotation(ref))?.instances).toEqual([corner]);
 });
 

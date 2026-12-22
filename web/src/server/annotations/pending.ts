@@ -1,36 +1,26 @@
 import { and, asc, desc, eq, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import type { AnnotationRef } from "../../../domain/annotation/schema";
-import type { Executor } from "./client";
+import type { AnnotationRef } from "../../domain/annotation/schema";
+import type { Executor } from "../infra/db/client";
 import {
-  annotationChangesets as batches,
+  annotationChangesets,
   changesetImages,
   changesetOps,
-  modelSamples,
-} from "./schema";
+} from "../infra/db/schema";
 
-export function validationImage(
-  imageId: SQLWrapper,
-  modelId: SQLWrapper | string,
-) {
-  const membership = alias(modelSamples, "val_membership");
-  return sql<boolean>`exists (select 1 from ${modelSamples} as ${membership}
-    where ${membership.imageId} = ${imageId} and ${membership.split} = 'val'
-      and ${membership.modelId} = ${modelId})`;
-}
-
+/** Correlated aggregates over the submitted proposals that wait on one image and model. */
 export function pendingImageStats(
   imageId: SQLWrapper,
   modelId: SQLWrapper | string,
 ) {
-  const batch = alias(batches, "pending_batch");
+  const proposal = alias(annotationChangesets, "pending_proposal");
   const member = alias(changesetImages, "pending_member");
   const op = alias(changesetOps, "pending_op");
   const memberships = sql`
     from ${changesetImages} as ${member}
-    join ${batches} as ${batch} on ${batch.id} = ${member.changesetId}`;
-  const matches = sql`${member.imageId} = ${imageId} and ${batch.modelId} = ${modelId} and ${batch.frozen}`;
+    join ${annotationChangesets} as ${proposal} on ${proposal.id} = ${member.changesetId}`;
+  const matches = sql`${member.imageId} = ${imageId} and ${proposal.modelId} = ${modelId} and ${proposal.frozen}`;
   const pendingOps = sql`${memberships}
     join ${changesetOps} as ${op} on ${op.changesetId} = ${member.changesetId}
       and ${op.imageId} = ${member.imageId} and ${op.status} = 'pending'
@@ -46,17 +36,18 @@ export function pendingImageStats(
   };
 }
 
-export async function pendingImageOps(ref: AnnotationRef, db: Executor) {
+/** Pending operations in review order. */
+export function pendingImageOps(ref: AnnotationRef, db: Executor) {
   return db
     .select({
       id: changesetOps.id,
-      changesetId: batches.id,
-      changesetTitle: batches.title,
-      fullScan: sql<boolean>`${changesetImages.scanStatus} is not null`,
+      changesetId: annotationChangesets.id,
+      changesetTitle: annotationChangesets.title,
+      fullScan: sql<boolean>`${changesetImages.kind} = 'scan'`,
       op: changesetOps.op,
       delta: changesetOps.delta,
       conflict: changesetOps.conflict,
-      createdAt: batches.createdAt,
+      createdAt: annotationChangesets.createdAt,
     })
     .from(changesetOps)
     .innerJoin(
@@ -66,46 +57,51 @@ export async function pendingImageOps(ref: AnnotationRef, db: Executor) {
         eq(changesetImages.imageId, changesetOps.imageId),
       ),
     )
-    .innerJoin(batches, eq(batches.id, changesetImages.changesetId))
+    .innerJoin(
+      annotationChangesets,
+      eq(annotationChangesets.id, changesetImages.changesetId),
+    )
     .where(
       and(
         eq(changesetOps.imageId, ref.digest),
-        eq(batches.modelId, ref.modelId),
-        eq(batches.frozen, true),
+        eq(annotationChangesets.modelId, ref.modelId),
+        eq(annotationChangesets.frozen, true),
         eq(changesetOps.status, "pending"),
       ),
     )
     .orderBy(
-      asc(batches.createdAt),
-      asc(batches.id),
+      asc(annotationChangesets.createdAt),
+      asc(annotationChangesets.id),
       asc(changesetOps.position),
     );
 }
 
-export async function pendingImageScans(ref: AnnotationRef, db: Executor) {
+/** Pending scans, newest first. */
+export function pendingImageScans(ref: AnnotationRef, db: Executor) {
+  const op = alias(changesetOps, "scan_op");
   return db
     .select({
-      changesetId: batches.id,
+      changesetId: annotationChangesets.id,
       baseRevisionId: changesetImages.baseRevisionId,
+      intact: sql<boolean>`not exists (select 1 from ${changesetOps} as ${op}
+        where ${op.changesetId} = ${changesetImages.changesetId}
+          and ${op.imageId} = ${changesetImages.imageId} and ${op.status} <> 'pending')`,
     })
     .from(changesetImages)
-    .innerJoin(batches, eq(batches.id, changesetImages.changesetId))
+    .innerJoin(
+      annotationChangesets,
+      eq(annotationChangesets.id, changesetImages.changesetId),
+    )
     .where(
       and(
         eq(changesetImages.imageId, ref.digest),
-        eq(batches.modelId, ref.modelId),
-        eq(batches.frozen, true),
+        eq(annotationChangesets.modelId, ref.modelId),
+        eq(annotationChangesets.frozen, true),
         eq(changesetImages.scanStatus, "pending"),
       ),
     )
-    .orderBy(desc(batches.createdAt), desc(batches.id));
-}
-
-export async function pendingOutcome(ref: AnnotationRef, db: Executor) {
-  const rows = await pendingImageOps(ref, db);
-  return {
-    remaining: rows.length,
-    pendingIds: rows.map(({ id }) => id),
-    hasPendingScan: (await pendingImageScans(ref, db)).length > 0,
-  };
+    .orderBy(
+      desc(annotationChangesets.createdAt),
+      desc(annotationChangesets.id),
+    );
 }

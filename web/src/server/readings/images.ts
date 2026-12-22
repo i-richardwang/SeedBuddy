@@ -15,14 +15,13 @@ import type { AnnotationProgress } from "../../domain/annotation-runs/schema";
 import type { DetectionResult } from "../../domain/detection/schema";
 import { ImageNotFoundError } from "../../domain/images/errors";
 import type { Tally } from "../../domain/models/classes";
-import { atFreshOutcome, currentVersion } from "../inference/public";
-import { type Executor, snapshot } from "../infra/db/client";
 import {
   pendingImageOps,
   pendingImageScans,
   pendingImageStats,
-  validationImage,
-} from "../infra/db/pending-annotations";
+} from "../annotations/public";
+import { atFreshOutcome, currentVersion } from "../inference/public";
+import { type Executor, snapshot } from "../infra/db/client";
 import {
   annotationHeads,
   annotationRuns,
@@ -131,7 +130,6 @@ export async function readReadings(
             height: images.height,
             detection: detection.detection,
             annotation: readings.annotation,
-            validation: validationImage(images.id, ref.modelId),
             progress: readings.progress,
           })
           .from(images)
@@ -174,7 +172,7 @@ export async function readReview(
   filename: string,
   db: Executor,
   versionId?: string | null,
-): Promise<Review | null> {
+): Promise<Omit<Review, "validation"> | null> {
   const readings = await readReadings(ref, db, versionId);
   return readings && { ...readings, filename };
 }

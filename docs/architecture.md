@@ -45,9 +45,11 @@ Image uploads commit canonical AVIF metadata before returning. Maintenance analy
 ## Annotation lifetime
 
 - A connected MCP agent uses a revocable OAuth grant independent of its browser session. Review lists active runs, their progress, and the last activity. A reviewer can cancel a run. Maintenance cancels idle runs after two hours. [Agent API](agent-api.md)
-- `ImageWorkbench` keeps one `ImageViewport` mounted across edits, saves, and conflicts (preserving layers, zoom, pan, and preview-to-full layering).
+- A **proposal** is a submitted changeset: suggested operations on one or more images. For each image it is either a **scan**, judged as a whole, or a **patch**, judged operation by operation. A run produces scans. Every accepted decision or edit appends one **revision** and moves the **head** to it.
+- `ImageWorkbench` keeps one `ImageViewport` mounted across edits, saves, conflicts and modes (preserving layers, zoom, pan, and preview-to-full layering).
+- The workbench is always in exactly one mode: browse, edit, compare, suggestion, dish, history or preview (`domain/annotation/workbench.ts`). A reducer stores only what the reviewer opened. A projection combines that with the server reading, the draft and the lock, and derives the toolbar, the single notice, the shortcuts, the layers and the next step. History and dish framing keep what they cover, so closing them returns there.
 - An image initially opens locked when it has a canonical annotation and no pending review work. Other images open unlocked. A lock choice on an annotated image without pending suggestions persists across similar images. A lock on a pending or unannotated image applies to that view alone.
-- Drafts track the loaded base revision (`null` if unreviewed). Unedited drafts track live refreshes; once edited, saves send the base revision so external edits fail with a conflict without closing the draft.
+- Only the reviewer’s own edits are client state (`domain/annotation/editing.ts`). Without edits the canvas shows the served reading directly, so refreshes need no synchronization. An edited draft remembers the revision and scan it started from. If either moves, the workbench reports a conflict and keeps the draft until the reviewer reloads. Saves send that base revision, so the server refuses them as well.
 - Enter confirms whole-image coverage. Mod+S saves a draft or preserves the confirmation of an edited annotation. Saving a scan as a draft supersedes the scan. Whole-image confirmation submits the edited scan candidate with its observed revision and operation IDs.
 
 ## Python boundaries and execution identity

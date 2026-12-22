@@ -5,9 +5,9 @@ import {
   type SampleFilters,
 } from "../../domain/corpus/filters";
 import { imageSteps } from "../../domain/images/steps";
+import { pendingImageStats } from "../annotations/public";
 import { imageDishState } from "../images/public";
 import type { Executor } from "../infra/db/client";
-import { pendingImageStats } from "../infra/db/pending-annotations";
 import {
   annotationHeads,
   images,

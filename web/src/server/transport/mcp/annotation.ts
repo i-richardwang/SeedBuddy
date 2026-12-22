@@ -86,12 +86,12 @@ function toolBatch({
   return { changesetId: id, ...batch, createdAt: createdAt.toISOString() };
 }
 async function readBatch(changesetId: string) {
-  const { batch, receipts, ...rest } = await snapshot((db) =>
+  const { proposal, receipts, ...rest } = await snapshot((db) =>
     changesetDetail(changesetId, db),
   );
   return json({
     ...rest,
-    batch: toolBatch(batch),
+    batch: toolBatch(proposal),
     receipts: receipts.map((r) => ({ ...r, at: r.at.toISOString() })),
   });
 }

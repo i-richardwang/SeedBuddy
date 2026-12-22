@@ -142,7 +142,7 @@ export function annotationImage({
           review.detection === null);
 
     return {
-      review,
+      review: { ...review, validation: corpus?.sample.split === "val" },
       waiting,
       failure:
         runnable && inference?.status === "failed"

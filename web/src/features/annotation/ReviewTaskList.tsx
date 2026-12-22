@@ -3,9 +3,9 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
-  type BatchState,
-  batchState,
-  sortBatches,
+  type ProposalState,
+  proposalState,
+  sortProposals,
 } from "../../domain/annotation/changesets";
 import { m } from "../../paraglide/messages";
 import { Flexbox } from "../../ui/kit/Flex";
@@ -36,7 +36,7 @@ const STATES = {
   partial: { tone: "info", label: m.batch_state_partial },
   done: { tone: "success", label: m.batch_state_done },
 } as const satisfies Record<
-  BatchState,
+  ProposalState,
   { tone: StatusTone; label: () => string }
 >;
 
@@ -70,8 +70,8 @@ export function ReviewTaskList({
         </tr>
       </TableHeader>
       <TableBody>
-        {sortBatches(tasks).map((task) => {
-          const state = STATES[batchState(task)];
+        {sortProposals(tasks).map((task) => {
+          const state = STATES[proposalState(task)];
           const title = reviewTaskTitle(task);
           const selected = selectedTask === task.id;
           return (

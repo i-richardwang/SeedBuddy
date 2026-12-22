@@ -19,7 +19,6 @@ import type {
   PendingSuggestion,
   Review,
 } from "../../domain/annotation/readings";
-import { boundingRectangle, sourcePixel } from "../../domain/images/geometry";
 import { classColor } from "../../domain/models/classes";
 import { updateImageSuggestions } from "../../functions/changesets";
 import { m } from "../../paraglide/messages";
@@ -57,15 +56,6 @@ const OP_ICONS = {
   remove: { icon: Trash2, tone: "error" as const },
   flag: { icon: Flag, tone: "warning" as const },
 };
-
-export function suggestionRegion({ op, delta }: PendingSuggestion) {
-  const boxes = [...delta.before, ...delta.after].map((box) => box.bbox);
-  if (op.type === "flag") {
-    if (op.roi) boxes.push(op.roi);
-    if (op.point) boxes.push(sourcePixel(op.point));
-  }
-  return boundingRectangle(boxes);
-}
 
 function canReclassify(row: PendingSuggestion) {
   return row.delta.after.length === 1 && !locationFlag(row.op);
