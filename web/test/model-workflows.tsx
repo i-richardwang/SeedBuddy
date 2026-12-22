@@ -8,7 +8,7 @@ import type { VersionOverview } from "../src/domain/models/read-model";
 import { STANDARD_RECIPE } from "../src/domain/training/recipes";
 import { m } from "../src/paraglide/messages";
 import { ModalHost } from "../src/ui/kit/Modal";
-import { body, button, byRole, press, render, unmount } from "./dom";
+import { body, button, byRole, press, render, unmount, waitFor } from "./dom";
 
 const routerModule = await import("@tanstack/react-router");
 const router = { invalidate: async () => {}, state: { isLoading: false } };
@@ -76,6 +76,7 @@ const confirmCancel = Array.from(
   byRole("dialog").at(-1)!.querySelectorAll("button"),
 ).find((b) => b.textContent === m.ai_run_cancel());
 await press(confirmCancel);
+await waitFor(() => byRole("dialog").length === 0, "cancel dialog closes");
 assert.deepEqual(cancelled, {
   runId: "active-run",
   ref: { modelId: SEED_DETECTOR.id, digest: "b".repeat(64) },
@@ -89,6 +90,10 @@ await press(
   Array.from(byRole("dialog").at(-1)!.querySelectorAll("button")).find(
     (b) => b.textContent === m.ai_accept_clear(),
   ),
+);
+await waitFor(
+  () => byRole("dialog").length === 0,
+  "accept-clear dialog closes",
 );
 assert.equal(receipt, m.ai_bulk_result({ accepted: 3, skipped: 2 }));
 

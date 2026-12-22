@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { afterAll, expect, test } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { DetectionResult } from "../../domain/detection/schema";
@@ -18,7 +18,7 @@ import { createImageAnalysisRefresher } from "../images/analysis-maintenance";
 import { DISH_RECIPE_ID } from "../images/dish-recipe";
 import { setImageDishOverride } from "../images/framing";
 import { database, transaction } from "../infra/db/client";
-import { images, inferenceTasks } from "../infra/db/schema";
+import { images, inferenceTasks, workerSessions } from "../infra/db/schema";
 import {
   createModel,
   retireModelVersion,
@@ -84,7 +84,19 @@ function result(a: InferenceAssignment, worker: Worker): DetectionResult {
     instances: [],
   };
 }
+const futureWorkers = new Set<string>();
+afterAll(async () => {
+  // Sessions seen in 2030 would look online to every later test sharing PGlite.
+  if (futureWorkers.size === 0) return;
+  await (
+    await database()
+  )
+    .delete(workerSessions)
+    .where(inArray(workerSessions.workerId, [...futureWorkers]));
+});
+
 async function worker(name: string, at = start) {
+  futureWorkers.add(name);
   return recordTestHeartbeat(
     { ...testHeartbeat(name), runtime: ULTRALYTICS_RUNTIME },
     at,
