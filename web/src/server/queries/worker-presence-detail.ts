@@ -63,26 +63,10 @@ async function trainingActivity(
     .from(trainingJobs)
     .innerJoin(models, eq(models.id, trainingJobs.modelId))
     .where(runIsHeld(at));
-  return new Map(
-    rows.flatMap((row) =>
-      row.workerId
-        ? [
-            [
-              row.workerId,
-              {
-                kind: "training",
-                subject: {
-                  runId: row.runId,
-                  modelId: row.modelId,
-                  scopeLabel: row.scopeLabel,
-                  modelName: row.modelName,
-                },
-              },
-            ] as const,
-          ]
-        : [],
-    ),
-  );
+  const activity = new Map<string, WorkerActivity>();
+  for (const { workerId, ...subject } of rows)
+    if (workerId) activity.set(workerId, { kind: "training", subject });
+  return activity;
 }
 
 export async function workerPresenceDetail(

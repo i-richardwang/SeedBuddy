@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from itertools import repeat
 from pathlib import Path
 
 import httpx
@@ -20,6 +21,7 @@ from seedctl.worker.connection import (
     WorkerConnection,
     WorkerNotEnrolledError,
     WorkerProtocolError,
+    WorkerSuspendedError,
 )
 from seedctl.worker.service import Worker
 from seedctl.worker.session import (
@@ -217,13 +219,13 @@ WORK: dict[str, object] = {"kind": "training", "runId": "train-one", "attempt": 
 
 @contextmanager
 def _beating(
-    monkeypatch, *replies: httpx.Response | Exception
+    monkeypatch, replies: Iterable[httpx.Response | Exception]
 ) -> Iterator[tuple[WorkerClient, list[dict[str, object]]]]:
     """A client that answers its heartbeats with `replies`, then keeps holding the work."""
     monkeypatch.setattr(worker_session, "HEARTBEAT_SECONDS", 0.001)
     monkeypatch.setattr(worker_session, "INITIAL_BACKOFF", 0.001)
     monkeypatch.setattr("seedctl.worker.connection.time.sleep", lambda _: None)
-    pending = list(replies)
+    pending = iter(replies)
     beats: list[dict[str, object]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -233,12 +235,12 @@ def _beating(
         beats.append(document)
         if "activeWork" not in document:
             return httpx.Response(200, json=heartbeat_receipt())
-        reply = pending.pop(0) if pending else heartbeat_receipt(True)
+        reply = next(pending, None)
         if isinstance(reply, Exception):
             raise reply
         if isinstance(reply, httpx.Response):
             return reply
-        return httpx.Response(200, json=reply)
+        return httpx.Response(200, json=heartbeat_receipt(True))
 
     client = WorkerClient(
         WorkerConnection(server_url="https://example.test", token="secret"),
@@ -268,7 +270,7 @@ def test_heartbeats_name_the_work_until_the_workbench_takes_it_back(monkeypatch)
     held = httpx.Response(200, json=heartbeat_receipt(True))
     taken = httpx.Response(200, json=heartbeat_receipt(False))
     with (
-        _beating(monkeypatch, held, taken) as (client, beats),
+        _beating(monkeypatch, [held, taken]) as (client, beats),
         pytest.raises(LeaseLostError, match="stopped or reassigned"),
         keep_work(client, WORK) as lost,
     ):
@@ -277,11 +279,20 @@ def test_heartbeats_name_the_work_until_the_workbench_takes_it_back(monkeypatch)
     assert [beat.get("activeWork") for beat in beats] == [None, WORK, WORK]
 
 
-@pytest.mark.parametrize("status", [401, 403, 409, 422])
-def test_a_refused_heartbeat_loses_the_work_without_retrying(monkeypatch, status):
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, WorkerNotEnrolledError),
+        (403, WorkerSuspendedError),
+        (426, WorkerProtocolError),
+        (409, LeaseLostError),
+        (422, LeaseLostError),
+    ],
+)
+def test_refusals_stop_the_worker_or_just_its_work(monkeypatch, status, error):
     with (
-        _beating(monkeypatch, httpx.Response(status)) as (client, beats),
-        pytest.raises(LeaseLostError),
+        _beating(monkeypatch, [httpx.Response(status)]) as (client, beats),
+        pytest.raises(error),
         keep_work(client, WORK) as lost,
     ):
         _until(lost)
@@ -297,7 +308,7 @@ def test_work_survives_transient_heartbeat_failures(monkeypatch, network):
         for _ in range(7)
     ]
     with (
-        _beating(monkeypatch, *outage) as (client, beats),
+        _beating(monkeypatch, outage) as (client, beats),
         keep_work(client, WORK) as lost,
     ):
         _until(lambda: len(beats) > len(outage) + 2)
@@ -305,9 +316,9 @@ def test_work_survives_transient_heartbeat_failures(monkeypatch, network):
 
 
 def test_an_outage_longer_than_the_lease_loses_the_work(monkeypatch):
-    offline = [httpx.ConnectError("offline") for _ in range(100_000)]
+    offline = repeat(httpx.Response(503))
     with (
-        _beating(monkeypatch, *offline) as (client, _beats),
+        _beating(monkeypatch, offline) as (client, _beats),
         pytest.raises(LeaseLostError, match="lapsed"),
     ):
         client.lease_until = time.monotonic() + 0.05
@@ -317,12 +328,21 @@ def test_an_outage_longer_than_the_lease_loses_the_work(monkeypatch):
             raise RuntimeError("stopped")
 
 
+def test_a_permanent_refusal_also_stops_a_worker_that_finished_its_write(monkeypatch):
+    with (
+        _beating(monkeypatch, [httpx.Response(401)]) as (client, _beats),
+        pytest.raises(WorkerNotEnrolledError),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lost)
+
+
 def test_finished_work_is_not_failed_by_a_heartbeat_that_crosses_its_last_write(
     monkeypatch,
 ):
     gone = httpx.Response(200, json=heartbeat_receipt(False))
     with (
-        _beating(monkeypatch, gone) as (client, _beats),
+        _beating(monkeypatch, [gone]) as (client, _beats),
         keep_work(client, WORK) as lost,
     ):
         _until(lost)

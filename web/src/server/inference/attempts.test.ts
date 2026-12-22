@@ -527,7 +527,7 @@ test("corpus uploads queue current-version inference only for unconfirmed sample
     [],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   const version = await registerTrainedVersion(model);
   await maintainInferenceTasks();

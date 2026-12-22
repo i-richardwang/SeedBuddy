@@ -26,6 +26,7 @@ import {
   database,
   type Executor,
   operationTime,
+  queryBatches,
   transaction,
 } from "../infra/db/client";
 import { modelUploads, modelVersions } from "../infra/db/schema";
@@ -326,8 +327,7 @@ export async function collectUnreferencedModelWeights(
     ),
   ];
   const removed: string[] = [];
-  for (let offset = 0; offset < keys.length; offset += 500) {
-    const chunk = keys.slice(offset, offset + 500);
+  for (const chunk of queryBatches(keys)) {
     const live = await rootedWeights(chunk, db);
     for (const key of chunk) {
       if (live.has(key)) continue;

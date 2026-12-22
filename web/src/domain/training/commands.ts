@@ -12,7 +12,7 @@ import {
   trainingRunSchema,
 } from "./schema";
 
-export const startTrainingRunSchema = modelRefSchema
+const startTrainingRunSchema = modelRefSchema
   .extend({
     tagIds: z.array(z.uuid()).optional(),
     recipe: trainingRecipeSchema.optional(),

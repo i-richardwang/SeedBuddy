@@ -41,7 +41,7 @@ export const tagSelectionSchema = sampleSelectionSchema.extend({
   tagId: z.uuid(),
 });
 export type TagSelection = z.infer<typeof tagSelectionSchema>;
-export const observationPhotographsSchema = z.union([
+const observationPhotographsSchema = z.union([
   z.array(observationImageRefSchema).min(1),
   observationRefSchema,
 ]);

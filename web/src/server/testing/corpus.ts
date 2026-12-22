@@ -71,7 +71,7 @@ export async function reviewedCorpus(
       instancesFromDetection(result),
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   }
   return seeded;
@@ -102,7 +102,7 @@ export async function snapshotImages(
       countedInstances(photo.reviewed),
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   }
   await (await database()).insert(trainingSnapshotImages).values(

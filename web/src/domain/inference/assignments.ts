@@ -7,7 +7,7 @@ import { classListSchema } from "../models/classes";
 import { type ModelVersion, modelArtifactSchema } from "../models/schema";
 import { timestampSchema } from "../time";
 
-export const inferenceModelManifestSchema = z.strictObject({
+const inferenceModelManifestSchema = z.strictObject({
   modelVersionId: resourceIdSchema,
   classes: classListSchema,
   artifact: modelArtifactSchema,

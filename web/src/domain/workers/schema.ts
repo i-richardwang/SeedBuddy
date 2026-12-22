@@ -26,7 +26,7 @@ export const workerHardwareSchema = z.strictObject({
 });
 export type WorkerHardware = z.infer<typeof workerHardwareSchema>;
 
-export const workerReportSchema = workerSessionSchema.extend({
+const workerReportSchema = workerSessionSchema.extend({
   startedAt: timestampSchema,
   runtime: runtimeDescriptorSchema,
   hardware: workerHardwareSchema,
@@ -39,7 +39,7 @@ export const workerSchema = workerReportSchema.extend({
 });
 
 /** The one piece of work a worker session holds; its kind and key name a task, its attempt fences it. */
-export const activeWorkSchema = z.discriminatedUnion("kind", [
+const activeWorkSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("inference"),
     versionId: resourceIdSchema,
@@ -75,7 +75,7 @@ export const workerEnrollmentRequestSchema = workerRefSchema.extend({
   personal: z.boolean(),
 });
 
-export interface WorkerOwner {
+interface WorkerOwner {
   id: string;
   name: string;
 }
@@ -102,11 +102,8 @@ export interface WorkerIdentity {
   workerId: string;
   sessionId: string;
 }
-type WorkerReport = z.infer<typeof workerReportSchema>;
-export type WorkerHeartbeat = WorkerReport & {
-  workerId: string;
-  activeWork?: ActiveWork;
-};
+export type WorkerHeartbeat = WorkerIdentity &
+  z.infer<typeof workerHeartbeatSchema>;
 export type Worker = z.infer<typeof workerSchema>;
 
 /** Returned once at enrollment; `token` cannot be retrieved again. */

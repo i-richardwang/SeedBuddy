@@ -36,6 +36,9 @@ test("a command takes its whole contract from the domain", () => {
   for (const source of [
     `command({ name: "create-model", scopes: [], destructive: false, input, output, ${HANDLER} });`,
     `${COMMANDS}command({ ...modelCommands.create, input: other, ${HANDLER} });`,
+    `${COMMANDS}command({ ...modelCommands.create, "input": other, ${HANDLER} });`,
+    `${COMMANDS}command({ ...modelCommands.create, [field]: other, ${HANDLER} });`,
+    `${COMMANDS}command({ ...modelCommands.create, ...overrides, ${HANDLER} });`,
     `${COMMANDS}command({ ...modelCommands.create, ...modelCommands.delete, ${HANDLER} });`,
     `import { local } from "./local";\ncommand({ ...local.create, ${HANDLER} });`,
     `const local = {};\ncommand({ ...local.create, ${HANDLER} });`,
@@ -91,6 +94,8 @@ test("a Server Function is a static chain that names its caller and validates wr
     `const expose = (run) => ${post}${guard}.handler(() => run());`,
     `const a = ${post}${guard}.handler(() => run());`,
     `export const a = ${post}${guard};`,
+    `export const a = ${post}${guard}.handler(() => run()).other();`,
+    `export const a = createServerFn({ method: "POST", label: "GET" })${guard}.handler(run);`,
   ])
     expect(functions(source)).toHaveLength(1);
 });

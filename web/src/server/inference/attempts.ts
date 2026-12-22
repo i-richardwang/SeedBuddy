@@ -79,23 +79,15 @@ async function claimFraming(
   return { coverage, framingDigest: framingDigest(coverage) };
 }
 
-async function assignment(
-  db: Executor,
-  task: Task,
+function assignment(
+  row: typeof modelVersions.$inferSelect,
   attempt: Attempt,
   at: Date,
 ) {
-  const row = single(
-    await db
-      .select()
-      .from(modelVersions)
-      .where(eq(modelVersions.id, task.modelVersionId)),
-    "model_versions",
-  );
   const version = toModelVersion(row);
   return inferenceAssignmentSchema.parse({
     manifest: inferenceModelManifest(version),
-    image: task.imageId,
+    image: attempt.imageId,
     coverage: attempt.coverage,
     attempt: attempt.attempt,
     deadlineAt: attempt.deadlineAt.toISOString(),
@@ -113,15 +105,18 @@ async function heldAssignment(
 ): Promise<z.infer<typeof inferenceAssignmentSchema> | null | undefined> {
   const [row] = await db
     .select({
-      task: inferenceTasks,
+      version: modelVersions,
       attempt: inferenceAttempts,
       active: attemptIsActive(at),
     })
     .from(inferenceAttempts)
-    .innerJoin(inferenceTasks, taskKey(work))
+    .innerJoin(
+      modelVersions,
+      eq(modelVersions.id, inferenceAttempts.modelVersionId),
+    )
     .where(attemptKey(work, work.attempt));
   if (!row) return undefined;
-  return row.active ? assignment(db, row.task, row.attempt, at) : null;
+  return row.active ? assignment(row.version, row.attempt, at) : null;
 }
 
 /** Gives the worker its current assignment again, or fills its empty slot with the next task. */
@@ -211,9 +206,9 @@ export async function claimInferenceTask(
     };
     const stored = single(
       await db.insert(inferenceAttempts).values(attempt).returning(),
-      "inferenceAttempts",
+      "inference_attempts",
     );
-    const updated = single(
+    single(
       await db
         .update(inferenceTasks)
         .set({
@@ -225,8 +220,8 @@ export async function claimInferenceTask(
         .where(
           taskKey({ digest: task.imageId, versionId: task.modelVersionId }),
         )
-        .returning(),
-      "inferenceTasks",
+        .returning({ imageId: inferenceTasks.imageId }),
+      "inference_tasks",
     );
     await claimSlot(
       owner,
@@ -239,7 +234,7 @@ export async function claimInferenceTask(
       at,
       db,
     );
-    return assignment(db, updated, stored, at);
+    return assignment(candidate.version, stored, at);
   });
 }
 

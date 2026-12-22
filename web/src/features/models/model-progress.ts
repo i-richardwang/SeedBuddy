@@ -1,3 +1,5 @@
+import type { SampleOverview } from "../../domain/corpus/read-model";
+import type { ModelArea } from "../../domain/models/area";
 import { isReading } from "../../domain/models/comparison";
 import type {
   ModelDetail,
@@ -9,9 +11,30 @@ import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 const SOON_MS = 5_000;
 const LATER_MS = 10_000;
 
+type Progress =
+  | {
+      tab: "versions";
+      training: { active: object | null };
+      versions: {
+        version: { artifact: object | null; retiredAt: string | null };
+        comparison: VersionComparison | null;
+      }[];
+    }
+  | {
+      tab: "samples";
+      model: { area: ModelArea };
+      currentVersionId: string | null;
+      samples: Pick<
+        SampleOverview,
+        "dishStatus" | "inferenceStatus" | "state" | "detectionCount"
+      >[];
+    }
+  | { tab: "review"; activeRuns: readonly unknown[] }
+  | { tab: "experiments" };
+
 /** How often the open tab asks whether what it waits for has changed, or null when it waits for nothing. */
 export function modelRefreshInterval(
-  detail: ModelDetail<{ activeRuns: readonly unknown[] }>,
+  detail: Progress,
   comparison: VersionComparison | null,
 ): number | null {
   switch (detail.tab) {

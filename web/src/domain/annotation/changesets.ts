@@ -14,7 +14,7 @@ import {
 } from "./schema";
 
 const id = box.shape.id;
-export const pointSchema = z.strictObject({
+const pointSchema = z.strictObject({
   x: z.number().nonnegative(),
   y: z.number().nonnegative(),
 });
@@ -348,7 +348,7 @@ export const inspectionTargetSchema = z
   );
 export type InspectionTarget = z.infer<typeof inspectionTargetSchema>;
 
-export interface ProposalProgress {
+interface ProposalProgress {
   id: string;
   createdAt: string;
   pending: number;

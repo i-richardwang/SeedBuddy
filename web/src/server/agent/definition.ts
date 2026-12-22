@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-import type { ApiScope } from "../../domain/auth/integrations";
+import type { CommandContract } from "../../domain/commands";
 import type { Executor } from "../infra/db/client";
 
 export type AgentPanel =
@@ -17,20 +17,18 @@ export class Presented {
   ) {}
 }
 
-interface OperationMetadata {
-  scopes: readonly ApiScope[];
-  name: string;
+type Definition<
+  Input extends z.ZodType = z.ZodType,
+  Output extends z.ZodType = z.ZodType,
+> = Omit<CommandContract<Input, Output>, "destructive"> & {
   description: string;
-  idempotent?: true;
-  input: z.ZodType;
-  output: z.ZodType;
-}
+};
 
 /**
  * Queries and service-owned commands receive no `db` handle.
  * Callers authorize before invoking the catalog; `user` is passed only for attribution and scoping.
  */
-export type AgentOperation = OperationMetadata &
+export type AgentOperation = Definition &
   (
     | {
         kind: "query";
@@ -54,15 +52,6 @@ export type AgentOperation = OperationMetadata &
         handler: (input: unknown, user: string) => Promise<unknown>;
       }
   );
-
-interface Definition<Input extends z.ZodType, Output extends z.ZodType> {
-  scopes: readonly ApiScope[];
-  name: string;
-  description: string;
-  idempotent?: true;
-  input: Input;
-  output: Output;
-}
 
 type Result<Output extends z.ZodType> =
   | Promise<z.input<Output>>
@@ -104,7 +93,7 @@ export function command<Input extends z.ZodType, Output extends z.ZodType>(
     return {
       ...config,
       kind: "command",
-      transaction: "operation",
+      transaction: config.transaction,
       handler: (input, db, user) =>
         config.handler(input as z.output<Input>, db, user),
     };
@@ -112,7 +101,7 @@ export function command<Input extends z.ZodType, Output extends z.ZodType>(
   return {
     ...config,
     kind: "command",
-    transaction: "service",
+    transaction: config.transaction,
     handler: (input, user) => config.handler(input as z.output<Input>, user),
   };
 }

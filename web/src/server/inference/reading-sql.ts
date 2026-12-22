@@ -54,28 +54,25 @@ export function hasFreshOutcome(imageId: SQLWrapper, versionId: SQLWrapper) {
   return sql<boolean>`exists (select 1 from ${inferenceOutcomes} as ${outcome} where ${atFreshOutcome(outcome, imageId, versionId)})`;
 }
 
+interface TaskColumns {
+  imageId: SQLWrapper;
+  modelVersionId: SQLWrapper;
+  attempt: SQLWrapper;
+  status: SQLWrapper;
+}
+
 /**
  * Whether the latest attempt read the current framing. When it did not, the task's status
  * describes a framing nobody asks for any more, and demand restarts it.
  */
-export function taskIsCurrent(
-  task: {
-    imageId: SQLWrapper;
-    modelVersionId: SQLWrapper;
-    attempt: SQLWrapper;
-  } = inferenceTasks,
-) {
+export function taskIsCurrent(task: TaskColumns = inferenceTasks) {
   const last = alias(inferenceAttempts, "last_attempt");
   return sql<boolean>`not exists (select 1 from ${inferenceAttempts} as ${last}
     where ${last.imageId} = ${task.imageId} and ${last.modelVersionId} = ${task.modelVersionId} and ${last.attempt} = ${task.attempt}
       and ${last.framingDigest} is distinct from ${expectedFraming(task.imageId, task.modelVersionId)})`;
 }
 
-export function taskHasFailed(
-  task: NonNullable<Parameters<typeof taskIsCurrent>[0]> & {
-    status: SQLWrapper;
-  } = inferenceTasks,
-) {
+export function taskHasFailed(task: TaskColumns = inferenceTasks) {
   // Nested so a single-table select keeps the task's alias on its status.
   const failed = sql`${task.status} is not distinct from 'failed' and ${taskIsCurrent(task)}`;
   return sql<boolean>`(${failed})`;
@@ -85,9 +82,8 @@ export function taskHasFailed(
  * A task's status as it bears on the current framing: a run still to come, a fresh
  * detection or a failure. Null when the framing moved on since the task finished.
  */
-export function currentTaskStatus(
-  task: Parameters<typeof taskHasFailed>[0] = inferenceTasks,
-) {
+export function currentTaskStatus() {
+  const task = inferenceTasks;
   return sql<typeof inferenceTasks.$inferSelect.status | null>`case
     when ${task.status} in ('queued', 'running') then ${task.status}
     when ${taskHasFailed(task)} then 'failed'

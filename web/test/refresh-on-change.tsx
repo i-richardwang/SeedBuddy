@@ -84,13 +84,18 @@ try {
   const outstanding = probes;
   await wait(INTERVAL_MS * 6);
   assert.equal(probes, outstanding, "a slow probe is not asked again");
+  setVisibility("hidden");
+  stamp = "two";
   answer = async () => stamp;
   await act(async () => release());
+  assert.equal(
+    loads,
+    loaded,
+    "a response arriving in a hidden tab cannot reload it",
+  );
 
-  setVisibility("hidden");
   await wait(INTERVAL_MS * 2);
   const hidden = probes;
-  stamp = "two";
   await wait(INTERVAL_MS * 6);
   assert.equal(probes, hidden, "a hidden page does not ask");
   assert.equal(loads, loaded);
@@ -101,9 +106,24 @@ try {
   await asked(10);
   assert.equal(loads, loaded + 1, "the reload settles the page");
 
+  const stale = new Promise<string>((resolve) => {
+    release = () => resolve("two");
+  });
+  answer = () => stale;
+  await asked(1);
   enabled = false;
   stamp = "three";
+  await act(async () => {
+    await router.invalidate();
+  });
   await waitFor(() => shown() === "three", "the last change arrives");
+  const settled = loads;
+  await act(async () => release());
+  assert.equal(
+    loads,
+    settled,
+    "a probe from a previous page state cannot reload it",
+  );
   const finished = probes;
   await wait(INTERVAL_MS * 6);
   assert.equal(probes, finished, "a page waiting for nothing does not ask");

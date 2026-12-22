@@ -10,6 +10,7 @@ import {
   startEditing,
 } from "./editing";
 import type { Review } from "./readings";
+import type { AnnotationInstance } from "./schema";
 
 const box = (id: string, x = 0) => ({
   id,
@@ -20,12 +21,24 @@ const CHANGESET = crypto.randomUUID();
 const digest = "a".repeat(64);
 
 function reading({
-  revisionId = null as string | null,
-  boxes = null as ReturnType<typeof box>[] | null,
-  scan = null as ReturnType<typeof box>[] | null,
-} = {}) {
+  revisionId = null,
+  boxes = null,
+  scan = null,
+}: {
+  revisionId?: string | null;
+  boxes?: AnnotationInstance[] | null;
+  scan?: AnnotationInstance[] | null;
+} = {}): Review {
   return {
     revisionId,
+    ref: { modelId: "live", digest },
+    filename: "frame.jpg",
+    width: 100,
+    height: 100,
+    complete: false,
+    detection: null,
+    progress: null,
+    validation: false,
     annotation: boxes && {
       schemaVersion: 1,
       image: { digest, width: 100, height: 100 },
@@ -39,8 +52,14 @@ function reading({
     pendingAi: (scan ?? []).map((item) => ({
       id: item.id,
       changesetId: CHANGESET,
+      changesetTitle: "Sweep",
+      fullScan: true,
+      op: { type: "add", box: item },
+      delta: { before: [], after: [item] },
+      conflict: null,
+      createdAt: "2026-08-01T00:00:00Z",
     })),
-  } as unknown as Review;
+  };
 }
 
 const run = (state: EditingState, ...actions: EditingAction[]) =>
@@ -111,6 +130,32 @@ describe("an edited draft", () => {
     expect(
       projectEditing(run(edited, { type: "discard" }), newer),
     ).toMatchObject({ instances: newer.instances, conflicted: false });
+  });
+
+  test("queued edits and submissions cannot change a save in flight", () => {
+    const submitted = run(edited, {
+      type: "submit",
+      served: first,
+      confirming: true,
+    });
+    const queued = run(
+      submitted,
+      replace(first, box("other")),
+      { type: "change", served: first, change: { type: "undo" } },
+      { type: "change", served: first, change: { type: "redo" } },
+      { type: "submit", served: first, confirming: false },
+    );
+    expect(queued).toBe(submitted);
+    expect(projectEditing(queued, first)).toMatchObject({
+      instances: [box("mine")],
+      saving: "confirm",
+    });
+    const retry = run(
+      queued,
+      { type: "failed" },
+      { type: "change", served: first, change: { type: "undo" } },
+    );
+    expect(projectEditing(retry, first).instances).toEqual(first.instances);
   });
 
   test("a refused save keeps the boxes", () => {

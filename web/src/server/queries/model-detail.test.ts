@@ -75,7 +75,7 @@ test("the overview derives review progress and training readiness", async () => 
       instancesFromDetection(result),
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   }
 
@@ -189,7 +189,7 @@ test("the overview derives review progress and training readiness", async () => 
     [],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect((await samples())?.reviewedSinceLastRun).toBe(1);
 
@@ -297,7 +297,7 @@ test("the preview uses confirmed training frames in the tag scope and model area
           [],
           null,
           "reviewer",
-          true,
+          { kind: "save", complete: true },
         );
     }
     const edge =

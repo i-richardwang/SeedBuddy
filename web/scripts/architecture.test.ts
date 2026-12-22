@@ -228,6 +228,8 @@ test("a module writes its own tables, reads any, and calls a write by any name",
          await db.execute(sql\`select 1 from \${images} for update skip locked\`);
          await db.execute(sql\`insert into model_samples (a) values (1) on conflict (a) do update set a = 1\`);
          await db.execute(sql\`update \${modelSamples} set a = 1\`);
+         await db.execute("select 1 /* delete from workers */");
+         await db.execute(\`select 1 -- delete from workers\`);
          seen.delete(run); hash.update(run).digest("hex"); new Map().delete(run);
        }`,
     ),
@@ -274,6 +276,11 @@ test("a write to another module's table is refused however the table is spelled"
     ],
     [
       `import { workers } ${from} db.execute(sql\`with gone as (delete from \${workers} returning id) select 1\`);`,
+      "workers",
+      "workers",
+    ],
+    [
+      'db.execute("update/* target */workers set id = 1");',
       "workers",
       "workers",
     ],

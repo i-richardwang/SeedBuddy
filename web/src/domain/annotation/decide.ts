@@ -26,7 +26,7 @@ export interface PendingOp {
   conflict: string | null;
 }
 
-export interface PendingScan {
+interface PendingScan {
   changesetId: string;
   baseRevisionId: string | null;
   /** No operation of the scan was settled on its own. */
@@ -90,7 +90,7 @@ export type AnnotationCommand =
       ops: readonly { id: string; inverse: BoxDelta | null }[];
     };
 
-export interface RevisionDraft {
+interface RevisionDraft {
   instances: AnnotationInstance[];
   complete: boolean;
   /** The edit as the reviewer made it. */
@@ -100,8 +100,7 @@ export interface RevisionDraft {
   changesetId: string | null;
 }
 
-export type ScanSettlement =
-  "confirmed" | "rejected" | "superseded" | "reverted";
+type ScanSettlement = "confirmed" | "rejected" | "superseded" | "reverted";
 
 export type OpSettlement =
   | { status: "applied"; delta: BoxDelta }
@@ -385,15 +384,13 @@ function applyPatches(
 
 function adoptClear(state: ImageAnnotationState): Transition {
   const { head } = state;
-  const clear = (row: PendingOp) =>
-    !row.op.uncertain &&
-    row.op.type !== "flag" &&
-    !pendingConflict(row, headInstances(state), state.classes, state.ops);
+  const certain = (row: PendingOp) =>
+    !row.op.uncertain && row.op.type !== "flag";
   const [newest] = state.scans;
   if (!newest)
     return applyPatches(
       state,
-      state.ops.filter((row) => !row.fullScan && clear(row)),
+      state.ops.filter((row) => !row.fullScan && certain(row)),
       "protected",
     );
   const { changesetId, baseRevisionId, intact, ops } = pendingScan(
@@ -405,7 +402,13 @@ function adoptClear(state: ImageAnnotationState): Transition {
     !head?.instances.length &&
     (head?.revisionId ?? null) === baseRevisionId;
   const instances =
-    untouched && intact && ops.every(clear)
+    untouched &&
+    intact &&
+    ops.every(
+      (row) =>
+        certain(row) &&
+        !pendingConflict(row, headInstances(state), state.classes, state.ops),
+    )
       ? projectScan(
           [],
           ops.map((row) => row.delta),

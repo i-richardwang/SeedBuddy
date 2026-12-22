@@ -144,7 +144,10 @@ test("an image's stamp follows its reading, annotation, proposals and dish on bo
   await markImageUnclear({ digest: failed });
   await second("the image is marked unclear");
 
-  await storeAnnotation({ modelId, digest: other }, [], null, "reviewer", true);
+  await storeAnnotation({ modelId, digest: other }, [], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   await first("another image is annotated", false);
 
   await archiveExperiment({ experiment: experiment.id });

@@ -39,7 +39,7 @@ export const dishCircleSchema = z.strictObject({
 });
 export type DishCircle = z.infer<typeof dishCircleSchema>;
 
-export const dishOverrideSchema = z.discriminatedUnion("kind", [
+const dishOverrideSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("full") }),
   z.strictObject({ kind: z.literal("dish"), circle: dishCircleSchema }),
 ]);

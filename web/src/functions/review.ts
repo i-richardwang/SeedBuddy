@@ -11,7 +11,6 @@ import { sampleFiltersSchema } from "../domain/corpus/filters";
 import { resourceIdSchema } from "../domain/identifiers/schema";
 import { inferenceCommands } from "../domain/inference/commands";
 import {
-  confirmImageScan,
   restoreAnnotationRevision,
   storeAnnotation,
 } from "../server/annotations/public";
@@ -27,25 +26,15 @@ import { signedIn } from "./access";
 export const saveAnnotation = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(annotationSaveSchema)
-  .handler(async ({ data, context }) => {
-    const actor = context.user.id;
-    if (data.decision.kind === "confirmScan") {
-      const result = await confirmImageScan(data.ref, actor, {
-        ...data.decision,
-        instances: data.instances,
-        expectedRevisionId: data.expectedRevisionId,
-      });
-      return { status: "saved" as const, ...result };
-    }
-    return storeAnnotation(
+  .handler(({ data, context }) =>
+    storeAnnotation(
       data.ref,
       data.instances,
       data.expectedRevisionId,
-      actor,
-      data.decision.complete,
-      data.decision.settleScanId,
-    );
-  });
+      context.user.id,
+      data.decision,
+    ),
+  );
 
 export const getAnnotationImage = createServerFn({ method: "GET" })
   .middleware([signedIn])

@@ -164,7 +164,6 @@ export async function transitionTrainingRun(
 
 function ownedBy(owner: AttemptOwner, at: Date) {
   return and(
-    eq(trainingJobs.status, "running"),
     eq(trainingJobs.workerId, owner.workerId),
     eq(trainingJobs.sessionId, owner.sessionId),
     eq(trainingJobs.attempt, owner.attempt),
@@ -226,9 +225,7 @@ export async function createTrainingRun(
   user: string,
 ): Promise<TrainingRun> {
   const { tagIds, targetWorkerId, overrides = {} } = request;
-  const presetId = request.recipe
-    ? null
-    : (request.preset ?? DEFAULT_TRAINING_PRESET_ID);
+  const preset = request.preset ?? DEFAULT_TRAINING_PRESET_ID;
   await settleTrainingSnapshotDishAnalysis(modelId, tagIds);
   return transaction(async (db) => {
     await validateTrainingTarget(targetWorkerId, user, db);
@@ -250,7 +247,7 @@ export async function createTrainingRun(
     const recipe =
       request.recipe ??
       resolveTrainingRecipe(
-        presetId!,
+        preset,
         overrides,
         corpusTrainingProfile(snapshot.images),
       );
@@ -274,7 +271,7 @@ export async function createTrainingRun(
         .values({
           id: runId,
           scopeLabel,
-          presetId,
+          presetId: request.recipe ? null : preset,
           modelId: snapshot.modelId,
           attempt: 0,
           targetWorkerId,
@@ -372,7 +369,7 @@ export async function claimTrainingRun(
   });
 }
 
-export async function lockTrainingRun(
+async function lockTrainingRun(
   runId: string,
   db: Executor,
 ): Promise<TrainingRun> {

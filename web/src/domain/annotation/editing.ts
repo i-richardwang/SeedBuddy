@@ -41,7 +41,7 @@ interface OpenDraft {
   opening: Opening;
   boxes: AnnotationDraft;
   /** What the save in flight asks for. */
-  confirming: boolean;
+  saving: "confirm" | "draft" | null;
   /** The server refused to store the draft over a newer revision. */
   refused: boolean;
 }
@@ -89,7 +89,7 @@ function currentDraft(state: EditingState, served: Opening): OpenDraft {
   const current = currentOpening(state, served);
   if (
     draft &&
-    (draft.boxes.saving || edited(draft) || draft.opening.key === current.key)
+    (draft.saving || edited(draft) || draft.opening.key === current.key)
   )
     return draft;
   return {
@@ -98,7 +98,7 @@ function currentDraft(state: EditingState, served: Opening): OpenDraft {
       instances: current.instances,
       origin: current.origin,
     }),
-    confirming: false,
+    saving: null,
     refused: false,
   };
 }
@@ -110,6 +110,7 @@ export function reduceEditing(
   switch (action.type) {
     case "change": {
       const draft = currentDraft(state, action.served);
+      if (draft.saving) return state;
       const boxes = reduceDraft(draft.boxes, action.change);
       if (boxes === draft.boxes) return state;
       return {
@@ -120,12 +121,12 @@ export function reduceEditing(
     }
     case "submit": {
       const draft = currentDraft(state, action.served);
+      if (draft.saving) return state;
       return {
         ...state,
         draft: {
           ...draft,
-          boxes: reduceDraft(draft.boxes, { type: "submit" }),
-          confirming: action.confirming,
+          saving: action.confirming ? "confirm" : "draft",
         },
       };
     }
@@ -136,7 +137,7 @@ export function reduceEditing(
         ...state,
         draft: {
           ...state.draft,
-          boxes: reduceDraft(state.draft.boxes, { type: "failed" }),
+          saving: null,
           refused: action.type === "refused",
         },
       };
@@ -184,15 +185,11 @@ export function projectEditing(state: EditingState, served: Opening) {
     scan: boxes.origin === "pending" ? draft.opening.scan : null,
     expectedRevisionId: draft.opening.revisionId,
     dirty,
-    saving: boxes.saving
-      ? draft.confirming
-        ? ("confirm" as const)
-        : ("draft" as const)
-      : null,
+    saving: draft.saving,
     conflicted:
       draft.refused ||
       (dirty &&
-        !boxes.saving &&
+        !draft.saving &&
         outdated(draft, currentOpening(state, served))),
     canUndo: dirty,
     canRedo: boxes.future.length > 0,

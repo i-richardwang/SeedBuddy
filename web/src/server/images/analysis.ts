@@ -65,7 +65,7 @@ export function createImageAnalyzer(
 
 export const analyzeImage = createImageAnalyzer();
 
-export interface DishCoverageResolution {
+interface DishCoverageResolution {
   coverage: ImageCoverage | null;
   fallback: "pending" | "obsolete" | "no-candidate" | "invalid-circle" | null;
 }

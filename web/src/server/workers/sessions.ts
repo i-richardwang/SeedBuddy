@@ -22,7 +22,7 @@ import { workerSessions } from "../infra/db/schema";
 
 type SessionRow = typeof workerSessions.$inferSelect;
 
-export type LockedWorkerSession = Worker & { slot: ActiveWork | null };
+type LockedWorkerSession = Worker & { slot: ActiveWork | null };
 
 function toWorker(row: SessionRow): Worker {
   return workerSchema.parse({

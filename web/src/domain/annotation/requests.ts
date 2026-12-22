@@ -25,6 +25,8 @@ export const annotationSaveSchema = z.strictObject({
   ]),
 });
 
+export type AnnotationSave = z.infer<typeof annotationSaveSchema>;
+
 export const annotationRevisionRefSchema = annotationRefSchema.extend({
   revisionId: z.uuid(),
 });

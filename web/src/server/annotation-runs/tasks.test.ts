@@ -14,7 +14,6 @@ import { adoptClearImageSuggestions } from "../annotations/image-decisions";
 import {
   changesetDetail,
   changesetSummaries,
-  confirmImageScan,
   decideImageSuggestions,
   rejectImageScan,
   revertChangeset,
@@ -89,11 +88,10 @@ async function acceptPendingBatch(ref: AnnotationRef, changesetId: string) {
       "human",
     );
     expect(instances).not.toBeNull();
-    await confirmImageScan(ref, "reviewer", {
+    await storeAnnotation(ref, instances!, reading.revisionId, "reviewer", {
+      kind: "confirmScan",
       changesetId,
-      instances: instances!,
       opIds: ids,
-      expectedRevisionId: reading.revisionId,
     });
     return;
   }
@@ -662,7 +660,7 @@ test("confirming a scanned image as a whole settles what its scan still proposes
     boxes,
     (await readAnnotationReading(ref)).revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect((await changesetDetail(run.id, db)).ops).toMatchObject([
     { status: "rejected", conflict: "superseded", decidedBy: "reviewer" },
@@ -698,7 +696,7 @@ test("an empty scan stays pending until explicit whole-image confirmation", asyn
     [],
     (await readAnnotationReading(ref)).revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await summary()).toMatchObject({
     unconfirmedScans: 0,

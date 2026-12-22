@@ -7,6 +7,7 @@ import {
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { WorkerSessionConflictError } from "../../domain/workers/errors";
 import type { ActiveWork, WorkerIdentity } from "../../domain/workers/schema";
@@ -24,12 +25,16 @@ interface SlotHolder {
   sessionId: string | SQLWrapper;
 }
 
-function slotOf(holder: SlotHolder, work: ActiveWork | SQL) {
+function slotOf(
+  session: SlotHolder & { slot: SQLWrapper },
+  holder: SlotHolder,
+  work: ActiveWork | SQL,
+) {
   const document = "kind" in work ? sql`${JSON.stringify(work)}::jsonb` : work;
   return and(
-    sql`${workerSessions.workerId} = ${holder.workerId}`,
-    sql`${workerSessions.sessionId} = ${holder.sessionId}`,
-    sql`${workerSessions.slot} = ${document}`,
+    sql`${session.workerId} = ${holder.workerId}`,
+    sql`${session.sessionId} = ${holder.sessionId}`,
+    sql`${session.slot} = ${document}`,
   );
 }
 
@@ -42,9 +47,10 @@ export function slotIsHeld(
   work: ActiveWork | SQL,
   at: Date,
 ) {
+  const session = alias(workerSessions, "holding_session");
   const held = sql`exists (
-    select 1 from ${workerSessions}
-    where ${and(slotOf(holder, work), gt(workerSessions.leaseExpiresAt, at))}
+    select 1 from ${workerSessions} as ${session}
+    where ${and(slotOf(session, holder, work), gt(session.leaseExpiresAt, at))}
   )`;
   // Nested, because Drizzle drops the table from columns placed directly in a selected expression.
   return sql<boolean>`(${held})`;
@@ -84,5 +90,5 @@ export async function releaseSlot(
   await db
     .update(workerSessions)
     .set({ slot: null })
-    .where(slotOf(owner, work));
+    .where(slotOf(workerSessions, owner, work));
 }

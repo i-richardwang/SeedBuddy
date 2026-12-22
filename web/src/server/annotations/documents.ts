@@ -1,4 +1,5 @@
 import { AnnotationConflictError } from "../../domain/annotation/errors";
+import type { AnnotationSave } from "../../domain/annotation/requests";
 import type {
   AnnotationDocument,
   AnnotationInstance,
@@ -8,19 +9,18 @@ import { type Executor, transaction } from "../infra/db/client";
 import { commitImageAnnotation } from "./commit";
 import { revisionAt } from "./revisions";
 
-/** Stores the reviewer's canvas; `complete` confirms the whole image. */
+/** Stores the reviewer’s canvas and settles any scan it was drawn from. */
 export async function storeAnnotation(
   ref: AnnotationRef,
   instances: AnnotationInstance[],
   expectedRevisionId: string | null,
   actor = "workbench",
-  complete = false,
-  settleScanId?: string,
+  decision: AnnotationSave["decision"] = { kind: "save", complete: false },
 ) {
   const { head, outcome } = await transaction((db) =>
     commitImageAnnotation(
       ref,
-      { kind: "save", instances, complete, settleScanId },
+      { ...decision, instances },
       { actor, expectedRevisionId },
       db,
     ),

@@ -20,7 +20,7 @@ See [Backend architecture](backend-architecture.md) for server rules.
 ## Contracts and errors
 
 - Zod schemas in `web/src/domain/` are the single source of truth for UI forms, server validation, and generated Python JSON Schemas ([Wire contracts](backend-architecture.md#wire-contracts)).
-- A write offered to both the workbench and agents has one command contract in `web/src/domain/<module>/commands.ts`: its name, scopes, destructive and idempotent flags, input and output. The Server Function validates with that input and the agent catalog projects the whole contract. Field names are the ones external callers already use, such as `tagIds` and `preset`. Reads are not shared: the workbench reads page view models and agents read stable query results. [Command contracts](backend-architecture.md#command-contracts)
+- A write offered to both the workbench and agents has one command contract in `web/src/domain/<module>/commands.ts`: its name, scopes, destructive and idempotent flags, input and output. The Server Function validates with that input and the agent catalog projects the whole contract. Both surfaces use the same fields, including `tagIds` and `preset`. For reads, the workbench loads page view models and agents receive stable query results. [Command contracts](backend-architecture.md#command-contracts)
 - Domain errors inherit `web/src/domain/errors.ts` with stable codes. Server Functions serialize expected refusals as `business_failure` for UI translation; HTTP/MCP adapters map them to protocol status codes.
 
 ## Models, corpora and experiment versions
@@ -35,7 +35,7 @@ Three rules govern stored evidence:
 
 - **Facts are immutable, pointers move.** An annotation revision holds its complete document and never changes. `annotations` holds only which revision is the head for an image and model. Training snapshots point at the revisions they took.
 - **A derived result carries the key of its input.** A detection records the framing it read in `framing_digest`. It is fresh while that key equals the image’s current one. Changing the framing changes the key and touches no detection.
-- **Freezing replaces following with pinning.** An active experiment follows annotation heads, fresh detections and the unclear mark. Archiving copies references to that evidence into `experiment_archived_image_pins`. Reopening deletes the pins.
+- **Freezing replaces following with pinning.** An active experiment follows annotation heads, fresh detections and the unclear mark. Archiving stores the confirmed revision ID, detection document and unclear flag in `experiment_archived_image_pins`. Reopening deletes the pins.
 
 ## Compute and storage
 
@@ -50,11 +50,11 @@ A Worker process is one session. The session carries the only lease and names th
 ## Annotation lifetime
 
 - A connected MCP agent uses a revocable OAuth grant independent of its browser session. Review lists active runs, their progress, and the last activity. A reviewer can cancel a run. Maintenance cancels idle runs after two hours. [Agent API](agent-api.md)
-- A **proposal** is a submitted changeset: suggested operations on one or more images. For each image it is either a **scan**, judged as a whole, or a **patch**, judged operation by operation. A run produces scans. Every accepted decision or edit appends one **revision** and moves the **head** to it.
+- A **proposal** is a submitted changeset: suggested operations on one or more images. For each image it is either a **scan**, judged as a whole, or a **patch**, judged operation by operation. A full sweep produces a scan, including when it finds zero boxes. A scoped redraw produces a patch only if it changes boxes. Each commit that changes the annotation appends one **revision** and moves the **head** to it. Rejecting a suggestion leaves the head in place.
 - `ImageWorkbench` keeps one `ImageViewport` mounted across edits, saves, conflicts and modes (preserving layers, zoom, pan, and preview-to-full layering).
 - The workbench is always in exactly one mode: browse, edit, compare, suggestion, dish, history or preview (`domain/annotation/workbench.ts`). A reducer stores only what the reviewer opened. A projection combines that with the server reading, the draft and the lock, and derives the toolbar, the single notice, the shortcuts, the layers and the next step. History and dish framing keep what they cover, so closing them returns there.
 - An image initially opens locked when it has a canonical annotation and no pending review work. Other images open unlocked. A lock choice on an annotated image without pending suggestions persists across similar images. A lock on a pending or unannotated image applies to that view alone.
-- Only the reviewer’s own edits are client state (`domain/annotation/editing.ts`). Without edits the canvas shows the served reading directly, so refreshes need no synchronization. An edited draft remembers the revision and scan it started from. If either moves, the workbench reports a conflict and keeps the draft until the reviewer reloads. Saves send that base revision, so the server refuses them as well.
+- Only the reviewer’s own edits are client state (`domain/annotation/editing.ts`). Without edits the canvas shows the served reading directly, so refreshes need no synchronization. An edited draft remembers the revision and scan it started from. A changed base revision or a change to the scan being edited raises a conflict. The draft stays on the canvas until the reviewer reloads. The server checks the observed revision on every save and the operation IDs on scan confirmation.
 - Enter confirms whole-image coverage. Mod+S saves a draft or preserves the confirmation of an edited annotation. Saving a scan as a draft supersedes the scan. Whole-image confirmation submits the edited scan candidate with its observed revision and operation IDs.
 
 ## Python boundaries and execution identity

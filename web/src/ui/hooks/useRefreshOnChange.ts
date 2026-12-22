@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 /**
  * Polls `probe` while visible and reloads the route only when its answer differs from `current`,
@@ -12,35 +12,32 @@ export function useRefreshOnChange<T extends string | number | boolean | null>(
   enabled = true,
 ): void {
   const router = useRouter();
-  const asking = useRef(false);
-  // Compare against the latest `current` value when the probe resolves.
-  const changed = useEffectEvent((answer: T) => answer !== current);
-  const ask = useEffectEvent(async () => {
-    if (
-      asking.current ||
-      document.visibilityState !== "visible" ||
-      router.state.isLoading
-    ) {
-      return;
-    }
-    asking.current = true;
-    let answer: T;
-    try {
-      answer = await probe();
-    } catch {
-      return;
-    } finally {
-      asking.current = false;
-    }
-    if (changed(answer) && !router.state.isLoading) {
-      void router.invalidate();
-    }
-  });
+  const read = useEffectEvent(probe);
   useEffect(() => {
     if (!enabled) return;
+    let active = true;
+    let asking = false;
+    const visible = () =>
+      document.visibilityState === "visible" && !router.state.isLoading;
+    const ask = async () => {
+      if (asking || !visible()) return;
+      asking = true;
+      let answer: T;
+      try {
+        answer = await read();
+      } catch {
+        return;
+      } finally {
+        asking = false;
+      }
+      if (active && visible() && answer !== current) void router.invalidate();
+    };
     const timer = window.setInterval(() => void ask(), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [enabled, intervalMs]);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [current, enabled, intervalMs, router]);
 }
 
 const RETURN_INTERVAL_MS = 5 * 60 * 1000;

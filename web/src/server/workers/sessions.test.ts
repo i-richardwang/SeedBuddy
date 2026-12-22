@@ -92,6 +92,22 @@ test("a session holds one piece of work until it releases it", async () => {
   expect(await beat(INFERENCE)).toBe(true);
 });
 
+test("a slot held by one session does not count for another worker", async () => {
+  const at = new Date("2026-01-01T00:00:00.000Z");
+  const db = await database();
+  const owner = testHeartbeat("slot-owner");
+  const other = testHeartbeat("slot-other");
+  await recordTestHeartbeat(owner, at);
+  await recordTestHeartbeat(other, at);
+  await claimSlot(owner, TRAINING, at, db);
+  const [row] = await db
+    .select({ held: slotIsHeld(workerSessions, TRAINING, at) })
+    .from(workerSessions)
+    .where(eq(workerSessions.workerId, other.workerId));
+  expect(row?.held).toBe(false);
+  await releaseSlot(owner, TRAINING, db);
+});
+
 test("a lapsed or replaced session never gets its work back", async () => {
   const at = new Date("2026-01-01T00:00:00.000Z");
   const db = await database();

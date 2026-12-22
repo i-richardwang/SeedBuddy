@@ -23,14 +23,14 @@ Check each target image with `find-images` (never ask for a digest or model ID) 
    - After all workers finish and their append receipts are verified, call `changeset-submit` **once** from the coordinator, then inspect the final state with `changeset-read`.
 3. **Explicit whole-image or scoped redraw on existing canonical boxes (rare)**:
    - Use `annotation-start` with an existing `input` (`"review"`, `"pending"`, or `"detection"`) only when the user explicitly requests redrawing an already-annotated image. Save a before snapshot first; cancel or restart only on explicit user request and never automatically replace completed work.
-   - Every completed sweep submits a changeset anchored to the canonical revision observed when the run started.
+   - A full sweep always submits a changeset anchored to the starting revision. A scoped redraw with no changes finishes without a changeset.
 
 ## Discipline, conflicts, and reporting
 
 - Verify receipts and live progress. Stop dispatch immediately when the user stops the task or a blocking failure needs attention. Preserve checkpoints and avoid blind retries.
 - Never retry to force-overwrite conflicts (`source-changed`, `pending-overlap`, `site-occupied`, `id-occupied`, `class-unavailable`). Leave conflicted operations for human review.
 - Use `annotation-read` for the active photographic reading and pending AI suggestions. Report whole-image completion only after the service confirms `status: "succeeded"`.
-- For all completed sweeps, report the returned `changesetId`, box and uncertainty counts, any coverage limitations (including excluded halo owners), and that its operations await human review.
+- For a completed sweep, report box and uncertainty counts and any coverage limitations (including excluded halo owners). When the receipt includes `changesetId`, give its value and explain that the proposal awaits human review. Otherwise report that the scoped redraw produced no changes.
 - For submitted calibration changesets, summarize `changeset-read` receipts grouped by:
   1. **Pending human review vs conflicted** (with exact conflict reasons), and
   2. **Model corpus membership and the training or validation split**.

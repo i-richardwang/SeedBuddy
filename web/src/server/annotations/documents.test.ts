@@ -130,7 +130,7 @@ test("an edit from a partial draft preserves another reviewer's whole-image conf
     [box],
     first.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   const edited = [{ ...box, class: "germinated" }];
   await storeAnnotation(ref, edited, confirmed.revisionId);

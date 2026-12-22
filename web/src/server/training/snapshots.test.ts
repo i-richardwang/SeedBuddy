@@ -148,7 +148,7 @@ test("starting a dish training run settles pending dish analysis before freezing
       [],
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   }
   const run = await createTrainingRun(

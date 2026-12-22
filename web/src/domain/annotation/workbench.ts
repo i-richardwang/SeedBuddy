@@ -7,7 +7,7 @@ interface Visit {
   count: number;
 }
 
-export interface RevisionPreview {
+interface RevisionPreview {
   id: string;
   instances: AnnotationInstance[];
 }
@@ -24,7 +24,7 @@ type InHistory = {
 };
 
 /** What the reviewer has open. A tool keeps what it covers, so leaving it returns there. */
-export type WorkbenchState = OnCanvas | OnDish | InHistory;
+type WorkbenchState = OnCanvas | OnDish | InHistory;
 
 export type WorkbenchAction =
   | { type: "visitCheck"; id: string }
@@ -111,7 +111,7 @@ export function reduceWorkbench(
 }
 
 /** The one thing the canvas is doing. */
-export type WorkbenchMode =
+type WorkbenchMode =
   | { kind: "browse" }
   | { kind: "edit" }
   /** The canonical boxes instead of the redraw that would replace them. */

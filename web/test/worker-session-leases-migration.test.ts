@@ -1,18 +1,19 @@
 import { expect, test } from "bun:test";
-import { PGlite } from "@electric-sql/pglite";
 
-import journal from "../drizzle/meta/_journal.json";
+import {
+  applyBefore,
+  applyMigration,
+  type MigrationDatabase,
+  openMigrationDatabase,
+} from "./migration-database";
 
 const MIGRATION = "0027_worker_session_leases";
 const MODEL = "m";
 const VERSION = "v";
 const digest = (character: string) => character.repeat(64);
 
-async function before0027() {
-  const db = new PGlite();
-  for (const { tag } of journal.entries)
-    if (tag < MIGRATION)
-      await db.exec(await Bun.file(`drizzle/${tag}.sql`).text());
+async function seed(db: MigrationDatabase) {
+  await applyBefore(db, MIGRATION);
   await db.exec(`
     insert into models(id,name,classes,counted_classes,area,annotation)
       values('${MODEL}','Model','["seed"]','["seed"]','image','{}');
@@ -24,15 +25,14 @@ async function before0027() {
     insert into training_snapshots(id,model_id,classes,area,created_at)
       values('snapshot','${MODEL}','["seed"]','image',now());
   `);
-  return db;
 }
 
-async function addWorker(db: PGlite, id: string, seen: string) {
-  await db.query(
+async function addWorker(db: MigrationDatabase, id: string, seen: string) {
+  await db.rows(
     "insert into workers(id,token_hash,enrolled_at) values($1,$1,now())",
     [id],
   );
-  await db.query(
+  await db.rows(
     `insert into worker_sessions(worker_id,session_id,started_at,runtime,last_seen_at)
      values($1,'session-' || $1,now(),'{}',$2)`,
     [id, seen],
@@ -40,22 +40,22 @@ async function addWorker(db: PGlite, id: string, seen: string) {
 }
 
 async function addAttempt(
-  db: PGlite,
+  db: MigrationDatabase,
   image: string,
   worker: string,
   leaseExpiresAt: string,
   session = `session-${worker}`,
 ) {
-  await db.query(
+  await db.rows(
     "insert into images(id,width,height,bytes,received_at) values($1,1,1,1,now())",
     [image],
   );
-  await db.query(
+  await db.rows(
     `insert into inference_tasks(image_id,model_version_id,status,attempt,attempts_in_cycle,created_at,available_at)
      values($1,$2,'running',2,1,now(),now())`,
     [image, VERSION],
   );
-  await db.query(
+  await db.rows(
     `insert into inference_attempts(image_id,model_version_id,attempt,worker_id,session_id,framing_digest,started_at,deadline_at,lease_expires_at,status)
      values($1,$2,2,$3,$4,'full','2020-01-01','2100-01-02',$5,'running')`,
     [image, VERSION, worker, session, leaseExpiresAt],
@@ -63,27 +63,27 @@ async function addAttempt(
 }
 
 async function addRun(
-  db: PGlite,
+  db: MigrationDatabase,
   id: string,
   state: { worker: string; leaseExpiresAt: string } | null,
 ) {
   const model = `model-${id}`;
-  await db.query(
+  await db.rows(
     `insert into models(id,name,classes,counted_classes,area,annotation)
      values($1,$1,'["seed"]','["seed"]','image','{}')`,
     [model],
   );
-  await db.query(
+  await db.rows(
     `insert into training_snapshots(id,model_id,classes,area,created_at)
      values($1,$2,'["seed"]','image',now())`,
     [`snapshot-${id}`, model],
   );
-  await db.query(
+  await db.rows(
     `insert into training_records(id,model_id,created_at,recipe,kind,snapshot_id,train_membership_known)
      values($1,$2,now(),'{}','managed',$3,true)`,
     [id, model, `snapshot-${id}`],
   );
-  await db.query(
+  await db.rows(
     `insert into training_jobs(id,model_id,attempt,status,worker_id,session_id,lease_expires_at,phase,progress,last_progress_at)
      values($1,$2,3,$3,$4,$5,$6,$7,$8,'2026-01-01')`,
     [
@@ -100,8 +100,9 @@ async function addRun(
 }
 
 test("0027 moves live leases onto worker sessions and leaves lapsed work unheld", async () => {
-  const db = await before0027();
+  const db = await openMigrationDatabase();
   try {
+    await seed(db);
     const live = "2100-01-01";
     const lapsed = "2020-01-02";
     for (const id of ["reader", "trainer", "stale", "restarted", "idle"])
@@ -115,16 +116,13 @@ test("0027 moves live leases onto worker sessions and leaves lapsed work unheld"
     await addRun(db, "lapsed-run", { worker: "stale", leaseExpiresAt: lapsed });
     await addRun(db, "queued-run", null);
 
-    for (const statement of (
-      await Bun.file(`drizzle/${MIGRATION}.sql`).text()
-    ).split("--> statement-breakpoint"))
-      if (statement.trim()) await db.exec(statement);
+    await applyMigration(db, MIGRATION);
 
-    const sessions = await db.query(
+    const sessions = await db.rows(
       `select worker_id, slot, lease_expires_at = last_seen_at + interval '180 seconds' as leased
        from worker_sessions order by worker_id`,
     );
-    expect(sessions.rows).toEqual([
+    expect(sessions).toEqual([
       { worker_id: "idle", slot: null, leased: true },
       {
         worker_id: "reader",
@@ -147,18 +145,14 @@ test("0027 moves live leases onto worker sessions and leaves lapsed work unheld"
 
     // Tasks and runs keep their state and their own clocks; only the lease moved.
     expect(
-      (
-        await db.query(
-          "select count(*)::int as n from inference_attempts where status='running' and deadline_at='2100-01-02'",
-        )
-      ).rows,
+      await db.rows(
+        "select count(*)::int as n from inference_attempts where status='running' and deadline_at='2100-01-02'",
+      ),
     ).toEqual([{ n: 4 }]);
     expect(
-      (
-        await db.query(
-          "select id, status, worker_id, last_progress_at = '2026-01-01' as progressed from training_jobs order by id",
-        )
-      ).rows,
+      await db.rows(
+        "select id, status, worker_id, last_progress_at = '2026-01-01' as progressed from training_jobs order by id",
+      ),
     ).toEqual([
       {
         id: "lapsed-run",
@@ -180,18 +174,17 @@ test("0027 moves live leases onto worker sessions and leaves lapsed work unheld"
       },
     ]);
     expect(
-      (
-        await db.query(
-          `select table_name from information_schema.columns
+      await db.rows(
+        `select table_name from information_schema.columns
            where column_name='lease_expires_at' and table_schema='public'`,
-        )
-      ).rows,
+      ),
     ).toEqual([{ table_name: "worker_sessions" }]);
 
     const fill = (slot: string) =>
-      db.query("update worker_sessions set slot=$1 where worker_id='idle'", [
-        slot,
-      ]);
+      db.rows(
+        "update worker_sessions set slot=$1::text::jsonb where worker_id='idle'",
+        [slot],
+      );
     for (const slot of [
       "null",
       "{}",

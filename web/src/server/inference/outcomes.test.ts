@@ -249,7 +249,7 @@ describe("detections", () => {
       instancesFromDetection(original),
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
     expect((await readImageRecord(ref))?.detection).toBeNull();
     await setCurrentVersion({ model: baseline.modelId, version: next.id });
@@ -279,7 +279,7 @@ describe("detections", () => {
       instancesFromDetection(result),
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
     expect(await isReviewed({ model: version.modelId, digest })).toBe(true);
   });

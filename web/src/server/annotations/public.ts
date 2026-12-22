@@ -25,7 +25,6 @@ export {
 } from "./documents";
 export {
   adoptClearSuggestions,
-  confirmImageScan,
   decideImageSuggestions,
   rejectImageScan,
 } from "./image-decisions";

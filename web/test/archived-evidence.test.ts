@@ -124,7 +124,7 @@ test("an archived experiment keeps its evidence while active readings follow the
     [seed("a", 1)],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
 
   await archiveExperiment({ experiment: archived.experiment.id });
@@ -147,7 +147,7 @@ test("an archived experiment keeps its evidence while active readings follow the
     [seed("a", 1), seed("b", 20)],
     first.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   await setImageDishOverride({
     digest: read,

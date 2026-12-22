@@ -1,8 +1,5 @@
 import { AnnotationConflictError } from "../../domain/annotation/errors";
-import type {
-  AnnotationInstance,
-  AnnotationRef,
-} from "../../domain/annotation/schema";
+import type { AnnotationRef } from "../../domain/annotation/schema";
 import {
   type Executor,
   inTransaction,
@@ -49,28 +46,6 @@ export async function decideImageSuggestions(
     skippedCount: ids.length - ops.size,
     ...outcome,
   };
-}
-
-export async function confirmImageScan(
-  ref: AnnotationRef,
-  actor: string,
-  input: {
-    changesetId: string;
-    opIds: string[];
-    instances: AnnotationInstance[];
-    expectedRevisionId: string | null;
-  },
-) {
-  const { changesetId, opIds, instances, expectedRevisionId } = input;
-  const { head, outcome } = await transaction((db) =>
-    commitImageAnnotation(
-      ref,
-      { kind: "confirmScan", changesetId, opIds, instances },
-      { actor, expectedRevisionId },
-      db,
-    ),
-  );
-  return { revisionId: head!.revisionId, ...outcome };
 }
 
 export async function rejectImageScan(

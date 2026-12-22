@@ -1,7 +1,8 @@
 import { parse } from "@babel/parser";
 import traverse, { type NodePath } from "@babel/traverse";
+import type { CallExpression, Node } from "@babel/types";
 
-type Call = NodePath<Extract<NodePath["node"], { type: "CallExpression" }>>;
+type Call = NodePath<CallExpression>;
 
 const CONTRACT_FIELDS = new Set([
   "name",
@@ -19,29 +20,37 @@ function importedFrom(ref: NodePath, name: string): string | null {
 
 /** An agent command takes its contract whole from the domain, so no surface restates or bends it. */
 function checkCommandContract(ref: Call): string | null {
-  const config = ref.get("arguments.0") as NodePath;
-  if (!config.isObjectExpression())
+  const [config] = ref.get("arguments");
+  if (!config?.isObjectExpression())
     return "a command must be defined by an object literal";
-  const contracts = config.get("properties").filter((property) => {
-    if (!property.isSpreadElement()) return false;
-    const { argument } = property.node;
-    return (
-      argument.type === "MemberExpression" &&
-      argument.object.type === "Identifier" &&
-      /\/domain\/(?:[\w-]+\/)+commands$/.test(
-        importedFrom(ref, argument.object.name) ?? "",
-      )
-    );
-  });
-  if (contracts.length !== 1)
-    return "a command must spread one contract imported from domain/*/commands";
-  const restated = config.node.properties.flatMap((property) =>
-    property.type !== "SpreadElement" &&
-    property.key.type === "Identifier" &&
-    CONTRACT_FIELDS.has(property.key.name)
-      ? [property.key.name]
-      : [],
+  const properties = config.node.properties;
+  const spreads = properties.filter(
+    (property) => property.type === "SpreadElement",
   );
+  const contract = spreads[0]?.argument;
+  if (
+    spreads.length !== 1 ||
+    contract?.type !== "MemberExpression" ||
+    contract.object.type !== "Identifier" ||
+    !/\/domain\/(?:[\w-]+\/)+commands$/.test(
+      importedFrom(ref, contract.object.name) ?? "",
+    )
+  )
+    return "a command must spread one contract imported from domain/*/commands";
+  const restated: string[] = [];
+  for (const property of properties) {
+    if (property.type === "SpreadElement") continue;
+    const { key } = property;
+    if (property.computed && key.type !== "StringLiteral")
+      return "a command must name its fields statically";
+    const name =
+      key.type === "Identifier"
+        ? key.name
+        : key.type === "StringLiteral"
+          ? key.value
+          : null;
+    if (name && CONTRACT_FIELDS.has(name)) restated.push(name);
+  }
   return restated.length
     ? `a command takes ${restated.join(", ")} from its domain contract`
     : null;
@@ -67,7 +76,7 @@ function checkServerFunction(ref: Call): string[] {
   }
   const errors: string[] = [];
   if (
-    !links.has("handler") ||
+    links.get("handler") !== chain ||
     !chain.parentPath?.isVariableDeclarator() ||
     !chain.parentPath.parentPath?.parentPath?.isExportNamedDeclaration()
   )
@@ -90,18 +99,20 @@ function checkServerFunction(ref: Call): string[] {
     options.properties.some(
       (property) =>
         property.type === "ObjectProperty" &&
+        property.key.type === "Identifier" &&
+        property.key.name === "method" &&
         property.value.type === "StringLiteral" &&
         property.value.value === "GET",
     );
   const validator = links.get("validator")?.node.arguments[0];
-  const handler = links.get("handler")?.get("arguments.0");
-  if (!reads && !validator && handler && mayReadInput(handler as NodePath))
+  const handler = links.get("handler")?.get("arguments")[0];
+  if (!reads && !validator && handler && mayReadInput(handler))
     errors.push(
       "a write without a validator must have an inline handler that takes no data",
     );
   if (!reads && validator) {
-    const schema =
-      validator.type === "MemberExpression" ? rootOf(validator) : validator;
+    let schema: Node = validator;
+    while (schema.type === "MemberExpression") schema = schema.object;
     if (
       schema.type !== "Identifier" ||
       !importedFrom(ref, schema.name)?.startsWith("../domain/")
@@ -140,15 +151,6 @@ function mayReadInput(handler: NodePath): boolean {
   });
 }
 
-function rootOf(node: { type: string; object?: unknown }): {
-  type: string;
-  name: string;
-} {
-  let root = node;
-  while (root.type === "MemberExpression") root = root.object as typeof node;
-  return root as { type: string; name: string };
-}
-
 export function checkOperationContracts(
   sources: ReadonlyMap<string, string>,
 ): string[] {
@@ -177,8 +179,8 @@ export function checkOperationContracts(
         if (ref.node.callee.name !== "command") return;
         const drift = checkCommandContract(ref);
         if (drift) refuse(drift);
-        const config = ref.get("arguments.0");
-        if (!config.isObjectExpression()) return;
+        const [config] = ref.get("arguments");
+        if (!config?.isObjectExpression()) return;
         const properties = config.get("properties");
         const ownership = properties.find(
           (p) =>

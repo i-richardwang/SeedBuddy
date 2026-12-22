@@ -36,7 +36,6 @@ import {
 import { restoreAnnotationRevision, storeAnnotation } from "./documents";
 import {
   adoptClearImageSuggestions,
-  confirmImageScan,
   decideImageSuggestions,
   rejectImageScan,
 } from "./image-decisions";
@@ -253,7 +252,7 @@ test("training snapshots exclude pending corrections and unconfirmed drafts", as
       [box("original", 2)],
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   const partial = await draft(
     [{ type: "add", box: box("partial", 1) }],
@@ -297,7 +296,10 @@ test("explicit image decisions can reclassify an occupied site and acknowledge a
   const { ref, db, draft } = await fixture("crowded-spot");
   const neighbor = box("neighbor", 4),
     proposed = box("proposed", 5);
-  await storeAnnotation(ref, [neighbor], null, "reviewer", true);
+  await storeAnnotation(ref, [neighbor], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   const proposal = await draft([
     { type: "add", box: proposed },
     { type: "flag", point: { x: 40, y: 30 } },
@@ -381,7 +383,7 @@ test("editing a partial annotation preserves coverage until explicit whole-image
     [a, b],
     (await readHead(ref, db))!.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   const current = (await readHead(ref, db))!;
   const [revision] = await db
@@ -435,7 +437,10 @@ test("bulk adoption leaves a move into an occupied site pending", async () => {
   const { ref, db, draft } = await fixture("moved-source");
   const source = box("source", 3),
     neighbor = box("neighbor", 20);
-  await storeAnnotation(ref, [source, neighbor], null, "reviewer", true);
+  await storeAnnotation(ref, [source, neighbor], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   const proposal = await draft([
     { type: "update", boxId: source.id, bbox: neighbor.bbox },
   ]);
@@ -456,7 +461,10 @@ test("bulk adoption leaves a move into an occupied site pending", async () => {
 test("training includes a new human draft only after whole-image confirmation", async () => {
   const { ref, tag, digests, db } = await fixture("training-coverage");
   for (const digest of digests.slice(1))
-    await storeAnnotation({ ...ref, digest }, [], null, "reviewer", true);
+    await storeAnnotation({ ...ref, digest }, [], null, "reviewer", {
+      kind: "save",
+      complete: true,
+    });
   const eligible = async () =>
     (await freezeSamples(ref.modelId, [tag.id])).images.map(
       (image) => image.digest,
@@ -469,7 +477,7 @@ test("training includes a new human draft only after whole-image confirmation", 
     instances,
     (await readHead(ref, db))!.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await eligible()).toContain(ref.digest);
   await storeAnnotation(
@@ -516,11 +524,10 @@ test("new sweeps supersede older scans and edited confirmation commits once with
   const [scan] = (await changesetDetail(second, db)).ops;
   const drawn = scan!.delta.after[0]!;
   const tweaked = { ...drawn, class: "germinated" };
-  await confirmImageScan(ref, "reviewer", {
+  await storeAnnotation(ref, [tweaked], null, "reviewer", {
+    kind: "confirmScan",
     changesetId: second,
     opIds: [scan!.id],
-    instances: [tweaked],
-    expectedRevisionId: null,
   });
   expect(await readHead(ref, db)).toMatchObject({
     complete: true,
@@ -583,7 +590,7 @@ test("per-image decisions span proposals and direct edits settle only the affect
     [a, { ...b, class: "empty" }, c],
     (await readHead(ref, db))!.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(saved).toEqual({
     status: "saved",
@@ -686,23 +693,19 @@ test.each(["as-is", "edited", "later-edit"] as const)(
     ]);
     if (scenario === "edited")
       instances[0] = { ...instances[0]!, class: "empty" };
-    const input = {
-      changesetId: proposal.id,
-      opIds: proposal.ids,
-
-      expectedRevisionId: head.revisionId,
-      instances,
-    };
+    const confirm = (base: string | null, opIds: string[]) =>
+      storeAnnotation(ref, instances, base, "reviewer", {
+        kind: "confirmScan",
+        changesetId: proposal.id,
+        opIds,
+      });
+    await expect(confirm(null, proposal.ids)).rejects.toBeInstanceOf(
+      AnnotationConflictError,
+    );
     await expect(
-      confirmImageScan(ref, "reviewer", { ...input, expectedRevisionId: null }),
+      confirm(head.revisionId, proposal.ids.slice(1)),
     ).rejects.toBeInstanceOf(AnnotationConflictError);
-    await expect(
-      confirmImageScan(ref, "reviewer", {
-        ...input,
-        opIds: proposal.ids.slice(1),
-      }),
-    ).rejects.toBeInstanceOf(AnnotationConflictError);
-    await confirmImageScan(ref, "reviewer", input);
+    await confirm(head.revisionId, proposal.ids);
     const history = await listAnnotationRevisions(ref, db);
     expect(history).toHaveLength(2);
     expect(history[0]).toMatchObject({
@@ -985,12 +988,10 @@ test("drawing during scan confirmation settles only the patches the canvas resol
     { type: "add", box: box("untouched", 45) },
   ]);
   await submitChangeset(patches.id, "agent");
-  await confirmImageScan(ref, "reviewer", {
+  await storeAnnotation(ref, [inferred, box("drawn", 21)], null, "reviewer", {
+    kind: "confirmScan",
     changesetId: proposal.id,
     opIds: proposal.ids,
-
-    expectedRevisionId: null,
-    instances: [inferred, box("drawn", 21)],
   });
   expect((await changesetDetail(patches.id, db)).ops).toMatchObject([
     { status: "rejected", conflict: "superseded" },
@@ -1050,7 +1051,10 @@ test("reverting a multi-image calibration writes one revision per affected image
 test("bulk apply protects an occupied addition with two suggestions and again as the sole suggestion", async () => {
   const { ref, db, draft, apply } = await fixture("bulk-occupied-count");
   const neighbor = box("neighbor", 4);
-  await storeAnnotation(ref, [neighbor], null, "reviewer", true);
+  await storeAnnotation(ref, [neighbor], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   const clear = box("clear", 40);
   const proposal = await draft([
     { type: "add", box: box("overlapping", 5) },
@@ -1122,13 +1126,17 @@ test("edited scan receipts reflect surviving, reclassified and deleted boxes", a
   const boxes = [box("kept", 3), box("edited", 20), box("deleted", 40)];
   const proposal = await scan(boxes.map((box) => ({ type: "add", box })));
   const edited = { ...boxes[1]!, class: "empty" };
-  const { revisionId } = await confirmImageScan(ref, "editor", {
-    changesetId: proposal.id,
-    opIds: proposal.ids,
-
-    expectedRevisionId: null,
-    instances: [boxes[0]!, edited],
-  });
+  const { revisionId } = await storeAnnotation(
+    ref,
+    [boxes[0]!, edited],
+    null,
+    "editor",
+    {
+      kind: "confirmScan",
+      changesetId: proposal.id,
+      opIds: proposal.ids,
+    },
+  );
   const detail = await changesetDetail(proposal.id, db);
   expect(detail.images[0]).toMatchObject({
     scanStatus: "confirmed",
@@ -1157,20 +1165,20 @@ test("edited scan receipts reflect surviving, reclassified and deleted boxes", a
 
 test("draft conversion supersedes the scan and only confirmed scan members count in revert", async () => {
   const { ref, db, scan } = await fixture("draft-conversion");
-  const human = await storeAnnotation(ref, [], null, "reviewer", true);
+  const human = await storeAnnotation(ref, [], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   const boxes = [box("one", 4)];
   const proposal = await scan([{ type: "add", box: boxes[0]! }]);
   expect((await revertChangeset(proposal.id, "reviewer")).skippedImages).toBe(
     0,
   );
-  await storeAnnotation(
-    ref,
-    boxes,
-    human.revisionId,
-    "reviewer",
-    false,
-    proposal.id,
-  );
+  await storeAnnotation(ref, boxes, human.revisionId, "reviewer", {
+    kind: "save",
+    complete: false,
+    settleScanId: proposal.id,
+  });
   expect(await readHead(ref, db)).toMatchObject({
     complete: false,
     document: { instances: boxes },

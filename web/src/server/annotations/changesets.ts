@@ -26,6 +26,7 @@ import {
   type Executor,
   inTransaction,
   operationTime,
+  queryBatches,
   single,
   transaction,
 } from "../infra/db/client";
@@ -177,8 +178,8 @@ async function recordOps(
     ids.set(key, row.id);
     return row.id;
   });
-  for (let offset = 0; offset < fresh.length; offset += 500)
-    await db.insert(changesetOps).values(fresh.slice(offset, offset + 500));
+  for (const batch of queryBatches(fresh))
+    await db.insert(changesetOps).values(batch);
   return receipts;
 }
 export async function appendChanges(

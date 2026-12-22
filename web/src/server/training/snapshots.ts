@@ -16,7 +16,12 @@ import {
   listReviewedRecords,
 } from "../corpus/public";
 import { ensureImageDishAnalyzed } from "../images/public";
-import { database, type Executor, snapshot } from "../infra/db/client";
+import {
+  database,
+  type Executor,
+  queryBatches,
+  snapshot,
+} from "../infra/db/client";
 import {
   annotationRevisions,
   images,
@@ -114,12 +119,19 @@ export async function createTrainingSnapshot(
         `Stable split has no ${split === "val" ? "validation" : "training"} image; select reviewed images from both splits`,
       );
   }
-  const members = reviewed
-    .map(({ digest, split, annotation, dish }) => {
-      const coverage = area === "dish" ? dish.coverage : null;
-      return { digest, split, coverage, annotation };
-    })
+  // Identity follows the frozen content, even when a later revision has identical boxes.
+  const entries = reviewed
+    .map(({ digest, split, annotation, revisionId, dish }) => ({
+      digest,
+      split,
+      annotation,
+      revisionId,
+      coverage: area === "dish" ? dish.coverage : null,
+    }))
     .sort((a, b) => a.digest.localeCompare(b.digest));
+  const members = entries.map(
+    ({ revisionId: _revisionId, ...member }) => member,
+  );
   const snapshotId = `snapshot-${documentDigest({ modelId, classes, area, members })}`;
   const existing = await readTrainingSnapshot(snapshotId, db);
   if (existing) return existing;
@@ -130,21 +142,16 @@ export async function createTrainingSnapshot(
     area,
     createdAt: at,
   });
-  const revisions = new Map(
-    reviewed.map(({ digest, revisionId }) => [digest, revisionId]),
-  );
-  for (let offset = 0; offset < members.length; offset += 500)
+  for (const batch of queryBatches(entries))
     await db.insert(trainingSnapshotImages).values(
-      members
-        .slice(offset, offset + 500)
-        .map(({ digest, split, coverage }) => ({
-          snapshotId,
-          modelId,
-          imageId: digest,
-          split,
-          coverage,
-          revisionId: revisions.get(digest)!,
-        })),
+      batch.map(({ digest, split, coverage, revisionId }) => ({
+        snapshotId,
+        modelId,
+        imageId: digest,
+        split,
+        coverage,
+        revisionId,
+      })),
     );
   const fallbacks =
     area === "dish"

@@ -7,10 +7,7 @@ import {
   isTrainingRunResumable,
   type TrainingRun,
 } from "../../domain/training/schema";
-import {
-  type TrainingRunStall,
-  trainingRunStall,
-} from "../../domain/training/stall";
+import { trainingRunStall } from "../../domain/training/stall";
 import {
   activeAnnotationRuns,
   pendingProposalsDigest,
@@ -148,25 +145,27 @@ export function observationImageStamp(
 async function runFacts(run: TrainingRun, at: Date, db: Executor) {
   const [epoch, held] = await Promise.all([
     latestTrainingEpoch(run.id, run.attempt, db),
-    trainingRunIsHeld(run.id, at, db),
+    run.state.status === "running" && trainingRunIsHeld(run.id, at, db),
   ]);
-  const stall: TrainingRunStall | null = trainingRunStall(run, { at, held });
-  return { run, epoch, stall };
+  return { run, epoch, stall: trainingRunStall(run, { at, held }) };
 }
 
 /** For the page of one run, including the run that blocks it from resuming. */
-export async function trainingRunStamp(
+export async function trainingRunProgress(
   run: TrainingRun,
   at: Date,
   db: Executor,
-): Promise<string> {
-  const blocking = isTrainingRunResumable(run)
-    ? await activeTrainingRun(run.modelId, db)
-    : null;
-  return documentDigest({
-    ...(await runFacts(run, at, db)),
-    blockedBy: blocking?.id ?? null,
-  });
+) {
+  const [facts, blocking] = await Promise.all([
+    runFacts(run, at, db),
+    isTrainingRunResumable(run) ? activeTrainingRun(run.modelId, db) : null,
+  ]);
+  const blockedByRunId = blocking?.id ?? null;
+  return {
+    stamp: documentDigest({ ...facts, blockedBy: blockedByRunId }),
+    stall: facts.stall,
+    blockedByRunId,
+  };
 }
 
 export function readTrainingRunStamp(
@@ -176,7 +175,7 @@ export function readTrainingRunStamp(
   return snapshot(async (db) => {
     const run = await readTrainingRun(runId, db);
     return run?.modelId === modelId
-      ? trainingRunStamp(run, await operationTime(db), db)
+      ? (await trainingRunProgress(run, await operationTime(db), db)).stamp
       : null;
   });
 }

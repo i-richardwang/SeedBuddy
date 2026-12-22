@@ -1,36 +1,38 @@
 import { expect, test } from "bun:test";
 
-import type {
-  ModelDetail,
-  VersionComparison,
-} from "../../domain/models/read-model";
+import type { ModelArea } from "../../domain/models/area";
+import type { VersionComparison } from "../../domain/models/read-model";
 import { modelRefreshInterval } from "./model-progress";
 
-type Detail = ModelDetail<{ activeRuns: readonly unknown[] }>;
+type Detail = Parameters<typeof modelRefreshInterval>[0];
+type Sample = Extract<Detail, { tab: "samples" }>["samples"][number];
 
-/** Only the fields the interval reads. */
-const detail = (fields: object) => fields as unknown as Detail;
-const comparison = (read: number) =>
-  ({
-    heldOut: 2,
-    candidate: { read, failed: 0 },
-    current: null,
-  }) as unknown as VersionComparison;
+const comparison = (read: number): VersionComparison => ({
+  currentVersionId: null,
+  heldOut: 2,
+  candidate: { read, failed: 0 },
+  current: null,
+  scored: read,
+  accuracy: null,
+});
 
 test("the versions tab asks while training or a comparison is unfinished", () => {
   const versions = ({
-    active = null as object | null,
+    active = null,
     read = 2,
-    retiredAt = null as string | null,
-  } = {}) =>
-    detail({
-      tab: "versions",
-      training: { active },
-      versions: [
-        { version: { artifact: null, retiredAt: null }, comparison: null },
-        { version: { artifact: {}, retiredAt }, comparison: comparison(read) },
-      ],
-    });
+    retiredAt = null,
+  }: {
+    active?: object | null;
+    read?: number;
+    retiredAt?: string | null;
+  } = {}): Detail => ({
+    tab: "versions",
+    training: { active },
+    versions: [
+      { version: { artifact: null, retiredAt: null }, comparison: null },
+      { version: { artifact: {}, retiredAt }, comparison: comparison(read) },
+    ],
+  });
   expect(modelRefreshInterval(versions(), null)).toBeNull();
   expect(modelRefreshInterval(versions({ active: {} }), null)).toBe(10_000);
   expect(modelRefreshInterval(versions({ read: 1 }), null)).toBe(10_000);
@@ -43,22 +45,24 @@ test("the versions tab asks while training or a comparison is unfinished", () =>
 });
 
 test("the samples tab asks while a dish or a reading is on its way", () => {
-  const settled = {
-    dishStatus: "ready",
+  const settled: Sample = {
+    dishStatus: "detected",
     inferenceStatus: "succeeded",
-    state: "unreviewed",
+    state: "detected",
     detectionCount: 1,
   };
   const samples = (
-    sample: object,
-    { area = "image", currentVersionId = "v1" as string | null } = {},
-  ) =>
-    detail({
-      tab: "samples",
-      model: { area },
-      currentVersionId,
-      samples: [settled, { ...settled, ...sample }],
-    });
+    sample: Partial<Sample>,
+    {
+      area = "image",
+      currentVersionId = "v1",
+    }: { area?: ModelArea; currentVersionId?: string | null } = {},
+  ): Detail => ({
+    tab: "samples",
+    model: { area },
+    currentVersionId,
+    samples: [settled, { ...settled, ...sample }],
+  });
   const unread = { inferenceStatus: null, detectionCount: null };
   const cases: [string, Detail, number | null][] = [
     ["settled", samples({}), null],
@@ -81,8 +85,8 @@ test("the samples tab asks while a dish or a reading is on its way", () => {
 
 test("the review tab asks while an agent works, and experiments never", () => {
   const review = (activeRuns: object[]) =>
-    modelRefreshInterval(detail({ tab: "review", activeRuns }), null);
+    modelRefreshInterval({ tab: "review", activeRuns }, null);
   expect(review([])).toBeNull();
   expect(review([{}])).toBe(10_000);
-  expect(modelRefreshInterval(detail({ tab: "experiments" }), null)).toBeNull();
+  expect(modelRefreshInterval({ tab: "experiments" }, null)).toBeNull();
 });

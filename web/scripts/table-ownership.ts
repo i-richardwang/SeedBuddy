@@ -9,7 +9,7 @@ const SCHEMA = "src/server/infra/db/schema.ts";
 const AUTH_SCHEMA = "src/server/infra/db/auth-schema.ts";
 
 /** The one server module that may insert into, update or delete from each table. Any module may read. */
-export const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
+const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
   models: ["models", "modelVersions", "modelUploads"],
   corpus: ["modelSamples", "modelSampleTags", "modelSampleTagItems"],
   images: ["images"],
@@ -167,9 +167,10 @@ function tableNamed(
   if (
     ref.isCallExpression() &&
     ref.node.callee.type === "Identifier" &&
-    ref.node.callee.name === "alias"
+    ref.node.callee.name === "alias" &&
+    ref.node.arguments.length > 0
   )
-    return tableNamed(file, ref.get("arguments.0") as NodePath);
+    return tableNamed(file, ref.get("arguments")[0]!);
   return null;
 }
 
@@ -188,14 +189,9 @@ function calledName({ callee }: CallExpression): string | null {
  */
 function isExecutor(ref: NodePath<Node | null | undefined>): boolean {
   const { node } = ref;
-  if (
-    ref.isAwaitExpression() ||
-    ref.isTSNonNullExpression() ||
-    ref.isTSAsExpression()
-  )
-    return isExecutor(
-      ref.get(ref.isAwaitExpression() ? "argument" : "expression") as NodePath,
-    );
+  if (ref.isAwaitExpression()) return isExecutor(ref.get("argument"));
+  if (ref.isTSNonNullExpression()) return isExecutor(ref.get("expression"));
+  if (ref.isTSAsExpression()) return isExecutor(ref.get("expression"));
   if (ref.isLogicalExpression())
     return isExecutor(ref.get("left")) || isExecutor(ref.get("right"));
   if (node?.type === "CallExpression")
@@ -231,15 +227,22 @@ function isExecutor(ref: NodePath<Node | null | undefined>): boolean {
   return EXECUTOR_NAMES.has(node.name);
 }
 
-/** Template text with each interpolation replaced by its position, and SQL comments dropped. */
+/** Template text with each interpolation replaced by its position. */
 function sqlText({ quasis }: TemplateLiteral): string {
   return quasis
     .map(({ value }, at) =>
       at === quasis.length - 1 ? value.raw : `${value.raw}«${at}»`,
     )
-    .join("")
-    .replace(/--.*$/gm, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
+    .join("");
+}
+
+function takesSql(node: Node) {
+  return (
+    node.type === "CallExpression" &&
+    node.callee.type === "MemberExpression" &&
+    node.callee.property.type === "Identifier" &&
+    ["raw", "execute"].includes(node.callee.property.name)
+  );
 }
 
 function isSqlTag(ref: NodePath<TemplateLiteral>, tag: Node | null): boolean {
@@ -289,6 +292,25 @@ export function checkTableOwnership(
           `only server/${owner} may write ${table}; call its public.ts instead`,
         );
     };
+    const checkSql = (
+      node: Node,
+      text: string,
+      expressions: NodePath[] = [],
+    ) => {
+      const statements = text.replace(/--.*$|\/\*[\s\S]*?\*\//gm, " ");
+      for (const [, literal, position] of statements.matchAll(WRITTEN_IN_SQL)) {
+        const expression = expressions[Number(position)];
+        const table = literal
+          ? exportedAs.get(literal.toLowerCase())
+          : expression && tableNamed(file, expression);
+        if (table) check(node, table);
+        else
+          report(
+            node,
+            `cannot tell which table this SQL writes${literal ? ` (${literal})` : ""}`,
+          );
+      }
+    };
     traverse(ast(source), {
       CallExpression(ref) {
         const { callee } = ref.node;
@@ -300,7 +322,7 @@ export function checkTableOwnership(
           ref.node.arguments.length !== 1
         )
           return;
-        const table = tableNamed(file, ref.get("arguments.0") as NodePath);
+        const table = tableNamed(file, ref.get("arguments")[0]!);
         if (table !== null) return check(ref.node, table);
         const clause = ref.parentPath;
         const followed =
@@ -319,49 +341,11 @@ export function checkTableOwnership(
         const { parent } = ref;
         const { tag } =
           parent.type === "TaggedTemplateExpression" ? parent : { tag: null };
-        // `sql.raw` and `execute` take plain strings.
-        const raw =
-          parent.type === "CallExpression" &&
-          parent.callee.type === "MemberExpression" &&
-          parent.callee.property.type === "Identifier" &&
-          ["raw", "execute"].includes(parent.callee.property.name);
-        if (!isSqlTag(ref, tag) && !raw) return;
-        for (const [, literal, position] of sqlText(ref.node).matchAll(
-          WRITTEN_IN_SQL,
-        )) {
-          const table =
-            literal !== undefined
-              ? (exportedAs.get(literal.toLowerCase()) ?? null)
-              : tableNamed(
-                  file,
-                  ref.get(`expressions.${Number(position)}`) as NodePath,
-                );
-          if (table === null)
-            report(
-              ref.node,
-              `cannot tell which table this SQL writes${literal ? ` (${literal})` : ""}`,
-            );
-          else check(ref.node, table);
-        }
+        if (isSqlTag(ref, tag) || takesSql(parent))
+          checkSql(ref.node, sqlText(ref.node), ref.get("expressions"));
       },
       StringLiteral(ref) {
-        const call = ref.parentPath;
-        if (
-          !call.isCallExpression() ||
-          call.node.callee.type !== "MemberExpression" ||
-          call.node.callee.property.type !== "Identifier" ||
-          !["raw", "execute"].includes(call.node.callee.property.name)
-        )
-          return;
-        for (const [, literal] of ref.node.value.matchAll(WRITTEN_IN_SQL)) {
-          const table = exportedAs.get(literal?.toLowerCase() ?? "");
-          if (table) check(ref.node, table);
-          else
-            report(
-              ref.node,
-              `cannot tell which table this SQL writes (${literal})`,
-            );
-        }
+        if (takesSql(ref.parent)) checkSql(ref.node, ref.node.value);
       },
     });
   }

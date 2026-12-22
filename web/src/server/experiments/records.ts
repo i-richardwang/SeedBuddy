@@ -205,7 +205,7 @@ function unitsIn(
   return sql`${column} in (select ${experimentUnits.id} from ${experimentUnits} where ${unitRowsIn(experimentId, scope)})`;
 }
 
-export type UnitDayTable =
+type UnitDayTable =
   | typeof experimentObservationImages
   | typeof experimentManualReadings
   | typeof experimentCultureEvents;

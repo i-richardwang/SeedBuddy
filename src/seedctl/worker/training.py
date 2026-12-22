@@ -27,6 +27,7 @@ from seedctl.training.documents import (
     TrainingPhase,
     TrainingSnapshot,
 )
+from seedctl.worker.connection import WorkerRefusedError
 from seedctl.worker.images import ImageCache, wait_for
 from seedctl.worker.local_training import attempt_directory, prepare_local_training
 from seedctl.worker.process import ProcessScope
@@ -75,9 +76,7 @@ class TrainingClient:
             "POST",
             f"api/worker/training/runs/{claim.run_id}/phase",
             headers=self.worker.attempt_headers(claim.attempt),
-            json={
-                "phase": phase,
-            },
+            json={"phase": phase},
         )
         self.worker.require_current_session(response)
 
@@ -86,9 +85,7 @@ class TrainingClient:
             "POST",
             f"api/worker/training/runs/{claim.run_id}/epochs",
             headers=self.worker.attempt_headers(claim.attempt),
-            json={
-                **outbound("training-epoch-report", report.to_dict()),
-            },
+            json=outbound("training-epoch-report", report.to_dict()),
         )
         self.worker.require_current_session(response)
 
@@ -292,11 +289,13 @@ def serve_training_claim(
                 raise YoloTrainingInterruptedError("training interrupted")
             client.publish_artifact(claim, bundle)
             shutil.rmtree(root)
-    except (YoloTrainingInterruptedError, LeaseLostError):
+    except (YoloTrainingInterruptedError, LeaseLostError, WorkerRefusedError):
         raise
     except Exception as error:
         try:
             client.report_failure(claim, str(error) or type(error).__name__)
+        except WorkerRefusedError:
+            raise
         except Exception:
             LOGGER.exception("failed to report training run failure")
         raise

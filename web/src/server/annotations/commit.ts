@@ -13,13 +13,11 @@ import {
   annotationSchema,
 } from "../../domain/annotation/schema";
 import { lockImage, requireStoredImage } from "../images/public";
-import type { Executor } from "../infra/db/client";
+import { type Executor, queryBatches } from "../infra/db/client";
 import { changesetImages, changesetOps } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import { pendingImageOps, pendingImageScans } from "./pending";
 import { appendRevision, type Head, readHead } from "./revisions";
-
-const OP_CHUNK = 500;
 
 type OpUpdate = Partial<typeof changesetOps.$inferInsert>;
 
@@ -58,9 +56,12 @@ async function writeOps(
   }
   for (const [id, conflict] of conflicts) update(id, { conflict });
   for (const { set, ids } of groups.values())
-    await db.update(changesetOps).set(set).where(inArray(changesetOps.id, ids));
-  for (let offset = 0; offset < applied.length; offset += OP_CHUNK) {
-    const chunk = applied.slice(offset, offset + OP_CHUNK);
+    for (const batch of queryBatches(ids))
+      await db
+        .update(changesetOps)
+        .set(set)
+        .where(inArray(changesetOps.id, batch));
+  for (const chunk of queryBatches(applied)) {
     await db
       .update(changesetOps)
       .set({
@@ -105,7 +106,7 @@ async function writeScans(
       );
 }
 
-export interface CommitContext {
+interface CommitContext {
   actor: string;
   /** The head the actor saw. Omit it when the command itself states what must hold. */
   expectedRevisionId?: string | null;

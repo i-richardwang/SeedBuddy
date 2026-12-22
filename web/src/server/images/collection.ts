@@ -6,6 +6,7 @@ import {
   database,
   type Executor,
   operationTime,
+  queryBatches,
   transaction,
 } from "../infra/db/client";
 import {
@@ -105,8 +106,7 @@ async function sweepImageBlobs(now: Date): Promise<string[]> {
   const collected: string[] = [];
   const db = await database();
   const digests = [...objects.keys()];
-  for (let offset = 0; offset < digests.length; offset += 500) {
-    const chunk = digests.slice(offset, offset + 500);
+  for (const chunk of queryBatches(digests)) {
     const rows = await db
       .select({ id: images.id })
       .from(images)

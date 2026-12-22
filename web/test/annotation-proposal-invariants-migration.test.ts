@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { PGlite } from "@electric-sql/pglite";
 
-import journal from "../drizzle/meta/_journal.json";
+import {
+  applyBefore,
+  applyMigration,
+  type MigrationDatabase,
+  openMigrationDatabase,
+} from "./migration-database";
 
 const MIGRATION = "0026_annotation_proposal_invariants";
 const MODEL = "m";
@@ -31,37 +35,32 @@ const OPS = {
   reverted: { status: "reverted", conflict: null, receipt: true },
 };
 type OpName = keyof typeof OPS;
+const names = Object.keys(OPS) as OpName[];
 const ids = Object.fromEntries(
-  Object.keys(OPS).map((name) => [name, crypto.randomUUID()]),
+  names.map((name) => [name, crypto.randomUUID()]),
 ) as Record<OpName, string>;
 
-let db: PGlite;
-
-async function rows<T>(query: string, values: unknown[] = []) {
-  return (await db.query<T>(query, values)).rows;
-}
+let db: MigrationDatabase;
 
 beforeAll(async () => {
-  db = new PGlite();
-  for (const { tag } of journal.entries)
-    if (tag < MIGRATION)
-      await db.exec(await Bun.file(`drizzle/${tag}.sql`).text());
-  await db.query(
+  db = await openMigrationDatabase();
+  await applyBefore(db, MIGRATION);
+  await db.rows(
     `insert into models(id,name,classes,counted_classes,area,annotation)
      values($1,'Model','["seed"]','["seed"]','image','{}')`,
     [MODEL],
   );
   for (const index of SCAN_STATUSES.keys())
-    await db.query(
+    await db.rows(
       "insert into images(id,width,height,bytes,received_at) values($1,10,10,1,now())",
       [digest(index)],
     );
   for (const id of [PATCH, SCAN])
-    await db.query(
+    await db.rows(
       "insert into annotation_changesets(id,model_id,title,actor,frozen,created_at) values($1,$2,'Proposal','agent',true,now())",
       [id, MODEL],
     );
-  await db.query(
+  await db.rows(
     `insert into annotation_revisions(id,image_id,model_id,actor,source,before_complete,complete,ops,delta,document,created_at)
      values($1,$2,$3,'reviewer','human',false,true,'[]',$4,$5,now())`,
     [
@@ -76,19 +75,19 @@ beforeAll(async () => {
       },
     ],
   );
-  await db.query(
+  await db.rows(
     "insert into annotation_changeset_images(changeset_id,image_id) values($1,$2)",
     [PATCH, digest(0)],
   );
   for (const [index, status] of SCAN_STATUSES.entries())
-    await db.query(
+    await db.rows(
       "insert into annotation_changeset_images(changeset_id,image_id,scan_status,confirmed_revision_id) values($1,$2,$3,$4)",
       [SCAN, digest(index), status, status === "confirmed" ? REVISION : null],
     );
-  for (const [position, name] of (Object.keys(OPS) as OpName[]).entries()) {
+  for (const [position, name] of names.entries()) {
     const op: { status: string; conflict: string | null; receipt?: boolean } =
       OPS[name];
-    await db.query(
+    await db.rows(
       `insert into annotation_changeset_ops(id,position,changeset_id,image_id,op,delta,status,conflict,decided_by,applied_revision_id,applied_delta)
        values($1,$2,$3,$4,'{"type":"flag","point":{"x":1,"y":1}}',$5,$6,$7,$8,$9,$10)`,
       [
@@ -105,16 +104,13 @@ beforeAll(async () => {
       ],
     );
   }
-  for (const statement of (
-    await Bun.file(`drizzle/${MIGRATION}.sql`).text()
-  ).split("--> statement-breakpoint"))
-    if (statement.trim()) await db.exec(statement);
+  await applyMigration(db, MIGRATION);
 });
 afterAll(() => db.close());
 
 test("0026 names each proposed image a scan or a patch and keeps its status", async () => {
   expect(
-    await rows(
+    await db.rows(
       "select kind, scan_status from annotation_changeset_images order by kind, image_id",
     ),
   ).toEqual([
@@ -124,11 +120,11 @@ test("0026 names each proposed image a scan or a patch and keeps its status", as
 });
 
 test("0026 leaves conflicts to pending operations and moves settled ones to the reason", async () => {
-  const stored = await rows<{ id: string }>(
+  const stored = await db.rows<{ id: string }>(
     "select id, status, conflict, resolution_reason from annotation_changeset_ops order by position",
   );
   expect(stored).toEqual(
-    (Object.keys(OPS) as OpName[]).map((name) => {
+    names.map((name) => {
       const { status, conflict } = OPS[name];
       const settled = status !== "pending";
       return {
@@ -155,7 +151,7 @@ test.each([
   ],
 ])("0026 refuses %s", async (_, changeset, change) => {
   await expect(
-    db.query(
+    db.rows(
       `update annotation_changeset_images set ${change} where changeset_id=$1`,
       [changeset],
     ),
@@ -186,7 +182,7 @@ test.each<[string, OpName, string]>([
   ["an unknown status", "waiting", "status='other'"],
 ])("0026 refuses %s", async (_, name, change) => {
   await expect(
-    db.query(`update annotation_changeset_ops set ${change} where id=$1`, [
+    db.rows(`update annotation_changeset_ops set ${change} where id=$1`, [
       ids[name],
     ]),
   ).rejects.toThrow("changeset_op_state_check");

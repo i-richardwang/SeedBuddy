@@ -25,6 +25,7 @@ from seedctl.worker.connection import (
     RETRYABLE_STATUS_CODES,
     WorkerConnection,
     WorkerHttpClient,
+    WorkerRefusedError,
 )
 
 DEFAULT_POLL_SECONDS = 5.0
@@ -149,9 +150,9 @@ def keep_work(
 ) -> Iterator[Callable[[], bool]]:
     """Heartbeat for `work` while the body runs, and yield a check for having lost it.
 
-    Transient failures are retried until the session's lease lapses. A loss turns the body's
-    failure into LeaseLostError. It does not fail a body that finished: the workbench accepted
-    its last write, which is itself what ends the work.
+    Retry transient failures until the session lease lapses. A completed write can release
+    its own slot, so only interrupted work raises LeaseLostError. A permanent refusal ends
+    the worker even if the last write succeeded.
     """
     closed = threading.Event()
     loss: Exception | None = None
@@ -182,14 +183,21 @@ def keep_work(
     thread = threading.Thread(target=beat, name="worker-heartbeat", daemon=True)
     thread.start()
     try:
-        yield lambda: loss is not None
+        try:
+            yield lambda: loss is not None
+        finally:
+            closed.set()
+            thread.join()
+    except WorkerRefusedError:
+        raise
     except Exception:
+        if isinstance(loss, WorkerRefusedError):
+            raise loss
         if loss is not None:
             raise LeaseLostError(str(loss)) from loss
         raise
-    finally:
-        closed.set()
-        thread.join()
+    if isinstance(loss, WorkerRefusedError):
+        raise loss
 
 
 def _is_transient(failure: Exception) -> bool:

@@ -28,7 +28,7 @@ Attach a concise factual `reason` to every operation.
 
 ## Appending and handoff
 
-1. Call `changeset-append` per image with the coordinator's `changesetId`, the image `digest`, the exact `baseRevisionId` returned by `annotation-inspect` (`null` only when no canonical revision exists yet), and the image's `ops`. Keep `baseRevisionId` consistent across appends for the same image in the same batch. Replaying an identical append is idempotent.
+1. Call `changeset-append` per image with the coordinator's `changesetId`, the image `digest`, `baseRevisionId` set to the exact `revisionId` returned by `annotation-inspect` (`null` only when no canonical revision exists yet), and the image's `ops`. Keep `baseRevisionId` consistent across appends for the same image in the same batch. Replaying an identical append is idempotent.
 2. On an ambiguous transport error, inspect or safely replay the identical append; stop after two identical blocking failures without progress and report the exact error.
 3. Before exiting, return a compact handoff containing: inspected images and their `baseRevisionId`, operation counts by type plus uncertain and flag counts, returned operation IDs, and any uninspected targets remaining in the slice.
 

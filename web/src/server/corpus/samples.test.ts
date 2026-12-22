@@ -226,13 +226,10 @@ test("incremental uploads fill both splits and snapshots respect an explicit all
   const digests = await storeTexts(["split-first", "split-second"]);
   for (const digest of digests) {
     await addModelSamples({ model, images: [{ digest, filename: digest }] });
-    await storeAnnotation(
-      { modelId: model, digest },
-      [],
-      null,
-      "reviewer",
-      true,
-    );
+    await storeAnnotation({ modelId: model, digest }, [], null, "reviewer", {
+      kind: "save",
+      complete: true,
+    });
   }
   const splits = async () =>
     Object.fromEntries(

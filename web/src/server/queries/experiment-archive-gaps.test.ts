@@ -43,7 +43,7 @@ test("archive gaps count the photographs waiting for a detection and those that 
     [],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 0 });
   await archiveExperiment({ experiment: experiment.id });
@@ -86,7 +86,7 @@ test("without a trained version a photograph is unread until someone counts or c
     [],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 0 });
 });

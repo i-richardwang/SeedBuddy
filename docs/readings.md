@@ -15,9 +15,11 @@ Each `(unit, observation)` cell holds at most one photo and one manual tally:
 2. **Confirmed canonical annotation** (`review`), including a confirmed image with zero boxes.
 3. **Detection from the pinned experiment version or, for a following experiment, the model default** (`detection`).
 
-A detection counts only while it matches the image’s current dish framing ([Images](images.md#dish-analysis)).
+In an active experiment, a detection must match the version’s [current framing](images.md#dish-analysis). A full-image version always uses the full frame. An archived experiment reads its frozen evidence even if the dish framing changes.
 
-Archiving freezes the experiment’s records, version binding and evidence, and stops new inference demand from its observations. Each photo keeps the confirmed annotation, detection and unclear mark it had. If photos are still waiting for detection, failed, or have no reading, the workbench lists how many and asks before archiving. Detections missing at that moment are not filled in later. Reopen the experiment, let them finish and archive it again. Later corrections to the same image change only active experiments and the corpus. An archived experiment without a pinned version has no detection source. Reopen the experiment to edit its records and follow live evidence again. In an active experiment, drafts and pending AI suggestions are available for review in the workbench. Confirming a draft makes it eligible for experiment counts and, for a model sample, future training snapshots.
+Archiving freezes the records, version binding and each photo’s confirmed revision, detection and unclear mark. The workbench asks for confirmation when detections are pending or failed, or when an unread photo lacks a complete manual tally. Archived observations create no inference demand. A missing detection stays missing and an experiment archived without a version stays versionless. Reopen to edit records, follow live evidence and request missing detections.
+
+Drafts and pending AI suggestions are available for review in active experiments. A confirmed annotation can supply experiment counts and, for a model sample, enter future training snapshots.
 
 ## Baselines and rates
 
