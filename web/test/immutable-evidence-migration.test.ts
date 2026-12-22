@@ -506,10 +506,11 @@ test("0025 frames every stored analysis and override as the application resolves
   }
 });
 
-test("0025 trusts a detection only when its record proves the framing it read", async () => {
+test("0025 marks every historical dish detection legacy because earlier records never fixed its framing", async () => {
   const db = await before0025();
   try {
     await addVersion(db, "dish", "dish");
+    await addVersion(db, "whole", "image");
     const circle = { x: 500, y: 500, radius: 400 };
     const analyze = async (
       digest: string,
@@ -521,16 +522,14 @@ test("0025 trusts a detection only when its record proves the framing it read", 
         [digest, analysis, attemptedAt],
       );
     const early = "2026-01-01T00:00:00Z";
+    // Even when analysis started before the attempt, dish_analysis could land after claim time.
     await analyze(digests.analyzed, { recipe: RECIPE, circle }, early);
-    // Refused by the application, which has always read this image whole.
     await analyze(
       digests.whole,
       { recipe: RECIPE, circle: { ...circle, radius: 4000 } },
       early,
     );
-    // The circle is due for analysis again, so the detection may lose its framing.
     await analyze(digests.tiny, { recipe: EARLIER_RECIPE, circle }, early);
-    // Analyzed while the attempt that made the detection was already running.
     await analyze(
       digests.reanalyzed,
       { recipe: RECIPE, circle },
@@ -545,23 +544,26 @@ test("0025 trusts a detection only when its record proves the framing it read", 
     for (const digest of read) {
       await addOutcome(db, digest, "dish");
       await addFinishedTask(db, digest, "dish");
+      await addOutcome(db, digest, "whole");
     }
 
     await applyMigration(db, MIGRATION);
 
-    const keys = await db.rows<{ image_id: string; key: string }>(
-      "select image_id, framing_digest as key from inference_outcomes",
+    const dishKeys = await db.rows<{ image_id: string; key: string }>(
+      "select image_id, framing_digest as key from inference_outcomes where model_version_id='dish'",
     );
     expect(
-      Object.fromEntries(keys.map(({ image_id, key }) => [image_id, key])),
+      Object.fromEntries(dishKeys.map(({ image_id, key }) => [image_id, key])),
     ).toEqual({
-      [digests.analyzed]: framingDigest(
-        dishCoverage({ width: EDGE, height: EDGE }, circle),
-      ),
-      [digests.whole]: "full",
+      [digests.analyzed]: "legacy",
+      [digests.whole]: "legacy",
       [digests.tiny]: "legacy",
       [digests.reanalyzed]: "legacy",
     });
+    const wholeKeys = await db.rows<{ key: string }>(
+      "select distinct framing_digest as key from inference_outcomes where model_version_id='whole'",
+    );
+    expect(wholeKeys).toEqual([{ key: "full" }]);
   } finally {
     await db.close();
   }
@@ -710,15 +712,11 @@ test("0025 keys framings, detections and attempts exactly as the application doe
         "select id as image_id, dish_framing_digest as key from images",
       ),
     ).toEqual(framings);
-    // An override says nothing about when it was set, and a retired version may come back.
+    // Historical dish detections never recorded the framing they read, so all take 'legacy'.
     for (const version of ["dish", "retired"])
-      expect(await outcomes(version)).toEqual({
-        ...framings,
-        [digests.manual]: "legacy",
-        [digests.whole]: "legacy",
-        [digests.reanalyzed]: "legacy",
-        [digests.unframed]: "legacy",
-      });
+      expect(new Set(Object.values(await outcomes(version)))).toEqual(
+        new Set(["legacy"]),
+      );
     expect(new Set(Object.values(await outcomes("whole")))).toEqual(
       new Set(["full"]),
     );
@@ -855,6 +853,84 @@ test("0025 pins the evidence of archived experiments and leaves past records una
     expect(
       await db.rows("select 1 from experiment_archived_image_pins"),
     ).toEqual([]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("0025 preserves archived detection masking when a runnable version's task had failed", async () => {
+  const db = await before0025();
+  try {
+    await addVersion(db, "dish", "dish");
+    await addVersion(db, "retired", "dish");
+    await db.exec(
+      "update model_versions set retired_at=now() where id='retired'",
+    );
+    await addOutcome(db, digests.manual, "dish", 3);
+    await addOutcome(db, digests.analyzed, "dish", 2);
+    await addOutcome(db, digests.whole, "retired", 4);
+    // A failed task on a runnable pinned version hid the older outcome before 0025.
+    await db.rows(
+      `insert into inference_tasks(image_id,model_version_id,status,attempt,attempts_in_cycle,created_at,available_at,finished_at,error)
+       values($1,'dish','failed',3,3,now(),now(),now(),'oom')`,
+      [digests.manual],
+    );
+    await addFinishedTask(db, digests.analyzed, "dish");
+    // A failed task on a retired pinned version did not hide its outcome before 0025.
+    await db.rows(
+      `insert into inference_tasks(image_id,model_version_id,status,attempt,attempts_in_cycle,created_at,available_at,finished_at,error)
+       values($1,'retired','failed',3,3,now(),now(),now(),'oom')`,
+      [digests.whole],
+    );
+
+    const runnableArchived = await addExperiment(
+      db,
+      "Runnable Archived",
+      [digests.manual, digests.analyzed],
+      true,
+    );
+    const retiredArchived = await addExperiment(
+      db,
+      "Retired Archived",
+      [digests.whole],
+      true,
+    );
+    await db.rows(
+      "update experiments set pinned_version_id='retired' where id=$1",
+      [retiredArchived],
+    );
+
+    await applyMigration(db, MIGRATION);
+
+    expect(
+      await db.rows(
+        `select experiment_id, image_id, detection_tally
+         from experiment_archived_image_pins
+         order by experiment_id, image_id`,
+      ),
+    ).toEqual(
+      [
+        {
+          experiment_id: runnableArchived,
+          image_id: digests.manual,
+          detection_tally: null,
+        },
+        {
+          experiment_id: runnableArchived,
+          image_id: digests.analyzed,
+          detection_tally: { seed: 2 },
+        },
+        {
+          experiment_id: retiredArchived,
+          image_id: digests.whole,
+          detection_tally: { seed: 4 },
+        },
+      ].sort((a, b) =>
+        `${a.experiment_id}:${a.image_id}`.localeCompare(
+          `${b.experiment_id}:${b.image_id}`,
+        ),
+      ),
+    );
   } finally {
     await db.close();
   }

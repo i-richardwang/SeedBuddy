@@ -51,28 +51,15 @@ ALTER TABLE "images" ADD CONSTRAINT "images_dish_framing_check" CHECK (("images"
 --> statement-breakpoint
 ALTER TABLE "inference_outcomes" ADD COLUMN "framing_digest" text;
 --> statement-breakpoint
--- A dish detection keeps the current key only when the record proves it read this framing.
--- 'legacy' matches no framing, so demand reads the image again. That holds for retired versions
--- too, since a version can be restored. Archived experiments pin their detections below,
--- whatever key they get here.
+-- No dish detection recorded the framing it read, and neither dish_analysis nor dish_override
+-- records when it took effect. Every historical dish detection therefore takes 'legacy', which
+-- matches no live framing so demand reads active images again. Archived experiments pin what
+-- they showed below, whatever key the outcome gets here.
 UPDATE inference_outcomes o SET framing_digest = CASE
-  WHEN v.artifact->'inference'->>'area' IS DISTINCT FROM 'dish' THEN 'full'
-  -- An override carries no time, and setting one used to leave the detections of versions then
-  -- retired or pinned by an archived experiment in place. Either may have been undone since.
-  WHEN i.dish_override IS NOT NULL THEN 'legacy'
-  -- Nothing analyzed yet, or analyzed by an earlier recipe and due again.
-  WHEN i.dish_analysis->>'recipe' IS DISTINCT FROM 'e1f614dbf29c61d8d11e925cb9c205a0954f90dcb547337aa49e05175268e783' THEN 'legacy'
-  WHEN i.dish_analysis_attempted_at >= o.recorded_at THEN 'legacy'
-  -- The analysis replaced the framing while the detection was running.
-  WHEN EXISTS (
-    SELECT 1 FROM inference_attempts a
-    WHERE a.image_id = o.image_id AND a.model_version_id = o.model_version_id
-      AND a.finished_at = o.recorded_at AND a.started_at <= i.dish_analysis_attempted_at
-  ) THEN 'legacy'
-  ELSE i.dish_framing_digest
+  WHEN v.artifact->'inference'->>'area' IS DISTINCT FROM 'dish' THEN 'full' ELSE 'legacy'
 END
-FROM images i, model_versions v
-WHERE i.id = o.image_id AND v.id = o.model_version_id;
+FROM model_versions v
+WHERE v.id = o.model_version_id;
 --> statement-breakpoint
 ALTER TABLE "inference_outcomes" ALTER COLUMN "framing_digest" SET NOT NULL;
 --> statement-breakpoint
@@ -234,13 +221,17 @@ ALTER TABLE "experiment_archived_image_pins" ADD CONSTRAINT "archived_pins_exper
 ALTER TABLE "experiment_archived_image_pins" ADD CONSTRAINT "archived_pins_revision_fk" FOREIGN KEY ("revision_id","image_id","model_id") REFERENCES "public"."annotation_revisions"("id","image_id","model_id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 -- Pin what an archived experiment has been showing: the detection of its pinned version,
--- whatever framing it read.
+-- whatever framing it read, except when a failed task for a runnable version hid it.
 INSERT INTO experiment_archived_image_pins (experiment_id, observation_image_id, model_id, image_id, revision_id, detection, unclear)
-SELECT p.experiment_id, p.id, e.model_id, p.image_id, h.revision_id, o.document, i.unclear
+SELECT p.experiment_id, p.id, e.model_id, p.image_id, h.revision_id,
+  CASE WHEN v.artifact IS NOT NULL AND v.retired_at IS NULL AND t.status = 'failed' THEN NULL ELSE o.document END,
+  i.unclear
 FROM experiment_observation_images p
 JOIN experiments e ON e.id = p.experiment_id
 JOIN images i ON i.id = p.image_id
 LEFT JOIN annotation_heads h ON h.image_id = p.image_id AND h.model_id = e.model_id AND h.complete
+LEFT JOIN model_versions v ON v.id = e.pinned_version_id
+LEFT JOIN inference_tasks t ON t.image_id = p.image_id AND t.model_version_id = e.pinned_version_id
 LEFT JOIN inference_outcomes o ON o.image_id = p.image_id AND o.model_version_id = e.pinned_version_id
 WHERE e.archived_at IS NOT NULL;
 --> statement-breakpoint

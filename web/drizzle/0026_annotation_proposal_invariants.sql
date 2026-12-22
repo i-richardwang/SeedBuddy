@@ -22,6 +22,17 @@ ALTER TABLE "annotation_changeset_ops" ADD COLUMN "resolution_reason" text;
 UPDATE annotation_changeset_ops SET resolution_reason = conflict, conflict = NULL
 WHERE status <> 'pending' AND conflict IS NOT NULL;
 --> statement-breakpoint
+-- Historical settled operations could predate `decided_by` attribution. Recover the actor
+-- from the recorded revision for applied operations, and mark others as 'unknown'.
+UPDATE annotation_changeset_ops o
+SET decided_by = coalesce(
+  CASE WHEN o.status = 'applied' THEN (
+    SELECT r.actor FROM annotation_revisions r WHERE r.id = o.applied_revision_id
+  ) END,
+  'unknown'
+)
+WHERE o.status <> 'pending' AND o.decided_by IS NULL;
+--> statement-breakpoint
 ALTER TABLE "annotation_changeset_ops" ADD CONSTRAINT "changeset_op_state_check" CHECK (case "annotation_changeset_ops"."status"
         when 'pending' then "annotation_changeset_ops"."applied_revision_id" is null and "annotation_changeset_ops"."applied_delta" is null and "annotation_changeset_ops"."decided_by" is null and "annotation_changeset_ops"."resolution_reason" is null
         when 'applied' then "annotation_changeset_ops"."applied_revision_id" is not null and "annotation_changeset_ops"."applied_delta" is not null and "annotation_changeset_ops"."decided_by" is not null and "annotation_changeset_ops"."conflict" is null

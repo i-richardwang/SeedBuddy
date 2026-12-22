@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import {
   applyBefore,
+  applyFrom,
   applyMigration,
   type MigrationDatabase,
   openMigrationDatabase,
@@ -186,4 +187,151 @@ test.each<[string, OpName, string]>([
       ids[name],
     ]),
   ).rejects.toThrow("changeset_op_state_check");
+});
+
+test("0026 backfills missing decided_by on historical settled operations from 0021 through 0027", async () => {
+  const legacyDb = await openMigrationDatabase();
+  try {
+    await applyBefore(legacyDb, "0021_unified_annotation");
+    const box = {
+      id: "b1",
+      class: "seed",
+      bbox: { x: 1, y: 2, width: 3, height: 4 },
+    };
+    const doc = (image: string, instances: (typeof box)[]) => ({
+      schemaVersion: 1,
+      image: { digest: image, width: 10, height: 10 },
+      instances,
+    });
+    await legacyDb.rows(
+      `insert into models(id,name,task,classes,counted_classes,area,annotation)
+       values('old','Old','object_detection','["seed"]','["seed"]','image','{}')`,
+    );
+    const appliedImg = digest(1);
+    const revertedImg = digest(2);
+    const rejectedImg = digest(3);
+    for (const img of [appliedImg, revertedImg, rejectedImg])
+      await legacyDb.rows(
+        "insert into images(id,width,height,bytes,received_at) values($1,10,10,1,now())",
+        [img],
+      );
+
+    const appliedOp = crypto.randomUUID();
+    const revertedOp = crypto.randomUUID();
+    const rejectedOp = crypto.randomUUID();
+    const batch = crypto.randomUUID();
+    const appliedRev = crypto.randomUUID();
+    const revertedApplyRev = crypto.randomUUID();
+    const revertedUndoRev = crypto.randomUUID();
+
+    await legacyDb.rows(
+      `insert into annotation_changesets(id,model_id,title,actor,instructions_hash,frozen,created_at)
+       values($1,'old','history','agent','rules',true,now())`,
+      [batch],
+    );
+    for (const img of [appliedImg, revertedImg, rejectedImg])
+      await legacyDb.rows(
+        "insert into annotation_changeset_images(changeset_id,image_id,full_scan) values($1,$2,true)",
+        [batch, img],
+      );
+
+    // Pre-0021 rows could omit decided_by while remaining valid through 0024.
+    for (const [id, img, status] of [
+      [appliedOp, appliedImg, "applied"],
+      [revertedOp, revertedImg, "reverted"],
+      [rejectedOp, rejectedImg, "rejected"],
+    ] as const)
+      await legacyDb.rows(
+        `insert into annotation_changeset_ops(id,changeset_id,image_id,op,delta,status)
+         values($1,$2,$3,$4,$5,$6)`,
+        [
+          id,
+          batch,
+          img,
+          { type: "add", box },
+          { before: [], after: [box] },
+          status,
+        ],
+      );
+
+    await legacyDb.rows(
+      `insert into annotation_revisions(id,image_id,model_id,actor,source,changeset_id,op_id,before_complete,complete,ops,delta,created_at)
+       values($1,$2,'old','alice','human',$3,$4,false,true,$5,$6,now())`,
+      [
+        appliedRev,
+        appliedImg,
+        batch,
+        appliedOp,
+        [{ type: "add", box }],
+        { before: [], after: [box] },
+      ],
+    );
+    await legacyDb.rows(
+      `insert into annotations(image_id,model_id,revision_id,complete,document,updated_at)
+       values($1,'old',$2,true,$3,now())`,
+      [appliedImg, appliedRev, doc(appliedImg, [box])],
+    );
+
+    await legacyDb.rows(
+      `insert into annotation_revisions(id,image_id,model_id,actor,source,changeset_id,op_id,before_complete,complete,ops,delta,created_at)
+       values($1,$2,'old','alice','human',$3,$4,false,true,$5,$6,now())`,
+      [
+        revertedApplyRev,
+        revertedImg,
+        batch,
+        revertedOp,
+        [{ type: "add", box }],
+        { before: [], after: [box] },
+      ],
+    );
+    await legacyDb.rows(
+      `insert into annotation_revisions(id,image_id,model_id,actor,source,parent_revision_id,changeset_id,op_id,before_complete,complete,ops,delta,created_at)
+       values($1,$2,'old','bob','revert',$3,$4,$5,true,false,$6,$7,now())`,
+      [
+        revertedUndoRev,
+        revertedImg,
+        revertedApplyRev,
+        batch,
+        revertedOp,
+        [{ type: "remove", boxId: box.id }],
+        { before: [box], after: [] },
+      ],
+    );
+    await legacyDb.rows(
+      `insert into annotations(image_id,model_id,revision_id,complete,document,updated_at)
+       values($1,'old',$2,false,$3,now())`,
+      [revertedImg, revertedUndoRev, doc(revertedImg, [])],
+    );
+
+    await applyFrom(legacyDb, "0021_unified_annotation");
+
+    expect(
+      await legacyDb.rows(
+        `select id, status, decided_by, applied_revision_id
+         from annotation_changeset_ops
+         order by image_id`,
+      ),
+    ).toEqual([
+      {
+        id: appliedOp,
+        status: "applied",
+        decided_by: "alice",
+        applied_revision_id: appliedRev,
+      },
+      {
+        id: revertedOp,
+        status: "reverted",
+        decided_by: "unknown",
+        applied_revision_id: revertedApplyRev,
+      },
+      {
+        id: rejectedOp,
+        status: "rejected",
+        decided_by: "unknown",
+        applied_revision_id: null,
+      },
+    ]);
+  } finally {
+    await legacyDb.close();
+  }
 });
