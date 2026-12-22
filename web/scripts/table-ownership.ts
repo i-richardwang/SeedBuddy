@@ -172,6 +172,20 @@ function sqlText({ quasis }: TemplateLiteral): string {
     .replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
+function isSqlTag(ref: NodePath<TemplateLiteral>, tag: Node | null): boolean {
+  if (tag?.type !== "Identifier") return false;
+  if (tag.name === "sql") return true;
+  const declaration = ref.scope.getBinding(tag.name)?.path;
+  if (!declaration?.isImportSpecifier()) return false;
+  const parent = declaration.parentPath;
+  const imported = declaration.node.imported;
+  return (
+    parent?.isImportDeclaration() &&
+    parent.node.source.value === "drizzle-orm" &&
+    (imported.type === "Identifier" ? imported.name : imported.value) === "sql"
+  );
+}
+
 /**
  * Each table has one owning server module. Checks Drizzle writes and the statements inside `sql`
  * templates, and refuses a write whose table cannot be read off the source.
@@ -234,14 +248,13 @@ export function checkTableOwnership(
         const { parent } = ref;
         const { tag } =
           parent.type === "TaggedTemplateExpression" ? parent : { tag: null };
-        const names = tag?.type === "Identifier" ? tag.name : null;
         // `sql.raw` and `execute` take plain strings.
         const raw =
           parent.type === "CallExpression" &&
           parent.callee.type === "MemberExpression" &&
           parent.callee.property.type === "Identifier" &&
           ["raw", "execute"].includes(parent.callee.property.name);
-        if (names !== "sql" && !raw) return;
+        if (!isSqlTag(ref, tag) && !raw) return;
         for (const [, literal, position] of sqlText(ref.node).matchAll(
           WRITTEN_IN_SQL,
         )) {

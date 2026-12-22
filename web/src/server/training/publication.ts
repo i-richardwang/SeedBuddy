@@ -69,8 +69,20 @@ export async function completeTrainingRun(
     throw new TrainingArtifactInvalidError(
       "Inference area differs from the frozen snapshot",
     );
+  const weightsKey = trainedWeightsKey(document.weights.digest);
   const completed = await completedPublication(current, document, owner, db);
-  if (completed) return completed;
+  if (completed) {
+    // Self-heal if a previous attempt crashed between DB commit and re-writing a swept blob.
+    if (!(await blobExists(weightsKey))) {
+      const weights = await readTrainingArtifactParts(
+        runId,
+        document.weights,
+        owner,
+      );
+      await putImmutableBlob(weightsKey, weights);
+    }
+    return completed;
+  }
   // Verify ownership before reading/uploading blobs without holding the lock;
   // the locked check below fences publication if revoked mid-upload.
   await requireOwnedRunningRun(current, owner, db);
@@ -79,7 +91,6 @@ export async function completeTrainingRun(
     document.weights,
     owner,
   );
-  const weightsKey = trainedWeightsKey(document.weights.digest);
   const digest = artifactDigest(weights, document.inference);
   await putImmutableBlob(weightsKey, weights);
   const run = await transaction(async (db) => {

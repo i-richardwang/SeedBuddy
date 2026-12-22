@@ -268,6 +268,11 @@ test("a write to another module's table is refused however the table is spelled"
       "inference",
     ],
     [
+      'import { sql as query } from "drizzle-orm"; db.execute(query`delete from inference_tasks`);',
+      "inferenceTasks",
+      "inference",
+    ],
+    [
       `import { workers } ${from} db.execute(sql\`with gone as (delete from \${workers} returning id) select 1\`);`,
       "workers",
       "workers",

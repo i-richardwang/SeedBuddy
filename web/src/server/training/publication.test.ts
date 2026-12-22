@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
+import {
+  blobExists,
+  listBlobs,
+  putImmutableBlob,
+  removeBlob,
+} from "../infra/blobs/store";
 import { database } from "../infra/db/client";
 import { modelUploads, trainingJobs, workerSessions } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
@@ -184,6 +189,12 @@ test("completed publication retries and conflicts leave upload storage unchanged
   expect(before.blobs).toContain(`model-weights/${bundle.weights.digest}`);
   expect(await completeTrainingRun(run.id, bundle, owner)).toEqual(completed);
   expect(await storage()).toEqual(before);
+  await removeBlob(`model-weights/${bundle.weights.digest}`);
+  expect(
+    await blobExists(`model-weights/${bundle.weights.digest}`),
+  ).toBeFalse();
+  expect(await completeTrainingRun(run.id, bundle, owner)).toEqual(completed);
+  expect(await blobExists(`model-weights/${bundle.weights.digest}`)).toBeTrue();
   await expect(
     completeTrainingRun(
       run.id,
