@@ -3,18 +3,35 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from itertools import repeat
 from pathlib import Path
 
 import httpx
 import pytest
+from conftest import heartbeat_receipt
 
 from seedctl.contracts.protocol import WORKER_PROTOCOL, WORKER_PROTOCOL_HEADER
+from seedctl.contracts.validation import validate_wire_contract
 from seedctl.detectors.contract import RuntimeDescriptor
+from seedctl.detectors.ultralytics.hardware import WorkerHardware
 from seedctl.worker import session as worker_session
-from seedctl.worker.connection import WorkerNotEnrolledError, WorkerProtocolError
+from seedctl.worker.connection import (
+    WorkerConnection,
+    WorkerNotEnrolledError,
+    WorkerProtocolError,
+    WorkerSuspendedError,
+)
 from seedctl.worker.service import Worker
-from seedctl.worker.session import DEFAULT_POLL_SECONDS, WorkerSettings
+from seedctl.worker.session import (
+    DEFAULT_POLL_SECONDS,
+    LeaseLostError,
+    WorkerClient,
+    WorkerSession,
+    WorkerSettings,
+    keep_work,
+)
 
 ULTRALYTICS = RuntimeDescriptor(fingerprint="c" * 64)
 
@@ -34,12 +51,10 @@ class Workbench:
         if not self.enrolled:
             return httpx.Response(401)
         if request.url.path == "/api/worker/heartbeat":
-            from seedctl.contracts.validation import validate_wire_contract
-
             validate_wire_contract(
-                "worker-hardware", json.loads(request.content)["hardware"], "hardware"
+                "worker-heartbeat", json.loads(request.content), "heartbeat"
             )
-            return httpx.Response(200)
+            return httpx.Response(200, json=heartbeat_receipt())
         if request.url.path == "/api/worker/training/claim":
             return httpx.Response(200, json={"run": None})
         if request.url.path == "/api/worker/inference/claim":
@@ -199,89 +214,135 @@ def test_training_stops_the_inference_process_and_releases_its_own_allocations(
         served.close()
 
 
-@pytest.mark.parametrize("failure", ["renew", "heartbeat"])
-def test_single_lease_stops_on_refresh_failure(monkeypatch, failure) -> None:
-    monkeypatch.setattr(worker_session, "LEASE_REFRESH_SECONDS", 0.001)
-    calls: list[str] = []
-
-    def renew() -> None:
-        calls.append("renew")
-        if failure == "renew" and calls.count("renew") == 3:
-            raise OSError("claim moved on")
-
-    class Session:
-        def heartbeat(self, *, deadline=None) -> None:
-            calls.append("heartbeat")
-            if failure == "heartbeat":
-                raise OSError("session moved on")
-
-    with (
-        pytest.raises(worker_session.LeaseLostError, match="refresh failed"),
-        worker_session.keep_lease(
-            Session(),  # type: ignore[arg-type]
-            renew,
-            cancelled=lambda: False,
-        ) as lost,
-    ):
-        deadline = time.monotonic() + 5
-        while not lost() and time.monotonic() < deadline:
-            time.sleep(0.001)
-        assert lost()
-    assert calls == (
-        ["renew", "renew", "heartbeat", "renew"]
-        if failure == "renew"
-        else ["renew", "renew", "heartbeat"]
-    )
+WORK: dict[str, object] = {"kind": "training", "runId": "train-one", "attempt": 1}
 
 
-@pytest.mark.parametrize("step", ["renew", "heartbeat"])
-@pytest.mark.parametrize("network", [True, False])
-def test_lease_survives_a_transient_failure(monkeypatch, step, network):
-    monkeypatch.setattr(worker_session, "LEASE_REFRESH_SECONDS", 0.001)
+@contextmanager
+def _beating(
+    monkeypatch, replies: Iterable[httpx.Response | Exception]
+) -> Iterator[tuple[WorkerClient, list[dict[str, object]]]]:
+    """A client that answers its heartbeats with `replies`, then keeps holding the work."""
+    monkeypatch.setattr(worker_session, "HEARTBEAT_SECONDS", 0.001)
     monkeypatch.setattr(worker_session, "INITIAL_BACKOFF", 0.001)
-    recovered = threading.Event()
-    calls = 0
+    monkeypatch.setattr("seedctl.worker.connection.time.sleep", lambda _: None)
+    pending = iter(replies)
+    beats: list[dict[str, object]] = []
 
-    def operation(name):
-        nonlocal calls
-        if name == step:
-            calls += 1
-            if calls == 1:
-                if network:
-                    raise httpx.ConnectError("offline")
-                httpx.Response(
-                    503, request=httpx.Request("POST", "http://test")
-                ).raise_for_status()
-            recovered.set()
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/worker/heartbeat"
+        document = json.loads(request.content)
+        validate_wire_contract("worker-heartbeat", document, "heartbeat")
+        beats.append(document)
+        if "activeWork" not in document:
+            return httpx.Response(200, json=heartbeat_receipt())
+        reply = next(pending, None)
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, httpx.Response):
+            return reply
+        return httpx.Response(200, json=heartbeat_receipt(True))
 
-    class Session:
-        def heartbeat(self, *, deadline=None):
-            operation("heartbeat")
+    client = WorkerClient(
+        WorkerConnection(server_url="https://example.test", token="secret"),
+        WorkerSession(
+            "trainer-session",
+            "2026-08-27T00:00:00+00:00",
+            ULTRALYTICS,
+            WorkerHardware("cpu", "Test CPU", 8 * 1024**3, "fp32"),
+        ),
+        transport=httpx.MockTransport(respond),
+    )
+    try:
+        client.heartbeat()
+        yield client, beats
+    finally:
+        client.close()
 
-    with worker_session.keep_lease(
-        Session(),  # type: ignore[arg-type]
-        lambda: operation("renew"),
-        cancelled=lambda: False,
-    ) as lost:
-        assert recovered.wait(1)
+
+def _until(condition: Callable[[], bool]) -> None:
+    give_up = time.monotonic() + 5
+    while not condition():
+        assert time.monotonic() < give_up
+        time.sleep(0.001)
+
+
+def test_heartbeats_name_the_work_until_the_workbench_takes_it_back(monkeypatch):
+    held = httpx.Response(200, json=heartbeat_receipt(True))
+    taken = httpx.Response(200, json=heartbeat_receipt(False))
+    with (
+        _beating(monkeypatch, [held, taken]) as (client, beats),
+        pytest.raises(LeaseLostError, match="stopped or reassigned"),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lost)
+        raise RuntimeError("the body stops however it likes")
+    assert [beat.get("activeWork") for beat in beats] == [None, WORK, WORK]
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, WorkerNotEnrolledError),
+        (403, WorkerSuspendedError),
+        (426, WorkerProtocolError),
+        (409, LeaseLostError),
+        (422, LeaseLostError),
+    ],
+)
+def test_refusals_stop_the_worker_or_just_its_work(monkeypatch, status, error):
+    with (
+        _beating(monkeypatch, [httpx.Response(status)]) as (client, beats),
+        pytest.raises(error),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lost)
+        raise RuntimeError("stopped")
+    assert len(beats) == 2
+
+
+@pytest.mark.parametrize("network", [True, False])
+def test_work_survives_transient_heartbeat_failures(monkeypatch, network):
+    # Each beat makes three requests of its own, so this outlasts more than one of them.
+    outage: list[httpx.Response | Exception] = [
+        httpx.ConnectError("offline") if network else httpx.Response(503)
+        for _ in range(7)
+    ]
+    with (
+        _beating(monkeypatch, outage) as (client, beats),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lambda: len(beats) > len(outage) + 2)
         assert not lost()
 
 
-@pytest.mark.parametrize("status", [401, 403, 409])
-def test_lease_refusal_fails_without_retry(status):
-    response = httpx.Response(status, request=httpx.Request("POST", "http://test"))
-    calls = 0
-
-    def renew():
-        nonlocal calls
-        calls += 1
-        worker_session.WorkerClient.require_current_session(response)
-
+def test_an_outage_longer_than_the_lease_loses_the_work(monkeypatch):
+    offline = repeat(httpx.Response(503))
     with (
-        pytest.raises(
-            worker_session.LeaseLostError if status == 409 else httpx.HTTPStatusError
-        ),
-        worker_session.keep_lease(None, renew, cancelled=lambda: False),  # type: ignore[arg-type]
+        _beating(monkeypatch, offline) as (client, _beats),
+        pytest.raises(LeaseLostError, match="lapsed"),
     ):
-        pytest.fail("Refused lease must not start work")
-    assert calls == 1
+        client.lease_until = time.monotonic() + 0.05
+        with keep_work(client, WORK) as lost:
+            _until(lost)
+            assert time.monotonic() >= client.lease_until
+            raise RuntimeError("stopped")
+
+
+def test_a_permanent_refusal_also_stops_a_worker_that_finished_its_write(monkeypatch):
+    with (
+        _beating(monkeypatch, [httpx.Response(401)]) as (client, _beats),
+        pytest.raises(WorkerNotEnrolledError),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lost)
+
+
+def test_finished_work_is_not_failed_by_a_heartbeat_that_crosses_its_last_write(
+    monkeypatch,
+):
+    gone = httpx.Response(200, json=heartbeat_receipt(False))
+    with (
+        _beating(monkeypatch, [gone]) as (client, _beats),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lost)

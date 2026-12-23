@@ -11,19 +11,16 @@ interface DraftState {
 export interface AnnotationDraft extends DraftState {
   past: DraftState[];
   future: DraftState[];
-  saving: boolean;
 }
 
 export type DraftAction =
   | { type: "replace"; instances: AnnotationInstance[] }
   | { type: "restart"; instances: AnnotationInstance[]; origin: DraftOrigin }
   | { type: "undo" }
-  | { type: "redo" }
-  | { type: "submit" }
-  | { type: "failed" };
+  | { type: "redo" };
 
 export function openDraft(start: DraftState): AnnotationDraft {
-  return { ...start, past: [], future: [], saving: false };
+  return { ...start, past: [], future: [] };
 }
 
 function snapshot({ instances, origin }: DraftState): DraftState {
@@ -40,16 +37,11 @@ function commit(state: AnnotationDraft, next: DraftState): AnnotationDraft {
   };
 }
 
-// Ignore all actions except "failed" while saving so queued gestures cannot mutate the draft.
 export function reduceDraft(
   state: AnnotationDraft,
   action: DraftAction,
 ): AnnotationDraft {
-  if (action.type === "failed") return { ...state, saving: false };
-  if (state.saving) return state;
   switch (action.type) {
-    case "submit":
-      return { ...state, saving: true };
     case "replace":
       return commit(state, {
         instances: action.instances,

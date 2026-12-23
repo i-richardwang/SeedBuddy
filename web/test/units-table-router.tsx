@@ -62,7 +62,7 @@ const frame: ExperimentFrame = {
       vacant: 2,
     },
   ],
-  progress: { photographs: 1, waiting: 0 },
+  progress: { photographs: 1, waiting: 0, waitingDigest: "" },
   pendingAiImages: 0,
   firstPendingUnit: null,
   firstPendingObservation: null,

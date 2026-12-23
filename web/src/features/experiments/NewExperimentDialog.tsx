@@ -89,7 +89,7 @@ function NewExperimentSession({
                 data: {
                   ...draft,
                   treatments,
-                  modelId,
+                  model: modelId,
                 },
               }),
             m.experiment_not_started(),

@@ -7,9 +7,13 @@ import type {
   ExperimentRecords,
   ObservationImageCell,
 } from "../../domain/experiments/read-model";
-import type { ImageAnalysisState } from "../../domain/experiments/schema";
+import type {
+  Experiment,
+  ImageAnalysisState,
+} from "../../domain/experiments/schema";
 import type { Tally } from "../../domain/models/classes";
 import {
+  atArchivedPin,
   listManualReadings,
   listUnits,
   type RecordScope,
@@ -20,10 +24,14 @@ import {
 } from "../experiments/public";
 import {
   effectiveExperimentVersion,
+  hasFreshOutcome,
+  taskHasFailed,
   versionCanInfer,
 } from "../inference/public";
 import type { Executor } from "../infra/db/client";
 import {
+  annotationRevisions,
+  experimentArchivedImagePins,
   experimentObservationImages,
   experiments,
   images,
@@ -33,7 +41,6 @@ import {
 } from "../infra/db/schema";
 import {
   hasConfirmedAnnotation,
-  hasDetection,
   imageDetection,
   imageReadings,
 } from "../readings/public";
@@ -80,7 +87,7 @@ function atReadingTask() {
 }
 
 const canInfer = versionCanInfer();
-const taskFailed = sql<boolean>`${canInfer} and ${inferenceTasks.status} = 'failed'`;
+const taskFailed = sql<boolean>`${canInfer} and ${taskHasFailed()}`;
 
 interface ReadingFacts {
   reviewed: SQL;
@@ -99,7 +106,7 @@ function imageState({ reviewed, detected }: ReadingFacts) {
     when ${reviewed} then 'reviewed'
     when ${taskFailed} then 'failed'
     when ${detected} then 'analyzed'
-    when ${experiments.archivedAt} is null and ${canInfer} then 'pending'
+    when ${canInfer} then 'pending'
     else 'unread' end`;
 }
 
@@ -109,31 +116,69 @@ function pending({ reviewed, detected }: ReadingFacts) {
     isNull(experiments.archivedAt),
     not(reviewed),
     canInfer,
-    sql`${inferenceTasks.status} is distinct from 'failed'`,
+    not(taskHasFailed()),
     not(detected),
   );
 }
 
-export async function listImageCells(
-  experimentId: string,
+const cellFields = {
+  id: experimentObservationImages.id,
+  unit: experimentObservationImages.unitId,
+  observation: experimentObservationImages.observationId,
+  digest: experimentObservationImages.imageId,
+  filename: experimentObservationImages.filename,
+  detectionClasses: sql<
+    string[]
+  >`coalesce(${modelVersions.classes}, '[]'::jsonb)`,
+};
+
+/** An active experiment follows live evidence; an archived one reads what it pinned. */
+export function listImageCells(
+  experiment: Pick<Experiment, "id" | "archivedAt">,
   db: Executor,
   scope: RecordScope,
 ): Promise<ObservationImageCell[]> {
+  const inScope = recordsIn(experimentObservationImages, experiment.id, scope);
+  return experiment.archivedAt === null
+    ? followedCells(db, inScope)
+    : pinnedCells(db, inScope);
+}
+
+async function pinnedCells(db: Executor, inScope: SQL | undefined) {
+  const pin = experimentArchivedImagePins;
+  return db
+    .select({
+      ...cellFields,
+      state: sql<ImageAnalysisState>`case
+        when ${pin.revisionId} is not null then 'reviewed'
+        when ${pin.detection} is not null then 'analyzed'
+        else 'unread' end`,
+      detectionTally: pin.detectionTally,
+      annotationTally: annotationRevisions.tally,
+      hasPendingAi: sql<boolean>`false`,
+      error: sql<string | null>`null`,
+      unclear: pin.unclear,
+    })
+    .from(experimentObservationImages)
+    .innerJoin(pin, atArchivedPin())
+    .innerJoin(
+      experiments,
+      eq(experiments.id, experimentObservationImages.experimentId),
+    )
+    .leftJoin(annotationRevisions, eq(annotationRevisions.id, pin.revisionId))
+    .leftJoin(modelVersions, eq(modelVersions.id, experiments.pinnedVersionId))
+    .where(inScope);
+}
+
+async function followedCells(db: Executor, inScope: SQL | undefined) {
   const readings = dayReadings();
   return withReadings(
     onTheirDays(
       db
         .select({
-          id: experimentObservationImages.id,
-          unit: experimentObservationImages.unitId,
-          observation: experimentObservationImages.observationId,
-          digest: experimentObservationImages.imageId,
-          filename: experimentObservationImages.filename,
+          ...cellFields,
           state: imageState(factsOf(readings)),
           detectionTally: sql<Tally | null>`case when ${taskFailed} then null else ${readings.detection.detectionTally} end`,
-          detectionClasses: sql<
-            string[]
-          >`coalesce(${modelVersions.classes}, '[]'::jsonb)`,
           hasPendingAi: readings.model.hasPendingAi,
           annotationTally: readings.model.annotationTally,
           error: sql<
@@ -146,7 +191,7 @@ export async function listImageCells(
         .$dynamic(),
     ),
     readings,
-  ).where(recordsIn(experimentObservationImages, experimentId, scope));
+  ).where(inScope);
 }
 
 // Waiting count runs as a separate query so `pending()` executes as anti-joins.
@@ -169,7 +214,10 @@ export async function countPhotographs(
       .groupBy(experimentObservationImages.observationId),
     onTheirDays(
       db
-        .select({ waiting: count() })
+        .select({
+          waiting: count(),
+          waitingDigest: sql<string>`md5(coalesce(string_agg(${experimentObservationImages.id}::text, ',' order by ${experimentObservationImages.id}), ''))`,
+        })
         .from(experimentObservationImages)
         .$dynamic(),
     )
@@ -182,7 +230,7 @@ export async function countPhotographs(
               experimentObservationImages.imageId,
               experiments.modelId,
             ),
-            detected: hasDetection(
+            detected: hasFreshOutcome(
               experimentObservationImages.imageId,
               effectiveExperimentVersion,
             ),
@@ -194,7 +242,7 @@ export async function countPhotographs(
     byDay: new Map(held.map((row) => [row.observation, row.photographs])),
     progress: {
       photographs: held.reduce((sum, row) => sum + row.photographs, 0),
-      waiting: waiting!.waiting,
+      ...waiting!,
     },
   };
 }
@@ -217,7 +265,7 @@ export async function experimentRecords(
       : scopeOfRead(scope, window, units),
   };
   const [images, manualReadings] = await Promise.all([
-    listImageCells(experimentId, db, records),
+    listImageCells(design.experiment, db, records),
     listManualReadings(experimentId, db, records),
   ]);
   return { ...design, units, images, manualReadings };

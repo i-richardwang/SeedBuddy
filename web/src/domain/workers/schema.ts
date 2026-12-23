@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isAdmin, type WorkbenchUser } from "../auth/schema";
 import { resourceIdSchema } from "../identifiers/schema";
+import { imageDigestSchema } from "../images/schema";
 import { runtimeDescriptorSchema } from "../inference/schema";
 import { timestampSchema } from "../time";
 
@@ -25,7 +26,7 @@ export const workerHardwareSchema = z.strictObject({
 });
 export type WorkerHardware = z.infer<typeof workerHardwareSchema>;
 
-export const workerReportSchema = workerSessionSchema.extend({
+const workerReportSchema = workerSessionSchema.extend({
   startedAt: timestampSchema,
   runtime: runtimeDescriptorSchema,
   hardware: workerHardwareSchema,
@@ -37,6 +38,36 @@ export const workerSchema = workerReportSchema.extend({
   lastSeenAt: timestampSchema,
 });
 
+/** The one piece of work a worker session holds; its kind and key name a task, its attempt fences it. */
+const activeWorkSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("inference"),
+    versionId: resourceIdSchema,
+    digest: imageDigestSchema,
+    attempt: z.int().positive(),
+  }),
+  z.strictObject({
+    kind: z.literal("training"),
+    runId: resourceIdSchema,
+    attempt: z.int().positive(),
+  }),
+]);
+export type ActiveWork = z.infer<typeof activeWorkSchema>;
+
+export const workerHeartbeatSchema = workerReportSchema
+  .omit({ sessionId: true })
+  .extend({ activeWork: activeWorkSchema.optional() });
+
+/** `activeWorkHeld` answers for the work the heartbeat named, or is null when it named none. */
+export const workerHeartbeatReceiptSchema = workerSchema.extend({
+  leaseExpiresAt: timestampSchema,
+  serverTime: timestampSchema,
+  activeWorkHeld: z.boolean().nullable(),
+});
+export type WorkerHeartbeatReceipt = z.infer<
+  typeof workerHeartbeatReceiptSchema
+>;
+
 export const workerRefSchema = z.strictObject({ workerId: resourceIdSchema });
 
 /** Personal workers run inference for all users but only accept training runs from their owner. */
@@ -44,7 +75,7 @@ export const workerEnrollmentRequestSchema = workerRefSchema.extend({
   personal: z.boolean(),
 });
 
-export interface WorkerOwner {
+interface WorkerOwner {
   id: string;
   name: string;
 }
@@ -71,8 +102,8 @@ export interface WorkerIdentity {
   workerId: string;
   sessionId: string;
 }
-type WorkerReport = z.infer<typeof workerReportSchema>;
-export type WorkerHeartbeat = WorkerReport & { workerId: string };
+export type WorkerHeartbeat = WorkerIdentity &
+  z.infer<typeof workerHeartbeatSchema>;
 export type Worker = z.infer<typeof workerSchema>;
 
 /** Returned once at enrollment; `token` cannot be retrieved again. */

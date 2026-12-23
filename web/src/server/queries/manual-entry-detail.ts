@@ -25,7 +25,7 @@ export function manualEntryDetail(
     const scope = { units, observation: observation.id };
     const [listed, images, manualReadings] = await Promise.all([
       listUnits(ref.experiment, db, units),
-      listImageCells(ref.experiment, db, scope),
+      listImageCells(design.experiment, db, scope),
       listManualReadings(ref.experiment, db, scope),
     ]);
     const photographs = new Map(images.map((image) => [image.unit, image]));

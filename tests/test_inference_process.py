@@ -87,7 +87,7 @@ def test_blocked_native_call_is_killed_and_the_process_can_restart(
     assert worker._process is None
 
 
-def test_crashed_process_is_reported_without_waiting_for_a_lease(
+def test_crashed_process_is_reported_without_waiting_for_the_deadline(
     tmp_path, monkeypatch, processes
 ):
     worker = process(tmp_path, monkeypatch, crash_child, processes)

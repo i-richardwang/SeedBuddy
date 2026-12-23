@@ -5,7 +5,11 @@ import { createSingleFlight } from "../../lib/async/work";
 import { readBlob } from "../infra/blobs/store";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
-import { analyzeImage, dishFramingReadySql } from "./analysis";
+import {
+  analyzeImage,
+  dishFramingDigest,
+  dishFramingReadySql,
+} from "./analysis";
 import { imageBlobKey } from "./keys";
 
 export const IMAGE_ANALYSIS_RETRY_MS = 15 * 60 * 1000;
@@ -75,7 +79,13 @@ async function analyzeClaim(
     await database()
   )
     .update(images)
-    .set({ dishAnalysis: analysis })
+    .set({
+      dishAnalysis: analysis,
+      dishFramingDigest: dishFramingDigest({
+        ...image,
+        dishAnalysis: analysis,
+      }),
+    })
     .where(
       and(
         eq(images.id, image.id),

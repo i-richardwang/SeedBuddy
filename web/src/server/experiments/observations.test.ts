@@ -51,7 +51,7 @@ test("experiment creation checks the model exists", async () => {
   await expect(
     createExperiment({
       name: "Unknown model",
-      modelId: "nobody",
+      model: "nobody",
       inoculatedOn: INOCULATED,
     }),
   ).rejects.toThrow(ModelNotFoundError);
@@ -68,7 +68,7 @@ test("an observation counts the classes its model counts by default, and keeps t
     countedClasses: ["seed", "germinated"],
   });
   const experiment = await createExperiment({
-    modelId: model.id,
+    model: model.id,
     name: "Counted by default",
     inoculatedOn: INOCULATED,
   });
@@ -98,7 +98,7 @@ test("an observation counts the classes its model counts by default, and keeps t
 test("an observation counts the classes it names, in its model's order", async () => {
   const version = await trainedVersion("exp-counted");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Counted",
     inoculatedOn: INOCULATED,
   });
@@ -149,7 +149,7 @@ test("archiving pins the default atomically and unarchiving retains it", async (
   const first = await trainedVersion("archive-model");
   const next = await registerTrainedVersion(first.modelId, "next");
   const experiment = await createExperiment({
-    modelId: first.modelId,
+    model: first.modelId,
     name: "Archive lifecycle",
     inoculatedOn: INOCULATED,
   });
@@ -186,7 +186,7 @@ test("archiving pins the default atomically and unarchiving retains it", async (
 test("an observation can be scheduled before any image exists", async () => {
   const version = await trainedVersion("exp-planned-observation");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Planned observation",
     inoculatedOn: INOCULATED,
   });
@@ -212,7 +212,7 @@ test("an observation can be scheduled before any image exists", async () => {
 test("observations are dated once and ordered by the day they happened", async () => {
   const version = await trainedVersion("exp-observations");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Series",
     inoculatedOn: INOCULATED,
     treatments: [
@@ -285,7 +285,7 @@ test("observations are dated once and ordered by the day they happened", async (
 test("observations cannot precede inoculation at either boundary", async () => {
   const version = await trainedVersion("exp-dates");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Dates",
     inoculatedOn: INOCULATED,
   });
@@ -314,7 +314,7 @@ test("observations cannot precede inoculation at either boundary", async () => {
 test("observation dates can be corrected and empty days removed", async () => {
   const version = await trainedVersion("exp-date-edits");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Observation date edits",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -381,7 +381,7 @@ test("observation dates can be corrected and empty days removed", async () => {
 test("correcting dates cannot move records beyond a unit's removal", async () => {
   const version = await trainedVersion("date-lifetime");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Date lifetime",
     inoculatedOn: INOCULATED,
   });

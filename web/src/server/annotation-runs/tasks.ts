@@ -14,27 +14,36 @@ import {
 import { documentDigest } from "../infra/digest";
 import { inProgress, lockAnnotationTask } from "./access";
 
-const conflict = (message: string): never => {
+function conflict(message: string): never {
   throw new AnnotationRunConflictError(message);
-};
+}
+
 const acceptance = (
   taskId: string,
-  run: typeof annotationRuns.$inferSelect,
-) => ({
-  taskId,
-  accepted: true,
-  ...(run.changesetId ? { changesetId: run.changesetId } : {}),
-  status: run.status,
-  completed: run.completed,
-  total: run.total,
-});
+  { changesetId, status, completed, total }: typeof annotationRuns.$inferSelect,
+) => {
+  if (status === "cancelled") return conflict("Annotation run is not active");
+  return {
+    taskId,
+    accepted: true as const,
+    ...(changesetId ? { changesetId } : {}),
+    status,
+    completed,
+    total,
+  };
+};
 
-const LEASE_MS = 5 * 60_000;
-const leases = new Map<string, { runId: string; expires: number }>();
+/**
+ * Where concurrent agents were last sent, kept in this process to spread them over regions. It
+ * grants nothing: losing it only repeats work. The run and task row locks serialize submissions,
+ * and `acceptedProposalId` makes each acceptance idempotent.
+ */
+const DISPATCH_HINT_MS = 5 * 60_000;
+const dispatchHints = new Map<string, { runId: string; expires: number }>();
 
-export function clearRunLeases(runId: string) {
-  for (const [id, lease] of leases)
-    if (lease.runId === runId) leases.delete(id);
+export function clearRunDispatchHints(runId: string) {
+  for (const [id, hint] of dispatchHints)
+    if (hint.runId === runId) dispatchHints.delete(id);
 }
 
 export async function nextAnnotationTask(
@@ -65,23 +74,23 @@ export async function nextAnnotationTask(
       )
       .orderBy(asc(annotationTasks.taskId));
     const now = at.getTime();
-    for (const [id, lease] of leases)
-      if (lease.expires <= now) leases.delete(id);
+    for (const [id, hint] of dispatchHints)
+      if (hint.expires <= now) dispatchHints.delete(id);
     let next: string | undefined;
     let earliestExpiry = Infinity;
     for (const candidate of pending) {
-      const lease = leases.get(candidate.taskId);
-      if (!lease) {
+      const hint = dispatchHints.get(candidate.taskId);
+      if (!hint) {
         next = candidate.taskId;
         break;
       }
-      if (lease.expires < earliestExpiry) {
+      if (hint.expires < earliestExpiry) {
         next = candidate.taskId;
-        earliestExpiry = lease.expires;
+        earliestExpiry = hint.expires;
       }
     }
     if (!next) return conflict("No pending region remains");
-    leases.set(next, { runId: run.id, expires: now + LEASE_MS });
+    dispatchHints.set(next, { runId: run.id, expires: now + DISPATCH_HINT_MS });
     return { taskId: next, completed: run.completed, total: run.total };
   });
 }
@@ -188,6 +197,6 @@ export async function submitProposal(
     );
     return acceptance(taskId, updated);
   });
-  leases.delete(taskId);
+  dispatchHints.delete(taskId);
   return receipt;
 }

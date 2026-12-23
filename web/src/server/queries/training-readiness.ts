@@ -3,8 +3,8 @@ import { and, eq, exists, gt, lte, notExists, or } from "drizzle-orm";
 import type { TrainingReadiness } from "../../domain/corpus/read-model";
 import type { Executor } from "../infra/db/client";
 import {
+  annotationHeads,
   annotationRevisions,
-  annotations,
   modelSamples,
 } from "../infra/db/schema";
 import { activeTrainingRun, latestTrainingTime } from "../training/public";
@@ -44,13 +44,13 @@ export async function reviewedSinceLastRun(modelId: string, db: Executor) {
       eq(modelSamples.modelId, modelId),
       exists(
         db
-          .select({ id: annotations.imageId })
-          .from(annotations)
+          .select({ id: annotationHeads.imageId })
+          .from(annotationHeads)
           .where(
             and(
-              eq(annotations.modelId, modelSamples.modelId),
-              eq(annotations.imageId, modelSamples.imageId),
-              eq(annotations.complete, true),
+              eq(annotationHeads.modelId, modelSamples.modelId),
+              eq(annotationHeads.imageId, modelSamples.imageId),
+              eq(annotationHeads.complete, true),
             ),
           ),
       ),

@@ -1,5 +1,19 @@
 import { expect, test } from "bun:test";
 
+import { queryBatches } from "./client";
+
+test("query batches preserve order and never emit an empty statement", () => {
+  for (const count of [0, 1, 500, 501, 1000]) {
+    const rows = Array.from({ length: count }, (_, index) => index);
+    const batches = [...queryBatches(rows)];
+    expect(batches.flat()).toEqual(rows);
+    expect(batches).toHaveLength(Math.ceil(count / 500));
+    expect(
+      batches.every((batch) => batch.length > 0 && batch.length <= 500),
+    ).toBe(true);
+  }
+});
+
 test("the process database opens lazily, shares concurrent initialization, retries failures, and closes once", async () => {
   // Run in a child process to test the global handle without replacing the test suite's database.
   const process = Bun.spawn({

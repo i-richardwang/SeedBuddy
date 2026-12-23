@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 from conftest import PARAMETERS
 
-from seedctl.training.recipe import PRESET_IDS, TrainingRecipe, compile_training_recipe
+from seedctl.training.recipe import TrainingRecipe, compile_training_recipe
 
 
 def _recipe() -> dict[str, object]:
@@ -151,60 +149,22 @@ def test_compile_adapts_resolution_epochs_and_sampling_to_the_corpus():
     )
 
 
-def test_web_and_local_compilers_produce_identical_wire_recipes():
-    """Exercise the installed compilers with the same corpus profiles and overrides."""
-    web = Path(__file__).parents[1] / "web"
-    if not shutil.which("bun") or not (web / "node_modules/zod").is_dir():
-        pytest.skip(
-            "cross-runtime comparison requires the web development dependencies"
-        )
-    cases = [
-        [preset, overrides, {"trainImages": count, "medianFrameLongEdge": edge}]
-        for preset in PRESET_IDS
-        for count, edge in (
-            (0, None),
-            (1, 319),
-            (80, 640),
-            (100, 800),
-            (256, 1056.5),
-            (900, 6144),
-        )
-        for overrides in (
-            {},
-            {"batch": None},
-            {"batch": 3, "nbs": None},
-            {"tile": None},
-            {"imgsz": 1024, "tile": 1024},
-            {"imgsz": 1024, "tile": 2048},
-            {"imgsz": 2048, "tile": 640, "epochs": 7, "erasing": 0},
-            {"patience": 0, "warmup_epochs": 0, "erasing": None},
-        )
-    ]
-    compiled = subprocess.run(
-        [
-            "bun",
-            "--eval",
-            """
-        import {resolveTrainingRecipe} from './src/domain/training/recipes.ts';
-        const cases = await Bun.stdin.json();
-        console.log(JSON.stringify(cases.map(args => resolveTrainingRecipe(...args))));
-        """,
-        ],
-        cwd=web,
-        input=json.dumps(cases),
-        text=True,
-        capture_output=True,
-        check=True,
+@pytest.mark.parametrize(
+    "vector",
+    json.loads(
+        (
+            Path(__file__).parent / "fixtures/contracts/training-recipe-vectors.json"
+        ).read_text(encoding="utf-8")
+    ),
+    ids=lambda vector: vector["name"],
+)
+def test_compiler_matches_the_vectors_shared_with_the_workbench(vector) -> None:
+    assert (
+        compile_training_recipe(
+            vector["preset"],
+            overrides=vector["overrides"],
+            train_images=vector["profile"]["trainImages"],
+            median_frame_long_edge=vector["profile"]["medianFrameLongEdge"],
+        ).to_dict()
+        == vector["recipe"]
     )
-    for (preset, overrides, profile), expected in zip(
-        cases, json.loads(compiled.stdout), strict=True
-    ):
-        assert (
-            compile_training_recipe(
-                preset,
-                overrides=overrides,
-                train_images=profile["trainImages"],
-                median_frame_long_edge=profile["medianFrameLongEdge"],
-            ).to_dict()
-            == expected
-        )

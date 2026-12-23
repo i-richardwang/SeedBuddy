@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { type DraftAction, openDraft, reduceDraft } from "./draft";
+import { openDraft, reduceDraft } from "./draft";
 import type { AnnotationInstance, ReviewSource } from "./schema";
 
 const from = (origin: ReviewSource, instances: AnnotationInstance[]) => ({
@@ -19,24 +19,6 @@ const other: AnnotationInstance = {
   class: "seed",
   bbox: { x: 1, y: 1, width: 2, height: 3 },
 };
-
-test("submission preserves one snapshot across queued replacements, undo and redo", () => {
-  const initial = openDraft(from("review", []));
-  const replaced = reduceDraft(initial, { type: "replace", instances: [box] });
-  const saving = reduceDraft(replaced, { type: "submit" });
-  for (const action of [
-    { type: "replace", instances: [] },
-    { type: "undo" },
-    { type: "redo" },
-    { type: "submit" },
-  ] satisfies DraftAction[]) {
-    expect(reduceDraft(saving, action)).toBe(saving);
-  }
-  expect(saving.instances).toEqual([box]);
-  const retry = reduceDraft(saving, { type: "failed" });
-  expect(retry.instances).toEqual([box]);
-  expect(reduceDraft(retry, { type: "undo" }).instances).toEqual([]);
-});
 
 test("undo and redo change the draft", () => {
   const initial = openDraft(from("review", [box]));

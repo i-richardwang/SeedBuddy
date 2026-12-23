@@ -1,9 +1,9 @@
-import { and, count, countDistinct, eq, gt, gte, inArray } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 
 import { ACTIVE_TRAINING_RUN_STATUSES } from "../../domain/training/schema";
 import { WORKER_ONLINE_SECONDS } from "../../domain/workers/presence";
 import { pendingImageCount } from "../annotations/public";
-import { taskIsScheduled, versionCanInfer } from "../inference/public";
+import { currentTaskStatus, versionCanInfer } from "../inference/public";
 import { operationTime, snapshot } from "../infra/db/client";
 import {
   inferenceTasks,
@@ -22,30 +22,17 @@ export function workbenchStatus(user: string, suppliedAt?: Date) {
     );
     const [
       onlineWorkers,
-      [busy],
+      busyTrainingWorkers,
       inference,
       activeTrainingRuns,
       pendingAiImages,
       photos,
     ] = await Promise.all([
       db.$count(workerSessions, online),
-      db
-        .select({ n: countDistinct(trainingJobs.workerId) })
-        .from(trainingJobs)
-        .innerJoin(
-          workerSessions,
-          and(
-            eq(workerSessions.workerId, trainingJobs.workerId),
-            eq(workerSessions.sessionId, trainingJobs.sessionId),
-          ),
-        )
-        .where(
-          and(
-            online,
-            eq(trainingJobs.status, "running"),
-            gt(trainingJobs.leaseExpiresAt, at),
-          ),
-        ),
+      db.$count(
+        workerSessions,
+        and(online, sql`${workerSessions.slot}->>'kind' = 'training'`),
+      ),
       db
         .select({ status: inferenceTasks.status, n: count() })
         .from(inferenceTasks)
@@ -56,8 +43,8 @@ export function workbenchStatus(user: string, suppliedAt?: Date) {
         .where(
           and(
             versionCanInfer(),
-            taskIsScheduled,
-            inArray(inferenceTasks.status, ["running", "queued", "failed"]),
+            ne(inferenceTasks.status, "succeeded"),
+            isNotNull(currentTaskStatus()),
           ),
         )
         .groupBy(inferenceTasks.status),
@@ -70,7 +57,7 @@ export function workbenchStatus(user: string, suppliedAt?: Date) {
     ]);
     return {
       onlineWorkers,
-      busyTrainingWorkers: busy!.n,
+      busyTrainingWorkers,
       failedInference: inference.find((row) => row.status === "failed")?.n ?? 0,
       queuedInference: inference.reduce(
         (total, row) => total + (row.status === "failed" ? 0 : row.n),

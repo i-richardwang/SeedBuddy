@@ -23,6 +23,8 @@ export const MODEL_TABS = [
 export type ModelTab = (typeof MODEL_TABS)[number];
 
 interface ModelHeader {
+  /** Changes when what the page waits for changes; null when nothing can. */
+  stamp: string | null;
   model: Model;
   records: ModelRecords;
   aiReview: { pendingImages: number };

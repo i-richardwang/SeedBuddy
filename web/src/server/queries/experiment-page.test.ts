@@ -53,7 +53,7 @@ describe("the experiment's page", () => {
     ]);
     expect(frame.hasRecords).toBe(true);
     expect(frame.treatments.map((t) => t.hasRecords)).toEqual([true, true]);
-    expect(frame.progress).toEqual({ photographs: 3, waiting: 2 });
+    expect(frame.progress).toMatchObject({ photographs: 3, waiting: 2 });
     const day = (id: string) =>
       frame.observations.find((observation) => observation.id === id);
     expect(day(first.id)).toMatchObject({

@@ -11,7 +11,7 @@ import {
 import { corpusNavigation } from "../corpus/public";
 import { atImageObservation, atImageUnit } from "../experiments/public";
 import { imageDishState } from "../images/public";
-import { runnableVersion, taskIsScheduled } from "../inference/public";
+import { currentTaskStatus, runnableVersion } from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -25,6 +25,7 @@ import {
 } from "../infra/db/schema";
 import { toModel } from "../models/public";
 import { readReview } from "../readings/public";
+import { imageStamp } from "./stamps";
 
 export function annotationImage({
   queue,
@@ -121,13 +122,12 @@ export function annotationImage({
     const [inference] = runnable
       ? await db
           .select({
-            status: inferenceTasks.status,
+            status: currentTaskStatus(),
             error: inferenceTasks.error,
           })
           .from(inferenceTasks)
           .where(
             and(
-              taskIsScheduled,
               eq(inferenceTasks.imageId, digest),
               eq(inferenceTasks.modelVersionId, runnable),
             ),
@@ -135,7 +135,7 @@ export function annotationImage({
       : [];
     const waiting =
       !!runnable &&
-      (inference
+      (inference?.status
         ? inference.status === "running" || inference.status === "queued"
         : runnable === current &&
           !!corpus &&
@@ -143,7 +143,8 @@ export function annotationImage({
           review.detection === null);
 
     return {
-      review,
+      stamp: await imageStamp(ref, selectedVersionId ?? current, db),
+      review: { ...review, validation: corpus?.sample.split === "val" },
       waiting,
       failure:
         runnable && inference?.status === "failed"

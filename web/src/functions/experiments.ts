@@ -1,35 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import {
-  cultureEventRefSchema,
-  cultureEventsRequestSchema,
-} from "../domain/experiments/culture-events";
+import { experimentCommands } from "../domain/experiments/commands";
 import { placedPhotosRequestSchema } from "../domain/experiments/photos";
 import { experimentPageRequestSchema } from "../domain/experiments/read-model";
 import {
   experimentRefSchema,
-  experimentRequestSchema,
-  experimentUpdateSchema,
-  experimentVersionPinSchema,
   manualEntryRequestSchema,
-  manualReadingsRequestSchema,
-  observationImageAssignmentSchema,
   observationImageRefSchema,
-  observationRecordSchema,
-  observationRefSchema,
-  observationUpdateSchema,
+  observationImageRemovalSchema,
   photoSlotsRequestSchema,
-  reopenExperimentSchema,
-  replicateRequestSchema,
-  treatmentRefSchema,
-  treatmentRequestSchema,
-  treatmentUpdateSchema,
-  unitBaselinesUpdateSchema,
-  unitRefSchema,
   unitRequestSchema,
-  unitsTreatmentUpdateSchema,
-  unitUpdateSchema,
 } from "../domain/experiments/schema";
 import {
   addReplicates,
@@ -57,75 +38,100 @@ import {
   updateUnit as updateUnitService,
 } from "../server/experiments/public";
 import {
+  experimentArchiveGaps,
   experimentPage,
   experimentProgressDetail,
   findExperimentNames,
   findPlacedPhotos,
   listExperimentOverviews,
   manualEntryDetail,
+  observationImageStamp,
   photoSlotsDetail,
   unitWorkbench,
 } from "../server/queries/public";
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
 
-export const getExperiments = createServerFn({ method: "GET" }).handler(() =>
-  listExperimentOverviews(),
-);
+export const getExperiments = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(() => listExperimentOverviews());
 
-export const getExperimentNames = createServerFn({ method: "GET" }).handler(
-  () => findExperimentNames(),
-);
+export const getExperimentNames = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(() => findExperimentNames());
 
 export const getExperimentPage = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(experimentPageRequestSchema)
   .handler(({ data }) => experimentPage(data.experiment, data.view));
 
 export const getExperimentProgress = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(experimentRefSchema)
   .handler(({ data }) => experimentProgressDetail(data.experiment));
 
+export const getExperimentArchiveGaps = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(experimentRefSchema)
+  .handler(({ data }) => experimentArchiveGaps(data.experiment));
+
+export const getObservationImageStamp = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(observationImageRefSchema)
+  .handler(({ data }) => observationImageStamp(data));
+
 export const getPhotoSlots = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(photoSlotsRequestSchema)
   .handler(({ data }) => photoSlotsDetail(data));
 
 export const getManualEntry = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(manualEntryRequestSchema)
   .handler(({ data }) => manualEntryDetail(data));
 
 /** Read-only; uses POST because digest lists can exceed URL length limits. */
 export const getPlacedPhotos = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(placedPhotosRequestSchema)
   .handler(({ data }) => findPlacedPhotos(data.experiment, data.digests));
 
 export const createExperiment = createServerFn({ method: "POST" })
-  .validator(experimentRequestSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.create.input)
   .handler(({ data }) => createExperimentService(data));
 
 export const updateExperiment = createServerFn({ method: "POST" })
-  .validator(experimentUpdateSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.update.input)
   .handler(({ data }) => updateExperimentService(data));
 
 export const removeExperiment = createServerFn({ method: "POST" })
-  .validator(experimentRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.delete.input)
   .handler(({ data }) => deleteExperiment(data));
 
 export const createTreatment = createServerFn({ method: "POST" })
-  .validator(treatmentRequestSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.createTreatment.input)
   .handler(({ data }) => addTreatment(data));
 
 export const updateTreatment = createServerFn({ method: "POST" })
-  .validator(treatmentUpdateSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.updateTreatment.input)
   .handler(({ data }) => updateTreatmentService(data));
 
 export const removeTreatment = createServerFn({ method: "POST" })
-  .validator(treatmentRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.deleteTreatment.input)
   .handler(({ data }) => deleteTreatment(data));
 
 export const createReplicates = createServerFn({ method: "POST" })
-  .validator(replicateRequestSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.addReplicates.input)
   .handler(({ data }) => addReplicates(data));
 
 export const getUnitDetail = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(
     unitRequestSchema.extend({ queue: z.literal("pending").optional() }),
   )
@@ -134,81 +140,97 @@ export const getUnitDetail = createServerFn({ method: "GET" })
   );
 
 export const updateUnit = createServerFn({ method: "POST" })
-  .validator(unitUpdateSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.updateUnit.input)
   .handler(({ data }) => updateUnitService(data));
 
 export const updateUnitsTreatment = createServerFn({ method: "POST" })
-  .validator(unitsTreatmentUpdateSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.moveUnits.input)
   .handler(({ data }) => moveUnits(data));
 
 export const updateUnitBaselines = createServerFn({ method: "POST" })
-  .validator(unitBaselinesUpdateSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.setUnitBaselines.input)
   .handler(({ data }) => setUnitBaselines(data));
 
 export const removeUnit = createServerFn({ method: "POST" })
-  .validator(unitRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.deleteUnit.input)
   .handler(({ data }) => deleteUnit(data));
 
 export const createCultureEvents = createServerFn({ method: "POST" })
-  .validator(cultureEventsRequestSchema)
-  .handler(({ data }) => recordCultureEvents(data));
+  .middleware([signedIn])
+  .validator(experimentCommands.recordCultureEvents.input)
+  .handler(async ({ data, context }) =>
+    recordCultureEvents(data, undefined, context.user.id),
+  );
 
 export const removeCultureEvent = createServerFn({ method: "POST" })
-  .validator(cultureEventRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.deleteCultureEvent.input)
   .handler(({ data }) => deleteCultureEvent(data));
 
 export const createObservation = createServerFn({ method: "POST" })
-  .validator(observationRecordSchema)
-  .handler(async ({ data }) =>
-    recordObservation(data, undefined, (await requireAccount()).id),
+  .middleware([signedIn])
+  .validator(experimentCommands.createObservation.input)
+  .handler(async ({ data, context }) =>
+    recordObservation(data, undefined, context.user.id),
   );
 
 export const updateObservation = createServerFn({ method: "POST" })
-  .validator(observationUpdateSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.updateObservation.input)
   .handler(({ data }) => updateObservationService(data));
 
 export const removeObservation = createServerFn({ method: "POST" })
-  .validator(observationRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.deleteObservation.input)
   .handler(({ data }) => deleteObservation(data));
 
 export const updateManualReadings = createServerFn({ method: "POST" })
-  .validator(manualReadingsRequestSchema)
-  .handler(({ data }) => recordManualReadings(data));
+  .middleware([signedIn])
+  .validator(experimentCommands.enterManualReadings.input)
+  .handler(async ({ data, context }) =>
+    recordManualReadings(data, undefined, context.user.id),
+  );
 
 export const updateObservationImages = createServerFn({ method: "POST" })
-  .validator(observationImageAssignmentSchema)
-  .handler(async ({ data }) =>
-    assignObservationImages(data, undefined, (await requireAccount()).id),
+  .middleware([signedIn])
+  .validator(experimentCommands.assignImages.input)
+  .handler(async ({ data, context }) =>
+    assignObservationImages(data, undefined, context.user.id),
   );
 
 export const removeObservationImage = createServerFn({ method: "POST" })
-  .validator(
-    observationImageRefSchema.extend({
-      returnToInbox: z.boolean().default(true),
-    }),
-  )
-  .handler(async ({ data }) =>
+  .middleware([signedIn])
+  .validator(observationImageRemovalSchema)
+  .handler(async ({ data, context }) =>
     unassignObservationImage(
       data,
       undefined,
-      data.returnToInbox ? (await requireAccount()).id : undefined,
+      data.returnToInbox ? context.user.id : undefined,
     ),
   );
 
 export const createImageAnalysisRetry = createServerFn({ method: "POST" })
-  .validator(observationImageRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.retryImageAnalysis.input)
   .handler(async ({ data }) => {
     await retryObservationImageAnalysis(data);
   });
 
 export const archiveExperiment = createServerFn({ method: "POST" })
-  .validator(experimentRefSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.archive.input)
   .handler(({ data }) => archiveExperimentService(data));
 
 export const unarchiveExperiment = createServerFn({ method: "POST" })
-  .validator(reopenExperimentSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.unarchive.input)
   .handler(({ data }) => unarchiveExperimentService(data));
 
 export const setExperimentVersionPin = createServerFn({ method: "POST" })
-  .validator(experimentVersionPinSchema)
+  .middleware([signedIn])
+  .validator(experimentCommands.setVersionPin.input)
   .handler(({ data }) => setExperimentVersionPinService(data));

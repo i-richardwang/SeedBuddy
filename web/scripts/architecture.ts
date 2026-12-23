@@ -4,6 +4,7 @@ import { parse } from "@babel/parser";
 import traverse from "@babel/traverse";
 
 import { PROCESS_ENTRIES } from "./process-entries";
+import { checkTableOwnership } from "./table-ownership";
 
 const dependencies: Record<string, readonly string[]> = {
   images: ["infra"],
@@ -33,8 +34,19 @@ const dependencies: Record<string, readonly string[]> = {
     "photos",
     "infra",
   ],
-  training: ["annotations", "corpus", "images", "models", "workers", "infra"],
+  training: [
+    "annotations",
+    "auth",
+    "corpus",
+    "images",
+    "models",
+    "workers",
+    "infra",
+  ],
   agent: [
+    "annotation-runs",
+    "annotations",
+    "readings",
     "inference",
     "images",
     "corpus",
@@ -57,10 +69,7 @@ const dependencies: Record<string, readonly string[]> = {
     "infra",
   ],
   transport: [
-    "annotations",
-    "readings",
     "models",
-    "annotation-runs",
     "agent",
     "auth",
     "corpus",
@@ -71,18 +80,19 @@ const dependencies: Record<string, readonly string[]> = {
     "workers",
     "infra",
   ],
-  maintenance: ["images", "training", "models"],
+  maintenance: ["annotation-runs", "images", "training", "models"],
   infra: [],
   bootstrap: ["infra", "models"],
   entry: ["bootstrap", "images"],
 };
 
 const infrastructureEntries = new Set([
+  "src/server/infra/db/auth-schema.ts",
   "src/server/infra/db/client.ts",
   "src/server/infra/db/connection.ts",
   "src/server/infra/db/schema.ts",
-  "src/server/infra/db/pending-annotations.ts",
   "src/server/infra/db/errors.ts",
+  "src/server/infra/blobs/rooted.ts",
   "src/server/infra/blobs/store.ts",
   "src/server/infra/deployment.ts",
   "src/server/infra/digest.ts",
@@ -366,5 +376,11 @@ export function checkArchitecture(
       }
     }
   }
-  return [...errors, ...cycles(files), ...cycles(modules)];
+  const production = new Map([...sources].filter(([file]) => !testCode(file)));
+  return [
+    ...errors,
+    ...cycles(files),
+    ...cycles(modules),
+    ...checkTableOwnership(production, serverModule),
+  ];
 }

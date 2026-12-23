@@ -76,7 +76,7 @@ test("an image waits once per model until someone reads it or while a run on it 
       })
     ).revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await listed()).toEqual([observed.digests[1]!]);
 

@@ -19,9 +19,14 @@ export const tagNameSchema = z
   .meta({ maxLength: 80 });
 export const tagSchema = z.strictObject({ id: z.uuid(), name: tagNameSchema });
 export type ModelTag = z.infer<typeof tagSchema>;
-export const tagRefSchema = modelRefSchema.extend({ tag: z.uuid() });
-export const createTagSchema = modelRefSchema.extend({ name: tagNameSchema });
-export const renameTagSchema = tagRefSchema.extend({ name: tagNameSchema });
+export const tagRefSchema = modelRefSchema.extend({ tagId: z.uuid() });
+export type TagRef = z.infer<typeof tagRefSchema>;
+export const createTagSchema = modelRefSchema.extend({
+  tagName: tagNameSchema,
+});
+export type CreateTag = z.infer<typeof createTagSchema>;
+export const renameTagSchema = tagRefSchema.extend({ tagName: tagNameSchema });
+export type RenameTag = z.infer<typeof renameTagSchema>;
 export const splitSchema = modelRefSchema.extend({
   digest: imageDigestSchema,
   split: z.enum(IMAGE_SPLITS),
@@ -29,10 +34,14 @@ export const splitSchema = modelRefSchema.extend({
 export const sampleSelectionSchema = modelRefSchema.extend({
   digests: z.array(imageDigestSchema).min(1),
 });
-export const tagSelectionSchema = sampleSelectionSchema.extend({
-  tag: z.uuid(),
+export const samplesSplitSchema = sampleSelectionSchema.extend({
+  split: splitSchema.shape.split,
 });
-export const observationPhotographsSchema = z.union([
+export const tagSelectionSchema = sampleSelectionSchema.extend({
+  tagId: z.uuid(),
+});
+export type TagSelection = z.infer<typeof tagSelectionSchema>;
+const observationPhotographsSchema = z.union([
   z.array(observationImageRefSchema).min(1),
   observationRefSchema,
 ]);
@@ -52,7 +61,8 @@ export const addSamplesSchema = modelRefSchema.extend({
     observationPhotographsSchema,
     z.strictObject({ experiment: observationRefSchema.shape.experiment }),
   ]),
-  tags: z.array(z.uuid()).optional(),
-  newTag: tagNameSchema.optional(),
+  tagIds: z.array(z.uuid()).optional(),
+  /** Creates this tag and assigns it along with `tagIds`. */
+  tagName: tagNameSchema.optional(),
 });
 export type AddSamples = z.infer<typeof addSamplesSchema>;

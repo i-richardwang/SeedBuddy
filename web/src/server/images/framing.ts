@@ -5,6 +5,7 @@ import { ImageSourceInvalidError } from "../../domain/images/errors";
 import type { ImageRef } from "../../domain/images/schema";
 import { type Executor, inTransaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import { dishFramingDigest } from "./analysis";
 import { kickImageAnalysis } from "./analysis-maintenance";
 import { lockImage } from "./lock";
 import { requireStoredImage } from "./records";
@@ -30,9 +31,16 @@ async function writeFraming(
       .update(images)
       .set(
         override
-          ? { dishOverride: override }
+          ? {
+              dishOverride: override,
+              dishFramingDigest: dishFramingDigest({
+                ...image,
+                dishOverride: override,
+              }),
+            }
           : {
               dishOverride: null,
+              dishFramingDigest: null,
               dishAnalysis: null,
               dishAnalysisAttemptedAt: null,
             },

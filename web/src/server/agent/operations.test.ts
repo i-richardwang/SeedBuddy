@@ -726,7 +726,7 @@ describe("agent operations", () => {
       [],
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
 
     const invoke = async (name: string, args: Record<string, unknown>) =>

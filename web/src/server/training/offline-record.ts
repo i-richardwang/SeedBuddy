@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import {
   TrainingArtifactInvalidError,
@@ -6,15 +6,14 @@ import {
 } from "../../domain/training/errors";
 import type { TrainingInputs } from "../../domain/training/history";
 import { canonicalJson } from "../../lib/json/canonical";
+import { reserveTrainedSamples } from "../corpus/public";
 import type { Executor } from "../infra/db/client";
 import {
-  modelSamples,
   trainingRecords,
   trainingRecordTrainImages,
-  trainingSnapshotImages,
   trainingSnapshots,
 } from "../infra/db/schema";
-import { lockCorpus } from "./registry";
+import { lockCorpus } from "../models/public";
 
 /** Serializes imports per run, including concurrent first-time declarations. */
 export async function lockOfflineRecord(
@@ -63,32 +62,8 @@ export async function lockOfflineRecord(
         })),
       );
     }
-    if (created.length && (digests.length || snapshot)) {
-      const snapshotTrain =
-        snapshot &&
-        db
-          .select({ id: trainingSnapshotImages.imageId })
-          .from(trainingSnapshotImages)
-          .where(
-            and(
-              eq(trainingSnapshotImages.snapshotId, snapshot.id),
-              eq(trainingSnapshotImages.split, "train"),
-            ),
-          );
-      await db
-        .update(modelSamples)
-        .set({ split: "train" })
-        .where(
-          and(
-            eq(modelSamples.modelId, modelId),
-            eq(modelSamples.split, "val"),
-            or(
-              inArray(modelSamples.imageId, digests),
-              snapshotTrain && inArray(modelSamples.imageId, snapshotTrain),
-            ),
-          ),
-        );
-    }
+    if (created.length && (digests.length || snapshot))
+      await reserveTrainedSamples(modelId, db);
   }
   const [record] = await db
     .select()

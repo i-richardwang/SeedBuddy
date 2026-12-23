@@ -11,6 +11,7 @@ export {
   oauthClientInfo,
 } from "./mcp-clients";
 export { mcpClientPrincipal } from "./programmatic-access";
+export { isAdministrator } from "./roles";
 export { auth } from "./service";
 export {
   createUser,

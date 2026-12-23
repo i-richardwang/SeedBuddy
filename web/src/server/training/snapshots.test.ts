@@ -148,7 +148,7 @@ test("starting a dish training run settles pending dish analysis before freezing
       [],
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   }
   const run = await createTrainingRun(
@@ -216,7 +216,7 @@ test("two runs with identical content share a snapshot and retain their own scop
     { action: "cancel" },
     account,
   );
-  await renameModelTag({ model, tag: tag.id, name: "Renamed scope" });
+  await renameModelTag({ model, tagId: tag.id, tagName: "Renamed scope" });
   const second = await start();
   await controlTrainingRun(
     model,

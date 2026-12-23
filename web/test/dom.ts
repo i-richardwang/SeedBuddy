@@ -36,8 +36,22 @@ for (const key of [
         : browser[key];
   Object.defineProperty(globalThis, key, { configurable: true, value });
 }
-// Disable partial Web Animations API so Motion falls back to JS animations.
+// Disable partial Web Animations API and honor reduced motion so exit transitions finish immediately.
 delete (browser.Element.prototype as { animate?: unknown }).animate;
+const baseMatchMedia = browser.matchMedia.bind(browser);
+browser.matchMedia = ((query: string) =>
+  query === "(prefers-reduced-motion: reduce)"
+    ? {
+        matches: true,
+        media: query,
+        onchange: null,
+        addListener() {},
+        removeListener() {},
+        addEventListener() {},
+        removeEventListener() {},
+        dispatchEvent: () => false,
+      }
+    : baseMatchMedia(query)) as typeof browser.matchMedia;
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
   configurable: true,
   value: true,

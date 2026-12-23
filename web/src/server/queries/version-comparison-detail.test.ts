@@ -154,7 +154,7 @@ test("following and archived experiments resolve and report independent versions
     [],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   await agentProposal({
     digest: following.digests[0]!,

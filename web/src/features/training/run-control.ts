@@ -6,25 +6,37 @@ import { identifierLabel } from "../../domain/identifiers/schema";
 import type { ManagedTrainingDetail } from "../../domain/training/read-model";
 import type { TrainingControl } from "../../domain/training/schema";
 import { isTrainingRunActive } from "../../domain/training/schema";
-import { updateTrainingRun } from "../../functions/training";
+import {
+  getTrainingRunStamp,
+  updateTrainingRun,
+} from "../../functions/training";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 
 const workbench = getRouteApi("/_workbench");
+
+/** Also watches a blocked run, so it can resume once the blocking run ends. */
+export function useTrainingRunProgress({
+  run,
+  stamp,
+  blockedByRunId,
+}: ManagedTrainingDetail): void {
+  useRefreshOnChange(
+    () => getTrainingRunStamp({ data: { model: run.modelId, runId: run.id } }),
+    stamp,
+    10_000,
+    isTrainingRunActive(run) || blockedByRunId !== null,
+  );
+}
+
 export function useTrainingRunControl(
-  detail: Pick<ManagedTrainingDetail, "run" | "blockedByRunId" | "senderId">,
-  { poll = true }: { poll?: boolean } = {},
+  detail: Pick<ManagedTrainingDetail, "run" | "senderId">,
 ) {
   const confirmDestructive = useConfirmDestructive();
   const { run, senderId } = detail;
   const { user } = workbench.useLoaderData();
-  // Poll while blocked so the view updates when the blocking run finishes.
-  useRouteRefresh(
-    10_000,
-    poll && (isTrainingRunActive(run) || detail.blockedByRunId !== null),
-  );
   const action = useAsyncAction();
   const [resuming, setResuming] = useState(false);
   const send = (control: TrainingControl) => controlRun(detail, control);

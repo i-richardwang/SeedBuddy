@@ -38,6 +38,7 @@ import {
 } from "../../domain/experiments/schema";
 import type { Executor } from "../infra/db/client";
 import {
+  experimentArchivedImagePins,
   experimentCultureEvents,
   experimentManualReadings,
   experimentObservationImages,
@@ -204,7 +205,7 @@ function unitsIn(
   return sql`${column} in (select ${experimentUnits.id} from ${experimentUnits} where ${unitRowsIn(experimentId, scope)})`;
 }
 
-export type UnitDayTable =
+type UnitDayTable =
   | typeof experimentObservationImages
   | typeof experimentManualReadings
   | typeof experimentCultureEvents;
@@ -543,6 +544,19 @@ export async function selectedUnits(
     );
   }
   return { units, scope };
+}
+
+export function atArchivedPin() {
+  return and(
+    eq(
+      experimentArchivedImagePins.experimentId,
+      experimentObservationImages.experimentId,
+    ),
+    eq(
+      experimentArchivedImagePins.observationImageId,
+      experimentObservationImages.id,
+    ),
+  );
 }
 
 export function atImageUnit() {

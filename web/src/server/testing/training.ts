@@ -1,4 +1,5 @@
 import { STANDARD_RECIPE } from "../../domain/training/recipes";
+import type { AttemptOwner } from "../../domain/workers/schema";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { lockCorpus } from "../models/public";
 import { createTrainingSnapshot } from "../training/snapshots";
@@ -36,12 +37,30 @@ export function owner(
   return { workerId, sessionId, attempt };
 }
 
-export async function trainer(workerId: string) {
+export async function trainer(workerId: string, at?: Date) {
   const identity = owner(workerId);
   await recordTestHeartbeat(
-    trainingHeartbeat(identity, await operationTime(await database())),
+    trainingHeartbeat(identity, await operationTime(await database(), at)),
+    at,
   );
   return identity;
+}
+
+/** Heartbeats as the worker training this run, and returns whether it still holds the run. */
+export async function trainerHolds(
+  runId: string,
+  { attempt, ...identity }: AttemptOwner,
+  at?: Date,
+) {
+  const startedAt = await operationTime(await database(), at);
+  const receipt = await recordTestHeartbeat(
+    {
+      ...trainingHeartbeat(identity, startedAt),
+      activeWork: { kind: "training", runId, attempt },
+    },
+    at,
+  );
+  return receipt.activeWorkHeld;
 }
 
 export const recipe = {

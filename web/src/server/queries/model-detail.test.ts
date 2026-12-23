@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
 
 import { instancesFromDetection } from "../../domain/annotation/detection";
 import { coverageWindow } from "../../domain/images/coverage";
@@ -15,6 +16,8 @@ import {
   setSampleSplit,
 } from "../corpus/public";
 import { recordCultureEvents } from "../experiments/public";
+import { database } from "../infra/db/client";
+import { workerSessions } from "../infra/db/schema";
 import { createModel } from "../models/public";
 import { readAnnotationReading } from "../readings/public";
 import { signInAs } from "../testing/auth";
@@ -51,6 +54,17 @@ const account = (await signInAs("member")).user.id;
 const HEARTBEAT_AT = new Date(Date.now() + 24 * 60 * 60 * 1000);
 const OVERVIEW_AT = new Date(HEARTBEAT_AT.getTime() + 10_000);
 
+afterAll(async () => {
+  // Sessions seen a day ahead would look online to every later test sharing PGlite.
+  await (
+    await database()
+  )
+    .delete(workerSessions)
+    .where(
+      inArray(workerSessions.workerId, ["overview-worker", "overview-trainer"]),
+    );
+});
+
 test("the overview derives review progress and training readiness", async () => {
   const at = OVERVIEW_AT;
   const { version, tag } = await observeSamples(
@@ -75,7 +89,7 @@ test("the overview derives review progress and training readiness", async () => 
       instancesFromDetection(result),
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   }
 
@@ -189,7 +203,7 @@ test("the overview derives review progress and training readiness", async () => 
     [],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect((await samples())?.reviewedSinceLastRun).toBe(1);
 
@@ -276,10 +290,10 @@ test("the preview uses confirmed training frames in the tag scope and model area
       classes: ["seed"],
       area,
     });
-    const tag = await createModelTag({ model, name: "Training subset" });
+    const tag = await createModelTag({ model, tagName: "Training subset" });
     await addModelSamples({
       model,
-      tags: [tag.id],
+      tagIds: [tag.id],
       images: [train!, val!, unconfirmed!].map((digest) => ({
         digest,
         filename: digest,
@@ -297,7 +311,7 @@ test("the preview uses confirmed training frames in the tag scope and model area
           [],
           null,
           "reviewer",
-          true,
+          { kind: "save", complete: true },
         );
     }
     const edge =

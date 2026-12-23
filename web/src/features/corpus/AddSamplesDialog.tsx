@@ -145,8 +145,8 @@ function AddSamplesSession({
                     data: {
                       model,
                       images: source,
-                      tags: tag && tag !== "new" ? [tag] : [],
-                      newTag: tag === "new" ? name : undefined,
+                      tagIds: tag && tag !== "new" ? [tag] : [],
+                      tagName: tag === "new" ? name : undefined,
                     },
                   }),
                 m.corpus_add_nothing_added(),

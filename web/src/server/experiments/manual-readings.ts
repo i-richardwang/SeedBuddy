@@ -52,6 +52,7 @@ function checkTally(
 export async function recordManualReadings(
   value: ManualReadingsRequest,
   db?: Executor,
+  recordedBy?: string,
 ): Promise<ManualReading[]> {
   const {
     experiment: experimentId,
@@ -109,6 +110,7 @@ export async function recordManualReadings(
             observationId,
             tally,
             recordedAt,
+            recordedBy,
           })),
         )
         .onConflictDoUpdate({
@@ -117,7 +119,11 @@ export async function recordManualReadings(
             experimentManualReadings.unitId,
             experimentManualReadings.observationId,
           ],
-          set: { tally: sql`excluded.tally`, recordedAt },
+          set: {
+            tally: sql`excluded.tally`,
+            recordedAt,
+            recordedBy: recordedBy ?? null,
+          },
         });
     }
     return listManualReadings(experimentId, db, {

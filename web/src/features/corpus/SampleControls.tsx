@@ -98,7 +98,7 @@ export function SampleTags({
           void run(
             () =>
               (checked ? attachTag : detachTag)({
-                data: { model, tag: tag.id, digests: [sample.digest] },
+                data: { model, tagId: tag.id, digests: [sample.digest] },
               }),
             m.corpus_update_failed(),
           ),

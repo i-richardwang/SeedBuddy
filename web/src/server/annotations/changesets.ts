@@ -1,11 +1,14 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import {
+  type BoxDelta,
   deltaFor,
   diffSweep,
   flagRegion,
+  type ProposalKind,
   type SemanticOp,
 } from "../../domain/annotation/changesets";
+import type { AnnotationCommand } from "../../domain/annotation/decide";
 import {
   type AnnotationInstance,
   type AnnotationRef,
@@ -21,26 +24,33 @@ import { assertInstanceClasses } from "../../domain/models/classes";
 import { lockImage, requireStoredImage } from "../images/public";
 import {
   type Executor,
+  inTransaction,
   operationTime,
+  queryBatches,
   single,
   transaction,
 } from "../infra/db/client";
 import {
-  annotationChangesets as batches,
+  annotationChangesets,
+  annotationRevisions,
   changesetImages,
   changesetOps,
 } from "../infra/db/schema";
 import { documentDigest } from "../infra/digest";
 import { requireModel } from "../models/public";
-import { canonical, revisionAt } from "./revisions";
+import { commitImageAnnotation } from "./commit";
+import { revisionAt } from "./revisions";
 
 export function refuse(message: string): never {
   throw new AnnotationRunConflictError(message);
 }
-export async function requireBatch(id: string, db: Executor, lock = false) {
-  const query = db.select().from(batches).where(eq(batches.id, id));
-  const [batch] = await (lock ? query.for("no key update") : query);
-  return batch ?? refuse("Unknown changeset");
+export async function requireProposal(id: string, db: Executor, lock = false) {
+  const query = db
+    .select()
+    .from(annotationChangesets)
+    .where(eq(annotationChangesets.id, id));
+  const [proposal] = await (lock ? query.for("no key update") : query);
+  return proposal ?? refuse("Unknown changeset");
 }
 export async function createChangeset(
   modelId: string,
@@ -51,7 +61,7 @@ export async function createChangeset(
     await requireModel(modelId, db);
     return single(
       await db
-        .insert(batches)
+        .insert(annotationChangesets)
         .values({
           id: crypto.randomUUID(),
           title,
@@ -66,10 +76,12 @@ export async function createChangeset(
 }
 export async function cancelChangeset(changesetId: string, actor: string) {
   await transaction(async (db) => {
-    const batch = await requireBatch(changesetId, db, true);
-    if (batch.actor !== actor || batch.frozen)
+    const proposal = await requireProposal(changesetId, db, true);
+    if (proposal.actor !== actor || proposal.frozen)
       refuse("Only the author can cancel an open changeset");
-    await db.delete(batches).where(eq(batches.id, changesetId));
+    await db
+      .delete(annotationChangesets)
+      .where(eq(annotationChangesets.id, changesetId));
   });
 }
 
@@ -79,8 +91,6 @@ async function observedBoxes(
   db: Executor,
 ) {
   if (!baseRevisionId) return [];
-  const current = await canonical(ref, db);
-  if (current?.revisionId === baseRevisionId) return current.document.instances;
   const revision = await revisionAt(ref, baseRevisionId, db);
   return (
     revision?.instances ??
@@ -93,7 +103,7 @@ async function recordOps(
   baseRevisionId: string | null,
   base: AnnotationInstance[],
   ops: SemanticOp[],
-  fullScan: boolean,
+  kind: ProposalKind,
   db: Executor,
 ) {
   const image = await requireStoredImage(ref.digest, db),
@@ -136,16 +146,17 @@ async function recordOps(
     );
   if (existing && existing.baseRevisionId !== baseRevisionId)
     refuse("Use the same observed base for this image");
-  if (existing && (existing.scanStatus !== null) !== fullScan)
+  if (existing && existing.kind !== kind)
     refuse("Use the same scan scope for this image");
   if (!existing)
     await db.insert(changesetImages).values({
       changesetId: id,
       imageId: ref.digest,
       baseRevisionId,
-      scanStatus: fullScan ? "pending" : null,
+      kind,
+      scanStatus: kind === "scan" ? "pending" : null,
     });
-  // Batch row is locked; replaying an identical append returns the original op IDs.
+  // The proposal row is locked; replaying an identical append returns the original op IDs.
   const previous = existing
     ? await db
         .select({ id: changesetOps.id, op: changesetOps.op })
@@ -167,8 +178,8 @@ async function recordOps(
     ids.set(key, row.id);
     return row.id;
   });
-  for (let offset = 0; offset < fresh.length; offset += 500)
-    await db.insert(changesetOps).values(fresh.slice(offset, offset + 500));
+  for (const batch of queryBatches(fresh))
+    await db.insert(changesetOps).values(batch);
   return receipts;
 }
 export async function appendChanges(
@@ -179,18 +190,18 @@ export async function appendChanges(
   actor: string,
 ) {
   return transaction(async (db) => {
-    const batch = await requireBatch(id, db, true);
-    if (batch.actor !== actor || batch.frozen)
+    const proposal = await requireProposal(id, db, true);
+    if (proposal.actor !== actor || proposal.frozen)
       refuse("Changeset is not editable by this account");
     await lockImage(digest, db);
-    const ref = { digest, modelId: batch.modelId };
+    const ref = { digest, modelId: proposal.modelId };
     return recordOps(
       id,
       ref,
       baseRevisionId,
       await observedBoxes(ref, baseRevisionId, db),
       ops,
-      false,
+      "patch",
       db,
     );
   });
@@ -219,57 +230,181 @@ export async function recordSweep(
     result.uncertainIds,
   );
   if (definition.scope && !ops.length) return false;
-  await db.insert(batches).values({
+  await db.insert(annotationChangesets).values({
     id,
     modelId,
     title: "",
     actor,
     createdAt: await operationTime(db),
   });
-  await recordOps(id, ref, baseRevisionId, base, ops, !definition.scope, db);
+  await recordOps(
+    id,
+    ref,
+    baseRevisionId,
+    base,
+    ops,
+    definition.scope ? "patch" : "scan",
+    db,
+  );
   return true;
 }
 
-/** Caller holds the image lock. Supersede frozen pending scans (all, except `exclude`, or just `only`). */
-export async function settleFullScans(
-  ref: AnnotationRef,
-  actor: string,
-  db: Executor,
-  { exclude, only }: { exclude?: string; only?: string } = {},
-) {
-  const scanned = await db
-    .select({ id: changesetImages.changesetId })
+/** Locks every image of a proposal in digest order, then reads what reviewers left there. */
+async function lockMembers(id: string, db: Executor) {
+  const members = db
+    .select()
     .from(changesetImages)
-    .innerJoin(batches, eq(batches.id, changesetImages.changesetId))
+    .where(eq(changesetImages.changesetId, id))
+    .orderBy(asc(changesetImages.imageId));
+  for (const { imageId } of await members) await lockImage(imageId, db);
+  return members.execute();
+}
+
+/** Freezes a draft without modifying any annotation. Idempotent once frozen. */
+export async function submitChangeset(
+  id: string,
+  actor: string,
+  executor?: Executor,
+) {
+  return inTransaction(executor, async (db) => {
+    const proposal = await requireProposal(id, db, true);
+    if (proposal.actor !== actor) refuse("Only the author can submit");
+    if (proposal.frozen) return;
+    const members = await lockMembers(id, db);
+    // A verified full scan with zero boxes still supplies a reviewable coverage decision.
+    if (
+      !members.length ||
+      (!members.some((member) => member.kind === "scan") &&
+        !(await db.$count(changesetOps, eq(changesetOps.changesetId, id))))
+    )
+      refuse(
+        "Append at least one image and operation before submitting the changeset",
+      );
+    await db
+      .update(annotationChangesets)
+      .set({ frozen: true })
+      .where(eq(annotationChangesets.id, id));
+    for (const { imageId } of members)
+      await commitImageAnnotation(
+        { digest: imageId, modelId: proposal.modelId },
+        { kind: "submitProposal", changesetId: id },
+        { actor },
+        db,
+      );
+  });
+}
+
+type Member = typeof changesetImages.$inferSelect;
+type OpRow = typeof changesetOps.$inferSelect;
+
+/**
+ * The delta that undoes an applied operation. Null once any later revision touched its boxes,
+ * even one that restored them.
+ */
+async function inverseOf(
+  op: OpRow,
+  ref: AnnotationRef,
+  db: Executor,
+): Promise<BoxDelta | null> {
+  if (!op.appliedRevisionId || !op.appliedDelta) return null;
+  const { before, after } = op.appliedDelta;
+  const inverse = { before: after, after: before };
+  const ids = [...new Set([...before, ...after].map((box) => box.id))];
+  if (!ids.length) return inverse;
+  const [later] = await db
+    .select({ one: sql`1` })
+    .from(annotationRevisions)
     .where(
       and(
-        eq(changesetImages.imageId, ref.digest),
-        eq(changesetImages.scanStatus, "pending"),
-        eq(batches.modelId, ref.modelId),
-        eq(batches.frozen, true),
-        exclude ? ne(batches.id, exclude) : undefined,
-        only ? eq(batches.id, only) : undefined,
+        eq(annotationRevisions.modelId, ref.modelId),
+        eq(annotationRevisions.imageId, ref.digest),
+        sql`${annotationRevisions.sequence} > (select applied.sequence from ${annotationRevisions} as applied where applied.id = ${op.appliedRevisionId})`,
+        sql`exists (
+        select 1 from jsonb_array_elements((${annotationRevisions.delta}->'before') || (${annotationRevisions.delta}->'after')) as changed(box)
+        where changed.box->>'id' in (${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `,
+        )})
+      )`,
       ),
-    );
-  if (!scanned.length) return;
-  const ids = scanned.map(({ id }) => id);
-  await db
-    .update(changesetOps)
-    .set({ status: "rejected", decidedBy: actor, conflict: "superseded" })
-    .where(
-      and(
-        eq(changesetOps.imageId, ref.digest),
-        eq(changesetOps.status, "pending"),
-        inArray(changesetOps.changesetId, ids),
-      ),
-    );
-  await db
-    .update(changesetImages)
-    .set({ scanStatus: "superseded" })
-    .where(
-      and(
-        eq(changesetImages.imageId, ref.digest),
-        inArray(changesetImages.changesetId, ids),
-      ),
-    );
+    )
+    .limit(1);
+  return later ? null : inverse;
+}
+
+/** What reverting this member asks of its image, or null when it has nothing to revert. */
+async function revertCommand(
+  member: Member,
+  applied: OpRow[],
+  ref: AnnotationRef,
+  db: Executor,
+): Promise<AnnotationCommand | null> {
+  const { changesetId, confirmedRevisionId } = member;
+  if (member.kind === "patch") {
+    if (!applied.length) return null;
+    const ops = [];
+    for (const op of applied)
+      ops.push({ id: op.id, inverse: await inverseOf(op, ref, db) });
+    return { kind: "revertPatches", changesetId, ops };
+  }
+  // A scan confirmed from an edited canvas belongs to the reviewer.
+  if (!confirmedRevisionId) return null;
+  const [confirmed] = await db
+    .select({
+      parentRevisionId: annotationRevisions.parentRevisionId,
+      complete: annotationRevisions.beforeComplete,
+    })
+    .from(annotationRevisions)
+    .where(eq(annotationRevisions.id, confirmedRevisionId));
+  if (!confirmed) return refuse("Missing confirmed revision");
+  const { parentRevisionId, complete } = confirmed;
+  return {
+    kind: "revertScan",
+    changesetId,
+    confirmedRevisionId,
+    opIds: applied.map(({ id }) => id),
+    before: {
+      instances: await observedBoxes(ref, parentRevisionId, db),
+      complete,
+    },
+  };
+}
+
+export async function revertChangeset(id: string, actor: string) {
+  return transaction(async (db) => {
+    const proposal = await requireProposal(id, db, true);
+    if (!proposal.frozen) refuse("Submit the changeset first");
+    const members = await lockMembers(id, db);
+    const applied = await db
+      .select()
+      .from(changesetOps)
+      .where(
+        and(
+          eq(changesetOps.changesetId, id),
+          eq(changesetOps.status, "applied"),
+        ),
+      )
+      .orderBy(asc(changesetOps.position));
+    const outcome = {
+      revertedImages: 0,
+      skippedImages: 0,
+      revertedOps: 0,
+      skippedOps: 0,
+    };
+    for (const member of members) {
+      if (member.kind === "scan" && member.scanStatus !== "confirmed") continue;
+      const ref = { digest: member.imageId, modelId: proposal.modelId };
+      const ops = applied.filter((op) => op.imageId === member.imageId);
+      const command = await revertCommand(member, ops, ref, db);
+      const decision =
+        command && (await commitImageAnnotation(ref, command, { actor }, db));
+      const settled = [...(decision?.ops.values() ?? [])];
+      const reverted = settled.filter((op) => op.status === "reverted").length;
+      outcome.revertedOps += reverted;
+      outcome.skippedOps += settled.length - reverted;
+      if (decision?.revision) outcome.revertedImages++;
+      else if (member.kind === "scan" || ops.length) outcome.skippedImages++;
+    }
+    return outcome;
+  });
 }

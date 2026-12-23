@@ -5,11 +5,13 @@ export {
   listPendingReviewedDishDigests,
   listReviewedRecords,
   listSampleOverviews,
+  sampleProgress,
 } from "./records";
 export {
   addModelSamples,
   eligibleExperimentPhotos,
   removeModelSamples,
+  reserveTrainedSamples,
   setSampleSplit,
   setSamplesSplit,
   withTags,

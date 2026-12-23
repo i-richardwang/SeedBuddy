@@ -1,6 +1,5 @@
 export {
   hasConfirmedAnnotation,
-  hasDetection,
   imageDetection,
   imageReadings,
   type JoinedReadings,

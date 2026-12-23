@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import recipe from "../../../../src/seedctl/contracts/dish-recipe.json";
+import { canonicalJson } from "../../lib/json/canonical";
+import { sha256Hex } from "../../lib/sha256";
 import type { ImageFrame, ImageRectangle } from "./geometry";
+import { imageRefSchema } from "./schema";
 
 export const dishRecipeSchema = z.strictObject({
   thumbnailLongEdge: z.number().int().positive(),
@@ -36,11 +39,14 @@ export const dishCircleSchema = z.strictObject({
 });
 export type DishCircle = z.infer<typeof dishCircleSchema>;
 
-export const dishOverrideSchema = z.discriminatedUnion("kind", [
+const dishOverrideSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("full") }),
   z.strictObject({ kind: z.literal("dish"), circle: dishCircleSchema }),
 ]);
 export type DishOverride = z.infer<typeof dishOverrideSchema>;
+export const dishOverrideRequestSchema = imageRefSchema.extend({
+  override: dishOverrideSchema,
+});
 export const dishStateSchema = z.strictObject({
   circle: dishCircleSchema.nullable(),
   source: z.enum(["auto", "manual"]),
@@ -55,6 +61,18 @@ export const imageCoverageSchema = z.strictObject({
   margin: z.number().finite().nonnegative().max(1),
 });
 export type ImageCoverage = z.infer<typeof imageCoverageSchema>;
+
+export const FULL_FRAMING = "full";
+/**
+ * Identifies the part of an image a detection reads, so two detections are comparable
+ * only under equal keys. Stored keys depend on this exact form, `coverageMargin` included:
+ * changing either needs a migration that recomputes them.
+ */
+export function framingDigest(coverage: ImageCoverage | null): string {
+  return coverage
+    ? sha256Hex(new TextEncoder().encode(canonicalJson(coverage)))
+    : FULL_FRAMING;
+}
 
 export function dishCoverage(
   frame: Pick<ImageFrame, "width" | "height">,

@@ -3,10 +3,10 @@ import { eq } from "drizzle-orm";
 import { listBlobs, removeBlob } from "../infra/blobs/store";
 import { operationTime, transaction } from "../infra/db/client";
 import { trainingJobs } from "../infra/db/schema";
-import { leaseIsHeld } from "../workers/public";
 import { parseArtifactPartKey } from "./keys";
+import { runIsHeld } from "./runs-access";
 
-/** Sweeps training artifact parts whose execution attempt no longer holds an active lease. */
+/** Sweeps training artifact parts whose execution attempt is no longer held by its worker. */
 export async function collectTrainingArtifactParts(): Promise<string[]> {
   const collected: string[] = [];
   for (const key of await listBlobs("training-artifact-parts/")) {
@@ -17,7 +17,7 @@ export async function collectTrainingArtifactParts(): Promise<string[]> {
       const [run] = await db
         .select({
           attempt: trainingJobs.attempt,
-          held: leaseIsHeld(trainingJobs, at),
+          held: runIsHeld(at),
         })
         .from(trainingJobs)
         .where(eq(trainingJobs.id, reference.trainingRunId))

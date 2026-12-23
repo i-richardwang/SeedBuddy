@@ -1,21 +1,34 @@
 import type { z } from "zod";
 
-import type { ApiScope } from "../../domain/auth/integrations";
+import type { CommandContract } from "../../domain/commands";
 import type { Executor } from "../infra/db/client";
 
-interface OperationMetadata {
-  scopes: readonly ApiScope[];
-  name: string;
-  description: string;
-  input: z.ZodType;
-  output: z.ZodType;
+export type AgentPanel =
+  { kind: "image"; bytes: Buffer } | { kind: "description"; value: unknown };
+
+/**
+ * An answer that also shows something. MCP sends the panels after the output.
+ * The output contract validates `output` like any other answer.
+ */
+export class Presented {
+  constructor(
+    readonly output: unknown,
+    readonly panels: readonly AgentPanel[],
+  ) {}
 }
+
+type Definition<
+  Input extends z.ZodType = z.ZodType,
+  Output extends z.ZodType = z.ZodType,
+> = Omit<CommandContract<Input, Output>, "destructive"> & {
+  description: string;
+};
 
 /**
  * Queries and service-owned commands receive no `db` handle.
  * Callers authorize before invoking the catalog; `user` is passed only for attribution and scoping.
  */
-export type AgentOperation = OperationMetadata &
+export type AgentOperation = Definition &
   (
     | {
         kind: "query";
@@ -40,16 +53,9 @@ export type AgentOperation = OperationMetadata &
       }
   );
 
-interface Definition<Input extends z.ZodType, Output extends z.ZodType> {
-  scopes: readonly ApiScope[];
-  name: string;
-  description: string;
-  input: Input;
-  output: Output;
-}
-
 type Result<Output extends z.ZodType> =
   | Promise<z.input<Output>>
+  | Promise<Presented>
   | (null extends z.input<Output> ? Promise<void> : never);
 
 type IndependentHandler<Input extends z.ZodType, Output extends z.ZodType> = (
@@ -87,7 +93,7 @@ export function command<Input extends z.ZodType, Output extends z.ZodType>(
     return {
       ...config,
       kind: "command",
-      transaction: "operation",
+      transaction: config.transaction,
       handler: (input, db, user) =>
         config.handler(input as z.output<Input>, db, user),
     };
@@ -95,7 +101,7 @@ export function command<Input extends z.ZodType, Output extends z.ZodType>(
   return {
     ...config,
     kind: "command",
-    transaction: "service",
+    transaction: config.transaction,
     handler: (input, user) => config.handler(input as z.output<Input>, user),
   };
 }

@@ -15,17 +15,16 @@ import type { AnnotationProgress } from "../../domain/annotation-runs/schema";
 import type { DetectionResult } from "../../domain/detection/schema";
 import { ImageNotFoundError } from "../../domain/images/errors";
 import type { Tally } from "../../domain/models/classes";
-import { currentVersion } from "../inference/public";
-import { type Executor, snapshot } from "../infra/db/client";
 import {
   pendingImageOps,
   pendingImageScans,
   pendingImageStats,
-  validationImage,
-} from "../infra/db/pending-annotations";
+} from "../annotations/public";
+import { atFreshOutcome, currentVersion } from "../inference/public";
+import { type Executor, snapshot } from "../infra/db/client";
 import {
+  annotationHeads,
   annotationRuns,
-  annotations,
   images,
   inferenceOutcomes,
 } from "../infra/db/schema";
@@ -36,16 +35,9 @@ export function hasConfirmedAnnotation(
   imageId: SQLWrapper,
   modelId: SQLWrapper,
 ) {
-  const annotation = alias(annotations, "confirmed_annotation");
+  const annotation = alias(annotationHeads, "confirmed_annotation");
   return exists(
-    sql`(select 1 from ${annotations} as ${annotation} where ${annotation.imageId} = ${imageId} and ${annotation.modelId} = ${modelId} and ${annotation.complete})`,
-  );
-}
-
-export function hasDetection(imageId: SQLWrapper, version: SQLWrapper) {
-  const outcome = alias(inferenceOutcomes, "detected_outcome");
-  return exists(
-    sql`(select 1 from ${inferenceOutcomes} as ${outcome} where ${outcome.imageId} = ${imageId} and ${outcome.modelVersionId} = ${version})`,
+    sql`(select 1 from ${annotationHeads} as ${annotation} where ${annotation.imageId} = ${imageId} and ${annotation.modelId} = ${modelId} and ${annotation.complete})`,
   );
 }
 
@@ -57,7 +49,7 @@ export function imageReadings({
   imageId: SQLWrapper;
   modelId: SQLWrapper | string;
 }) {
-  const annotation = alias(annotations, "reading_annotations");
+  const annotation = alias(annotationHeads, "reading_annotations");
   const active = alias(annotationRuns, "reading_runs");
   return {
     revisionId: annotation.revisionId,
@@ -86,7 +78,7 @@ export function imageReadings({
 
 export type JoinedReadings = ReturnType<typeof imageReadings>;
 
-/** Uses a fixed table alias; join at most once per query. */
+/** The fresh detection, if any. Uses a fixed table alias; join at most once per query. */
 export function imageDetection({
   imageId,
   version,
@@ -102,10 +94,7 @@ export function imageDetection({
     join<Query extends PgSelect>(query: Query) {
       return query.leftJoin(
         detection,
-        and(
-          eq(detection.imageId, imageId),
-          eq(detection.modelVersionId, version),
-        ),
+        atFreshOutcome(detection, imageId, version),
       );
     },
   };
@@ -141,7 +130,6 @@ export async function readReadings(
             height: images.height,
             detection: detection.detection,
             annotation: readings.annotation,
-            validation: validationImage(images.id, ref.modelId),
             progress: readings.progress,
           })
           .from(images)
@@ -184,7 +172,7 @@ export async function readReview(
   filename: string,
   db: Executor,
   versionId?: string | null,
-): Promise<Review | null> {
+): Promise<Omit<Review, "validation"> | null> {
   const readings = await readReadings(ref, db, versionId);
   return readings && { ...readings, filename };
 }

@@ -57,7 +57,7 @@ test("start on a fresh deployment with the builtin seed germination model", asyn
   const offered = await listModelVersions("seed-detector");
   expect(offered.every((v) => v.artifact !== null)).toBeTrue();
   const experiment = await createExperiment({
-    modelId: SEED_DETECTOR_MODEL_ID,
+    model: SEED_DETECTOR_MODEL_ID,
     name: "Day one",
     inoculatedOn: INOCULATED,
   });
@@ -349,7 +349,7 @@ test("several units can move to another treatment together", async () => {
 test("a treatment leaves with its units unless they have records", async () => {
   const version = await trainedVersion("exp-delete-treatment");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Delete treatment",
     inoculatedOn: INOCULATED,
     treatments: [
@@ -391,7 +391,7 @@ test("a treatment leaves with its units unless they have records", async () => {
 test("a unit keeps its images when its code is corrected", async () => {
   const version = await trainedVersion("exp-rename");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Typo",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -433,7 +433,7 @@ test("a unit keeps its images when its code is corrected", async () => {
 test("the notebook stays editable after an observation is added", async () => {
   const version = await trainedVersion("exp-notebook");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Notebook",
     plantMaterial: "Arabidopsis",
     explantType: "Leaf discs",
@@ -527,7 +527,7 @@ test("the notebook stays editable after an observation is added", async () => {
 test("images keep their units, and experiments without them can be deleted", async () => {
   const version = await trainedVersion("exp-maint");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Draft",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],
@@ -586,7 +586,7 @@ test("images keep their units, and experiments without them can be deleted", asy
 test("a unit takes its rates against the observation it names, until it names none", async () => {
   const version = await trainedVersion("exp-unit-baseline");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Named baseline",
     inoculatedOn: INOCULATED,
     treatments: [{ name: "A", replicates: 2 }],

@@ -258,7 +258,10 @@ test("comparisons exclude either import's training digests and flag unknown over
       images: [{ digest, filename: `${digest}.jpg` }],
     });
     await setSampleSplit({ model: id, digest, split: "val" });
-    await storeAnnotation({ digest, modelId: id }, [], null, "reviewer", true);
+    await storeAnnotation({ digest, modelId: id }, [], null, "reviewer", {
+      kind: "save",
+      complete: true,
+    });
   }
   async function imported(trainDigests?: string[], snapshotId?: string) {
     const manifest = bundle();

@@ -154,8 +154,8 @@ try {
     {
       data: {
         model: "test",
-        tags: [],
-        presetId: "fast",
+        tagIds: [],
+        preset: "fast",
         overrides: { lr0: 0.00001 },
         targetWorkerId: null,
       },
@@ -222,8 +222,8 @@ try {
   assert.deepEqual(submissions[1], {
     data: {
       model: "personal-test",
-      tags: [],
-      presetId: "standard",
+      tagIds: [],
+      preset: "standard",
       overrides: {},
       targetWorkerId: "desktop",
     },

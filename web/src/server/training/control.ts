@@ -10,16 +10,17 @@ import {
   type TrainingControl,
   type TrainingRun,
 } from "../../domain/training/schema";
+import { isAdministrator } from "../auth/public";
 import { operationTime, transaction } from "../infra/db/client";
-import { trainingJobs, users } from "../infra/db/schema";
+import { trainingJobs } from "../infra/db/schema";
 import {
   activeTrainingRun,
-  lockTrainingRun,
+  lockTrainingRunAndWorker,
   transitionTrainingRun,
 } from "./runs";
 import { validateTrainingTarget } from "./targets";
 
-/** Serializes control transitions with worker writes on the job lock so revocation takes effect immediately. */
+/** Control and worker writes serialize on the run, and stopping it empties the slot, so the worker's next heartbeat aborts the work. */
 export async function controlTrainingRun(
   modelId: string,
   runId: string,
@@ -28,7 +29,7 @@ export async function controlTrainingRun(
   user: string,
 ): Promise<TrainingRun> {
   return transaction(async (db) => {
-    const run = await lockTrainingRun(runId, db);
+    const run = await lockTrainingRunAndWorker(runId, db);
     const at = await operationTime(db);
     if (run.modelId !== modelId)
       throw new TrainingRunNotFoundError(`Training run not found: ${runId}`);
@@ -37,16 +38,14 @@ export async function controlTrainingRun(
         .select({ senderId: trainingJobs.senderId })
         .from(trainingJobs)
         .where(eq(trainingJobs.id, runId));
-      if (job!.senderId !== null && job!.senderId !== user) {
-        const [actor] = await db
-          .select({ role: users.role })
-          .from(users)
-          .where(eq(users.id, user));
-        if (actor?.role !== "admin")
-          throw new TrainingControlForbiddenError(
-            "Only the sender or an administrator can pause or cancel this run",
-          );
-      }
+      if (
+        job!.senderId !== null &&
+        job!.senderId !== user &&
+        !(await isAdministrator(user, db))
+      )
+        throw new TrainingControlForbiddenError(
+          "Only the sender or an administrator can pause or cancel this run",
+        );
     }
     if (run.attempt !== expectedAttempt)
       throw new TrainingRunConflictError(
@@ -86,7 +85,7 @@ export async function controlTrainingRun(
           lastProgressAt: null,
         })
         .where(eq(trainingJobs.id, runId));
-      return transitionTrainingRun(runId, { status: "queued" }, at, db);
+      return transitionTrainingRun(run, { status: "queued" }, at, db);
     }
     const next = control.action === "pause" ? "paused" : "cancelled";
     if (status === next) return run;
@@ -99,6 +98,6 @@ export async function controlTrainingRun(
         `Cannot ${control.action} ${status} training`,
       );
     }
-    return transitionTrainingRun(runId, { status: next }, at, db);
+    return transitionTrainingRun(run, { status: next }, at, db);
   });
 }

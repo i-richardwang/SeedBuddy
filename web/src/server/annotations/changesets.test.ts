@@ -21,22 +21,25 @@ import { readReadings } from "../readings/public";
 import { observeSamples } from "../testing/corpus";
 import { singleClassVersion } from "../testing/models";
 import { freezeSamples } from "../testing/training";
-import { revertChangeset, submitChangeset } from "./adoption";
 import {
   changesetDetail,
   changesetTask,
   pendingImageDigests,
   pendingImageQueue,
 } from "./changeset-queries";
-import { appendChanges, createChangeset } from "./changesets";
+import {
+  appendChanges,
+  createChangeset,
+  revertChangeset,
+  submitChangeset,
+} from "./changesets";
 import { restoreAnnotationRevision, storeAnnotation } from "./documents";
 import {
   adoptClearImageSuggestions,
-  confirmImageScan,
   decideImageSuggestions,
   rejectImageScan,
 } from "./image-decisions";
-import { canonical, listAnnotationRevisions, revisionAt } from "./revisions";
+import { listAnnotationRevisions, readHead, revisionAt } from "./revisions";
 
 const box = (id: string, x: number) => ({
   id,
@@ -54,35 +57,36 @@ async function fixture(name: string) {
   const ref = { modelId, digest: seeded.digests[0]! },
     db = await database();
   async function draft(ops: SemanticOp[], digest = ref.digest) {
-    const batch = await createChangeset(modelId, name, "agent");
+    const proposal = await createChangeset(modelId, name, "agent");
     const ids = await appendChanges(
-      batch.id,
+      proposal.id,
       digest,
-      (await canonical({ modelId, digest }, db))?.revisionId ?? null,
+      (await readHead({ modelId, digest }, db))?.revisionId ?? null,
       ops,
       "agent",
     );
-    return { ...batch, ids, ref: { modelId, digest } };
+    return { ...proposal, ids, ref: { modelId, digest } };
   }
   const apply = async (
-    batch: Awaited<ReturnType<typeof draft>>,
-    ids = batch.ids,
+    proposal: Awaited<ReturnType<typeof draft>>,
+    ids = proposal.ids,
     scope: "focused" | "bulk" = "bulk",
   ) =>
-    decideImageSuggestions(batch.ref, "reviewer", {
+    decideImageSuggestions(proposal.ref, "reviewer", {
       scope,
       kind: "apply",
       ids,
-      expectedRevisionId: (await canonical(batch.ref, db))?.revisionId ?? null,
+      expectedRevisionId:
+        (await readHead(proposal.ref, db))?.revisionId ?? null,
     });
   const scan = async (ops: SemanticOp[]) => {
-    const batch = await draft(ops);
+    const proposal = await draft(ops);
     await db
       .update(changesetImages)
-      .set({ scanStatus: "pending" })
-      .where(eq(changesetImages.changesetId, batch.id));
-    await submitChangeset(batch.id, "agent");
-    return batch;
+      .set({ kind: "scan", scanStatus: "pending" })
+      .where(eq(changesetImages.changesetId, proposal.id));
+    await submitChangeset(proposal.id, "agent");
+    return proposal;
   };
   return { ref, db, draft, scan, apply, ...seeded };
 }
@@ -90,7 +94,7 @@ test("bulk apply skips overlaps and stale or empty review scopes cannot write", 
   const { ref, db, draft } = await fixture("revision-conflict");
   const original = box("source", 2);
   await storeAnnotation(ref, [original], null);
-  const head = (await canonical(ref, db))!.revisionId;
+  const head = (await readHead(ref, db))!.revisionId;
   const first = await draft([
     { type: "update", boxId: original.id, class: "empty" },
     { type: "add", box: box("independent", 40) },
@@ -133,14 +137,14 @@ test("bulk apply skips overlaps and stale or empty review scopes cannot write", 
       scope: "bulk",
       kind: "apply",
       ids: rival.ids,
-      expectedRevisionId: (await canonical(ref, db))!.revisionId,
+      expectedRevisionId: (await readHead(ref, db))!.revisionId,
     }),
   ).toMatchObject({ appliedCount: 0, skippedCount: 1 });
   await decideImageSuggestions(ref, "reviewer", {
     scope: "bulk",
     kind: "reject",
     ids: rival.ids,
-    expectedRevisionId: (await canonical(ref, db))!.revisionId,
+    expectedRevisionId: (await readHead(ref, db))!.revisionId,
   });
   expect((await changesetDetail(first.id, db)).ops[0]).toMatchObject({
     status: "pending",
@@ -156,15 +160,15 @@ test("submitting writes nothing; every change waits for a reviewer, whose decisi
   ]);
   const b = await draft([{ type: "add", box: box("b", 25) }]);
   await Promise.all([a, b].map((s) => submitChangeset(s.id, "agent")));
-  expect(await canonical(ref, db)).toBeNull();
-  for (const batch of [a, b])
+  expect(await readHead(ref, db)).toBeNull();
+  for (const proposal of [a, b])
     expect(
-      (await changesetDetail(batch.id, db)).ops.map((o) => [
+      (await changesetDetail(proposal.id, db)).ops.map((o) => [
         o.status,
         o.conflict,
       ]),
     ).toEqual(
-      batch === a
+      proposal === a
         ? [
             ["pending", null],
             ["pending", null],
@@ -174,7 +178,7 @@ test("submitting writes nothing; every change waits for a reviewer, whose decisi
     );
   const [certain] = (await changesetDetail(a.id, db)).ops;
   await apply(a, [certain!.id]);
-  const current = await canonical(ref, db);
+  const current = await readHead(ref, db);
   expect(current).toMatchObject({ complete: false });
   expect(current?.document.instances).toHaveLength(1);
   const [revision] = await db
@@ -200,16 +204,16 @@ test("revert preserves later edits even after the human restores identical coord
   const a = box("a", 1),
     b = box("b", 35);
   await storeAnnotation(ref, [], null);
-  const batch = await draft([
+  const proposal = await draft([
     { type: "add", box: a },
     { type: "add", box: b },
   ]);
-  await submitChangeset(batch.id, "agent");
-  await apply(batch);
+  await submitChangeset(proposal.id, "agent");
+  await apply(proposal);
   const moved = [{ ...a, class: "empty" }, b];
-  await storeAnnotation(ref, moved, (await canonical(ref, db))!.revisionId);
-  await storeAnnotation(ref, [a, b], (await canonical(ref, db))!.revisionId);
-  expect(await revertChangeset(batch.id, "reviewer")).toEqual({
+  await storeAnnotation(ref, moved, (await readHead(ref, db))!.revisionId);
+  await storeAnnotation(ref, [a, b], (await readHead(ref, db))!.revisionId);
+  expect(await revertChangeset(proposal.id, "reviewer")).toEqual({
     revertedImages: 1,
     skippedImages: 0,
     revertedOps: 1,
@@ -218,9 +222,9 @@ test("revert preserves later edits even after the human restores identical coord
   expect(
     (await listAnnotationRevisions(ref, db)).map(({ source }) => source),
   ).toEqual(["revert", "human", "human", "human", "human"]);
-  expect((await canonical(ref, db))?.document.instances).toEqual([a]);
+  expect((await readHead(ref, db))?.document.instances).toEqual([a]);
   expect(
-    (await changesetDetail(batch.id, db)).ops.map((o) => [
+    (await changesetDetail(proposal.id, db)).ops.map((o) => [
       o.status,
       o.conflict,
     ]),
@@ -248,7 +252,7 @@ test("training snapshots exclude pending corrections and unconfirmed drafts", as
       [box("original", 2)],
       null,
       "reviewer",
-      true,
+      { kind: "save", complete: true },
     );
   const partial = await draft(
     [{ type: "add", box: box("partial", 1) }],
@@ -259,27 +263,27 @@ test("training snapshots exclude pending corrections and unconfirmed drafts", as
   const snapshot = () => freezeSamples(ref.modelId, [tag.id]);
   const baseline = await snapshot();
   expect(baseline.images).toHaveLength(2);
-  const batch = await createChangeset(ref.modelId, "trial", "agent");
+  const proposal = await createChangeset(ref.modelId, "trial", "agent");
   for (const image of baseline.images)
     await appendChanges(
-      batch.id,
+      proposal.id,
       image.digest,
-      (await canonical({ ...ref, digest: image.digest }, db))!.revisionId,
+      (await readHead({ ...ref, digest: image.digest }, db))!.revisionId,
       [{ type: "add", box: box("extra", 49) }],
       "agent",
     );
-  await submitChangeset(batch.id, "agent");
+  await submitChangeset(proposal.id, "agent");
   expect((await snapshot()).id).toBe(baseline.id);
   const trainImage = baseline.images.find((image) => image.split === "train")!;
   const target = { ...ref, digest: trainImage.digest };
-  const changes = await changesetDetail(batch.id, db);
+  const changes = await changesetDetail(proposal.id, db);
   await decideImageSuggestions(target, "reviewer", {
     scope: "bulk",
     kind: "apply",
     ids: changes.ops
       .filter((row) => row.imageId === target.digest)
       .map(({ id }) => id),
-    expectedRevisionId: (await canonical(target, db))!.revisionId,
+    expectedRevisionId: (await readHead(target, db))!.revisionId,
   });
   const adopted = await snapshot();
   expect(adopted.id).not.toBe(baseline.id);
@@ -292,36 +296,39 @@ test("explicit image decisions can reclassify an occupied site and acknowledge a
   const { ref, db, draft } = await fixture("crowded-spot");
   const neighbor = box("neighbor", 4),
     proposed = box("proposed", 5);
-  await storeAnnotation(ref, [neighbor], null, "reviewer", true);
-  const batch = await draft([
+  await storeAnnotation(ref, [neighbor], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
+  const proposal = await draft([
     { type: "add", box: proposed },
     { type: "flag", point: { x: 40, y: 30 } },
   ]);
-  await submitChangeset(batch.id, "agent");
-  const [add, flag] = (await changesetDetail(batch.id, db)).ops;
+  await submitChangeset(proposal.id, "agent");
+  const [add, flag] = (await changesetDetail(proposal.id, db)).ops;
   expect(add).toMatchObject({ status: "pending", conflict: "site-occupied" });
   await decideImageSuggestions(ref, "reviewer", {
     scope: "focused",
     kind: "apply",
     ids: [add!.id],
-    expectedRevisionId: (await canonical(ref, db))!.revisionId,
+    expectedRevisionId: (await readHead(ref, db))!.revisionId,
     reclassify: "empty",
   });
   await decideImageSuggestions(ref, "reviewer", {
     scope: "focused",
     kind: "apply",
     ids: [flag!.id],
-    expectedRevisionId: (await canonical(ref, db))!.revisionId,
+    expectedRevisionId: (await readHead(ref, db))!.revisionId,
   });
-  expect((await canonical(ref, db))!.document.instances).toEqual([
+  expect((await readHead(ref, db))!.document.instances).toEqual([
     neighbor,
     { ...proposed, class: "empty" },
   ]);
   expect(
-    (await changesetDetail(batch.id, db)).ops.map((row) => row.status),
+    (await changesetDetail(proposal.id, db)).ops.map((row) => row.status),
   ).toEqual(["applied", "applied"]);
-  await revertChangeset(batch.id, "reviewer");
-  expect((await canonical(ref, db))!.document.instances).toEqual([neighbor]);
+  await revertChangeset(proposal.id, "reviewer");
+  expect((await readHead(ref, db))!.document.instances).toEqual([neighbor]);
 });
 
 test("acknowledging a box records the observed flag without making it a later box edit", async () => {
@@ -356,29 +363,29 @@ test("acknowledging a box records the observed flag without making it a later bo
   });
 
   await revertChangeset(add.id, "reviewer");
-  expect((await canonical(ref, db))?.document.instances).toEqual([]);
+  expect((await readHead(ref, db))?.document.instances).toEqual([]);
   await revertChangeset(note.id, "reviewer");
   expect((await changesetDetail(note.id, db)).ops[0]?.status).toBe("reverted");
-  expect((await canonical(ref, db))?.document.instances).toEqual([]);
+  expect((await readHead(ref, db))?.document.instances).toEqual([]);
 });
 
 test("editing a partial annotation preserves coverage until explicit whole-image confirmation", async () => {
   const { ref, db, draft, apply } = await fixture("partial-save");
   const a = box("a", 1),
     b = box("b", 21);
-  const batch = await draft([{ type: "add", box: a }]);
-  await submitChangeset(batch.id, "agent");
-  await apply(batch);
-  await storeAnnotation(ref, [a, b], (await canonical(ref, db))!.revisionId);
-  expect((await canonical(ref, db))!.complete).toBe(false);
+  const proposal = await draft([{ type: "add", box: a }]);
+  await submitChangeset(proposal.id, "agent");
+  await apply(proposal);
+  await storeAnnotation(ref, [a, b], (await readHead(ref, db))!.revisionId);
+  expect((await readHead(ref, db))!.complete).toBe(false);
   await storeAnnotation(
     ref,
     [a, b],
-    (await canonical(ref, db))!.revisionId,
+    (await readHead(ref, db))!.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
-  const current = (await canonical(ref, db))!;
+  const current = (await readHead(ref, db))!;
   const [revision] = await db
     .select()
     .from(annotationRevisions)
@@ -396,17 +403,17 @@ test("an overlapping split is marked at submission and stays pending until a hum
   const a = box("source", 4);
   const sibling = { ...a, id: "sibling" };
   await storeAnnotation(ref, [a], null);
-  const batch = await draft([
+  const proposal = await draft([
     { type: "split", sourceBoxId: a.id, boxes: [a, sibling] },
   ]);
-  await submitChangeset(batch.id, "agent");
-  expect((await changesetDetail(batch.id, db)).ops[0]).toMatchObject({
+  await submitChangeset(proposal.id, "agent");
+  expect((await changesetDetail(proposal.id, db)).ops[0]).toMatchObject({
     status: "pending",
     conflict: "site-occupied",
   });
-  expect((await canonical(ref, db))!.document.instances).toEqual([a]);
-  await apply(batch, batch.ids, "focused");
-  expect((await canonical(ref, db))!.document.instances).toEqual([a, sibling]);
+  expect((await readHead(ref, db))!.document.instances).toEqual([a]);
+  await apply(proposal, proposal.ids, "focused");
+  expect((await readHead(ref, db))!.document.instances).toEqual([a, sibling]);
 });
 
 test("an uncertain replacement marks the removal it overlaps for review", async () => {
@@ -414,35 +421,38 @@ test("an uncertain replacement marks the removal it overlaps for review", async 
   const old = box("old", 2);
   const replacement = box("replacement", 4);
   await storeAnnotation(ref, [old], null);
-  const batch = await draft([
+  const proposal = await draft([
     { type: "add", box: replacement, uncertain: true },
     { type: "remove", boxId: old.id },
   ]);
-  await submitChangeset(batch.id, "agent");
-  expect((await changesetDetail(batch.id, db)).ops).toMatchObject([
+  await submitChangeset(proposal.id, "agent");
+  expect((await changesetDetail(proposal.id, db)).ops).toMatchObject([
     { status: "pending" },
     { status: "pending", conflict: "pending-overlap" },
   ]);
-  expect((await canonical(ref, db))?.document.instances).toEqual([old]);
+  expect((await readHead(ref, db))?.document.instances).toEqual([old]);
 });
 
 test("bulk adoption leaves a move into an occupied site pending", async () => {
   const { ref, db, draft } = await fixture("moved-source");
   const source = box("source", 3),
     neighbor = box("neighbor", 20);
-  await storeAnnotation(ref, [source, neighbor], null, "reviewer", true);
-  const batch = await draft([
+  await storeAnnotation(ref, [source, neighbor], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
+  const proposal = await draft([
     { type: "update", boxId: source.id, bbox: neighbor.bbox },
   ]);
-  await submitChangeset(batch.id, "agent");
-  expect((await changesetDetail(batch.id, db)).ops[0]).toMatchObject({
+  await submitChangeset(proposal.id, "agent");
+  expect((await changesetDetail(proposal.id, db)).ops[0]).toMatchObject({
     status: "pending",
     conflict: "site-occupied",
   });
   expect(await adoptClearImageSuggestions(ref, "reviewer")).toMatchObject({
     remaining: 1,
   });
-  expect((await canonical(ref, db))?.document.instances).toEqual([
+  expect((await readHead(ref, db))?.document.instances).toEqual([
     source,
     neighbor,
   ]);
@@ -451,7 +461,10 @@ test("bulk adoption leaves a move into an occupied site pending", async () => {
 test("training includes a new human draft only after whole-image confirmation", async () => {
   const { ref, tag, digests, db } = await fixture("training-coverage");
   for (const digest of digests.slice(1))
-    await storeAnnotation({ ...ref, digest }, [], null, "reviewer", true);
+    await storeAnnotation({ ...ref, digest }, [], null, "reviewer", {
+      kind: "save",
+      complete: true,
+    });
   const eligible = async () =>
     (await freezeSamples(ref.modelId, [tag.id])).images.map(
       (image) => image.digest,
@@ -462,20 +475,20 @@ test("training includes a new human draft only after whole-image confirmation", 
   await storeAnnotation(
     ref,
     instances,
-    (await canonical(ref, db))!.revisionId,
+    (await readHead(ref, db))!.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await eligible()).toContain(ref.digest);
   await storeAnnotation(
     ref,
     [{ ...instances[0]!, class: "germinated" }],
-    (await canonical(ref, db))!.revisionId,
+    (await readHead(ref, db))!.revisionId,
   );
   expect(await eligible()).toContain(ref.digest);
 });
 
-test("new sweeps supersede older scans and edited confirmation commits once without granting batch ownership", async () => {
+test("new sweeps supersede older scans and edited confirmation commits once without granting proposal ownership", async () => {
   const { ref, db } = await fixture("unified-superseding");
   await db
     .update(models)
@@ -511,13 +524,12 @@ test("new sweeps supersede older scans and edited confirmation commits once with
   const [scan] = (await changesetDetail(second, db)).ops;
   const drawn = scan!.delta.after[0]!;
   const tweaked = { ...drawn, class: "germinated" };
-  await confirmImageScan(ref, "reviewer", {
+  await storeAnnotation(ref, [tweaked], null, "reviewer", {
+    kind: "confirmScan",
     changesetId: second,
     opIds: [scan!.id],
-    instances: [tweaked],
-    expectedRevisionId: null,
   });
-  expect(await canonical(ref, db)).toMatchObject({
+  expect(await readHead(ref, db)).toMatchObject({
     complete: true,
     document: { instances: [tweaked] },
   });
@@ -542,19 +554,19 @@ test("new sweeps supersede older scans and edited confirmation commits once with
     skippedOps: 0,
   });
   expect(await listAnnotationRevisions(ref, db)).toEqual(history);
-  expect(await canonical(ref, db)).toMatchObject({
+  expect(await readHead(ref, db)).toMatchObject({
     complete: true,
     document: { instances: [tweaked] },
   });
 });
 
-test("per-image decisions span batches and direct edits settle only the affected suggestions", async () => {
+test("per-image decisions span proposals and direct edits settle only the affected suggestions", async () => {
   const { ref, db, draft, digests } = await fixture("unified-image-decisions");
   const a = box("a", 3),
     b = box("b", 20),
     c = box("c", 40);
   await storeAnnotation(ref, [a, b, c], null, "reviewer");
-  const initialDraft = (await canonical(ref, db))!.revisionId;
+  const initialDraft = (await readHead(ref, db))!.revisionId;
   const first = await draft([
     { type: "merge", sourceBoxIds: [a.id, b.id], kept: a },
   ]);
@@ -576,13 +588,13 @@ test("per-image decisions span batches and direct edits settle only the affected
   const saved = await storeAnnotation(
     ref,
     [a, { ...b, class: "empty" }, c],
-    (await canonical(ref, db))!.revisionId,
+    (await readHead(ref, db))!.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(saved).toEqual({
     status: "saved",
-    revisionId: (await canonical(ref, db))!.revisionId,
+    revisionId: (await readHead(ref, db))!.revisionId,
     remaining: 1,
     hasPendingScan: false,
   });
@@ -601,19 +613,19 @@ test("per-image decisions span batches and direct edits settle only the affected
       scope: "bulk",
       kind: "apply",
       ids: [...second.ids, ...added.ids],
-      expectedRevisionId: (await canonical(ref, db))!.revisionId,
+      expectedRevisionId: (await readHead(ref, db))!.revisionId,
     }),
   ).toMatchObject({ remaining: 0 });
   expect((await changesetDetail(second.id, db)).ops[0]?.status).toBe("applied");
   expect((await changesetDetail(added.id, db)).ops[0]?.status).toBe("applied");
   expect((await changesetDetail(other.id, db)).ops[0]?.status).toBe("pending");
 
-  const edited = (await canonical(ref, db))!;
+  const edited = (await readHead(ref, db))!;
   const history = await listAnnotationRevisions(ref, db);
   expect(history).toHaveLength(3);
-  for (const batch of [second, added])
+  for (const proposal of [second, added])
     expect(
-      (await changesetDetail(batch.id, db)).ops[0]?.appliedRevisionId,
+      (await changesetDetail(proposal.id, db)).ops[0]?.appliedRevisionId,
     ).toBe(edited.revisionId);
   expect(history[0]!.changesetId).toBeNull();
   await restoreAnnotationRevision(
@@ -622,7 +634,7 @@ test("per-image decisions span batches and direct edits settle only the affected
     edited.revisionId,
     "reviewer",
   );
-  expect(await canonical(ref, db)).toMatchObject({
+  expect(await readHead(ref, db)).toMatchObject({
     complete: false,
     document: { instances: [a, b, c] },
   });
@@ -656,7 +668,7 @@ test("rejecting an empty full scan removes it from the queue and leaves any anno
   expect(await rejectImageScan(ref, run.id, null, "reviewer")).toMatchObject({
     remaining: 0,
   });
-  expect(await canonical(ref, db)).toBeNull();
+  expect(await readHead(ref, db)).toBeNull();
   expect(await pendingImageQueue(ref.modelId, db)).toEqual([]);
   expect((await changesetDetail(run.id, db)).images[0]?.scanStatus).toBe(
     "rejected",
@@ -669,35 +681,31 @@ test.each(["as-is", "edited", "later-edit"] as const)(
     const { ref, db, scan } = await fixture(`scan-commit-${scenario}`);
     const before = [box("prior-draft", 56)];
     await storeAnnotation(ref, before, null);
-    const head = (await canonical(ref, db))!;
+    const head = (await readHead(ref, db))!;
     const instances = Array.from({ length: 80 }, (_, i) => ({
       id: `scan-${i}`,
       class: "ungerminated",
       bbox: { x: (i % 10) * 5, y: Math.floor(i / 10) * 5, width: 2, height: 2 },
     }));
-    const batch = await scan([
+    const proposal = await scan([
       { type: "remove", boxId: before[0]!.id },
       ...instances.map((box) => ({ type: "add" as const, box })),
     ]);
     if (scenario === "edited")
       instances[0] = { ...instances[0]!, class: "empty" };
-    const input = {
-      changesetId: batch.id,
-      opIds: batch.ids,
-
-      expectedRevisionId: head.revisionId,
-      instances,
-    };
+    const confirm = (base: string | null, opIds: string[]) =>
+      storeAnnotation(ref, instances, base, "reviewer", {
+        kind: "confirmScan",
+        changesetId: proposal.id,
+        opIds,
+      });
+    await expect(confirm(null, proposal.ids)).rejects.toBeInstanceOf(
+      AnnotationConflictError,
+    );
     await expect(
-      confirmImageScan(ref, "reviewer", { ...input, expectedRevisionId: null }),
+      confirm(head.revisionId, proposal.ids.slice(1)),
     ).rejects.toBeInstanceOf(AnnotationConflictError);
-    await expect(
-      confirmImageScan(ref, "reviewer", {
-        ...input,
-        opIds: batch.ids.slice(1),
-      }),
-    ).rejects.toBeInstanceOf(AnnotationConflictError);
-    await confirmImageScan(ref, "reviewer", input);
+    await confirm(head.revisionId, proposal.ids);
     const history = await listAnnotationRevisions(ref, db);
     expect(history).toHaveLength(2);
     expect(history[0]).toMatchObject({
@@ -705,13 +713,13 @@ test.each(["as-is", "edited", "later-edit"] as const)(
       complete: true,
       addedCount: 80,
       removedCount: 1,
-      changesetId: scenario === "edited" ? null : batch.id,
+      changesetId: scenario === "edited" ? null : proposal.id,
     });
     expect(await revisionAt(ref, history[0]!.id, db)).toEqual({
       complete: true,
       instances,
     });
-    const confirmed = await changesetDetail(batch.id, db);
+    const confirmed = await changesetDetail(proposal.id, db);
     expect(confirmed.images[0]).toMatchObject({
       scanStatus: "confirmed",
       confirmedRevisionId: scenario === "edited" ? null : history[0]!.id,
@@ -728,10 +736,10 @@ test.each(["as-is", "edited", "later-edit"] as const)(
       await storeAnnotation(
         ref,
         instances,
-        (await canonical(ref, db))!.revisionId,
+        (await readHead(ref, db))!.revisionId,
       );
-    const priorToUndo = await canonical(ref, db);
-    const outcome = await revertChangeset(batch.id, "reviewer");
+    const priorToUndo = await readHead(ref, db);
+    const outcome = await revertChangeset(proposal.id, "reviewer");
     if (scenario !== "as-is") {
       expect(outcome).toEqual({
         revertedImages: 0,
@@ -739,7 +747,7 @@ test.each(["as-is", "edited", "later-edit"] as const)(
         revertedOps: 0,
         skippedOps: 0,
       });
-      expect(await canonical(ref, db)).toEqual(priorToUndo);
+      expect(await readHead(ref, db)).toEqual(priorToUndo);
       return;
     }
     expect(outcome).toEqual({
@@ -748,15 +756,15 @@ test.each(["as-is", "edited", "later-edit"] as const)(
       revertedOps: 81,
       skippedOps: 0,
     });
-    expect(await canonical(ref, db)).toMatchObject({
+    expect(await readHead(ref, db)).toMatchObject({
       complete: false,
       document: { instances: before },
     });
     expect(await listAnnotationRevisions(ref, db)).toMatchObject([
-      { source: "revert", complete: false, changesetId: batch.id },
+      { source: "revert", complete: false, changesetId: proposal.id },
       ...history,
     ]);
-    const reverted = await changesetDetail(batch.id, db);
+    const reverted = await changesetDetail(proposal.id, db);
     expect(reverted.images[0]?.scanStatus).toBe("reverted");
     expect(reverted.ops.every((row) => row.status === "reverted")).toBe(true);
   },
@@ -766,27 +774,27 @@ test("scan rejection leaves competing patches alone and the last patch rejection
   const { ref, db, draft, scan } = await fixture("scoped-scan-rejection");
   const existing = box("draft", 45);
   await storeAnnotation(ref, [existing], null);
-  const current = (await canonical(ref, db))!;
+  const current = (await readHead(ref, db))!;
   const patch = await draft([{ type: "add", box: box("patch", 2) }]);
   await submitChangeset(patch.id, "agent");
-  const batch = await scan([{ type: "add", box: box("scan", 2) }]);
+  const proposal = await scan([{ type: "add", box: box("scan", 2) }]);
   expect((await changesetDetail(patch.id, db)).ops[0]?.conflict).toBe(
     "pending-overlap",
   );
   await expect(
-    rejectImageScan(ref, batch.id, null, "reviewer"),
+    rejectImageScan(ref, proposal.id, null, "reviewer"),
   ).rejects.toBeInstanceOf(AnnotationConflictError);
   await expect(
     rejectImageScan(ref, patch.id, current.revisionId, "reviewer"),
   ).rejects.toBeInstanceOf(AnnotationConflictError);
   expect(
-    await rejectImageScan(ref, batch.id, current.revisionId, "reviewer"),
+    await rejectImageScan(ref, proposal.id, current.revisionId, "reviewer"),
   ).toMatchObject({
     remaining: 1,
     pendingIds: patch.ids,
     hasPendingScan: false,
   });
-  expect((await changesetDetail(batch.id, db)).images[0]?.scanStatus).toBe(
+  expect((await changesetDetail(proposal.id, db)).images[0]?.scanStatus).toBe(
     "rejected",
   );
   expect((await changesetDetail(patch.id, db)).ops[0]).toMatchObject({
@@ -801,19 +809,19 @@ test("scan rejection leaves competing patches alone and the last patch rejection
       expectedRevisionId: current.revisionId,
     }),
   ).toMatchObject({ remaining: 0 });
-  expect(await canonical(ref, db)).toEqual(current);
+  expect(await readHead(ref, db)).toEqual(current);
 });
 
 test("restoring a revision checks the observed head and refreshes stale source conflicts", async () => {
   const { ref, db, draft } = await fixture("restore-conflicts");
   const old = box("seed", 2);
   await storeAnnotation(ref, [old], null);
-  const first = (await canonical(ref, db))!;
+  const first = (await readHead(ref, db))!;
   const moved = { ...old, bbox: { ...old.bbox, x: 20 } };
-  await storeAnnotation(ref, [moved], (await canonical(ref, db))!.revisionId);
-  const latest = (await canonical(ref, db))!;
-  const batch = await draft([{ type: "remove", boxId: old.id }]);
-  await submitChangeset(batch.id, "agent");
+  await storeAnnotation(ref, [moved], (await readHead(ref, db))!.revisionId);
+  const latest = (await readHead(ref, db))!;
+  const proposal = await draft([{ type: "remove", boxId: old.id }]);
+  await submitChangeset(proposal.id, "agent");
   await expect(
     restoreAnnotationRevision(
       ref,
@@ -822,39 +830,39 @@ test("restoring a revision checks the observed head and refreshes stale source c
       "reviewer",
     ),
   ).rejects.toBeInstanceOf(AnnotationConflictError);
-  expect((await changesetDetail(batch.id, db)).ops[0]?.conflict).toBeNull();
+  expect((await changesetDetail(proposal.id, db)).ops[0]?.conflict).toBeNull();
   const restored = await restoreAnnotationRevision(
     ref,
     first.revisionId,
     latest.revisionId,
     "reviewer",
   );
-  expect((await changesetDetail(batch.id, db)).ops[0]?.conflict).toBe(
+  expect((await changesetDetail(proposal.id, db)).ops[0]?.conflict).toBe(
     "source-changed",
   );
-  expect(await canonical(ref, db)).toMatchObject({
+  expect(await readHead(ref, db)).toMatchObject({
     revisionId: restored,
     complete: false,
     document: { instances: [old] },
   });
   await restoreAnnotationRevision(ref, latest.revisionId, restored, "reviewer");
-  expect((await changesetDetail(batch.id, db)).ops[0]?.conflict).toBeNull();
+  expect((await changesetDetail(proposal.id, db)).ops[0]?.conflict).toBeNull();
 });
 
 test("drawing a new box settles nearby adds and flags and clears remaining overlap", async () => {
   const { ref, db, draft } = await fixture("manual-resolves-site");
-  const batch = await draft([
+  const proposal = await draft([
     { type: "add", box: box("suggested", 2) },
     { type: "flag", point: { x: 4, y: 6 } },
     { type: "flag", roi: { x: 1, y: 2, width: 36, height: 8 } },
     { type: "add", box: box("farther", 30) },
   ]);
-  await submitChangeset(batch.id, "agent");
-  expect((await changesetDetail(batch.id, db)).ops[3]?.conflict).toBe(
+  await submitChangeset(proposal.id, "agent");
+  expect((await changesetDetail(proposal.id, db)).ops[3]?.conflict).toBe(
     "pending-overlap",
   );
   await storeAnnotation(ref, [box("drawn", 3)], null, "reviewer");
-  const { ops } = await changesetDetail(batch.id, db);
+  const { ops } = await changesetDetail(proposal.id, db);
   for (const row of ops.slice(0, 3))
     expect(row).toMatchObject({
       status: "rejected",
@@ -874,9 +882,9 @@ test.each([
   const { ref, db, draft, scan } = await fixture(`auto-scan-${scenario}`);
   if (scenario === "existing-draft")
     await storeAnnotation(ref, [box("draft", 50)], null);
-  const prior = await canonical(ref, db);
+  const prior = await readHead(ref, db);
   const first = box("first", 2);
-  const batch = await scan([
+  const proposal = await scan([
     { type: "add", box: first },
     scenario === "flag"
       ? { type: "flag", point: { x: 20, y: 20 } }
@@ -887,10 +895,10 @@ test.each([
         },
   ]);
   const outcome = await adoptClearImageSuggestions(ref, "reviewer");
-  const detail = await changesetDetail(batch.id, db);
+  const detail = await changesetDetail(proposal.id, db);
   if (scenario === "clear" || scenario === "touching") {
     expect(outcome).toMatchObject({ remaining: 0, hasPendingScan: false });
-    const current = (await canonical(ref, db))!;
+    const current = (await readHead(ref, db))!;
     expect(current).toMatchObject({
       complete: true,
       document: {
@@ -905,7 +913,7 @@ test.each([
     return;
   }
   expect(outcome).toMatchObject({ remaining: 2, hasPendingScan: true });
-  expect(await canonical(ref, db)).toEqual(prior);
+  expect(await readHead(ref, db)).toEqual(prior);
   expect(detail.images[0]?.scanStatus).toBe("pending");
   expect(detail.ops.map((row) => row.status)).toEqual(["pending", "pending"]);
   if (scenario !== "uncertain") return;
@@ -918,7 +926,7 @@ test.each([
     accepted: 0,
     skipped: 1,
   });
-  expect(await canonical(ref, db)).toBeNull();
+  expect(await readHead(ref, db)).toBeNull();
   expect(
     (await changesetDetail(patches.id, db)).ops.map((op) => op.status),
   ).toEqual(["pending", "pending"]);
@@ -928,11 +936,11 @@ test.each([
 test("empty scans count as pending with zero operations and can confirm an unchanged empty draft", async () => {
   const { ref, db, scan, tag } = await fixture("auto-empty-scan");
   await storeAnnotation(ref, [], null);
-  const current = (await canonical(ref, db))!;
-  const batch = await scan([]);
+  const current = (await readHead(ref, db))!;
+  const proposal = await scan([]);
   expect(await readReadings(ref, db)).toMatchObject({
     pendingAi: [],
-    pendingScan: { changesetId: batch.id, initial: false },
+    pendingScan: { changesetId: proposal.id, initial: false },
   });
   expect(await pendingImageQueue(ref.modelId, db)).toMatchObject([
     {
@@ -950,9 +958,9 @@ test("empty scans count as pending with zero operations and can confirm an uncha
     hasPendingScan: true,
     hasPendingAi: true,
   });
-  expect(await changesetTask(ref.modelId, batch.id, db)).toMatchObject({
+  expect(await changesetTask(ref.modelId, proposal.id, db)).toMatchObject({
     summary: {
-      id: batch.id,
+      id: proposal.id,
       kind: "redraw",
       pending: 0,
       unconfirmedScans: 1,
@@ -961,9 +969,9 @@ test("empty scans count as pending with zero operations and can confirm an uncha
     detail: { ops: [], images: [{ scanStatus: "pending" }] },
   });
   await adoptClearImageSuggestions(ref, "reviewer");
-  const head = (await canonical(ref, db))!;
+  const head = (await readHead(ref, db))!;
   expect(head).toMatchObject({ complete: true, document: current.document });
-  expect((await changesetDetail(batch.id, db)).images[0]).toMatchObject({
+  expect((await changesetDetail(proposal.id, db)).images[0]).toMatchObject({
     scanStatus: "confirmed",
     confirmedRevisionId: head.revisionId,
   });
@@ -974,39 +982,37 @@ test("empty scans count as pending with zero operations and can confirm an uncha
 test("drawing during scan confirmation settles only the patches the canvas resolves", async () => {
   const { ref, db, draft, scan } = await fixture("edited-scan-patches");
   const inferred = box("inferred", 5);
-  const batch = await scan([{ type: "add", box: inferred }]);
+  const proposal = await scan([{ type: "add", box: inferred }]);
   const patches = await draft([
     { type: "add", box: box("suggested", 20) },
     { type: "add", box: box("untouched", 45) },
   ]);
   await submitChangeset(patches.id, "agent");
-  await confirmImageScan(ref, "reviewer", {
-    changesetId: batch.id,
-    opIds: batch.ids,
-
-    expectedRevisionId: null,
-    instances: [inferred, box("drawn", 21)],
+  await storeAnnotation(ref, [inferred, box("drawn", 21)], null, "reviewer", {
+    kind: "confirmScan",
+    changesetId: proposal.id,
+    opIds: proposal.ids,
   });
   expect((await changesetDetail(patches.id, db)).ops).toMatchObject([
     { status: "rejected", conflict: "superseded" },
     { status: "pending", conflict: null },
   ]);
-  const head = (await canonical(ref, db))!;
+  const head = (await readHead(ref, db))!;
   expect(await listAnnotationRevisions(ref, db)).toHaveLength(1);
-  expect((await changesetDetail(batch.id, db)).receipts).toMatchObject([
-    { opId: batch.ids[0], revisionId: head.revisionId, source: "human" },
+  expect((await changesetDetail(proposal.id, db)).receipts).toMatchObject([
+    { opId: proposal.ids[0], revisionId: head.revisionId, source: "human" },
   ]);
 });
 
 test("reverting a multi-image calibration writes one revision per affected image", async () => {
   const { ref, db, digests } = await fixture("batch-revert-many");
-  const batch = await createChangeset(ref.modelId, "Two images", "agent");
+  const proposal = await createChangeset(ref.modelId, "Two images", "agent");
   const subjects = [ref, { ...ref, digest: digests[1]! }];
   const ids = [];
   for (const { digest } of subjects) {
     ids.push(
       await appendChanges(
-        batch.id,
+        proposal.id,
         digest,
         null,
         [
@@ -1017,7 +1023,7 @@ test("reverting a multi-image calibration writes one revision per affected image
       ),
     );
   }
-  await submitChangeset(batch.id, "agent");
+  await submitChangeset(proposal.id, "agent");
   for (const [index, subject] of subjects.entries()) {
     const outcome = await decideImageSuggestions(subject, "reviewer", {
       scope: "bulk",
@@ -1028,7 +1034,7 @@ test("reverting a multi-image calibration writes one revision per affected image
     expect(outcome).toMatchObject({ appliedCount: 2, skippedCount: 0 });
     expect(await listAnnotationRevisions(subject, db)).toHaveLength(1);
   }
-  expect(await revertChangeset(batch.id, "reviewer")).toEqual({
+  expect(await revertChangeset(proposal.id, "reviewer")).toEqual({
     revertedImages: 2,
     skippedImages: 0,
     revertedOps: 4,
@@ -1045,28 +1051,31 @@ test("reverting a multi-image calibration writes one revision per affected image
 test("bulk apply protects an occupied addition with two suggestions and again as the sole suggestion", async () => {
   const { ref, db, draft, apply } = await fixture("bulk-occupied-count");
   const neighbor = box("neighbor", 4);
-  await storeAnnotation(ref, [neighbor], null, "reviewer", true);
+  await storeAnnotation(ref, [neighbor], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   const clear = box("clear", 40);
-  const batch = await draft([
+  const proposal = await draft([
     { type: "add", box: box("overlapping", 5) },
     { type: "add", box: clear },
   ]);
-  await submitChangeset(batch.id, "agent");
-  expect(await apply(batch)).toMatchObject({
+  await submitChangeset(proposal.id, "agent");
+  expect(await apply(proposal)).toMatchObject({
     appliedCount: 1,
     skippedCount: 1,
     remaining: 1,
   });
-  expect(await apply(batch, [batch.ids[0]!])).toMatchObject({
+  expect(await apply(proposal, [proposal.ids[0]!])).toMatchObject({
     appliedCount: 0,
     skippedCount: 1,
     remaining: 1,
   });
-  expect((await changesetDetail(batch.id, db)).ops[0]).toMatchObject({
+  expect((await changesetDetail(proposal.id, db)).ops[0]).toMatchObject({
     status: "pending",
     conflict: "site-occupied",
   });
-  expect((await canonical(ref, db))?.document.instances).toEqual([
+  expect((await readHead(ref, db))?.document.instances).toEqual([
     neighbor,
     clear,
   ]);
@@ -1074,33 +1083,33 @@ test("bulk apply protects an occupied addition with two suggestions and again as
 
 test("bulk apply leaves a sole location flag pending", async () => {
   const { ref, db, draft, apply } = await fixture("bulk-sole-flag");
-  const batch = await draft([{ type: "flag", point: { x: 1, y: 2 } }]);
-  await submitChangeset(batch.id, "agent");
-  expect(await apply(batch)).toMatchObject({
+  const proposal = await draft([{ type: "flag", point: { x: 1, y: 2 } }]);
+  await submitChangeset(proposal.id, "agent");
+  expect(await apply(proposal)).toMatchObject({
     appliedCount: 0,
     skippedCount: 1,
     remaining: 1,
   });
-  expect(await canonical(ref, db)).toBeNull();
+  expect(await readHead(ref, db)).toBeNull();
 });
 
 test("one clear adoption confirms the scan before applying an independent calibration", async () => {
   const { ref, db, draft, scan } = await fixture("clear-scan-calibration");
   const first = box("scanned", 3),
     second = box("patch", 30);
-  const batch = await scan([{ type: "add", box: first }]);
+  const proposal = await scan([{ type: "add", box: first }]);
   const patch = await draft([{ type: "add", box: second }]);
   await submitChangeset(patch.id, "agent");
   expect(await adoptClearImageSuggestions(ref, "reviewer")).toMatchObject({
     remaining: 0,
     hasPendingScan: false,
   });
-  const head = (await canonical(ref, db))!;
+  const head = (await readHead(ref, db))!;
   expect(head).toMatchObject({
     complete: true,
     document: { instances: [first, second] },
   });
-  expect((await changesetDetail(batch.id, db)).images[0]).toMatchObject({
+  expect((await changesetDetail(proposal.id, db)).images[0]).toMatchObject({
     scanStatus: "confirmed",
   });
   expect((await changesetDetail(patch.id, db)).ops[0]).toMatchObject({
@@ -1109,22 +1118,26 @@ test("one clear adoption confirms the scan before applying an independent calibr
   });
   expect(
     (await listAnnotationRevisions(ref, db)).map((r) => r.changesetId),
-  ).toEqual([patch.id, batch.id]);
+  ).toEqual([patch.id, proposal.id]);
 });
 
 test("edited scan receipts reflect surviving, reclassified and deleted boxes", async () => {
   const { ref, db, scan } = await fixture("scan-effective-deltas");
   const boxes = [box("kept", 3), box("edited", 20), box("deleted", 40)];
-  const batch = await scan(boxes.map((box) => ({ type: "add", box })));
+  const proposal = await scan(boxes.map((box) => ({ type: "add", box })));
   const edited = { ...boxes[1]!, class: "empty" };
-  const { revisionId } = await confirmImageScan(ref, "editor", {
-    changesetId: batch.id,
-    opIds: batch.ids,
-
-    expectedRevisionId: null,
-    instances: [boxes[0]!, edited],
-  });
-  const detail = await changesetDetail(batch.id, db);
+  const { revisionId } = await storeAnnotation(
+    ref,
+    [boxes[0]!, edited],
+    null,
+    "editor",
+    {
+      kind: "confirmScan",
+      changesetId: proposal.id,
+      opIds: proposal.ids,
+    },
+  );
+  const detail = await changesetDetail(proposal.id, db);
   expect(detail.images[0]).toMatchObject({
     scanStatus: "confirmed",
     confirmedRevisionId: null,
@@ -1152,31 +1165,35 @@ test("edited scan receipts reflect surviving, reclassified and deleted boxes", a
 
 test("draft conversion supersedes the scan and only confirmed scan members count in revert", async () => {
   const { ref, db, scan } = await fixture("draft-conversion");
-  const human = await storeAnnotation(ref, [], null, "reviewer", true);
+  const human = await storeAnnotation(ref, [], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
   const boxes = [box("one", 4)];
-  const batch = await scan([{ type: "add", box: boxes[0]! }]);
-  expect((await revertChangeset(batch.id, "reviewer")).skippedImages).toBe(0);
-  await storeAnnotation(
-    ref,
-    boxes,
-    human.revisionId,
-    "reviewer",
-    false,
-    batch.id,
+  const proposal = await scan([{ type: "add", box: boxes[0]! }]);
+  expect((await revertChangeset(proposal.id, "reviewer")).skippedImages).toBe(
+    0,
   );
-  expect(await canonical(ref, db)).toMatchObject({
+  await storeAnnotation(ref, boxes, human.revisionId, "reviewer", {
+    kind: "save",
+    complete: false,
+    settleScanId: proposal.id,
+  });
+  expect(await readHead(ref, db)).toMatchObject({
     complete: false,
     document: { instances: boxes },
   });
-  expect((await changesetDetail(batch.id, db)).images[0]?.scanStatus).toBe(
+  expect((await changesetDetail(proposal.id, db)).images[0]?.scanStatus).toBe(
     "superseded",
   );
-  expect((await revertChangeset(batch.id, "reviewer")).skippedImages).toBe(0);
+  expect((await revertChangeset(proposal.id, "reviewer")).skippedImages).toBe(
+    0,
+  );
   const rejected = await scan([{ type: "remove", boxId: "one" }]);
   await rejectImageScan(
     ref,
     rejected.id,
-    (await canonical(ref, db))!.revisionId,
+    (await readHead(ref, db))!.revisionId,
     "reviewer",
   );
   expect((await revertChangeset(rejected.id, "reviewer")).skippedImages).toBe(

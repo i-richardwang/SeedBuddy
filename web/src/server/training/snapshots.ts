@@ -1,5 +1,6 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
+import type { AnnotationDocument } from "../../domain/annotation/schema";
 import type { ModelArea } from "../../domain/models/area";
 import type { Model } from "../../domain/models/schema";
 import { TrainingRunConflictError } from "../../domain/training/errors";
@@ -15,8 +16,14 @@ import {
   listReviewedRecords,
 } from "../corpus/public";
 import { ensureImageDishAnalyzed } from "../images/public";
-import { database, type Executor, snapshot } from "../infra/db/client";
 import {
+  database,
+  type Executor,
+  queryBatches,
+  snapshot,
+} from "../infra/db/client";
+import {
+  annotationRevisions,
   images,
   models,
   trainingSnapshotImages,
@@ -33,10 +40,14 @@ async function snapshotImages(snapshotId: string, db: Executor) {
       height: images.height,
       split: trainingSnapshotImages.split,
       coverage: trainingSnapshotImages.coverage,
-      annotation: trainingSnapshotImages.annotation,
+      annotation: sql<AnnotationDocument>`coalesce(${annotationRevisions.document}, ${trainingSnapshotImages.annotation})`,
     })
     .from(trainingSnapshotImages)
     .innerJoin(images, eq(images.id, trainingSnapshotImages.imageId))
+    .leftJoin(
+      annotationRevisions,
+      eq(annotationRevisions.id, trainingSnapshotImages.revisionId),
+    )
     .where(eq(trainingSnapshotImages.snapshotId, snapshotId))
     .orderBy(asc(trainingSnapshotImages.imageId));
 }
@@ -108,12 +119,19 @@ export async function createTrainingSnapshot(
         `Stable split has no ${split === "val" ? "validation" : "training"} image; select reviewed images from both splits`,
       );
   }
-  const members = reviewed
-    .map(({ digest, split, annotation, dish }) => {
-      const coverage = area === "dish" ? dish.coverage : null;
-      return { digest, split, coverage, annotation };
-    })
+  // Identity follows the frozen content, even when a later revision has identical boxes.
+  const entries = reviewed
+    .map(({ digest, split, annotation, revisionId, dish }) => ({
+      digest,
+      split,
+      annotation,
+      revisionId,
+      coverage: area === "dish" ? dish.coverage : null,
+    }))
     .sort((a, b) => a.digest.localeCompare(b.digest));
+  const members = entries.map(
+    ({ revisionId: _revisionId, ...member }) => member,
+  );
   const snapshotId = `snapshot-${documentDigest({ modelId, classes, area, members })}`;
   const existing = await readTrainingSnapshot(snapshotId, db);
   if (existing) return existing;
@@ -124,18 +142,16 @@ export async function createTrainingSnapshot(
     area,
     createdAt: at,
   });
-  for (let offset = 0; offset < members.length; offset += 500)
+  for (const batch of queryBatches(entries))
     await db.insert(trainingSnapshotImages).values(
-      members
-        .slice(offset, offset + 500)
-        .map(({ digest, split, coverage, annotation }) => ({
-          snapshotId,
-          modelId,
-          imageId: digest,
-          split,
-          coverage,
-          annotation,
-        })),
+      batch.map(({ digest, split, coverage, revisionId }) => ({
+        snapshotId,
+        modelId,
+        imageId: digest,
+        split,
+        coverage,
+        revisionId,
+      })),
     );
   const fallbacks =
     area === "dish"

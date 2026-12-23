@@ -495,18 +495,39 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
       populated &&
       (await db.transaction(async (tx) => {
         // Expose 0021's observation binding and unclear membership to the production
-        // reader. There is no pin or archive state in 0021.
+        // reader. There is no pin, archive or framing state in 0021.
         await tx.execute(sql`create temp view experiments as select e.*,
         (select o.model_id from public.experiment_observations o where o.experiment_id=e.id limit 1) as model_id,
-        null::text as pinned_version_id, null::timestamptz as archived_at from public.experiments e`);
+        null::text as pinned_version_id, null::timestamptz as archived_at, false as archived from public.experiments e`);
         await tx.execute(sql`create temp view images as select i.*,
-        exists(select from public.unclear_images u where u.image_id=i.id) as unclear from public.images i`);
+        exists(select from public.unclear_images u where u.image_id=i.id) as unclear,
+        null::jsonb as dish_override, null::text as dish_framing_digest from public.images i`);
         await tx.execute(
           sql`create temp view model_versions as select v.*, null::timestamptz as retired_at from public.model_versions v`,
         );
+        await tx.execute(
+          sql`create temp view annotation_heads as select image_id, model_id, revision_id, complete, document, tally from public.annotations`,
+        );
+        for (const table of ["inference_outcomes", "inference_attempts"])
+          await tx.execute(
+            sql.raw(
+              `create temp view ${table} as select r.*, 'full'::text as framing_digest from public.${table} r`,
+            ),
+          );
+        for (const table of [
+          "experiment_culture_events",
+          "experiment_manual_readings",
+        ])
+          await tx.execute(
+            sql.raw(
+              `create temp view ${table} as select r.*, null::text as recorded_by from public.${table} r`,
+            ),
+          );
         const reading = await historicalReading(exp, tx);
         await tx.execute(
-          sql`drop view pg_temp.experiments, pg_temp.images, pg_temp.model_versions`,
+          sql`drop view pg_temp.experiments, pg_temp.images, pg_temp.model_versions,
+            pg_temp.annotation_heads, pg_temp.inference_outcomes, pg_temp.inference_attempts,
+            pg_temp.experiment_culture_events, pg_temp.experiment_manual_readings`,
         );
         expect(reading.reading).toMatchObject({
           source: "detection",

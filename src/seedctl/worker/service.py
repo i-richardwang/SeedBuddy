@@ -9,8 +9,6 @@ import httpx
 from seedctl.detectors.ultralytics import YoloTrainingInterruptedError
 from seedctl.detectors.ultralytics.runtime import load_yolo as load_worker_runtime
 from seedctl.detectors.ultralytics.runtime import release_accelerator
-
-__all__ = ["Worker", "load_worker_runtime", "run_worker"]
 from seedctl.worker.control import WorkerControl
 from seedctl.worker.images import ImageCache
 from seedctl.worker.inference import WORKER_ERRORS, InferenceRunner
@@ -19,6 +17,8 @@ from seedctl.worker.inference_protocol import InferenceClient
 from seedctl.worker.process import ProcessScope
 from seedctl.worker.session import WorkerClient, WorkerSession, WorkerSettings
 from seedctl.worker.training import TrainingClient, serve_training_claim
+
+__all__ = ["Worker", "load_worker_runtime", "run_worker"]
 
 LOGGER = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ def run_worker(
             try:
                 worked = worker.serve_once(control.stopped, control.draining)
             except YoloTrainingInterruptedError:
-                LOGGER.info("training interrupted; the lease will be reclaimed")
+                LOGGER.info("training interrupted; this worker will claim it again")
                 worked = False
             except WORKER_ERRORS as error:
                 LOGGER.error("worker error: %s", error)

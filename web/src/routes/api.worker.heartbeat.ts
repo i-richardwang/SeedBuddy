@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { workerReportSchema } from "../domain/workers/schema";
+import { workerHeartbeatSchema } from "../domain/workers/schema";
 import {
   parseWorkerJson,
   parseWorkerSession,
@@ -16,10 +16,7 @@ export const Route = createFileRoute("/api/worker/heartbeat")({
           return Response.json(
             await recordWorkerHeartbeat({
               ...parseWorkerSession(request, context.workerId),
-              ...(await parseWorkerJson(
-                request,
-                workerReportSchema.omit({ sessionId: true }),
-              )),
+              ...(await parseWorkerJson(request, workerHeartbeatSchema)),
             }),
           );
         } catch (error) {

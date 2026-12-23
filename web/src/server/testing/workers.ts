@@ -3,6 +3,7 @@ import type {
   Worker,
   WorkerHardware,
   WorkerHeartbeat,
+  WorkerHeartbeatReceipt,
   WorkerIdentity,
 } from "../../domain/workers/schema";
 import { database, operationTime } from "../infra/db/client";
@@ -40,7 +41,7 @@ export function testHeartbeat(
 export async function recordTestHeartbeat(
   heartbeat: WorkerHeartbeat,
   at?: Date,
-): Promise<Worker> {
+): Promise<WorkerHeartbeatReceipt> {
   const db = await database();
   await db
     .insert(workers)

@@ -41,7 +41,6 @@ export function toTrainingRun(
           status: row.status,
           workerId: row.workerId,
           sessionId: row.sessionId,
-          leaseExpiresAt: row.leaseExpiresAt?.toISOString(),
           phase: row.phase,
           progress: row.progress,
         };

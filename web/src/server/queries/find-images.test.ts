@@ -37,7 +37,7 @@ test("a person's filename or page link finds the image, once per model, with eve
   });
   await addModelSamples({
     model: model.id,
-    newTag: "find-image-set",
+    tagName: "find-image-set",
     images: [observed.images[0]!],
   });
   const [first] = observed.digests;

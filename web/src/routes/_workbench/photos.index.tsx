@@ -1,13 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 
+import type { InboxProgress } from "../../domain/photos/read-model";
 import { InboxPhotosTable } from "../../features/photos/InboxPhotosTable";
 import { InboxUpload } from "../../features/photos/InboxUpload";
-import { getInboxPhotos, removePhotos } from "../../functions/photos";
+import {
+  getInboxPhotos,
+  getInboxProgress,
+  removePhotos,
+} from "../../functions/photos";
 import { m } from "../../paraglide/messages";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
 import { documentTitle } from "../../ui/documentTitle";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 import { Button } from "../../ui/kit/Button";
 import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
@@ -27,12 +32,22 @@ export const Route = createFileRoute("/_workbench/photos/")({
   component: PhotosPage,
 });
 
+function progressKey({ photos, waiting }: InboxProgress): string {
+  return `${photos}:${waiting.join()}`;
+}
+
 function PhotosPage() {
   const photos = Route.useLoaderData();
   const confirm = useConfirmDestructive();
-  useRouteRefresh(
+  const waiting = photos
+    .filter((photo) => photo.dishStatus === "pending")
+    .map((photo) => photo.digest)
+    .sort();
+  useRefreshOnChange(
+    async () => progressKey(await getInboxProgress()),
+    progressKey({ photos: photos.length, waiting }),
     5_000,
-    photos.some((photo) => photo.dishStatus === "pending"),
+    waiting.length > 0,
   );
   return (
     <Page

@@ -35,7 +35,10 @@ import {
   WORKER_PROTOCOL_HEADER,
   WORKER_SESSION_HEADER,
 } from "../src/domain/workers/protocol";
-import { workerHardwareSchema } from "../src/domain/workers/schema";
+import {
+  workerHeartbeatReceiptSchema,
+  workerHeartbeatSchema,
+} from "../src/domain/workers/schema";
 
 const OUTPUT = path.resolve(import.meta.dir, "../../src/seedctl/contracts");
 const CHECK = process.argv.includes("--check");
@@ -43,7 +46,8 @@ const CHECK = process.argv.includes("--check");
 const contracts: ReadonlyArray<[string, ZodType]> = [
   ["training-overrides", trainingOverridesSchema],
   ["image-coverage", imageCoverageSchema],
-  ["worker-hardware", workerHardwareSchema],
+  ["worker-heartbeat", workerHeartbeatSchema],
+  ["worker-heartbeat-receipt", workerHeartbeatReceiptSchema],
   ["worker-package", workerPackageSchema],
   ["training-artifact-completion", trainingArtifactCompletionSchema],
   ["model-bundle", modelBundleSchema],

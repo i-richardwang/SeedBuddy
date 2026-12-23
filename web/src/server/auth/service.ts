@@ -15,8 +15,8 @@ import {
   MAX_API_KEY_DAYS,
 } from "../../domain/auth/integrations";
 import { MIN_PASSWORD_LENGTH } from "../../domain/auth/schema";
+import * as schema from "../infra/db/auth-schema";
 import { database, type Executor } from "../infra/db/client";
-import * as schema from "../infra/db/schema";
 import { deploymentEndpoint } from "../infra/deployment";
 
 const accessControl = createAccessControl(defaultStatements);

@@ -10,11 +10,7 @@ import {
   ULTRALYTICS_RUNTIME,
 } from "../testing/workers";
 import { controlTrainingRun } from "../training/control";
-import {
-  claimTrainingRun,
-  createTrainingRun,
-  renewTrainingRun,
-} from "../training/runs";
+import { claimTrainingRun, createTrainingRun } from "../training/runs";
 import { trainingRecordDetail } from "./training-record-detail";
 
 const account = (await signInAs("member")).user.id;
@@ -53,8 +49,8 @@ test("a run's detail judges whether it has stalled as of its reading", async () 
     (await managedDetail(modelId, run.id, at)).stall;
   expect(await stall(after(1))).toBeNull();
   expect(await stall(after(16))).toBe("worker-lost");
-  for (const minute of [4, 8, 12, 14])
-    await renewTrainingRun(run.id, { ...worker, attempt: 1 }, after(minute));
+  for (let minute = 2; minute <= 14; minute += 2)
+    await recordTestHeartbeat(heartbeat, after(minute));
   expect(await stall(after(16))).toBe("no-progress");
 
   await recordTestHeartbeat(

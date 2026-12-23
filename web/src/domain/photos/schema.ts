@@ -7,3 +7,7 @@ export const inboxPhotoSchema = z.strictObject({
   filename: imageFilenameSchema,
 });
 export type InboxPhotoInput = z.infer<typeof inboxPhotoSchema>;
+
+export const inboxSelectionSchema = z.strictObject({
+  digests: z.array(imageDigestSchema).min(1),
+});

@@ -17,11 +17,12 @@ import {
   revokeApiKey,
 } from "../server/auth/public";
 import { deploymentEndpoint } from "../server/infra/deployment";
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
 
-export const getIntegrations = createServerFn({ method: "GET" }).handler(
-  async (): Promise<IntegrationsDetail> => {
-    const user = (await requireAccount()).id;
+export const getIntegrations = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(async ({ context }): Promise<IntegrationsDetail> => {
+    const user = context.user.id;
     const [apiKeys, mcpClients] = await Promise.all([
       listApiKeys(user),
       listMcpClients(user),
@@ -31,26 +32,29 @@ export const getIntegrations = createServerFn({ method: "GET" }).handler(
       mcpClients,
       mcpUrl: deploymentEndpoint().mcpResource,
     };
-  },
-);
+  });
 
 export const createApiKey = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(apiKeyRequestSchema)
-  .handler(async ({ data }) => issueApiKey((await requireAccount()).id, data));
+  .handler(async ({ data, context }) => issueApiKey(context.user.id, data));
 
 export const removeApiKey = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(apiKeyRefSchema)
-  .handler(async ({ data }) =>
-    revokeApiKey((await requireAccount()).id, data.key),
+  .handler(async ({ data, context }) =>
+    revokeApiKey(context.user.id, data.key),
   );
 
 export const removeMcpClient = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(mcpClientRefSchema)
-  .handler(async ({ data }) =>
-    disconnectMcpClient((await requireAccount()).id, data.client),
+  .handler(async ({ data, context }) =>
+    disconnectMcpClient(context.user.id, data.client),
   );
 
 export const getOAuthClient = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(
     z.strictObject({
       clientId: z.string(),

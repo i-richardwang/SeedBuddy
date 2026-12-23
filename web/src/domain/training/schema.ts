@@ -140,7 +140,6 @@ const trainingRunStateSchema = z.discriminatedUnion("status", [
     status: z.literal("running"),
     workerId: resourceIdSchema,
     sessionId: resourceIdSchema,
-    leaseExpiresAt: timestampSchema,
     phase: z.enum(TRAINING_PHASES),
     progress: z.number().min(0).max(1),
   }),

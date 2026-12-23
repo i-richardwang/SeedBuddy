@@ -1,18 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import {
-  modelImportSchema,
-  modelUploadRefSchema,
-} from "../domain/models/bundle";
+import { modelCommands } from "../domain/models/commands";
 import { MODEL_TABS } from "../domain/models/read-model";
-import {
-  modelRefSchema,
-  modelRequestSchema,
-  modelSettingsRequestSchema,
-  modelVersionRefSchema,
-} from "../domain/models/schema";
-import { historyBatchSchema } from "../domain/training/history";
+import { modelRefSchema, modelVersionRefSchema } from "../domain/models/schema";
 import {
   createModel as createModelService,
   deleteModel,
@@ -26,68 +17,82 @@ import {
   listModelOverviews,
   modelDetail,
   modelOptions,
+  readModelStamp,
   versionComparisonDetail,
 } from "../server/queries/public";
 import { importModelUpload } from "../server/training/public";
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
 
-export const getModels = createServerFn({ method: "GET" }).handler(() =>
-  listModelOverviews(),
-);
+export const getModels = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(() => listModelOverviews());
 
 export const getModelDetail = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(
     modelRefSchema.extend({
       tab: z.enum(MODEL_TABS).optional(),
       task: z.uuid().optional(),
     }),
   )
-  .handler(async ({ data }) =>
+  .handler(async ({ data, context }) =>
     modelDetail(
       data.model,
-      (await requireAccount()).id,
+      context.user.id,
       undefined,
       data.tab ?? "versions",
       data.task,
     ),
   );
 
+export const getModelStamp = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(modelRefSchema.extend({ tab: z.enum(MODEL_TABS) }))
+  .handler(({ data }) => readModelStamp(data.model, data.tab));
+
 export const getVersionComparison = createServerFn({ method: "GET" })
+  .middleware([signedIn])
   .validator(modelVersionRefSchema)
   .handler(({ data }) => versionComparisonDetail(data.model, data.version));
 
 export const updateCurrentVersion = createServerFn({ method: "POST" })
-  .validator(modelVersionRefSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.useVersion.input)
   .handler(({ data }) => setCurrentVersion(data));
 
 export const retireModelVersion = createServerFn({ method: "POST" })
-  .validator(modelVersionRefSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.retireVersion.input)
   .handler(({ data }) => retire(data));
 export const restoreModelVersion = createServerFn({ method: "POST" })
-  .validator(modelVersionRefSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.restoreVersion.input)
   .handler(({ data }) => restore(data));
 export const prepareModelUpload = createServerFn({ method: "POST" })
-  .validator(modelImportSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.prepareUpload.input)
   .handler(({ data }) => prepareUpload(data.model, data.bundle));
 export const registerUploadedModel = createServerFn({ method: "POST" })
-  .validator(
-    modelUploadRefSchema.extend({ history: historyBatchSchema.optional() }),
-  )
+  .middleware([signedIn])
+  .validator(modelCommands.registerUpload.input)
   .handler(({ data }) => importModelUpload(data.uploadId, data.history));
 
 export const createModel = createServerFn({ method: "POST" })
-  .validator(modelRequestSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.create.input)
   .handler(({ data }) => createModelService(data));
 
 export const updateModelSettings = createServerFn({ method: "POST" })
-  .validator(modelSettingsRequestSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.updateSettings.input)
   .handler(({ data }) => setModelSettings(data));
 
 export const removeModel = createServerFn({ method: "POST" })
-  .validator(modelRefSchema)
+  .middleware([signedIn])
+  .validator(modelCommands.delete.input)
   .handler(async ({ data }) => {
     await deleteModel(data);
   });
-export const getModelOptions = createServerFn({ method: "GET" }).handler(() =>
-  modelOptions(),
-);
+export const getModelOptions = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(() => modelOptions());

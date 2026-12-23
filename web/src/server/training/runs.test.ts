@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { TRAINING_ARTIFACT_PART_BYTES } from "../../domain/training/artifact";
 import { TrainingRunNotFoundError } from "../../domain/training/errors";
 import type { TrainingRun } from "../../domain/training/schema";
-import { WorkerOwnerConflictError } from "../../domain/workers/errors";
+import {
+  WorkerOwnerConflictError,
+  WorkerSessionConflictError,
+} from "../../domain/workers/errors";
+import { WORKER_SESSION_LEASE_SECONDS } from "../../domain/workers/presence";
 import { imageBlobKey } from "../images/keys";
 import { markImageUnclear } from "../images/public";
 import { requireBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
+import { workerSessions } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
 import { openModelWeights } from "../models/publication";
 import { readModelVersion } from "../models/registry";
@@ -35,7 +41,6 @@ import {
   enterTrainingPhase,
   failTrainingRun,
   recordTrainingEpoch,
-  renewTrainingRun,
 } from "./runs";
 import { readTrainingRun } from "./runs-access";
 import { readTrainingSnapshot } from "./snapshots";
@@ -89,6 +94,7 @@ import {
   publication,
   recipe,
   trainer,
+  trainerHolds,
   trainingModel,
 } from "../testing/training";
 import { trainingHeartbeat } from "../testing/workers";
@@ -133,7 +139,7 @@ test("concurrent claims lease a run to exactly one worker", async () => {
     account,
   );
   const workers = ["contender-1", "contender-2", "contender-3"];
-  const owners = await Promise.all(workers.map(trainer));
+  const owners = await Promise.all(workers.map((name) => trainer(name)));
   const claims = await Promise.all(
     owners.map((worker) => claimTrainingRun(worker)),
   );
@@ -179,9 +185,7 @@ test("a training run owns an immutable self-contained snapshot", async () => {
     );
     expect(image.annotation.image.digest).toBe(image.digest);
   }
-  await expect(
-    renewTrainingRun(run.id, owner("another-trainer")),
-  ).rejects.toThrow(/not owned/);
+  expect(await trainerHolds(run.id, owner("another-trainer"))).toBe(false);
   await failTrainingRun(run.id, "stopped", owner("snapshot-trainer"));
 });
 
@@ -324,13 +328,7 @@ test("epochs carry the run's progress and a reclaimed attempt draws its own curv
       start,
     ),
   ).rejects.toThrow(/Conflicting fitness/);
-  const renewed = await renewTrainingRun(run.id, owner("epoch-trainer"), start);
-  expect(renewed.state).toMatchObject({
-    status: "running",
-    phase: "training",
-  });
-  if (renewed.state.status !== "running") throw new Error("not running");
-  expect(renewed.state.progress).toBeCloseTo(0.05 + (0.85 * 2) / 3);
+  expect(await trainerHolds(run.id, owner("epoch-trainer"), start)).toBe(true);
   const repeatedEarlier = await recordTrainingEpoch(
     run.id,
     epochReport(1),
@@ -353,6 +351,9 @@ test("epochs carry the run's progress and a reclaimed attempt draws its own curv
   ).rejects.toThrow(/not owned/);
 
   const expired = new Date(start.getTime() + 10 * 60 * 1000);
+  expect(await trainerHolds(run.id, owner("epoch-trainer"), expired)).toBe(
+    false,
+  );
   expect(
     (await claimTrainingRun(owner("epoch-trainer", undefined, 2), expired))?.id,
   ).toBe(run.id);
@@ -427,12 +428,17 @@ test("an expired attempt cannot report after the same worker reclaims its run", 
     run.id,
   );
   const expired = new Date(start.getTime() + 10 * 60 * 1000);
+  await expect(
+    claimTrainingRun(owner("slow-trainer"), expired),
+  ).rejects.toBeInstanceOf(WorkerSessionConflictError);
+  await trainer("fast-trainer", expired);
+  await trainer("slow-trainer", expired);
   expect(await claimTrainingRun(owner("fast-trainer"), expired)).toBeNull();
   expect(
     (await claimTrainingRun(owner("slow-trainer", undefined, 2), expired))?.id,
   ).toBe(run.id);
-  await expect(renewTrainingRun(run.id, owner("slow-trainer"))).rejects.toThrow(
-    /not owned/,
+  expect(await trainerHolds(run.id, owner("slow-trainer"), expired)).toBe(
+    false,
   );
   await expect(
     failTrainingRun(run.id, "late", owner("slow-trainer")),
@@ -461,9 +467,9 @@ test("a restarted worker reclaims its run as a new fenced attempt", async () => 
     trainingHeartbeat(newSession, restarted),
     restarted,
   );
-  await expect(renewTrainingRun(run.id, oldSession, restarted)).rejects.toThrow(
-    /not owned/,
-  );
+  await expect(
+    enterTrainingPhase(run.id, "training", oldSession, restarted),
+  ).rejects.toThrow(/not owned/);
   const reclaimed = await claimTrainingRun(newSession, restarted);
   expect(reclaimed).toMatchObject({
     id: run.id,
@@ -539,7 +545,7 @@ test("pause releases the model and fences the previous attempt even on the same 
   await enterTrainingPhase(run.id, "training", a);
   await recordTrainingEpoch(run.id, epochReport(1), a);
   const before = await readTrainingRun(run.id, await database());
-  await renewTrainingRun(run.id, a);
+  expect(await trainerHolds(run.id, a)).toBe(true);
   expect(
     (await readTrainingRun(run.id, await database()))?.lastProgressAt,
   ).toBe(before?.lastProgressAt);
@@ -551,6 +557,7 @@ test("pause releases the model and fences the previous attempt even on the same 
     "running",
   );
   await controlTrainingRun(modelId, run.id, 1, { action: "pause" }, account);
+  expect(await trainerHolds(run.id, a)).toBe(false);
   expect(await activeTrainingRun(run.modelId, await database())).toBeNull();
   expect(await claimTrainingRun(b)).toBeNull();
   await expect(recordTrainingEpoch(run.id, epochReport(2), a)).rejects.toThrow(
@@ -568,7 +575,8 @@ test("pause releases the model and fences the previous attempt even on the same 
     account,
   );
   expect((await claimTrainingRun(a))?.attempt).toBe(2);
-  await expect(renewTrainingRun(run.id, a)).rejects.toThrow(/not owned/);
+  expect(await trainerHolds(run.id, a)).toBe(false);
+  expect(await trainerHolds(run.id, { ...a, attempt: 2 })).toBe(true);
   await expect(failTrainingRun(run.id, "late failure", a)).rejects.toThrow(
     /not owned/,
   );
@@ -825,19 +833,21 @@ test("final artifact parts verify size and integrity before assembly and expire 
   );
 });
 
-test("an expired lease cannot be renewed or publish before another worker claims it", async () => {
+test("a lapsed session can neither recover its run nor publish it", async () => {
   const modelId = await trainingModel("expired-authority");
-  const a = await trainer("expired-authority-worker");
+  const lapsed = new Date(Date.now() - 6 * 60_000);
+  const a = await trainer("expired-authority-worker", lapsed);
   const run = await createTrainingRun(
     modelId,
     { recipe, targetWorkerId: null },
     account,
   );
-  await claimTrainingRun(a, new Date(Date.now() - 6 * 60_000));
-  await expect(renewTrainingRun(run.id, a)).rejects.toThrow(/not owned/);
-  await expect(
-    completeTrainingRun(run.id, new Uint8Array([1]), a, publication),
-  ).rejects.toThrow(/not owned/);
+  await claimTrainingRun(a, lapsed);
+  const publish = () =>
+    completeTrainingRun(run.id, new Uint8Array([1]), a, publication);
+  await expect(publish()).rejects.toThrow(/not owned/);
+  expect(await trainerHolds(run.id, a)).toBe(false);
+  await expect(publish()).rejects.toThrow(/not owned/);
   await controlTrainingRun(modelId, run.id, 1, { action: "cancel" }, account);
 });
 
@@ -880,43 +890,35 @@ test("owned writes refuse a missing run as not found", async () => {
   await expect(
     failTrainingRun("missing-run", "failed", worker),
   ).rejects.toThrow(TrainingRunNotFoundError);
-  await expect(renewTrainingRun("missing-run", worker)).rejects.toThrow(
-    TrainingRunNotFoundError,
-  );
 });
 
 test.each([-1, 1])(
-  "lease fences and progress use the supplied clock (%i day)",
+  "session fences and progress use the supplied clock (%i day)",
   async (direction) => {
     const modelId = await trainingModel(`clock-${direction}`);
-    const worker = await trainer(`clock-worker-${direction}`);
+    const at = new Date(Date.now() + direction * 24 * 60 * 60_000);
+    const worker = await trainer(`clock-worker-${direction}`, at);
     const run = await createTrainingRun(
       modelId,
       { recipe, targetWorkerId: worker.workerId },
       account,
     );
-    const at = new Date(Date.now() + direction * 24 * 60 * 60_000);
     expect((await claimTrainingRun(worker, at))?.id).toBe(run.id);
     try {
       const renewedAt = new Date(at.getTime() + 60_000);
-      const renewed = await renewTrainingRun(run.id, worker, renewedAt);
-      expect(renewed.state).toMatchObject({
-        leaseExpiresAt: new Date(
-          renewedAt.getTime() + 5 * 60_000,
-        ).toISOString(),
-      });
-      await enterTrainingPhase(run.id, "training", worker, renewedAt);
+      expect(await trainerHolds(run.id, worker, renewedAt)).toBe(true);
+      const expiresAt = new Date(
+        renewedAt.getTime() + WORKER_SESSION_LEASE_SECONDS * 1000,
+      );
+      const last = new Date(expiresAt.getTime() - 1);
+      await enterTrainingPhase(run.id, "training", worker, last);
       const reported = await recordTrainingEpoch(
         run.id,
         epochReport(1),
         worker,
-        renewedAt,
+        last,
       );
-      expect(reported.lastProgressAt).toBe(renewedAt.toISOString());
-      const expiresAt = new Date(renewedAt.getTime() + 5 * 60_000);
-      await expect(renewTrainingRun(run.id, worker, expiresAt)).rejects.toThrow(
-        /not owned/,
-      );
+      expect(reported.lastProgressAt).toBe(last.toISOString());
       await expect(
         enterTrainingPhase(run.id, "validating", worker, expiresAt),
       ).rejects.toThrow(/not owned/);
@@ -926,6 +928,7 @@ test.each([-1, 1])(
       expect(
         (await readTrainingHistory({ runId: run.id }))?.epochs,
       ).toHaveLength(1);
+      expect(await trainerHolds(run.id, worker, expiresAt)).toBe(false);
     } finally {
       await controlTrainingRun(
         modelId,
@@ -934,6 +937,12 @@ test.each([-1, 1])(
         { action: "cancel" },
         account,
       );
+      // A session seen a day ahead would look online to every later test.
+      await (
+        await database()
+      )
+        .delete(workerSessions)
+        .where(eq(workerSessions.workerId, worker.workerId));
     }
   },
 );

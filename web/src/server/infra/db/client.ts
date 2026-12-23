@@ -93,3 +93,10 @@ export function single<T>(rows: readonly T[], table: string): T {
   if (!row) throw new Error(`Expected a row from ${table}`);
   return row;
 }
+
+/** Bounds the number of parameters per statement for bulk inserts and IN lists. */
+export function* queryBatches<T>(rows: readonly T[]) {
+  const size = 500;
+  for (let offset = 0; offset < rows.length; offset += size)
+    yield rows.slice(offset, offset + size);
+}

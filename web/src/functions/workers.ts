@@ -8,6 +8,7 @@ import {
 import {
   workbenchStatus,
   workerPresenceDetail,
+  workerPresenceStamp,
 } from "../server/queries/public";
 import {
   enrollWorker,
@@ -15,36 +16,40 @@ import {
   removeWorker as removeWorkerService,
   shippedWorkerPackage,
 } from "../server/workers/public";
-import { requireAccount, requireAdministrator } from "./access";
+import { signedIn } from "./access";
 
-export const getWorkers = createServerFn({ method: "GET" }).handler(async () =>
-  workerPresenceDetail(await requireAccount()),
-);
+export const getWorkers = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(async ({ context }) => workerPresenceDetail(context.user));
 
-export const getWorkerPackagePath = createServerFn({ method: "GET" }).handler(
-  async () => {
+export const getWorkerPresence = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(({ context }) => workerPresenceStamp(context.user));
+
+export const getWorkerPackagePath = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(async () => {
     const shipped = await shippedWorkerPackage();
     return shipped ? `/worker-package/${shipped.filename}` : null;
-  },
-);
+  });
 
 export const createWorker = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(workerEnrollmentRequestSchema)
-  .handler(async ({ data }) => {
-    if (data.personal)
-      return enrollWorker(data.workerId, (await requireAccount()).id);
-    await requireAdministrator();
-    return enrollWorker(data.workerId, null);
+  .handler(async ({ data, context }) => {
+    if (!data.personal && !isAdmin(context.user))
+      throw new Response("Forbidden", { status: 403 });
+    return enrollWorker(data.workerId, data.personal ? context.user.id : null);
   });
 
 export const removeWorker = createServerFn({ method: "POST" })
+  .middleware([signedIn])
   .validator(workerRefSchema)
-  .handler(async ({ data }) => {
-    const user = await requireAccount();
+  .handler(async ({ data, context: { user } }) => {
     await (isAdmin(user)
       ? removeWorkerService(data.workerId)
       : removePersonalWorker(user.id, data.workerId));
   });
-export const getWorkbenchStatus = createServerFn({ method: "GET" }).handler(
-  async () => workbenchStatus((await requireAccount()).id),
-);
+export const getWorkbenchStatus = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(async ({ context }) => workbenchStatus(context.user.id));

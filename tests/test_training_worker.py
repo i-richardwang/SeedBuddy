@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from contextlib import nullcontext
@@ -14,6 +15,7 @@ from conftest import (
     PARAMETERS,
     annotation_document,
     encoded_image,
+    heartbeat_receipt,
     model_bundle,
     write_blob,
 )
@@ -36,7 +38,6 @@ from seedctl.worker.session import (
     LeaseLostError,
     WorkerClient,
     WorkerSession,
-    keep_lease,
 )
 from seedctl.worker.training import (
     TrainingClient,
@@ -77,7 +78,6 @@ def _run(
             "status": "running",
             "workerId": "trainer",
             "sessionId": "trainer-session",
-            "leaseExpiresAt": "2026-08-27T00:05:00.000Z",
             "phase": "preparing",
             "progress": 0.0,
         },
@@ -116,6 +116,12 @@ SESSION = WorkerSession(
 )
 
 
+# Holds its work for the whole test without a workbench.
+QUIET_WORKER = SimpleNamespace(
+    heartbeat=lambda *_args, **_options: None, beat_at=-math.inf, lease_until=math.inf
+)
+
+
 def test_training_client_uses_its_own_control_plane_contract(tmp_path: Path) -> None:
     requests: list[httpx.Request] = []
     images = {}
@@ -137,7 +143,7 @@ def test_training_client_uses_its_own_control_plane_contract(tmp_path: Path) -> 
         requests.append(request)
         assert request.headers["authorization"] == "Bearer training-secret"
         if request.url.path == "/api/worker/heartbeat":
-            return httpx.Response(200, json={})
+            return httpx.Response(200, json=heartbeat_receipt())
         if request.url.path == "/api/worker/training/claim":
             return httpx.Response(200, json={"run": run})
         if request.url.path == "/api/worker/training/runs/train-one/snapshot":
@@ -340,7 +346,7 @@ def test_training_client_surfaces_lease_loss() -> None:
     )
     try:
         with pytest.raises(LeaseLostError, match="lease expired"):
-            client.renew_lease(TrainingClaim.from_document(_run()))
+            client.enter_phase(TrainingClaim.from_document(_run()), "preparing")
     finally:
         client.worker.close()
 
@@ -399,36 +405,57 @@ def test_snapshot_materialization_honors_shutdown_before_network_access(
         )
 
 
-def test_lease_refresh_failure_cancels_training_and_surfaces_lease_loss(
-    monkeypatch,
+def test_a_run_paused_on_the_workbench_stops_at_the_next_heartbeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, processes
 ) -> None:
-    class FailingClient:
-        renew_calls = 0
+    monkeypatch.setattr(worker_session, "HEARTBEAT_SECONDS", 0.001)
+    paused = threading.Event()
+    paths: list[str] = []
 
-        def renew_lease(self, _claim: TrainingClaim) -> None:
-            self.renew_calls += 1
-            if self.renew_calls > 1:
-                raise OSError("connection lost")
+    def respond(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/api/worker/heartbeat":
+            work = json.loads(request.content).get("activeWork")
+            if work is None:
+                return httpx.Response(200, json=heartbeat_receipt())
+            assert work == {"kind": "training", "runId": "train-one", "attempt": 1}
+            return httpx.Response(200, json=heartbeat_receipt(not paused.is_set()))
+        return httpx.Response(200, json={})
 
-        def heartbeat(self, *, deadline=None) -> None:
-            return None
-
-    monkeypatch.setattr(worker_session, "LEASE_REFRESH_SECONDS", 0.001)
-    deadline = time.monotonic() + 1
-
-    client = FailingClient()
-    with (
-        pytest.raises(LeaseLostError, match="refresh failed"),
-        keep_lease(
-            client,  # type: ignore[arg-type]
-            lambda: client.renew_lease(TrainingClaim.from_document(_run())),
-            cancelled=lambda: False,
-        ) as cancelled,
-    ):
-        while not cancelled() and time.monotonic() < deadline:
+    def train(*_args, cancelled, **_options):
+        paused.set()
+        give_up = time.monotonic() + 5
+        while not cancelled():
+            assert time.monotonic() < give_up
             time.sleep(0.001)
-        assert cancelled()
         raise YoloTrainingInterruptedError("training interrupted")
+
+    monkeypatch.setattr(
+        training_worker,
+        "materialize_snapshot",
+        lambda *_args, **_options: tmp_path / "dataset.yaml",
+    )
+    monkeypatch.setattr(training_worker, "run_training_process", train)
+    worker = WorkerClient(
+        WorkerConnection(server_url="https://example.test", token="secret"),
+        SESSION,
+        transport=httpx.MockTransport(respond),
+    )
+    try:
+        worker.heartbeat()
+        with pytest.raises(LeaseLostError, match="stopped or reassigned"):
+            training_worker.serve_training_claim(
+                TrainingClient(worker),
+                TrainingClaim.from_document(_run()),
+                tmp_path,
+                "cpu",
+                ImageCache(tmp_path / "images"),
+                stopped=threading.Event(),
+                processes=processes,
+            )
+    finally:
+        worker.close()
+    assert not any(path.endswith("/fail") for path in paths)
 
 
 @pytest.mark.parametrize("delivery_fails", [False, True])
@@ -439,13 +466,10 @@ def test_training_claim_reports_each_epoch_and_publishes_the_artifact(
     artifacts: list[tuple[str, bytes, dict[str, Any]]] = []
 
     class Client:
-        worker = SimpleNamespace(heartbeat=lambda: None)
+        worker = QUIET_WORKER
 
         def enter_phase(self, claim: TrainingClaim, phase: str) -> None:
             posted.append((claim.run_id, {"phase": phase}))
-
-        def renew_lease(self, claim: TrainingClaim) -> None:
-            posted.append((claim.run_id, {"lease": "renewed"}))
 
         def report_epoch(self, claim: TrainingClaim, report: EpochReport) -> None:
             posted.append((claim.run_id, report.to_dict()))
@@ -580,7 +604,6 @@ def test_training_claim_reports_each_epoch_and_publishes_the_artifact(
         "validating",
     ]
     assert [entry["epoch"] for _, entry in posted if "epoch" in entry] == [1, 2]
-    assert [entry["lease"] for _, entry in posted if "lease" in entry] == ["renewed"]
     assert len(artifacts) == 1
     assert artifacts[0][:2] == ("train-one", b"weights")
     validate_wire_contract(
@@ -595,12 +618,9 @@ def test_interrupted_training_claim_cleans_its_attempt_directory(
     outputs: list[Path] = []
 
     class Client:
-        worker = SimpleNamespace(heartbeat=lambda: None)
+        worker = QUIET_WORKER
 
         def enter_phase(self, _claim: TrainingClaim, _phase: str) -> None:
-            return None
-
-        def renew_lease(self, _claim: TrainingClaim) -> None:
             return None
 
         def report_failure(self, claim: TrainingClaim, error: str) -> None:
@@ -641,12 +661,9 @@ def test_training_claim_reports_an_unexpected_adapter_failure(
     failures: list[tuple[str, str]] = []
 
     class Client:
-        worker = SimpleNamespace(heartbeat=lambda: None)
+        worker = QUIET_WORKER
 
         def enter_phase(self, _claim: TrainingClaim, _phase: str) -> None:
-            return None
-
-        def renew_lease(self, _claim: TrainingClaim) -> None:
             return None
 
         def report_failure(self, claim: TrainingClaim, error: str) -> None:
@@ -690,8 +707,8 @@ def test_training_requests_keep_the_identity_of_their_claim() -> None:
     client = TrainingClient(worker)
     first = TrainingClaim.from_document(_run())
     try:
-        client.renew_lease(replace(first, attempt=2))
-        client.renew_lease(first)
+        client.enter_phase(replace(first, attempt=2), "preparing")
+        client.enter_phase(first, "preparing")
         assert attempts == [2, 1]
     finally:
         worker.close()
@@ -816,7 +833,7 @@ def test_retry_delivers_retained_bundle_without_training_again(
         checkpoint=TrainingCheckpoint(attempt=1, epoch=3, worker_id=claim.worker_id),
     )
     monkeypatch.setattr(
-        training_worker, "keep_lease", lambda *a, **kw: nullcontext(lambda: cancelled)
+        training_worker, "keep_work", lambda *a, **kw: nullcontext(lambda: cancelled)
     )
     monkeypatch.setattr(
         training_worker,
@@ -864,7 +881,7 @@ def test_epoch_reports_no_weight_bytes_and_interruption_retains_local_state(
     tmp_path, monkeypatch, processes
 ):
     monkeypatch.setattr(
-        training_worker, "keep_lease", lambda *a, **kw: nullcontext(lambda: False)
+        training_worker, "keep_work", lambda *a, **kw: nullcontext(lambda: False)
     )
     monkeypatch.setattr(
         training_worker,
@@ -968,7 +985,6 @@ def test_training_claim_follows_shared_attempt_and_worker_id_bounds() -> None:
         "status": "running",
         "workerId": "w" * 128,
         "sessionId": "trainer-session",
-        "leaseExpiresAt": "2026-08-27T00:05:00.000Z",
         "phase": "preparing",
         "progress": 0.0,
     }

@@ -1,7 +1,11 @@
 import type { DetectionResult } from "../../domain/detection/schema";
 import type { InferenceTarget } from "../../domain/inference/assignments";
 import type { Worker } from "../../domain/workers/schema";
-import { storeInferenceOutcome } from "../inference/outcomes";
+import {
+  readExpectedFraming,
+  storeInferenceOutcome,
+  validateOutcome,
+} from "../inference/outcomes";
 import { operationTime, transaction } from "../infra/db/client";
 import { inferenceTasks } from "../infra/db/schema";
 
@@ -12,7 +16,10 @@ export async function seedDetectionResult(
 ): Promise<DetectionResult> {
   return transaction(async (db) => {
     const at = await operationTime(db);
-    await storeInferenceOutcome(target, result, worker, at, db);
+    await validateOutcome(target, result, worker, db);
+    const framing = await readExpectedFraming(target, db);
+    if (!framing) throw new Error("The dish framing is not ready");
+    await storeInferenceOutcome(target, result, framing, at, db);
     await db
       .insert(inferenceTasks)
       .values({

@@ -11,7 +11,12 @@ export interface WorkerOverview {
   activity: WorkerActivity | null;
   hardware: WorkerHardware | null;
 }
+/** Seconds since each worker was last seen, by worker ID. They grow on their own, so no stamp covers them. */
+export type WorkerAges = Record<string, number | null>;
+
 export interface WorkerPresenceDetail {
+  /** Changes with anything shown here except the ages. */
+  stamp: string;
   workers: WorkerOverview[];
 }
 

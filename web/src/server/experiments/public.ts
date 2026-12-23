@@ -27,6 +27,7 @@ export {
 } from "./observation-images";
 export { deleteObservation, updateObservation } from "./observations";
 export {
+  atArchivedPin,
   atImageObservation,
   atImageUnit,
   atObservation,

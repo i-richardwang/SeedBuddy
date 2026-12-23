@@ -67,14 +67,15 @@ This runs:
 - `make check-web` — production build, architecture/composition/contracts/Prettier checks, Biome lint, TypeScript, `bun test` (note: run web tests directly via `cd web && bun test`; there is no `test` script in `package.json`).
 - `make check-desktop` — desktop build, Prettier, Biome, TypeScript, tests.
 
+For `make check-postgres`, use a dedicated test database and a role with permission to create databases. Migration tests create and drop isolated databases for each upgrade path.
+
 Additional checks:
 
 ```bash
 # Build production Docker image
 make check-image
 
-
-# PostgreSQL concurrency & constraint suite (requires existing DB; Compose creates `seedbuddy`)
+# PostgreSQL concurrency, constraints and migrations (use a disposable test database)
 SEEDBUDDY_TEST_DATABASE_URL=postgres://seedbuddy:seedbuddy@localhost:5432/seedbuddy make check-postgres
 
 # S3 BlobStore contract suite

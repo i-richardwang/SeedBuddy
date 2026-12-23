@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { DetectionResult } from "../../domain/detection/schema";
 import type { InferenceTarget } from "../../domain/inference/assignments";
@@ -12,7 +12,7 @@ import { sameRuntimeDescriptor } from "../../domain/inference/schema";
 import { assertInstanceClasses } from "../../domain/models/classes";
 import type { Worker } from "../../domain/workers/schema";
 import { canonicalJson } from "../../lib/json/canonical";
-import { assertDocumentImage } from "../images/public";
+import { assertDocumentImage, expectedFraming } from "../images/public";
 import type { Executor } from "../infra/db/client";
 import { images, inferenceOutcomes, modelVersions } from "../infra/db/schema";
 import { lockDetection } from "./lock";
@@ -58,15 +58,12 @@ async function assertProducer(
   return version.classes;
 }
 
-/** Records a detection result once per (image, version); identical replays succeed, conflicts throw. */
-export async function storeInferenceOutcome(
+export async function validateOutcome(
   target: InferenceTarget,
   outcome: DetectionResult,
   worker: Pick<Worker, "runtime">,
-  at: Date,
   db: Executor,
 ): Promise<void> {
-  await lockDetection(target.digest, target.versionId, db);
   const [image] = await db
     .select({ digest: images.id, width: images.width, height: images.height })
     .from(images)
@@ -85,8 +82,37 @@ export async function storeInferenceOutcome(
   }
   const classes = await assertProducer(target, outcome, worker, db);
   assertInstanceClasses(classes, outcome.instances, "Outcome");
+}
+
+/** The framing this target should be read under now; null while its dish awaits analysis. */
+export async function readExpectedFraming(
+  target: InferenceTarget,
+  db: Executor,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ framing: expectedFraming(images.id, sql`${target.versionId}`) })
+    .from(images)
+    .where(eq(images.id, target.digest));
+  return row?.framing ?? null;
+}
+
+/**
+ * Records what a version detected under a framing, replacing a detection made under another.
+ * Identical replays succeed; a different result for the same framing throws.
+ */
+export async function storeInferenceOutcome(
+  target: InferenceTarget,
+  outcome: DetectionResult,
+  framingDigest: string,
+  at: Date,
+  db: Executor,
+): Promise<void> {
+  await lockDetection(target.digest, target.versionId, db);
   const [stored] = await db
-    .select({ document: inferenceOutcomes.document })
+    .select({
+      document: inferenceOutcomes.document,
+      framingDigest: inferenceOutcomes.framingDigest,
+    })
     .from(inferenceOutcomes)
     .where(
       and(
@@ -94,17 +120,21 @@ export async function storeInferenceOutcome(
         eq(inferenceOutcomes.modelVersionId, target.versionId),
       ),
     );
-  const existing = stored?.document;
-  if (existing) {
-    if (!sameDocument(existing, outcome)) {
+  if (stored?.framingDigest === framingDigest) {
+    if (!sameDocument(stored.document, outcome))
       throw new DetectionConflictError(target);
-    }
     return;
   }
-  await db.insert(inferenceOutcomes).values({
-    imageId: target.digest,
-    modelVersionId: target.versionId,
-    document: outcome,
-    recordedAt: at,
-  });
+  const values = { framingDigest, document: outcome, recordedAt: at };
+  await db
+    .insert(inferenceOutcomes)
+    .values({
+      imageId: target.digest,
+      modelVersionId: target.versionId,
+      ...values,
+    })
+    .onConflictDoUpdate({
+      target: [inferenceOutcomes.imageId, inferenceOutcomes.modelVersionId],
+      set: values,
+    });
 }

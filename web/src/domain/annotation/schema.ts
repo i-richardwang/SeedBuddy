@@ -10,6 +10,12 @@ export const annotationRefSchema = z.strictObject({
   modelId: resourceIdSchema,
 });
 
+/** The same pair as agents name it. */
+export const agentAnnotationRefSchema = annotationRefSchema
+  .omit({ modelId: true })
+  .extend({ model: resourceIdSchema });
+export type AgentAnnotationRef = z.infer<typeof agentAnnotationRefSchema>;
+
 export type AnnotationRef = z.infer<typeof annotationRefSchema>;
 
 // Active photographic readings use confirmed annotations before detections.

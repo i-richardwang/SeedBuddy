@@ -37,7 +37,7 @@ import { ultralyticsWorker as worker } from "../testing/workers";
 test("a trained version reads only once it is made current, and the one left behind returns at once", async () => {
   const first = await trainedVersion("exp-retrained");
   const experiment = await createExperiment({
-    modelId: first.modelId,
+    model: first.modelId,
     name: "Retrained",
     inoculatedOn: INOCULATED,
   });
@@ -99,7 +99,7 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
     classes: ["rooted"],
   });
   const experiment = await createExperiment({
-    modelId: model.id,
+    model: model.id,
     name: "Untrained",
     inoculatedOn: INOCULATED,
   });
@@ -144,7 +144,7 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
     ],
     null,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect((await cell()).annotationTally).toEqual({ rooted: 2 });
 });
@@ -152,7 +152,7 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
 test("retired versions suppress failed task alerts, and archived experiments freeze progress and pending AI badges", async () => {
   const version = await trainedVersion("exp-retired-freeze");
   const experiment = await createExperiment({
-    modelId: version.modelId,
+    model: version.modelId,
     name: "Retired and frozen",
     inoculatedOn: INOCULATED,
   });

@@ -8,10 +8,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import type { ArchiveGaps } from "../../domain/experiments/read-model";
 import type { Experiment } from "../../domain/experiments/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
   archiveExperiment,
+  getExperimentArchiveGaps,
   removeExperiment,
   setExperimentVersionPin,
   unarchiveExperiment,
@@ -25,6 +27,7 @@ import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import { Alert } from "../../ui/kit/Alert";
 import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { Form } from "../../ui/kit/Form";
+import { confirmModal } from "../../ui/kit/Modal";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
 import { ExperimentDialog } from "./ExperimentDialog";
@@ -72,6 +75,43 @@ export function ExperimentMenu({
   const closeDialog = () => setDialog(null);
   const action = useAsyncAction();
   const archived = experiment.archivedAt !== null;
+  const archive = () =>
+    action.run(
+      () => archiveExperiment({ data: { experiment: experiment.id } }),
+      m.experiment_not_saved(),
+      {
+        onSuccess: (updated) =>
+          toast.success(
+            updated.pinnedVersionId
+              ? m.exp_archived_toast()
+              : m.exp_archived_plain_toast(),
+          ),
+      },
+    );
+  /** Archives at once, unless photographs would be frozen without a reading. */
+  const requestArchive = async () => {
+    const checked = await action.run(
+      () => getExperimentArchiveGaps({ data: { experiment: experiment.id } }),
+      m.experiment_not_saved(),
+      { invalidate: false },
+    );
+    if (!checked.ok) return;
+    const gaps = checked.value;
+    if (!gaps || gaps.waiting + gaps.failed + gaps.unread === 0) {
+      await archive();
+      return;
+    }
+    confirmModal({
+      title: m.exp_archive_gaps_title(),
+      content: <ArchiveGapsNote gaps={gaps} />,
+      okText: m.exp_archive_anyway(),
+      onOk: async () => {
+        const result = await archive();
+        // Re-throw so the dialog stays open for another try.
+        if (!result.ok) throw result.error;
+      },
+    });
+  };
 
   const items: DropdownItem[] = [
     {
@@ -103,21 +143,7 @@ export function ExperimentMenu({
           }
           return;
         }
-        void action.run(
-          () =>
-            archiveExperiment({
-              data: { experiment: experiment.id },
-            }),
-          m.experiment_not_saved(),
-          {
-            onSuccess: (updated) =>
-              toast.success(
-                updated.pinnedVersionId
-                  ? m.exp_archived_toast()
-                  : m.exp_archived_plain_toast(),
-              ),
-          },
-        );
+        void requestArchive();
       },
     },
   ];
@@ -188,6 +214,24 @@ export function ExperimentMenu({
         onClose={closeDialog}
       />
     </>
+  );
+}
+
+function ArchiveGapsNote({ gaps }: { gaps: ArchiveGaps }) {
+  const lines = [
+    gaps.waiting > 0 && m.exp_archive_gaps_waiting({ count: gaps.waiting }),
+    gaps.failed > 0 && m.exp_archive_gaps_failed({ count: gaps.failed }),
+    gaps.unread > 0 && m.exp_archive_gaps_unread({ count: gaps.unread }),
+  ].filter((line) => line !== false);
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="list-disc ps-5">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p>{m.exp_archive_gaps_description()}</p>
+    </div>
   );
 }
 

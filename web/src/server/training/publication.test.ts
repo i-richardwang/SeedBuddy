@@ -1,11 +1,22 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { listBlobs } from "../infra/blobs/store";
+import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
-import { modelUploads, trainingJobs } from "../infra/db/schema";
+import {
+  modelUploads,
+  modelVersions,
+  trainingJobs,
+  workerSessions,
+} from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
+import { collectUnreferencedModelWeights } from "../models/public";
 import { signInAs } from "../testing/auth";
+import {
+  contendedTest,
+  testDatabaseUrl,
+  waitForLockContention,
+} from "../testing/contention";
 import { completionFrom, trainingBundle } from "../testing/model-bundle";
 import {
   publication,
@@ -14,6 +25,7 @@ import {
   trainingModel,
 } from "../testing/training";
 import { saveTrainingArtifactPart } from "./artifacts";
+import { collectTrainingArtifactParts } from "./collection";
 import { controlTrainingRun } from "./control";
 import { completeTrainingRun } from "./publication";
 import { claimTrainingRun, createTrainingRun } from "./runs";
@@ -98,9 +110,9 @@ test.each([
       }
     } else if (reason === "expired") {
       await db
-        .update(trainingJobs)
+        .update(workerSessions)
         .set({ leaseExpiresAt: new Date(0) })
-        .where(eq(trainingJobs.id, run.id));
+        .where(eq(workerSessions.workerId, owner.workerId));
     } else {
       sender = await trainer("publication-foreign-sender");
     }
@@ -118,6 +130,115 @@ test.each([
         account,
       );
     }
+  },
+);
+
+test("trained weights outlive collection only once a version roots them", async () => {
+  const { owner, run, bundle } = await preparedPublication("publication-gc");
+  const key = `model-weights/${bundle.weights.digest}`;
+  const soon = new Date();
+  const afterGrace = new Date(soon.getTime() + 10 * 60 * 1000);
+  // What a publication leaves behind when its transaction never commits.
+  await putImmutableBlob(key, new TextEncoder().encode("publication-gc"));
+  expect(await collectUnreferencedModelWeights(soon)).not.toContain(key);
+  expect(await collectUnreferencedModelWeights(afterGrace)).toContain(key);
+  expect(await blobExists(key)).toBeFalse();
+
+  await completeTrainingRun(run.id, bundle, owner);
+  expect(await collectUnreferencedModelWeights(afterGrace)).not.toContain(key);
+  expect(await blobExists(key)).toBeTrue();
+});
+
+contendedTest(
+  "weights are stored before publication locks the run",
+  async () => {
+    const { owner, run, bundle, db } = await preparedPublication(
+      "publication-outside",
+    );
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const lock = db.transaction(async (tx) => {
+      await tx
+        .select({ id: trainingJobs.id })
+        .from(trainingJobs)
+        .where(eq(trainingJobs.id, run.id))
+        .for("update");
+      held.resolve();
+      await release.promise;
+    });
+    await Promise.race([held.promise, lock]);
+    const publishing = completeTrainingRun(run.id, bundle, owner);
+    try {
+      await waitForLockContention(testDatabaseUrl!);
+      expect(
+        await blobExists(`model-weights/${bundle.weights.digest}`),
+      ).toBeTrue();
+    } finally {
+      release.resolve();
+      await Promise.all([lock, publishing]);
+    }
+    expect((await publishing).state.status).toBe("succeeded");
+  },
+);
+
+contendedTest(
+  "weights swept before publication holds their lock are stored again, never left dangling",
+  async () => {
+    const name = "publication-swept";
+    const { owner, run, bundle, db } = await preparedPublication(name);
+    const key = `model-weights/${bundle.weights.digest}`;
+    const holdRun = () => {
+      const held = Promise.withResolvers<string>();
+      const release = Promise.withResolvers<void>();
+      const done = db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ status: trainingJobs.status })
+          .from(trainingJobs)
+          .where(eq(trainingJobs.id, run.id))
+          .for("update");
+        held.resolve(row!.status);
+        await release.promise;
+      });
+      done.catch(held.reject);
+      return { held: held.promise, release: release.resolve, done };
+    };
+    const first = holdRun();
+    await first.held;
+    // An earlier attempt left the same weights behind long ago.
+    await putImmutableBlob(key, new TextEncoder().encode(name));
+    const publishing = completeTrainingRun(run.id, bundle, owner);
+    const afterGrace = new Date(Date.now() + 10 * 60 * 1000);
+    let second: ReturnType<typeof holdRun> | undefined;
+    try {
+      await waitForLockContention(testDatabaseUrl!);
+      expect(await collectUnreferencedModelWeights(afterGrace)).toContain(key);
+      // Queued behind the publication, so it sees what that transaction left.
+      second = holdRun();
+      await waitForLockContention(testDatabaseUrl!, 2);
+      first.release();
+      expect(await second.held).toBe("running");
+      expect(
+        await db.$count(modelVersions, eq(modelVersions.weightsKey, key)),
+      ).toBe(0);
+      await waitForLockContention(testDatabaseUrl!);
+      expect(await blobExists(key)).toBeTrue();
+    } finally {
+      first.release();
+      second?.release();
+      await Promise.all([first.done, second?.done, publishing]);
+    }
+    expect((await publishing).state.status).toBe("succeeded");
+
+    const parts = await collectTrainingArtifactParts();
+    expect(parts.some((part) => part.includes(run.id))).toBeTrue();
+    expect(await collectUnreferencedModelWeights(afterGrace)).not.toContain(
+      key,
+    );
+    expect(await blobExists(key)).toBeTrue();
+    // A repeated completion needs neither the parts nor another upload.
+    expect(await completeTrainingRun(run.id, bundle, owner)).toEqual(
+      await publishing,
+    );
   },
 );
 

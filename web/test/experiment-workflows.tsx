@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import type {
+  ArchiveGaps,
   ExperimentFrame,
   ExperimentOverview,
   UnitDetail,
@@ -116,6 +117,7 @@ mock.module("../src/functions/photos", () => ({
   getInboxPhotos: async () => [],
 }));
 const calls: unknown[] = [];
+let gaps: ArchiveGaps = { waiting: 0, failed: 0, unread: 0 };
 const functions = await import("../src/functions/experiments");
 mock.module("../src/functions/experiments", () => ({
   ...functions,
@@ -123,15 +125,25 @@ mock.module("../src/functions/experiments", () => ({
     calls.push(data);
     return [];
   },
+  getExperimentArchiveGaps: async () => gaps,
+  archiveExperiment: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+    return { pinnedVersionId: null };
+  },
   unarchiveExperiment: async ({ data }: { data: unknown }) => {
     calls.push(data);
   },
 }));
 let polling = false;
-const refresh = await import("../src/ui/hooks/useRouteRefresh");
-mock.module("../src/ui/hooks/useRouteRefresh", () => ({
+const refresh = await import("../src/ui/hooks/useRefreshOnChange");
+mock.module("../src/ui/hooks/useRefreshOnChange", () => ({
   ...refresh,
-  useRouteRefresh: (_ms: number, enabled: boolean) => {
+  useRefreshOnChange: (
+    _probe: unknown,
+    _current: unknown,
+    _ms: number,
+    enabled: boolean,
+  ) => {
     polling = enabled;
   },
 }));
@@ -171,6 +183,7 @@ const { TreatmentSummary } =
 const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
 const { DesignField } = await import("../src/features/experiments/DesignField");
 const { Button } = await import("../src/ui/kit/Button");
+const { ModalHost } = await import("../src/ui/kit/Modal");
 const source = records();
 const first = observation(1, ["germinated"]);
 const second = observation(2, ["germinated"]);
@@ -195,6 +208,7 @@ const series: UnitDetail = {
   unit,
   treatments: [treatment],
   observation: first.id,
+  records: [{ record: "count", recordedBy: "Lin" }],
   removable: false,
   observations: [
     { observation: first, image: photo, manual },
@@ -210,6 +224,7 @@ const series: UnitDetail = {
     treatment: null,
   },
   shown: {
+    stamp: "before",
     dish: { circle: null, source: "auto", status: "absent" },
     ref: { experiment: source.experiment.id, observationImage: photo.id },
     experimentName: source.experiment.name,
@@ -265,6 +280,14 @@ assert.equal(body.querySelector("[data-image-alerts]"), null);
 await show(series);
 assert.equal(polling, true);
 assert.ok(body.textContent.includes(m.unit_manual_override({ count: 7 })));
+assert.ok(
+  body.textContent.includes(
+    m.unit_recorded_by_value({
+      name: "Lin",
+      record: m.manual_readings_label(),
+    }),
+  ),
+);
 await press(button(m.unit_manual_edit()));
 await press(button(m.unit_manual_clear()));
 await press(button(m.manual_readings_save()));
@@ -389,6 +412,49 @@ assert.deepEqual(calls.pop(), {
   experiment: source.experiment.id,
   followDefault: false,
 });
+
+// Archiving asks first only when photographs would be frozen without a reading.
+const requestArchive = async () => {
+  await render(
+    <>
+      <ExperimentMenu
+        experiment={source.experiment}
+        modelFixed
+        hasRecords
+        models={[]}
+        versions={[]}
+        defaultVersionId={null}
+      />
+      <ModalHost />
+    </>,
+  );
+  await press(body.querySelector('button[aria-haspopup="menu"]'));
+  await press(
+    byRole("menuitem").find((item) => item.textContent === m.exp_archive()),
+  );
+};
+await requestArchive();
+await waitFor(() => calls.length, "a complete experiment archives at once");
+assert.deepEqual(calls.splice(0), [{ experiment: source.experiment.id }]);
+assert.equal(button(m.exp_archive_anyway()), undefined);
+gaps = { waiting: 2, failed: 0, unread: 1 };
+await requestArchive();
+await waitFor(() => button(m.exp_archive_anyway()), "archiving asks first");
+assert.deepEqual(calls, []);
+for (const line of [
+  m.exp_archive_gaps_waiting({ count: 2 }),
+  m.exp_archive_gaps_unread({ count: 1 }),
+  m.exp_archive_gaps_description(),
+])
+  assert.ok(body.textContent.includes(line), line);
+assert.ok(!body.textContent.includes(m.exp_archive_gaps_failed({ count: 0 })));
+await press(button(m.exp_archive_anyway()));
+await waitFor(() => calls.length, "the confirmed experiment archives");
+assert.deepEqual(calls.splice(0), [{ experiment: source.experiment.id }]);
+await waitFor(
+  () => !button(m.exp_archive_anyway()),
+  "the archive confirmation closes",
+);
 
 const other = { ...treatment, id: "other", name: "Second", position: 2 };
 const counts = { n: 1, mean: 19, sd: null, se: null };
@@ -577,7 +643,7 @@ const unitFrame = (id: string): ExperimentFrame => ({
     },
   ],
   hasRecords: false,
-  progress: { photographs: 0, waiting: 0 },
+  progress: { photographs: 0, waiting: 0, waitingDigest: "" },
   defaultVersionId: null,
   effectiveVersionId: null,
   pendingAiImages: 0,

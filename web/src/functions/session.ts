@@ -1,9 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
 
-export const getSession = createServerFn({ method: "GET" }).handler(
-  async () => {
-    return { user: await requireAccount() };
-  },
-);
+export const getSession = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(async ({ context }) => {
+    return { user: context.user };
+  });

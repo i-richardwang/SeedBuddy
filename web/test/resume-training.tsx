@@ -16,6 +16,7 @@ mock.module("../src/functions/training", () => ({
   updateTrainingRun: async (value: unknown) => {
     submissions.push(value);
   },
+  getTrainingRunStamp: async () => null,
 }));
 const { ResumeTrainingDialog } =
   await import("../src/features/training/ResumeTrainingDialog");

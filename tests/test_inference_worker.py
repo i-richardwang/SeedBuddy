@@ -4,15 +4,17 @@ import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
-from conftest import detection_document
+from conftest import detection_document, heartbeat_receipt
 
 from seedctl.detectors.contract import RuntimeDescriptor
 from seedctl.detectors.ultralytics.hardware import WorkerHardware
 from seedctl.worker import inference
+from seedctl.worker import session as worker_session
 from seedctl.worker.connection import WorkerConnection
 from seedctl.worker.inference import InferenceRunner
 from seedctl.worker.inference_process import InferenceExecutionError
@@ -37,19 +39,18 @@ DOCUMENT = {
     "coverage": None,
     "attempt": 3,
     "serverTime": "2026-10-27T00:00:00Z",
-    "leaseExpiresAt": "2026-10-27T00:01:30Z",
     "deadlineAt": "2026-10-27T00:15:00Z",
 }
 
 
 class Workbench:
-    def __init__(self, *, lease_status: int = 200, result_status: int = 200):
+    def __init__(self, *, held: bool = True, result_status: int = 200):
         self.assignments: list[dict[str, Any]] = [
             DOCUMENT,
             {**DOCUMENT, "image": "d" * 64},
         ]
         self.calls: list[httpx.Request] = []
-        self.lease_status = lease_status
+        self.held = held
         self.result_status = result_status
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -62,26 +63,28 @@ class Workbench:
                     "assignment": self.assignments.pop(0) if self.assignments else None
                 },
             )
-        if path.endswith("/lease"):
+        if path.endswith("/heartbeat"):
+            work = json.loads(request.content).get("activeWork")
             return httpx.Response(
-                self.lease_status,
-                json={
-                    k: DOCUMENT[k]
-                    for k in ("serverTime", "leaseExpiresAt", "deadlineAt")
-                },
+                200, json=heartbeat_receipt(None if work is None else self.held)
             )
         if "/results/" in path:
             return httpx.Response(self.result_status, json={})
         return httpx.Response(200, json={})
 
     def client(self) -> InferenceClient:
-        return InferenceClient(
-            WorkerClient(
-                WorkerConnection(server_url="https://example.test", token="secret"),
-                SESSION,
-                transport=httpx.MockTransport(self),
-            )
-        )
+        return _client(self)
+
+
+def _client(respond) -> InferenceClient:
+    """A client that has sent the heartbeat every claim follows."""
+    worker = WorkerClient(
+        WorkerConnection(server_url="https://example.test", token="secret"),
+        SESSION,
+        transport=httpx.MockTransport(respond),
+    )
+    worker.heartbeat()
+    return InferenceClient(worker)
 
 
 class Process:
@@ -107,7 +110,7 @@ def test_shared_assignment_contract():
 def test_assignment_requires_an_attempt_and_valid_deadlines():
     with pytest.raises(ValueError, match="assignment.*required property"):
         Assignment.from_document({"manifest": MANIFEST, "image": "c" * 64})
-    with pytest.raises(ValueError, match="deadlines"):
+    with pytest.raises(ValueError, match="deadline"):
         Assignment.from_document({**DOCUMENT, "deadlineAt": DOCUMENT["serverTime"]})
 
 
@@ -119,7 +122,7 @@ def test_worker_claims_only_one_task_and_fences_its_result():
     try:
         assert runner.run_once(threading.Event())
         assert len(server.assignments) == 1
-        assert [r.method for r in server.calls] == ["POST", "PUT"]
+        assert [r.method for r in server.calls] == ["POST", "POST", "PUT"]
         assert not server.calls[-1].url.params
         assert server.calls[-1].headers["SeedBuddy-Worker-Session"] == "test-session"
         assert server.calls[-1].headers["SeedBuddy-Attempt"] == "3"
@@ -152,25 +155,38 @@ def test_execution_errors_are_attempt_failures_not_detection_results():
         client.worker.close()
 
 
-def test_lost_lease_stops_execution_and_prevents_late_result(monkeypatch):
-    monkeypatch.setattr(inference, "RENEW_SECONDS", 0)
-    server = Workbench(lease_status=409)
+def test_lost_work_stops_execution_and_prevents_late_result(monkeypatch):
+    monkeypatch.setattr(worker_session, "HEARTBEAT_SECONDS", 0)
+    server = Workbench(held=False)
     client = server.client()
-    process = Process()
+
+    def run_until_stopped(check):
+        give_up = time.monotonic() + 5
+        while time.monotonic() < give_up:
+            check()
+            time.sleep(0.001)
+
+    process = Process(run_until_stopped)
     try:
         with pytest.raises(LeaseLostError):
             InferenceRunner(client, process).run_once(threading.Event())  # type: ignore[arg-type]
         assert process.closed == 1
+        assert json.loads(server.calls[-1].content)["activeWork"] == {
+            "kind": "inference",
+            "versionId": MANIFEST["modelVersionId"],
+            "digest": "c" * 64,
+            "attempt": 3,
+        }
         assert not any(r.method == "PUT" for r in server.calls)
     finally:
         client.worker.close()
 
 
-def test_execution_deadline_stops_a_live_worker_even_when_renewal_succeeds(monkeypatch):
+def test_execution_deadline_stops_a_worker_whose_session_is_alive(monkeypatch):
     server = Workbench()
     client = server.client()
-    clock = [100.0]
-    monkeypatch.setattr(inference.time, "monotonic", lambda: clock[0])
+    clock = [time.monotonic()]
+    monkeypatch.setattr(inference, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     def hang(check):
         clock[0] += 901
@@ -214,18 +230,12 @@ def test_result_transport_retries_keep_the_same_attempt_and_payload():
                 raise httpx.ReadError("response lost")
         return original(request)
 
-    worker = WorkerClient(
-        WorkerConnection(server_url="https://example.test", token="secret"),
-        SESSION,
-        transport=httpx.MockTransport(transport),
-    )
+    client = _client(transport)
     try:
-        assert InferenceRunner(InferenceClient(worker), Process()).run_once(  # type: ignore[arg-type]
-            threading.Event()
-        )
+        assert InferenceRunner(client, Process()).run_once(threading.Event())  # type: ignore[arg-type]
         assert len(results) == 2 and results[0] == results[1]
     finally:
-        worker.close()
+        client.worker.close()
 
 
 def test_inference_network_deadline_bounds_a_streaming_response():
@@ -328,7 +338,7 @@ def test_outbound_detection_is_validated_before_any_network_request(change, reas
                 {**detection_document("c" * 64), **change},
                 time.monotonic() + 10,
             )
-        assert server.calls == []
+        assert [r.url.path for r in server.calls] == ["/api/worker/heartbeat"]
     finally:
         client.worker.close()
 

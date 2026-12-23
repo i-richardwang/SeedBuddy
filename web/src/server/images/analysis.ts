@@ -1,4 +1,5 @@
-import { sql } from "drizzle-orm";
+import { type SQLWrapper, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import sharp from "sharp";
 
 import { MAX_SOURCE_IMAGE_PIXELS } from "../../domain/images/canonical";
@@ -10,9 +11,11 @@ import {
   type DishState,
   dishCoverage,
   dishThumbnail,
+  FULL_FRAMING,
+  framingDigest,
   type ImageCoverage,
 } from "../../domain/images/coverage";
-import { images } from "../infra/db/schema";
+import { images, modelVersions } from "../infra/db/schema";
 import { detectDish } from "./dish";
 import { DISH_RECIPE_ID, type DishRequest } from "./dish-recipe";
 import type { CanonicalImage } from "./ingest";
@@ -62,7 +65,7 @@ export function createImageAnalyzer(
 
 export const analyzeImage = createImageAnalyzer();
 
-export interface DishCoverageResolution {
+interface DishCoverageResolution {
   coverage: ImageCoverage | null;
   fallback: "pending" | "obsolete" | "no-candidate" | "invalid-circle" | null;
 }
@@ -94,8 +97,41 @@ export function resolveDishCoverage(image: {
   return { coverage, fallback: coverage ? null : "invalid-circle" };
 }
 
-export function dishFramingReadySql() {
-  return sql<boolean>`(${images.dishOverride} is not null or ${images.dishAnalysis}->>'recipe' is not distinct from ${DISH_RECIPE_ID})`;
+/** The key to store beside an override or analysis; both change in the same write. */
+export function dishFramingDigest(
+  image: Parameters<typeof resolveDishCoverage>[0],
+): string {
+  return framingDigest(resolveDishCoverage(image).coverage);
+}
+
+export function dishFramingReadySql(
+  image: { dishOverride: SQLWrapper; dishAnalysis: SQLWrapper } = images,
+) {
+  return sql<boolean>`(${image.dishOverride} is not null or ${image.dishAnalysis}->>'recipe' is not distinct from ${DISH_RECIPE_ID})`;
+}
+
+/**
+ * The framing key a model version should read an image under now, or null while the dish
+ * awaits analysis. A detection is fresh when it was recorded under this key.
+ */
+export function expectedFraming(imageId: SQLWrapper, versionId: SQLWrapper) {
+  const image = alias(images, "framed_image");
+  const version = alias(modelVersions, "framing_version");
+  // Nested so a single-table select keeps the aliases on these columns.
+  const framing = sql`
+    select case when ${version.artifact}->'inference'->>'area' is distinct from 'dish' then ${sql.raw(`'${FULL_FRAMING}'`)}
+      when ${dishFramingReadySql(image)} then ${image.dishFramingDigest} end
+    from ${images} as ${image}, ${modelVersions} as ${version}
+    where ${image.id} = ${imageId} and ${version.id} = ${versionId}`;
+  return sql<string | null>`(${framing})`;
+}
+
+export function outcomeIsFresh(outcome: {
+  imageId: SQLWrapper;
+  modelVersionId: SQLWrapper;
+  framingDigest: SQLWrapper;
+}) {
+  return sql<boolean>`${outcome.framingDigest} = ${expectedFraming(outcome.imageId, outcome.modelVersionId)}`;
 }
 
 export function imageDishState(

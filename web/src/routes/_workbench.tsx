@@ -12,7 +12,7 @@ import { errorMessage } from "../ui/errors";
 import {
   useRefreshOnChange,
   useRefreshOnReturn,
-} from "../ui/hooks/useRouteRefresh";
+} from "../ui/hooks/useRefreshOnChange";
 import { Alert } from "../ui/kit/Alert";
 import { Button } from "../ui/kit/Button";
 import { RouteNotice } from "../ui/RouteNotice";

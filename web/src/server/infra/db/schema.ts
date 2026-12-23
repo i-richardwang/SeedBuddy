@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -11,6 +11,7 @@ import {
   jsonb,
   type PgTableExtraConfigValue,
   pgTable,
+  pgView,
   primaryKey,
   real,
   serial,
@@ -24,6 +25,7 @@ import {
 import {
   type BoxDelta,
   operationStatuses,
+  proposalKinds,
   type SemanticOp,
   scanStatuses,
 } from "../../../domain/annotation/changesets";
@@ -33,7 +35,6 @@ import {
   type AnnotationDefinition,
 } from "../../../domain/annotation-runs/schema";
 import type { RegionProposal } from "../../../domain/annotation-runs/tasks";
-import { USER_ROLES } from "../../../domain/auth/schema";
 import type { DetectionResult } from "../../../domain/detection/schema";
 import { CULTURE_EVENT_TYPES } from "../../../domain/experiments/culture-events";
 import type { TreatmentFactor } from "../../../domain/experiments/schema";
@@ -63,335 +64,14 @@ import {
   type TrainingCheckpoint,
   type TrainingRecipe,
 } from "../../../domain/training/schema";
-import type { WorkerHardware } from "../../../domain/workers/schema";
+import type {
+  ActiveWork,
+  WorkerHardware,
+} from "../../../domain/workers/schema";
+import { users } from "./auth-schema";
+import { instant } from "./columns";
 
-const instant = (name: string) =>
-  timestamp(name, { withTimezone: true, mode: "date" }).notNull();
-
-// Better Auth tables: TS property names must match Better Auth's expected field names; SQL columns use snake_case.
-export const users = pgTable(
-  "users",
-  {
-    id: text("id").primaryKey(),
-    name: text("name").notNull(),
-    email: text("email").notNull().unique(),
-    emailVerified: boolean("email_verified").notNull().default(false),
-    image: text("image"),
-    role: text("role").notNull(),
-    banned: boolean("banned").notNull().default(false),
-    banReason: text("ban_reason"),
-    banExpires: timestamp("ban_expires", { withTimezone: true, mode: "date" }),
-    createdAt: instant("created_at"),
-    updatedAt: instant("updated_at"),
-  },
-  (table) => [
-    check(
-      "users_role_check",
-      sql`${table.role} in (${sql.raw(
-        USER_ROLES.map((role) => `'${role}'`).join(", "),
-      )})`,
-    ),
-  ],
-);
-
-export const sessions = pgTable(
-  "sessions",
-  {
-    id: text("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    token: text("token").notNull().unique(),
-    expiresAt: instant("expires_at"),
-    ipAddress: text("ip_address"),
-    userAgent: text("user_agent"),
-    impersonatedBy: text("impersonated_by"),
-    createdAt: instant("created_at"),
-    updatedAt: instant("updated_at"),
-  },
-  (table) => [index("sessions_user_idx").on(table.userId)],
-);
-
-export const accounts = pgTable(
-  "accounts",
-  {
-    id: text("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    accountId: text("account_id").notNull(),
-    providerId: text("provider_id").notNull(),
-    password: text("password"),
-    accessToken: text("access_token"),
-    refreshToken: text("refresh_token"),
-    idToken: text("id_token"),
-    accessTokenExpiresAt: timestamp("access_token_expires_at", {
-      withTimezone: true,
-      mode: "date",
-    }),
-    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
-      withTimezone: true,
-      mode: "date",
-    }),
-    scope: text("scope"),
-    createdAt: instant("created_at"),
-    updatedAt: instant("updated_at"),
-  },
-  (table) => [
-    index("accounts_user_idx").on(table.userId),
-    uniqueIndex("accounts_provider_account_idx").on(
-      table.providerId,
-      table.accountId,
-    ),
-  ],
-);
-
-export const verifications = pgTable(
-  "verifications",
-  {
-    id: text("id").primaryKey(),
-    identifier: text("identifier").notNull(),
-    value: text("value").notNull(),
-    expiresAt: instant("expires_at"),
-    createdAt: instant("created_at"),
-    updatedAt: instant("updated_at"),
-  },
-  (table) => [index("verifications_identifier_idx").on(table.identifier)],
-);
-
-const optionalInstant = (name: string) =>
-  timestamp(name, { withTimezone: true, mode: "date" });
-
-// Better Auth API key plugin table; TS property names must match the plugin's field names.
-export const apiKeys = pgTable(
-  "api_keys",
-  {
-    id: text("id").primaryKey(),
-    configId: text("config_id").notNull(),
-    name: text("name"),
-    start: text("start"),
-    prefix: text("prefix"),
-    key: text("key").notNull(),
-    referenceId: text("reference_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    refillInterval: integer("refill_interval"),
-    refillAmount: integer("refill_amount"),
-    lastRefillAt: optionalInstant("last_refill_at"),
-    enabled: boolean("enabled").notNull().default(true),
-    rateLimitEnabled: boolean("rate_limit_enabled").notNull().default(false),
-    rateLimitTimeWindow: integer("rate_limit_time_window"),
-    rateLimitMax: integer("rate_limit_max"),
-    requestCount: integer("request_count").notNull().default(0),
-    remaining: integer("remaining"),
-    lastRequest: optionalInstant("last_request"),
-    expiresAt: optionalInstant("expires_at"),
-    createdAt: instant("created_at"),
-    updatedAt: instant("updated_at"),
-    permissions: text("permissions"),
-    metadata: text("metadata"),
-  },
-  (table) => [
-    index("api_keys_reference_idx").on(table.referenceId),
-    index("api_keys_key_idx").on(table.key),
-  ],
-);
-
-export const jwks = pgTable("jwks", {
-  id: text("id").primaryKey(),
-  publicKey: text("public_key").notNull(),
-  privateKey: text("private_key").notNull(),
-  createdAt: instant("created_at"),
-  expiresAt: optionalInstant("expires_at"),
-  alg: text("alg"),
-  crv: text("crv"),
-});
-
-// Better Auth MCP OAuth 2.1 tables; TS property names must match the plugin's field names.
-export const oauthClients = pgTable(
-  "oauth_clients",
-  {
-    id: text("id").primaryKey(),
-    clientId: text("client_id").notNull().unique(),
-    clientSecret: text("client_secret"),
-    clientDiscoveryId: text("client_discovery_id"),
-    disabled: boolean("disabled").notNull().default(false),
-    skipConsent: boolean("skip_consent"),
-    enableEndSession: boolean("enable_end_session"),
-    subjectType: text("subject_type"),
-    scopes: text("scopes").array(),
-    clientCredentialsScopes: text("client_credentials_scopes").array(),
-    userId: text("user_id").references(() => users.id, {
-      onDelete: "set null",
-    }),
-    createdAt: optionalInstant("created_at"),
-    updatedAt: optionalInstant("updated_at"),
-    name: text("name"),
-    uri: text("uri"),
-    icon: text("icon"),
-    contacts: text("contacts").array(),
-    tos: text("tos"),
-    policy: text("policy"),
-    softwareId: text("software_id"),
-    softwareVersion: text("software_version"),
-    softwareStatement: text("software_statement"),
-    redirectUris: text("redirect_uris").array().notNull(),
-    postLogoutRedirectUris: text("post_logout_redirect_uris").array(),
-    backchannelLogoutUri: text("backchannel_logout_uri"),
-    backchannelLogoutSessionRequired: boolean(
-      "backchannel_logout_session_required",
-    ),
-    tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
-    applicationType: text("application_type"),
-    jwks: text("jwks"),
-    jwksUri: text("jwks_uri"),
-    grantTypes: text("grant_types").array(),
-    responseTypes: text("response_types").array(),
-    requirePKCE: boolean("require_pkce"),
-    dpopBoundAccessTokens: boolean("dpop_bound_access_tokens")
-      .notNull()
-      .default(false),
-    referenceId: text("reference_id"),
-    metadata: jsonb("metadata"),
-  },
-  (table) => [index("oauth_clients_user_idx").on(table.userId)],
-);
-
-export const oauthResources = pgTable("oauth_resources", {
-  id: text("id").primaryKey(),
-  identifier: text("identifier").notNull().unique(),
-  name: text("name").notNull(),
-  accessTokenTtl: integer("access_token_ttl"),
-  refreshTokenTtl: integer("refresh_token_ttl"),
-  signingAlgorithm: text("signing_algorithm"),
-  signingKeyId: text("signing_key_id"),
-  allowedScopes: text("allowed_scopes").array(),
-  customClaims: jsonb("custom_claims"),
-  dpopBoundAccessTokensRequired: boolean("dpop_bound_access_tokens_required")
-    .notNull()
-    .default(false),
-  disabled: boolean("disabled").notNull().default(false),
-  createdAt: optionalInstant("created_at"),
-  updatedAt: optionalInstant("updated_at"),
-  policyVersion: integer("policy_version").notNull().default(1),
-  metadata: jsonb("metadata"),
-});
-
-export const oauthClientResources = pgTable(
-  "oauth_client_resources",
-  {
-    id: text("id").primaryKey(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: "cascade" }),
-    resourceId: text("resource_id")
-      .notNull()
-      .references(() => oauthResources.identifier, { onDelete: "cascade" }),
-    metadata: jsonb("metadata"),
-    createdAt: optionalInstant("created_at"),
-  },
-  (table) => [
-    uniqueIndex("oauth_client_resources_client_resource_idx").on(
-      table.clientId,
-      table.resourceId,
-    ),
-  ],
-);
-
-export const oauthRefreshTokens = pgTable(
-  "oauth_refresh_tokens",
-  {
-    id: text("id").primaryKey(),
-    token: text("token").notNull().unique(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: "cascade" }),
-    sessionId: text("session_id").references(() => sessions.id, {
-      onDelete: "set null",
-    }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    referenceId: text("reference_id"),
-    authorizationCodeId: text("authorization_code_id"),
-    resources: text("resources").array(),
-    requestedUserInfoClaims: text("requested_user_info_claims").array(),
-    expiresAt: instant("expires_at"),
-    createdAt: instant("created_at"),
-    revoked: optionalInstant("revoked"),
-    rotatedAt: optionalInstant("rotated_at"),
-    rotationReplayResponse: text("rotation_replay_response"),
-    rotationReplayExpiresAt: optionalInstant("rotation_replay_expires_at"),
-    authTime: optionalInstant("auth_time"),
-    confirmation: jsonb("confirmation"),
-    scopes: text("scopes").array().notNull(),
-  },
-  (table) => [
-    index("oauth_refresh_tokens_client_idx").on(table.clientId),
-    index("oauth_refresh_tokens_user_idx").on(table.userId),
-  ],
-);
-
-export const oauthAccessTokens = pgTable(
-  "oauth_access_tokens",
-  {
-    id: text("id").primaryKey(),
-    token: text("token").notNull().unique(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: "cascade" }),
-    sessionId: text("session_id").references(() => sessions.id, {
-      onDelete: "set null",
-    }),
-    userId: text("user_id").references(() => users.id, {
-      onDelete: "cascade",
-    }),
-    referenceId: text("reference_id"),
-    authorizationCodeId: text("authorization_code_id"),
-    resources: text("resources").array(),
-    requestedUserInfoClaims: text("requested_user_info_claims").array(),
-    refreshId: text("refresh_id").references(() => oauthRefreshTokens.id, {
-      onDelete: "cascade",
-    }),
-    expiresAt: instant("expires_at"),
-    createdAt: instant("created_at"),
-    revoked: optionalInstant("revoked"),
-    confirmation: jsonb("confirmation"),
-    scopes: text("scopes").array().notNull(),
-  },
-  (table) => [
-    index("oauth_access_tokens_client_idx").on(table.clientId),
-    index("oauth_access_tokens_user_idx").on(table.userId),
-  ],
-);
-
-export const oauthConsents = pgTable(
-  "oauth_consents",
-  {
-    id: text("id").primaryKey(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: "cascade" }),
-    userId: text("user_id").references(() => users.id, {
-      onDelete: "cascade",
-    }),
-    referenceId: text("reference_id"),
-    resources: text("resources").array(),
-    requestedUserInfoClaims: text("requested_user_info_claims").array(),
-    scopes: text("scopes").array().notNull(),
-    createdAt: instant("created_at"),
-    updatedAt: instant("updated_at"),
-  },
-  (table) => [
-    index("oauth_consents_client_idx").on(table.clientId),
-    index("oauth_consents_user_idx").on(table.userId),
-  ],
-);
-
-export const oauthClientAssertions = pgTable("oauth_client_assertions", {
-  id: text("id").primaryKey(),
-  expiresAt: instant("expires_at"),
-});
+export * from "./auth-schema";
 
 export const models = pgTable(
   "models",
@@ -532,6 +212,9 @@ export const images = pgTable(
       withTimezone: true,
       mode: "date",
     }),
+    // Framing key of the override or analysis beside it. An analysis from an older recipe
+    // keeps its key, so readers go through `dishFramingKey` rather than this column.
+    dishFramingDigest: text("dish_framing_digest"),
     unclear: boolean("unclear").notNull().default(false),
     receivedAt: instant("received_at"),
   },
@@ -558,6 +241,11 @@ export const images = pgTable(
         and (${table.dishAnalysis}->'circle'->>'radius')::double precision > 0
       ))
     )`,
+    ),
+    check(
+      "images_dish_framing_check",
+      sql`(${table.dishFramingDigest} is null) = (${table.dishOverride} is null and ${table.dishAnalysis} is null)
+      and (${table.dishFramingDigest} = 'full' or ${table.dishFramingDigest} ~ '^[0-9a-f]{64}$')`,
     ),
     check("images_size_check", sql`${table.width} > 0 and ${table.height} > 0`),
     index("images_received_idx").on(table.receivedAt),
@@ -621,6 +309,8 @@ export const inferenceOutcomes = pgTable(
     modelVersionId: text("model_version_id")
       .notNull()
       .references(() => modelVersions.id),
+    // The framing the version read. The row is fresh while it equals the image's current one.
+    framingDigest: text("framing_digest").notNull(),
     document: jsonb("document").$type<DetectionResult>().notNull(),
     tally: jsonb("tally")
       .$type<Tally>()
@@ -636,12 +326,17 @@ export const inferenceOutcomes = pgTable(
       sql`document->'image'->>'digest' = ${table.imageId} and document->'producer'->>'modelVersionId' = ${table.modelVersionId}`,
     ),
     check(
+      "inference_outcomes_framing_check",
+      sql`${table.framingDigest} in ('full', 'legacy') or ${table.framingDigest} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
       "inference_outcomes_shape_check",
       sql`document ? 'instances' and not document ? 'error'`,
     ),
   ],
 );
 
+/** Points at the revision that speaks for an image and model. Read it through `annotationHeads`. */
 export const annotations = pgTable(
   "annotations",
   {
@@ -652,13 +347,6 @@ export const annotations = pgTable(
       .notNull()
       .references(() => models.id),
     revisionId: uuid("revision_id").notNull(),
-    complete: boolean("complete").notNull().default(true),
-    document: jsonb("document").$type<AnnotationDocument>().notNull(),
-    tally: jsonb("tally")
-      .$type<Tally>()
-      .notNull()
-      .generatedAlwaysAs(sql`document_tally(document)`),
-    updatedAt: instant("updated_at"),
   },
   (table) => [
     index("annotations_model_idx").on(table.modelId),
@@ -672,10 +360,6 @@ export const annotations = pgTable(
         annotationRevisions.modelId,
       ],
     }),
-    check(
-      "annotations_image_check",
-      sql`document->'image'->>'digest' = ${table.imageId}`,
-    ),
   ],
 );
 
@@ -711,6 +395,7 @@ export const changesetImages = pgTable(
     baseRevisionId: uuid("base_revision_id").references(
       () => annotationRevisions.id,
     ),
+    kind: text("kind", { enum: proposalKinds }).notNull(),
     scanStatus: text("scan_status", {
       enum: scanStatuses,
     }),
@@ -721,9 +406,14 @@ export const changesetImages = pgTable(
   (t) => [
     index("changeset_images_image_idx").on(t.imageId),
     primaryKey({ columns: [t.changesetId, t.imageId] }),
+    // A scan confirmed from an edited canvas owns no revision, so its receipt stays null.
     check(
-      "changeset_image_scan_status",
-      sql`${t.scanStatus} in ('pending','confirmed','rejected','superseded','reverted')`,
+      "changeset_image_state_check",
+      sql`case ${t.kind}
+        when 'patch' then ${t.scanStatus} is null and ${t.confirmedRevisionId} is null
+        when 'scan' then ${t.scanStatus} is not null and ${t.scanStatus} in ('pending', 'confirmed', 'rejected', 'superseded', 'reverted') and (${t.scanStatus} in ('confirmed', 'reverted') or ${t.confirmedRevisionId} is null)
+        else false
+      end`,
     ),
   ],
 );
@@ -746,7 +436,10 @@ export const changesetOps = pgTable(
       .notNull()
       .default("pending"),
     decidedBy: text("decided_by"),
+    /** Why a pending operation cannot apply as it stands. Derived on every image commit. */
     conflict: text("conflict"),
+    /** Why a settled operation ended as it did, or why its revert was refused. Never derived. */
+    resolutionReason: text("resolution_reason"),
   },
   (t) => [
     foreignKey({
@@ -757,8 +450,14 @@ export const changesetOps = pgTable(
     index("changeset_ops_revision_idx").on(t.appliedRevisionId),
     index("changeset_ops_image").on(t.imageId, t.status),
     check(
-      "changeset_op_status",
-      sql`${t.status} in ('pending','applied','rejected','reverted')`,
+      "changeset_op_state_check",
+      sql`case ${t.status}
+        when 'pending' then ${t.appliedRevisionId} is null and ${t.appliedDelta} is null and ${t.decidedBy} is null and ${t.resolutionReason} is null
+        when 'applied' then ${t.appliedRevisionId} is not null and ${t.appliedDelta} is not null and ${t.decidedBy} is not null and ${t.conflict} is null
+        when 'rejected' then ${t.appliedRevisionId} is null and ${t.appliedDelta} is null and ${t.decidedBy} is not null and ${t.conflict} is null
+        when 'reverted' then ${t.appliedRevisionId} is not null and ${t.appliedDelta} is not null and ${t.decidedBy} is not null and ${t.conflict} is null
+        else false
+      end`,
     ),
   ],
 );
@@ -783,6 +482,11 @@ export const annotationRevisions = pgTable(
     complete: boolean("complete").notNull(),
     ops: jsonb("ops").$type<SemanticOp[]>().notNull(),
     delta: jsonb("delta").$type<BoxDelta>().notNull(),
+    document: jsonb("document").$type<AnnotationDocument>().notNull(),
+    tally: jsonb("tally")
+      .$type<Tally>()
+      .notNull()
+      .generatedAlwaysAs(sql`document_tally(document)`),
     createdAt: instant("created_at"),
   },
   (t) => [
@@ -797,8 +501,31 @@ export const annotationRevisions = pgTable(
       foreignColumns: [t.id, t.imageId, t.modelId],
     }),
     check("revision_source", sql`${t.source} in ('human','import','revert')`),
+    check(
+      "revision_document_image",
+      sql`document->'image'->>'digest' = ${t.imageId}`,
+    ),
   ],
 );
+
+/** The revision each head points at. */
+export const annotationHeads = pgView("annotation_heads").as((db) =>
+  db
+    .select({
+      imageId: annotations.imageId,
+      modelId: annotations.modelId,
+      revisionId: annotations.revisionId,
+      complete: annotationRevisions.complete,
+      document: annotationRevisions.document,
+      tally: annotationRevisions.tally,
+    })
+    .from(annotations)
+    .innerJoin(
+      annotationRevisions,
+      eq(annotationRevisions.id, annotations.revisionId),
+    ),
+);
+
 export const experiments = pgTable(
   "experiments",
   {
@@ -814,6 +541,9 @@ export const experiments = pgTable(
       .references(() => models.id),
     pinnedVersionId: text("pinned_version_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+    archived: boolean("archived")
+      .notNull()
+      .generatedAlwaysAs(sql`archived_at is not null`),
     countsUnclear: boolean("counts_unclear").notNull().default(false),
     createdAt: instant("created_at"),
   },
@@ -826,6 +556,11 @@ export const experiments = pgTable(
     index("experiments_model_idx").on(table.modelId),
     index("experiments_archived_idx").on(table.archivedAt),
     unique("experiments_id_inoculated").on(table.id, table.inoculatedOn),
+    unique("experiments_id_model_archived").on(
+      table.id,
+      table.modelId,
+      table.archived,
+    ),
     uniqueIndex("experiments_name").on(sql`lower(${table.name})`),
     check(
       "experiments_name_check",
@@ -988,6 +723,9 @@ export const experimentCultureEvents = pgTable(
     observationId: uuid("observation_id").notNull(),
     type: text("type", { enum: CULTURE_EVENT_TYPES }).notNull(),
     recordedAt: instant("recorded_at"),
+    recordedBy: text("recorded_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     primaryKey({ columns: [table.experimentId, table.id] }),
@@ -1064,6 +802,62 @@ export const experimentObservationImages = pgTable(
   ],
 );
 
+/**
+ * What each photograph of an archived experiment read when it was archived. An active
+ * experiment follows live evidence and holds no pins; the `archived` key enforces that.
+ */
+export const experimentArchivedImagePins = pgTable(
+  "experiment_archived_image_pins",
+  {
+    experimentId: uuid("experiment_id").notNull(),
+    observationImageId: uuid("observation_image_id").notNull(),
+    archived: boolean("archived").notNull().default(true),
+    modelId: text("model_id").notNull(),
+    imageId: text("image_id").notNull(),
+    // The confirmed annotation, or null when the image had none.
+    revisionId: uuid("revision_id"),
+    detection: jsonb("detection").$type<DetectionResult>(),
+    detectionTally: jsonb("detection_tally")
+      .$type<Tally>()
+      .generatedAlwaysAs(sql`document_tally(detection)`),
+    unclear: boolean("unclear").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.experimentId, table.observationImageId] }),
+    foreignKey({
+      name: "archived_pins_observation_image_fk",
+      columns: [table.experimentId, table.observationImageId],
+      foreignColumns: [
+        experimentObservationImages.experimentId,
+        experimentObservationImages.id,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "archived_pins_experiment_fk",
+      columns: [table.experimentId, table.modelId, table.archived],
+      foreignColumns: [
+        experiments.id,
+        experiments.modelId,
+        experiments.archived,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "archived_pins_revision_fk",
+      columns: [table.revisionId, table.imageId, table.modelId],
+      foreignColumns: [
+        annotationRevisions.id,
+        annotationRevisions.imageId,
+        annotationRevisions.modelId,
+      ],
+    }),
+    check("archived_pins_archived_check", sql`${table.archived}`),
+    check(
+      "archived_pins_detection_check",
+      sql`${table.detection} is null or detection->'image'->>'digest' = ${table.imageId}`,
+    ),
+  ],
+);
+
 export const experimentManualReadings = pgTable(
   "experiment_manual_readings",
   {
@@ -1072,6 +866,9 @@ export const experimentManualReadings = pgTable(
     observationId: uuid("observation_id").notNull(),
     tally: jsonb("tally").$type<Tally>().notNull(),
     recordedAt: instant("recorded_at"),
+    recordedBy: text("recorded_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     primaryKey({
@@ -1142,8 +939,21 @@ export const workerSessions = pgTable(
     runtime: jsonb("runtime").$type<RuntimeDescriptor>().notNull(),
     hardware: jsonb("hardware").$type<WorkerHardware>(),
     lastSeenAt: instant("last_seen_at"),
+    leaseExpiresAt: instant("lease_expires_at"),
+    // The work this session holds; null while idle.
+    slot: jsonb("slot").$type<ActiveWork>(),
   },
-  (table) => [index("worker_sessions_seen_idx").on(table.lastSeenAt)],
+  (table) => [
+    index("worker_sessions_seen_idx").on(table.lastSeenAt),
+    check(
+      "worker_sessions_slot_check",
+      sql`${table.slot} is null or coalesce(jsonb_typeof(slot->'attempt') = 'number' and case slot->>'kind'
+        when 'inference' then jsonb_typeof(slot->'versionId') = 'string' and slot->>'digest' ~ '^[0-9a-f]{64}$'
+        when 'training' then jsonb_typeof(slot->'runId') = 'string'
+        else false
+      end, false)`,
+    ),
+  ],
 );
 
 export const inferenceTasks = pgTable(
@@ -1193,9 +1003,11 @@ export const inferenceAttempts = pgTable(
     // Intentionally no FK to `workers` so execution history survives worker unenrollment.
     workerId: text("worker_id").notNull(),
     sessionId: text("session_id").notNull(),
+    // Fixed at claim: the coverage the worker was sent and the key its result is stored under.
+    coverage: jsonb("coverage").$type<ImageCoverage>(),
+    framingDigest: text("framing_digest").notNull(),
     startedAt: instant("started_at"),
     deadlineAt: instant("deadline_at"),
-    leaseExpiresAt: instant("lease_expires_at"),
     finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }),
     status: text("status", {
       enum: ["running", "succeeded", "failed"],
@@ -1215,13 +1027,18 @@ export const inferenceAttempts = pgTable(
     uniqueIndex("inference_attempts_one_per_task")
       .on(t.imageId, t.modelVersionId)
       .where(sql`${t.status} = 'running'`),
-    index("inference_attempts_expiry_idx").on(t.status, t.leaseExpiresAt),
     index("inference_attempts_worker_failure_idx")
       .on(t.workerId, t.finishedAt)
       .where(sql`${t.status} = 'failed'`),
     check(
       "inference_attempts_deadline_check",
-      sql`${t.attempt} > 0 and ${t.startedAt} < ${t.deadlineAt} and ${t.leaseExpiresAt} <= ${t.deadlineAt}`,
+      sql`${t.attempt} > 0 and ${t.startedAt} < ${t.deadlineAt}`,
+    ),
+    check(
+      "inference_attempts_framing_check",
+      sql`case when ${t.coverage} is null
+        then ${t.framingDigest} in ('full', 'legacy')
+        else ${t.framingDigest} ~ '^[0-9a-f]{64}$' end`,
     ),
     check(
       "inference_attempts_state_check",
@@ -1265,7 +1082,9 @@ export const trainingSnapshotImages = pgTable(
       .references(() => images.id),
     split: text("split", { enum: IMAGE_SPLITS }).notNull(),
     coverage: jsonb("coverage").$type<ImageCoverage>(),
-    annotation: jsonb("annotation").$type<AnnotationDocument>().notNull(),
+    revisionId: uuid("revision_id"),
+    // Only for snapshots taken before revisions kept documents and matching none of them.
+    annotation: jsonb("annotation").$type<AnnotationDocument>(),
   },
   (table) => [
     primaryKey({ columns: [table.snapshotId, table.imageId] }),
@@ -1273,6 +1092,19 @@ export const trainingSnapshotImages = pgTable(
       columns: [table.snapshotId, table.modelId],
       foreignColumns: [trainingSnapshots.id, trainingSnapshots.modelId],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "training_snapshot_images_revision_fk",
+      columns: [table.revisionId, table.imageId, table.modelId],
+      foreignColumns: [
+        annotationRevisions.id,
+        annotationRevisions.imageId,
+        annotationRevisions.modelId,
+      ],
+    }),
+    check(
+      "training_snapshot_images_source_check",
+      sql`num_nonnulls(${table.revisionId}, ${table.annotation}) = 1`,
+    ),
     index("training_snapshot_images_image_idx").on(table.imageId),
     check(
       "training_snapshot_images_split_check",
@@ -1360,10 +1192,6 @@ export const trainingJobs = pgTable(
     status: text("status", { enum: TRAINING_RUN_STATUSES }).notNull(),
     workerId: text("worker_id"),
     sessionId: text("session_id"),
-    leaseExpiresAt: timestamp("lease_expires_at", {
-      withTimezone: true,
-      mode: "date",
-    }),
     phase: text("phase", { enum: TRAINING_PHASES }),
     progress: real("progress"),
     error: text("error"),
@@ -1393,12 +1221,12 @@ export const trainingJobs = pgTable(
     check(
       "training_jobs_state_check",
       sql`case ${table.status}
-        when 'queued' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
-        when 'paused' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
-        when 'cancelled' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
-        when 'running' then ${table.workerId} is not null and ${table.sessionId} is not null and ${table.leaseExpiresAt} is not null and ${table.phase} in ('preparing', 'training', 'validating') and ${table.progress} is not null and ${table.progress} between 0 and 1 and ${table.error} is null and ${table.modelVersionId} is null
-        when 'succeeded' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is not null
-        when 'failed' then ${table.workerId} is null and ${table.sessionId} is null and ${table.leaseExpiresAt} is null and ${table.phase} is null and ${table.progress} is null and length(${table.error}) between 1 and 2000 and ${table.modelVersionId} is null
+        when 'queued' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
+        when 'paused' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
+        when 'cancelled' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is null
+        when 'running' then ${table.workerId} is not null and ${table.sessionId} is not null and ${table.phase} in ('preparing', 'training', 'validating') and ${table.progress} is not null and ${table.progress} between 0 and 1 and ${table.error} is null and ${table.modelVersionId} is null
+        when 'succeeded' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and ${table.error} is null and ${table.modelVersionId} is not null
+        when 'failed' then ${table.workerId} is null and ${table.sessionId} is null and ${table.phase} is null and ${table.progress} is null and length(${table.error}) between 1 and 2000 and ${table.modelVersionId} is null
         else false
       end`,
     ),

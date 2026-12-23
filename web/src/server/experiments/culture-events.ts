@@ -44,6 +44,7 @@ import {
 export async function recordCultureEvents(
   value: CultureEventsRequest,
   db?: Executor,
+  recordedBy?: string,
 ): Promise<CultureEventsResult> {
   return inTransaction(db, async (db) => {
     const experimentId = value.experiment;
@@ -95,6 +96,7 @@ export async function recordCultureEvents(
                 observationId: observation.id,
                 type: value.type,
                 recordedAt: at,
+                recordedBy,
               })),
             )
             .returning();

@@ -1,9 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 
-import { annotationRefSchema } from "../domain/annotation/schema";
-import { resourceIdSchema } from "../domain/identifiers/schema";
-import { classNameSchema } from "../domain/models/classes";
+import {
+  changesetRevertSchema,
+  clearSuggestionsAdoptionSchema,
+  reviewRunCancellationSchema,
+  scanRejectionSchema,
+  suggestionDecisionSchema,
+} from "../domain/annotation/requests";
 import { cancelAnnotationRun } from "../server/annotation-runs/public";
 import {
   adoptClearSuggestions,
@@ -11,63 +14,43 @@ import {
   rejectImageScan,
   revertChangeset as revertBatch,
 } from "../server/annotations/public";
-import { requireAccount } from "./access";
+import { signedIn } from "./access";
 
 export const cancelReviewRun = createServerFn({ method: "POST" })
-  .validator(z.strictObject({ ref: annotationRefSchema, runId: z.uuid() }))
+  .middleware([signedIn])
+  .validator(reviewRunCancellationSchema)
   .handler(async ({ data }) => {
-    await requireAccount();
     await cancelAnnotationRun(data.ref, data.runId);
   });
 
 export const revertChangeset = createServerFn({ method: "POST" })
-  .validator(z.strictObject({ id: z.uuid() }))
-  .handler(async ({ data }) =>
-    revertBatch(data.id, (await requireAccount()).id),
-  );
+  .middleware([signedIn])
+  .validator(changesetRevertSchema)
+  .handler(async ({ data, context }) => revertBatch(data.id, context.user.id));
 
 export const updateImageSuggestions = createServerFn({ method: "POST" })
-  .validator(
-    z
-      .strictObject({
-        ref: annotationRefSchema,
-        scope: z.enum(["focused", "bulk"]),
-        ids: z.array(z.uuid()).min(1),
-        expectedRevisionId: z.uuid().nullable(),
-        kind: z.enum(["apply", "reject"]),
-        reclassify: classNameSchema.optional(),
-      })
-      .refine(
-        (data) =>
-          (data.scope !== "focused" || data.ids.length === 1) &&
-          (!data.reclassify ||
-            (data.kind === "apply" && data.scope === "focused")),
-      ),
-  )
-  .handler(async ({ data }) =>
-    decideImageSuggestions(data.ref, (await requireAccount()).id, data),
+  .middleware([signedIn])
+  .validator(suggestionDecisionSchema)
+  .handler(async ({ data, context }) =>
+    decideImageSuggestions(data.ref, context.user.id, data),
   );
 
 export const rejectScan = createServerFn({ method: "POST" })
-  .validator(
-    z.strictObject({
-      ref: annotationRefSchema,
-      changesetId: z.uuid(),
-      expectedRevisionId: z.uuid().nullable(),
-    }),
-  )
-  .handler(async ({ data }) =>
+  .middleware([signedIn])
+  .validator(scanRejectionSchema)
+  .handler(async ({ data, context }) =>
     rejectImageScan(
       data.ref,
       data.changesetId,
       data.expectedRevisionId,
-      (await requireAccount()).id,
+      context.user.id,
     ),
   );
 
 export const acceptClearSuggestions = createServerFn({ method: "POST" })
-  .validator(z.strictObject({ modelId: resourceIdSchema }))
-  .handler(async ({ data }) => {
-    const actor = (await requireAccount()).id;
+  .middleware([signedIn])
+  .validator(clearSuggestionsAdoptionSchema)
+  .handler(async ({ data, context }) => {
+    const actor = context.user.id;
     return adoptClearSuggestions(data.modelId, actor);
   });

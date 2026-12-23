@@ -70,15 +70,20 @@ export async function createExperiment(
   value: ExperimentRequest,
   db?: Executor,
 ): Promise<Experiment> {
-  const { treatments, ...page } = value;
+  const { treatments, model, ...page } = value;
   return inTransaction(db, async (db) => {
-    await requireModel(page.modelId, db);
+    await requireModel(model, db);
     const at = await operationTime(db);
     const row = single(
       await refuseTakenName(page.name, () =>
         db
           .insert(experiments)
-          .values({ ...page, id: randomUUID(), createdAt: at })
+          .values({
+            ...page,
+            modelId: model,
+            id: randomUUID(),
+            createdAt: at,
+          })
           .returning(),
       ),
       "experiments",
@@ -108,12 +113,11 @@ export async function updateExperiment(
   value: ExperimentUpdate,
   db?: Executor,
 ): Promise<Experiment> {
-  const { experiment: experimentId, ...page } = value;
+  const { experiment: experimentId, model, ...page } = value;
   return inTransaction(db, async (db) => {
     const current = await assertExperimentActive(experimentId, db);
-    const changingModel =
-      page.modelId !== undefined && page.modelId !== current.modelId;
-    if (changingModel) {
+    const newModel = model === current.modelId ? undefined : model;
+    if (newModel !== undefined) {
       if (
         await db.$count(
           experimentObservations,
@@ -123,7 +127,7 @@ export async function updateExperiment(
         throw new ExperimentModelConflictError(
           "An experiment with observations must retain its model",
         );
-      await requireModel(page.modelId!, db);
+      await requireModel(newModel, db);
     }
     if (page.inoculatedOn !== current.inoculatedOn) {
       const [early] = await db
@@ -146,7 +150,13 @@ export async function updateExperiment(
       await refuseTakenName(page.name, () =>
         db
           .update(experiments)
-          .set({ ...page, ...(changingModel && { pinnedVersionId: null }) })
+          .set({
+            ...page,
+            ...(newModel !== undefined && {
+              modelId: newModel,
+              pinnedVersionId: null,
+            }),
+          })
           .where(eq(experiments.id, experimentId))
           .returning(),
       ),

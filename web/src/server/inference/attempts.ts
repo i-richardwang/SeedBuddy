@@ -1,6 +1,8 @@
-import { and, asc, eq, gt, lte } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, lte, not } from "drizzle-orm";
+import type { z } from "zod";
 
 import type { DetectionResult } from "../../domain/detection/schema";
+import { FULL_FRAMING, framingDigest } from "../../domain/images/coverage";
 import type { InferenceTarget } from "../../domain/inference/assignments";
 import {
   inferenceAssignmentSchema,
@@ -8,10 +10,18 @@ import {
 } from "../../domain/inference/assignments";
 import { InferenceAttemptConflictError } from "../../domain/inference/errors";
 import type { InferenceFailure } from "../../domain/inference/tasks";
-import type { ModelVersion } from "../../domain/models/schema";
-import type { AttemptOwner, WorkerIdentity } from "../../domain/workers/schema";
+import type { ModelArea } from "../../domain/models/area";
+import type {
+  ActiveWork,
+  AttemptOwner,
+  WorkerIdentity,
+} from "../../domain/workers/schema";
 import { canonicalJson } from "../../lib/json/canonical";
-import { resolveDishCoverage } from "../images/public";
+import {
+  expectedFraming,
+  requireStoredImage,
+  resolveDishCoverage,
+} from "../images/public";
 import {
   type Executor,
   operationTime,
@@ -19,22 +29,23 @@ import {
   transaction,
 } from "../infra/db/client";
 import {
-  images,
   inferenceAttempts,
   inferenceTasks,
   modelVersions,
-  trainingJobs,
 } from "../infra/db/schema";
 import { documentDigest } from "../infra/digest";
 import { toModelVersion } from "../models/public";
-import { leaseIsHeld, lockWorkerSession } from "../workers/public";
-import { storeInferenceOutcome } from "./outcomes";
+import { claimSlot, lockWorkerSession, releaseSlot } from "../workers/public";
 import {
-  INFERENCE_LEASE_SECONDS,
+  readExpectedFraming,
+  storeInferenceOutcome,
+  validateOutcome,
+} from "./outcomes";
+import {
   INFERENCE_WORKER_COOLDOWN_SECONDS,
   inferenceBudgetSeconds,
 } from "./policy";
-import { versionCanInfer } from "./reading-sql";
+import { hasFreshOutcome, versionCanInfer } from "./reading-sql";
 import {
   type Attempt,
   attemptIsActive,
@@ -46,21 +57,16 @@ import {
   taskKey,
 } from "./tasks";
 
-async function taskCoverage(db: Executor, task: Task, version: ModelVersion) {
-  if (version.artifact?.inference.area !== "dish") return null;
-  const image = single(
-    await db
-      .select({
-        width: images.width,
-        height: images.height,
-        dishAnalysis: images.dishAnalysis,
-        dishOverride: images.dishOverride,
-      })
-      .from(images)
-      .where(eq(images.id, task.imageId)),
-    "images",
+/** Reads the framing once, so the coverage a worker gets and the key its result carries agree. */
+async function claimFraming(
+  db: Executor,
+  task: Task,
+  area: ModelArea,
+): Promise<Pick<Attempt, "coverage" | "framingDigest">> {
+  if (area !== "dish") return { coverage: null, framingDigest: FULL_FRAMING };
+  const { coverage, fallback } = resolveDishCoverage(
+    await requireStoredImage(task.imageId, db),
   );
-  const { coverage, fallback } = resolveDishCoverage(image);
   if (fallback)
     console.info(
       `${JSON.stringify({
@@ -70,88 +76,65 @@ async function taskCoverage(db: Executor, task: Task, version: ModelVersion) {
         reason: fallback,
       })}\n`,
     );
-  return coverage;
+  return { coverage, framingDigest: framingDigest(coverage) };
 }
 
-async function assignment(
-  db: Executor,
-  task: Task,
+function assignment(
+  row: typeof modelVersions.$inferSelect,
   attempt: Attempt,
   at: Date,
 ) {
-  const row = single(
-    await db
-      .select()
-      .from(modelVersions)
-      .where(eq(modelVersions.id, task.modelVersionId)),
-    "model_versions",
-  );
   const version = toModelVersion(row);
   return inferenceAssignmentSchema.parse({
     manifest: inferenceModelManifest(version),
-    image: task.imageId,
-    coverage: await taskCoverage(db, task, version),
+    image: attempt.imageId,
+    coverage: attempt.coverage,
     attempt: attempt.attempt,
-    leaseExpiresAt: attempt.leaseExpiresAt.toISOString(),
     deadlineAt: attempt.deadlineAt.toISOString(),
     serverTime: at.toISOString(),
   });
 }
 
+type InferenceWork = Extract<ActiveWork, { kind: "inference" }>;
+
+/** The assignment behind an inference slot, null once it expired; undefined when its task was deleted. */
+async function heldAssignment(
+  work: InferenceWork,
+  at: Date,
+  db: Executor,
+): Promise<z.infer<typeof inferenceAssignmentSchema> | null | undefined> {
+  const [row] = await db
+    .select({
+      version: modelVersions,
+      attempt: inferenceAttempts,
+      active: attemptIsActive(at),
+    })
+    .from(inferenceAttempts)
+    .innerJoin(
+      modelVersions,
+      eq(modelVersions.id, inferenceAttempts.modelVersionId),
+    )
+    .where(attemptKey(work, work.attempt));
+  if (!row) return undefined;
+  return row.active ? assignment(row.version, row.attempt, at) : null;
+}
+
+/** Gives the worker its current assignment again, or fills its empty slot with the next task. */
 export async function claimInferenceTask(
   owner: WorkerIdentity,
   suppliedAt?: Date,
 ) {
-  // Lock ordering: run task-only reconciliation before locking the worker session
-  // to prevent deadlocks with concurrent reclaimers.
+  // Each expiry locks the worker it takes the task from, so this runs before the claim's own lock.
   await maintainInferenceTasks(suppliedAt);
   return transaction(async (db) => {
-    const worker = await lockWorkerSession(owner, db);
-    const [held] = await db
-      .select()
-      .from(inferenceAttempts)
-      .where(
-        and(
-          eq(inferenceAttempts.workerId, worker.workerId),
-          eq(inferenceAttempts.status, "running"),
-        ),
-      );
-    if (held) {
-      const task = await lockInferenceTask(
-        {
-          digest: held.imageId,
-          versionId: held.modelVersionId,
-        },
-        db,
-      );
-
-      const at = await operationTime(db, suppliedAt);
-      const [live] = await db
-        .select()
-        .from(inferenceAttempts)
-        .where(
-          and(
-            attemptKey(
-              { digest: held.imageId, versionId: held.modelVersionId },
-              held.attempt,
-            ),
-            attemptIsActive(at),
-          ),
-        );
-      return live ? assignment(db, task, live, at) : null;
-    }
+    const { slot } = await lockWorkerSession(owner, db);
     const at = await operationTime(db, suppliedAt);
-    const [training] = await db
-      .select({ id: trainingJobs.id })
-      .from(trainingJobs)
-      .where(
-        and(
-          eq(trainingJobs.workerId, owner.workerId),
-          leaseIsHeld(trainingJobs, at),
-        ),
-      )
-      .limit(1);
-    if (training) return null;
+    if (slot?.kind === "training") return null;
+    if (slot) {
+      const held = await heldAssignment(slot, at, db);
+      if (held !== undefined) return held;
+      await releaseSlot(owner, slot, db);
+    }
     const [cooling] = await db
       .select({ attempt: inferenceAttempts.attempt })
       .from(inferenceAttempts)
@@ -179,6 +162,18 @@ export async function claimInferenceTask(
           eq(inferenceTasks.status, "queued"),
           lte(inferenceTasks.availableAt, at),
           versionCanInfer(),
+          isNotNull(
+            expectedFraming(
+              inferenceTasks.imageId,
+              inferenceTasks.modelVersionId,
+            ),
+          ),
+          not(
+            hasFreshOutcome(
+              inferenceTasks.imageId,
+              inferenceTasks.modelVersionId,
+            ),
+          ),
         ),
       )
       .orderBy(
@@ -200,21 +195,20 @@ export async function claimInferenceTask(
       attempt: task.attempt + 1,
       workerId: owner.workerId,
       sessionId: owner.sessionId,
+      ...(await claimFraming(
+        db,
+        task,
+        candidate.version.artifact!.inference.area,
+      )),
       startedAt: at,
       deadlineAt,
-      leaseExpiresAt: new Date(
-        Math.min(
-          deadlineAt.getTime(),
-          at.getTime() + INFERENCE_LEASE_SECONDS * 1000,
-        ),
-      ),
       status: "running",
     };
     const stored = single(
       await db.insert(inferenceAttempts).values(attempt).returning(),
-      "inferenceAttempts",
+      "inference_attempts",
     );
-    const updated = single(
+    single(
       await db
         .update(inferenceTasks)
         .set({
@@ -226,20 +220,36 @@ export async function claimInferenceTask(
         .where(
           taskKey({ digest: task.imageId, versionId: task.modelVersionId }),
         )
-        .returning(),
-      "inferenceTasks",
+        .returning({ imageId: inferenceTasks.imageId }),
+      "inference_tasks",
     );
-    return assignment(db, updated, stored, at);
+    await claimSlot(
+      owner,
+      {
+        kind: "inference",
+        versionId: task.modelVersionId,
+        digest: task.imageId,
+        attempt: attempt.attempt,
+      },
+      at,
+      db,
+    );
+    return assignment(candidate.version, stored, at);
   });
 }
 
-async function ownedAttempt(
+/** Locks everything ending an attempt changes, then reads whether the attempt still runs. */
+async function lockOwnedAttempt(
   db: Executor,
   target: InferenceTarget,
   owner: AttemptOwner,
-): Promise<Attempt> {
-  const [attempt] = await db
-    .select()
+  suppliedAt?: Date,
+) {
+  const worker = await lockWorkerSession(owner, db);
+  const task = await lockInferenceTask(target, db);
+  const at = await operationTime(db, suppliedAt);
+  const [row] = await db
+    .select({ attempt: inferenceAttempts, active: attemptIsActive(at) })
     .from(inferenceAttempts)
     .where(
       and(
@@ -248,55 +258,23 @@ async function ownedAttempt(
         eq(inferenceAttempts.sessionId, owner.sessionId),
       ),
     );
-  if (!attempt)
+  if (!row)
     throw new InferenceAttemptConflictError(
       "This execution does not own the inference attempt",
     );
-  return attempt;
-}
-function requireLive(task: Task, attempt: Attempt, at: Date): void {
-  if (
-    task.status !== "running" ||
-    task.attempt !== attempt.attempt ||
-    attempt.status !== "running" ||
-    attempt.leaseExpiresAt <= at ||
-    attempt.deadlineAt <= at
-  )
-    throw new InferenceAttemptConflictError(
-      "Inference execution is expired or superseded",
-    );
+  return { ...row, worker, task, at };
 }
 
-export async function renewInferenceTask(
-  target: InferenceTarget,
-  owner: AttemptOwner,
-  suppliedAt?: Date,
-) {
-  return transaction(async (db) => {
-    await lockWorkerSession(owner, db);
-    const task = await lockInferenceTask(target, db);
-    const attempt = await ownedAttempt(db, target, owner);
-    const at = await operationTime(db, suppliedAt);
-    requireLive(task, attempt, at);
-    const leaseExpiresAt = new Date(
-      Math.min(
-        attempt.deadlineAt.getTime(),
-        at.getTime() + INFERENCE_LEASE_SECONDS * 1000,
-      ),
-    );
-    await db
-      .update(inferenceAttempts)
-      .set({ leaseExpiresAt })
-      .where(attemptKey(target, attempt.attempt));
-    return {
-      leaseExpiresAt: leaseExpiresAt.toISOString(),
-      deadlineAt: attempt.deadlineAt.toISOString(),
-      serverTime: at.toISOString(),
-    };
-  });
-}
+const expiredAttempt = () =>
+  new InferenceAttemptConflictError(
+    "Inference execution is expired or superseded",
+  );
 
-/** Idempotent on receipt replay after lease expiry; fences stale uncommitted writes. */
+/**
+ * Idempotent on receipt replay after the session lapses; fences stale uncommitted writes. When the
+ * framing changed while the worker ran, the attempt still succeeds but its result is dropped
+ * and the task waits for another one.
+ */
 export async function completeInferenceTask(
   target: InferenceTarget,
   result: DetectionResult,
@@ -304,22 +282,42 @@ export async function completeInferenceTask(
   suppliedAt?: Date,
 ): Promise<void> {
   await transaction(async (db) => {
-    const worker = await lockWorkerSession(owner, db);
-    const task = await lockInferenceTask(target, db);
-    const attempt = await ownedAttempt(db, target, owner);
+    const { worker, attempt, at, active } = await lockOwnedAttempt(
+      db,
+      target,
+      owner,
+      suppliedAt,
+    );
     const digest = documentDigest(result);
     if (attempt.status === "succeeded" && attempt.resultDigest === digest)
       return;
-    const at = await operationTime(db, suppliedAt);
-    requireLive(task, attempt, at);
-    await storeInferenceOutcome(target, result, worker, at, db);
+    if (!active) throw expiredAttempt();
+    await validateOutcome(target, result, worker, db);
+    const expected = await readExpectedFraming(target, db);
+    const current = attempt.framingDigest === expected;
+    if (current) await storeInferenceOutcome(target, result, expected, at, db);
     await db
       .update(inferenceAttempts)
       .set({ status: "succeeded", finishedAt: at, resultDigest: digest })
       .where(attemptKey(target, attempt.attempt));
+    await releaseSlot(
+      owner,
+      { kind: "inference", ...target, attempt: attempt.attempt },
+      db,
+    );
     await db
       .update(inferenceTasks)
-      .set({ status: "succeeded", finishedAt: at, error: null })
+      .set(
+        current
+          ? { status: "succeeded", finishedAt: at, error: null }
+          : {
+              status: "queued",
+              attemptsInCycle: 0,
+              availableAt: at,
+              finishedAt: null,
+              error: null,
+            },
+      )
       .where(taskKey(target));
   });
 }
@@ -331,16 +329,18 @@ export async function failInferenceTask(
   suppliedAt?: Date,
 ): Promise<void> {
   await transaction(async (db) => {
-    await lockWorkerSession(owner, db);
-    const task = await lockInferenceTask(target, db);
-    const attempt = await ownedAttempt(db, target, owner);
+    const { task, attempt, at, active } = await lockOwnedAttempt(
+      db,
+      target,
+      owner,
+      suppliedAt,
+    );
     if (
       attempt.status === "failed" &&
       canonicalJson(attempt.failure) === canonicalJson(failure)
     )
       return;
-    const at = await operationTime(db, suppliedAt);
-    requireLive(task, attempt, at);
+    if (!active) throw expiredAttempt();
     await finishFailedAttempt(task, attempt, failure, at, db);
   });
 }

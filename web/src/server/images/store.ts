@@ -1,7 +1,7 @@
 import { MAX_IMAGE_BYTES } from "../../domain/images/canonical";
 import { ImageSourceInvalidError } from "../../domain/images/errors";
 import { createSingleFlight } from "../../lib/async/work";
-import { blobExists, putImmutableBlob } from "../infra/blobs/store";
+import { storeRootedBlob } from "../infra/blobs/rooted";
 import {
   type Executor,
   operationTime,
@@ -37,13 +37,15 @@ function assertStorable(bytes: Uint8Array): void {
   }
 }
 
-// Coordinated with GC via lockImage: immutable blobs must be written before the DB row roots them.
+// The collector sweeps under the same lock, so a blob confirmed here stays until the row roots it.
 async function recordImage(
   image: CanonicalImage,
+  confirmStored: () => Promise<void>,
   db: Executor,
 ): Promise<StoredImage & { needsAnalysis: boolean }> {
   const { digest, bytes, width, height } = image;
   await lockImage(digest, db);
+  await confirmStored();
   const receivedAt = await operationTime(db);
   const rows = await db
     .insert(images)
@@ -92,13 +94,11 @@ const storing = createSingleFlight<StoredImage>();
 
 function store(image: CanonicalImage): Promise<StoredImage> {
   return storing(image.digest, async () => {
-    const key = imageBlobKey(image.digest);
-    await putImmutableBlob(key, image.bytes);
-    const { needsAnalysis, ...stored } = await transaction((db) =>
-      recordImage(image, db),
+    const { needsAnalysis, ...stored } = await storeRootedBlob(
+      imageBlobKey(image.digest),
+      image.bytes,
+      (confirm) => transaction((db) => recordImage(image, confirm, db)),
     );
-    // An older, identical orphan may have been swept while we waited for the lock.
-    if (!(await blobExists(key))) await putImmutableBlob(key, image.bytes);
     if (needsAnalysis) kickImageAnalysis();
     return stored;
   });

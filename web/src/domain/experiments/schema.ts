@@ -149,7 +149,6 @@ function distinctIds(ids: readonly string[]): boolean {
 }
 
 export const experimentRequestSchema = z.strictObject({
-  modelId: resourceIdSchema,
   name: experimentNameSchema,
   plantMaterial: plantMaterialSchema.default(""),
   explantType: explantTypeSchema.default(""),
@@ -162,13 +161,13 @@ export const experimentRequestSchema = z.strictObject({
     .min(1, "An experiment needs at least one treatment")
     .max(50, "An experiment can have at most 50 treatments")
     .refine(distinctNames, "Two treatments cannot share a name"),
+  model: resourceIdSchema,
 });
 
 export type ExperimentRequest = z.infer<typeof experimentRequestSchema>;
 export type ExperimentRequestInput = z.input<typeof experimentRequestSchema>;
 
 export const experimentUpdateSchema = z.strictObject({
-  modelId: resourceIdSchema.optional(),
   experiment: experimentIdSchema,
   name: experimentNameSchema,
   plantMaterial: plantMaterialSchema,
@@ -177,6 +176,7 @@ export const experimentUpdateSchema = z.strictObject({
   notes: experimentNotesSchema,
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean(),
+  model: resourceIdSchema.optional(),
 });
 
 export type ExperimentUpdate = z.infer<typeof experimentUpdateSchema>;
@@ -382,6 +382,11 @@ export const observationImageRefSchema = z.strictObject({
 });
 
 export type ObservationImageRef = z.infer<typeof observationImageRefSchema>;
+
+/** Workbench only: what a person takes off a unit goes back to their photo inbox unless they decline. */
+export const observationImageRemovalSchema = observationImageRefSchema.extend({
+  returnToInbox: z.boolean().default(true),
+});
 
 const unitPhotoSchema = z.strictObject({
   unit: unitIdSchema,

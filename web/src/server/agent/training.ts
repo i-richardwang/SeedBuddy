@@ -2,22 +2,14 @@ import { z } from "zod";
 
 import { resourceIdSchema } from "../../domain/identifiers/schema";
 import { modelRefSchema } from "../../domain/models/schema";
+import { trainingCommands } from "../../domain/training/commands";
 import { TrainingRunNotFoundError } from "../../domain/training/errors";
 import {
   observedEpochSchema,
   offlineRunSchema,
-  recordImportSchema,
 } from "../../domain/training/history";
-import { trainingOverridesSchema } from "../../domain/training/parameters";
-import {
-  DEFAULT_TRAINING_PRESET_ID,
-  trainingPresetIdSchema,
-} from "../../domain/training/recipes";
-import {
-  trainingControlSchema,
-  trainingRecipeSchema,
-  trainingRunSchema,
-} from "../../domain/training/schema";
+import { trainingPresetIdSchema } from "../../domain/training/recipes";
+import { trainingRunSchema } from "../../domain/training/schema";
 import { workerHardwareSchema } from "../../domain/workers/schema";
 import {
   listModelTrainingRuns,
@@ -58,51 +50,18 @@ export const trainingOperations = [
     handler: (_input, user) => listTrainingWorkerOverviews(user),
   }),
   command({
-    scopes: ["models"],
+    ...trainingCommands.startRun,
     transaction: "service",
-    name: "start-training-run",
     description:
       "Queue training on a frozen snapshot of confirmed samples in the optional tag scope. Pass a preset (standard by default, or fast) with optional overrides, or pass a complete recipe alone. Set targetWorkerId to null for any shared Worker or choose one from list-training-workers.",
-    destructive: false,
-    input: modelRefSchema
-      .extend({
-        tagIds: z.array(z.uuid()).optional(),
-        recipe: trainingRecipeSchema.optional(),
-        preset: trainingPresetIdSchema.optional(),
-        overrides: trainingOverridesSchema.optional(),
-        targetWorkerId: resourceIdSchema.nullable(),
-      })
-      .refine(
-        ({ recipe, preset, overrides }) =>
-          !recipe || (preset === undefined && overrides === undefined),
-        "Pass either a complete recipe or a preset with overrides",
-      ),
-    output: trainingRunSchema,
-    handler: (
-      { model, tagIds, recipe, preset, overrides, targetWorkerId },
-      user,
-    ) =>
-      createTrainingRun(
-        model,
-        {
-          tagIds,
-          targetWorkerId,
-          ...(recipe
-            ? { recipe }
-            : { presetId: preset ?? DEFAULT_TRAINING_PRESET_ID, overrides }),
-        },
-        user,
-      ),
+    handler: ({ model, ...request }, user) =>
+      createTrainingRun(model, request, user),
   }),
   command({
-    scopes: ["models"],
+    ...trainingCommands.importRecord,
     transaction: "operation",
-    name: "import-training-record",
     description:
       "Import measured epochs for an existing imported model version, or record an independent run using its ID, recipe and external corpus. Repeated metrics must agree.",
-    destructive: false,
-    input: recordImportSchema,
-    output: z.strictObject({ runId: resourceIdSchema }),
     handler: (input, db) => importTrainingRecord(input, db),
   }),
   query({
@@ -150,18 +109,10 @@ export const trainingOperations = [
     handler: ({ model }) => listModelTrainingRuns(model),
   }),
   command({
-    scopes: ["models"],
+    ...trainingCommands.controlRun,
     transaction: "service",
-    name: "control-training-run",
     description:
       "Pause, cancel, or resume a training run against its current attempt number. Resume can target another eligible Worker or pass restart to discard local checkpoints.",
-    destructive: true,
-    input: modelRefSchema.extend({
-      runId: resourceIdSchema,
-      attempt: z.int().nonnegative(),
-      control: trainingControlSchema,
-    }),
-    output: trainingRunSchema,
     handler: ({ model, runId, attempt, control }, user) =>
       controlTrainingRun(model, runId, attempt, control, user),
   }),

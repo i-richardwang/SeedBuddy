@@ -14,7 +14,6 @@ import { adoptClearImageSuggestions } from "../annotations/image-decisions";
 import {
   changesetDetail,
   changesetSummaries,
-  confirmImageScan,
   decideImageSuggestions,
   rejectImageScan,
   revertChangeset,
@@ -89,11 +88,10 @@ async function acceptPendingBatch(ref: AnnotationRef, changesetId: string) {
       "human",
     );
     expect(instances).not.toBeNull();
-    await confirmImageScan(ref, "reviewer", {
+    await storeAnnotation(ref, instances!, reading.revisionId, "reviewer", {
+      kind: "confirmScan",
       changesetId,
-      instances: instances!,
       opIds: ids,
-      expectedRevisionId: reading.revisionId,
     });
     return;
   }
@@ -439,7 +437,7 @@ test("a dish sweep can remove only canonical boxes in scanned cores", async () =
     { op: { type: "remove" }, delta: { before: [center] } },
   ]);
   expect((await readAnnotation(ref))?.instances).toEqual([corner, center]);
-  await acceptPendingBatch(ref, batch.batch.id);
+  await acceptPendingBatch(ref, batch.proposal.id);
   expect((await readAnnotation(ref))?.instances).toEqual([corner]);
 });
 
@@ -662,7 +660,7 @@ test("confirming a scanned image as a whole settles what its scan still proposes
     boxes,
     (await readAnnotationReading(ref)).revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect((await changesetDetail(run.id, db)).ops).toMatchObject([
     { status: "rejected", conflict: "superseded", decidedBy: "reviewer" },
@@ -698,7 +696,7 @@ test("an empty scan stays pending until explicit whole-image confirmation", asyn
     [],
     (await readAnnotationReading(ref)).revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   expect(await summary()).toMatchObject({
     unconfirmedScans: 0,
@@ -706,7 +704,7 @@ test("an empty scan stays pending until explicit whole-image confirmation", asyn
   });
 });
 
-test("concurrent claims prefer distinct regions, reuse oldest leases, and expire after five minutes", async () => {
+test("concurrent claims prefer distinct regions, reuse the oldest hint, and expire after five minutes", async () => {
   const [digest] = await storeTexts(["lease-tasks"]);
   const model = await createModel({
     id: crypto.randomUUID(),
@@ -733,7 +731,7 @@ test("concurrent claims prefer distinct regions, reuse oldest leases, and expire
   expect(new Set([a, b, c, d].map((task) => task.taskId)).size).toBe(4);
   const first = [a.taskId, b.taskId].sort()[0]!;
   expect((await claim(30)).taskId).toBe(first);
-  // The oldest claim is now on the second task. Once all leases expire,
+  // The oldest claim is now on the second task. Once all hints expire,
   // the first task is again selected in stable task order.
   expect((await claim(5 * 60_000 + 31)).taskId).toBe(first);
   await cancelAnnotationRun(ref);

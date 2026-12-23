@@ -10,7 +10,7 @@ import { seedDetectionResult } from "../testing/inference";
 import { readAnnotation } from "../testing/records";
 import { testHeartbeat } from "../testing/workers";
 import { storeAnnotation } from "./documents";
-import { canonical } from "./revisions";
+import { readHead } from "./revisions";
 
 async function detected(name: string, worker: string) {
   const { version } = await observeImages(name, [name]);
@@ -45,7 +45,7 @@ describe("annotations", () => {
     const stored = await storeAnnotation(ref, instances, null);
     expect(stored).toEqual({
       status: "saved",
-      revisionId: (await canonical(ref, await database()))!.revisionId,
+      revisionId: (await readHead(ref, await database()))!.revisionId,
       remaining: 0,
       hasPendingScan: false,
     });
@@ -93,7 +93,7 @@ test("only one save can replace a shared base, including an unreviewed image", a
     AnnotationConflictError,
   );
 
-  const base = (await canonical(ref, await database()))!.revisionId;
+  const base = (await readHead(ref, await database()))!.revisionId;
   await storeAnnotation(ref, [], base);
   await expect(storeAnnotation(ref, [box], base)).rejects.toBeInstanceOf(
     AnnotationConflictError,
@@ -124,17 +124,17 @@ test("an edit from a partial draft preserves another reviewer's whole-image conf
   const { ref } = await detected("first-save", "first-save-worker");
   const db = await database();
   const first = await storeAnnotation(ref, [box], null);
-  expect((await canonical(ref, db))?.complete).toBe(false);
+  expect((await readHead(ref, db))?.complete).toBe(false);
   const confirmed = await storeAnnotation(
     ref,
     [box],
     first.revisionId,
     "reviewer",
-    true,
+    { kind: "save", complete: true },
   );
   const edited = [{ ...box, class: "germinated" }];
   await storeAnnotation(ref, edited, confirmed.revisionId);
-  expect(await canonical(ref, db)).toMatchObject({
+  expect(await readHead(ref, db)).toMatchObject({
     complete: true,
     document: { instances: edited },
   });

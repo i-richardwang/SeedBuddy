@@ -2,16 +2,12 @@ import { eq } from "drizzle-orm";
 
 import type { TrainingRecordDetail } from "../../domain/training/read-model";
 import { isTrainingRunResumable } from "../../domain/training/schema";
-import { trainingRunStall } from "../../domain/training/stall";
 import { operationTime, single, snapshot } from "../infra/db/client";
 import { models } from "../infra/db/schema";
 import { toModel } from "../models/public";
-import {
-  activeTrainingRun,
-  listTrainingAttempts,
-  trainingLeaseIsHeld,
-} from "../training/public";
+import { listTrainingAttempts } from "../training/public";
 import { listTrainingWorkerOverviews } from "./list-training-worker-overviews";
+import { trainingRunProgress } from "./stamps";
 import { readTrainingHistory } from "./training-history";
 
 export async function trainingRecordDetail(
@@ -42,20 +38,12 @@ export async function trainingRecordDetail(
     return {
       ...detail,
       kind: "managed",
+      ...(await trainingRunProgress(run, at, db)),
       run,
       senderId: history.senderId,
       senderName: history.senderName,
       scopeLabel: history.scopeLabel,
       presetId: history.presetId,
-      stall: trainingRunStall(run, {
-        at,
-        leaseHeld:
-          run.state.status === "running" &&
-          (await trainingLeaseIsHeld(runId, at, db)),
-      }),
-      blockedByRunId: resumable
-        ? ((await activeTrainingRun(modelId, db))?.id ?? null)
-        : null,
       attempts: await listTrainingAttempts(runId, db),
       workers: resumable ? await listTrainingWorkerOverviews(user, at, db) : [],
     };

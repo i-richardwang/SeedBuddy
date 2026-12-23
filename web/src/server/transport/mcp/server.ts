@@ -8,17 +8,34 @@ import {
 import packageJson from "../../../../package.json";
 import {
   type AgentOperation,
-  agentOperations,
-  executeAgentOperation,
+  type AgentPanel,
+  agentTools,
+  executeAgentTool,
 } from "../../agent/public";
 import { admittedAccount, guardMcpRequest, serveAuthorized } from "./access";
-import { registerAnnotationTools } from "./annotation";
+import { registerAnnotationPrompts } from "./annotation-prompts";
 import { mcpErrorContent } from "./errors";
 
 function toolAnnotations(operation: AgentOperation): ToolAnnotations {
-  return operation.kind === "query"
-    ? { readOnlyHint: true, openWorldHint: false }
-    : { destructiveHint: operation.destructive, openWorldHint: false };
+  return {
+    readOnlyHint: operation.kind === "query",
+    destructiveHint: operation.destructive,
+    openWorldHint: false,
+    ...(operation.idempotent && { idempotentHint: true }),
+  };
+}
+
+const textContent = (text: string) => ({ type: "text" as const, text });
+
+function panelContent(panel: AgentPanel) {
+  if (panel.kind === "image")
+    return {
+      type: "image" as const,
+      data: panel.bytes.toString("base64"),
+      mimeType: "image/png",
+    };
+  const { value } = panel;
+  return textContent(typeof value === "string" ? value : JSON.stringify(value));
 }
 
 function buildServer({ authInfo }: McpRequestContext): McpServer {
@@ -37,8 +54,8 @@ function buildServer({ authInfo }: McpRequestContext): McpServer {
         }
       : {},
   );
-  if (annotation) registerAnnotationTools(server, user);
-  for (const operation of agentOperations.values()) {
+  if (annotation) registerAnnotationPrompts(server);
+  for (const operation of agentTools.values()) {
     if (!operation.scopes.some((scope) => scopes.includes(scope))) continue;
     server.registerTool(
       operation.name,
@@ -49,12 +66,15 @@ function buildServer({ authInfo }: McpRequestContext): McpServer {
         annotations: toolAnnotations(operation),
       },
       async (args) => {
-        const outcome = await executeAgentOperation(operation.name, args, user);
+        const outcome = await executeAgentTool(operation.name, args, user);
         if (!outcome.ok) {
           return mcpErrorContent(outcome);
         }
         return {
-          content: [{ type: "text", text: JSON.stringify(outcome.output) }],
+          content: [
+            textContent(JSON.stringify(outcome.output)),
+            ...outcome.panels.map(panelContent),
+          ],
           structuredContent: outcome.output,
         };
       },

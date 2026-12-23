@@ -1,10 +1,9 @@
 import type { ModelArtifact } from "../../domain/models/schema";
 
-export const INFERENCE_LEASE_SECONDS = 90;
 export const INFERENCE_MAX_ATTEMPTS = 3;
 export const INFERENCE_WORKER_COOLDOWN_SECONDS = 60;
 
-/** Fixed per-attempt timeout budget (scales with input size; never extended on renewal). */
+/** Fixed per-attempt timeout budget (scales with input size; heartbeats never extend it). */
 export function inferenceBudgetSeconds(artifact: ModelArtifact): number {
   return Math.min(
     1800,

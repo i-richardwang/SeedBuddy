@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { eq, inArray, lt } from "drizzle-orm";
+import { eq, inArray, lt, sql } from "drizzle-orm";
 
 import type { ModelBundle } from "../../domain/models/bundle";
 import { classesAmong } from "../../domain/models/classes";
@@ -15,6 +15,7 @@ import {
 } from "../../domain/models/schema";
 import { canonicalJson } from "../../lib/json/canonical";
 import {
+  listBlobEntries,
   listBlobs,
   openBlob,
   putImmutableBlob,
@@ -25,11 +26,11 @@ import {
   database,
   type Executor,
   operationTime,
+  queryBatches,
   transaction,
 } from "../infra/db/client";
 import { modelUploads, modelVersions } from "../infra/db/schema";
 import { contentDigest, documentDigest } from "../infra/digest";
-import { lockOfflineRecord } from "./offline-record";
 import {
   readModelVersion,
   registerModelVersion,
@@ -157,32 +158,43 @@ export async function legacyUploadDigest(id: string) {
   };
 }
 
-/** Register the uploaded weights and their offline training record in the same transaction. */
-export async function registerUploadedModel(
+interface UploadRegistration {
+  uploadId: string;
+  modelId: string;
+  versionId: string;
+  bundle: ModelBundle;
+  source: ModelVersion["source"];
+  artifactDigest: string;
+  weightsKey: string;
+}
+
+/** Locks the reservation and answers with the version it already made, or what registering one needs. */
+export async function openUploadRegistration(
   uploadId: string,
   legacy: { key: string; digest: string } | null,
-  runId: string | undefined,
   at: Date,
   db: Executor,
-): Promise<ModelVersion> {
+): Promise<
+  { registered: ModelVersion } | { registered: null; draft: UploadRegistration }
+> {
   const row = await requireUpload(uploadId, at, db);
   if (row.versionId) {
     const registered = await readModelVersion(row.versionId, db);
-    if (registered) return registered;
+    if (registered) return { registered };
   }
-  const origin: ModelVersion["source"] = {
+  const source: ModelVersion["source"] = {
     kind: "import",
     bundleDigest: documentDigest(row.bundle),
     provenance: row.bundle.provenance,
   };
-  const id = modelBundleVersionId(row.modelId, row.bundle, origin);
+  const id = modelBundleVersionId(row.modelId, row.bundle, source);
   const existing = await readModelVersion(id, db);
   if (existing) {
     await db
       .update(modelUploads)
       .set({ versionId: id })
       .where(eq(modelUploads.id, uploadId));
-    return existing;
+    return { registered: existing };
   }
   const digest =
     row.artifactDigest ??
@@ -191,40 +203,55 @@ export async function registerUploadedModel(
     throw new ModelPublicationInvalidError(
       "Upload weights before registering the version",
     );
-  const record = await lockOfflineRecord(
-    row.modelId,
-    runId ?? `train-${contentDigest(id)}`,
-    { recipe: row.bundle.training, corpus: row.bundle.provenance.corpus },
-    at,
-    db,
-  );
+  return {
+    registered: null,
+    draft: {
+      uploadId,
+      modelId: row.modelId,
+      versionId: id,
+      bundle: row.bundle,
+      source,
+      artifactDigest: digest,
+      weightsKey: row.weightsKey,
+    },
+  };
+}
+
+/** Publishes an opened registration under the training record declared in the same transaction. */
+export async function registerUploadedModel(
+  draft: UploadRegistration,
+  trainingRecordId: string,
+  at: Date,
+  db: Executor,
+): Promise<ModelVersion> {
+  const { bundle } = draft;
   const version = await registerModelVersion(
     modelVersionSchema.parse({
-      id,
-      modelId: row.modelId,
-      classes: row.bundle.classes,
+      id: draft.versionId,
+      modelId: draft.modelId,
+      classes: bundle.classes,
       createdAt: at.toISOString(),
-      source: origin,
+      source: draft.source,
       artifact: {
         kind: "ultralytics",
-        digest,
-        weights: row.bundle.weights,
-        inference: row.bundle.inference,
-        validation: row.bundle.validation,
-        training: row.bundle.training,
+        digest: draft.artifactDigest,
+        weights: bundle.weights,
+        inference: bundle.inference,
+        validation: bundle.validation,
+        training: bundle.training,
       },
     }),
     db,
     {
-      trainingRecordId: record.id,
-      weightsKey: row.weightsKey,
-      selectedEpoch: row.bundle.provenance.selectedEpoch,
+      trainingRecordId,
+      weightsKey: draft.weightsKey,
+      selectedEpoch: bundle.provenance.selectedEpoch,
     },
   );
   await db
     .update(modelUploads)
-    .set({ versionId: id })
-    .where(eq(modelUploads.id, uploadId));
+    .set({ versionId: version.id })
+    .where(eq(modelUploads.id, draft.uploadId));
   return version;
 }
 
@@ -246,30 +273,71 @@ export async function openModelWeights(versionId: string) {
   return blob;
 }
 
-/** New reservations never reuse a collected key. A reservation or published version roots its bytes. */
-export async function collectUnreferencedModelWeights(): Promise<string[]> {
+const TRAINED_WEIGHTS = "model-weights/";
+
+/** Trained weights are addressed by content, so runs with equal weights share one object. */
+export function trainedWeightsKey(digest: string): string {
+  return `${TRAINED_WEIGHTS}${digest}`;
+}
+
+/** Serializes registering a weights object with sweeping it. */
+export async function lockModelWeights(
+  key: string,
+  db: Executor,
+): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+}
+
+// Trained weights are written before the version that roots them.
+const ORPHAN_GRACE_MS = 5 * 60 * 1000;
+
+async function rootedWeights(keys: string[], db: Executor) {
+  const rows = await db
+    .select({ key: modelVersions.weightsKey })
+    .from(modelVersions)
+    .where(inArray(modelVersions.weightsKey, keys))
+    .union(
+      db
+        .select({ key: modelUploads.weightsKey })
+        .from(modelUploads)
+        .where(inArray(modelUploads.weightsKey, keys)),
+    );
+  return new Set(rows.map((row) => row.key));
+}
+
+/**
+ * Sweeps weights that neither an upload reservation nor a version roots. Reservations never
+ * reuse a collected key, so uploads need no grace period.
+ */
+export async function collectUnreferencedModelWeights(
+  suppliedAt?: Date,
+): Promise<string[]> {
   const db = await database();
-  const at = await operationTime(db);
+  const at = await operationTime(db, suppliedAt);
   await db.delete(modelUploads).where(lt(modelUploads.expiresAt, at));
+  const cutoff = at.getTime() - ORPHAN_GRACE_MS;
+  const [uploaded, trained] = await Promise.all([
+    listBlobs("model-artifacts/"),
+    listBlobEntries(TRAINED_WEIGHTS),
+  ]);
+  const keys = [
+    ...uploaded,
+    ...trained.flatMap(({ key, lastModified }) =>
+      lastModified && lastModified.getTime() <= cutoff ? [key] : [],
+    ),
+  ];
   const removed: string[] = [];
-  const keys = await listBlobs("model-artifacts/");
-  for (let offset = 0; offset < keys.length; offset += 500) {
-    const chunk = keys.slice(offset, offset + 500);
-    const rooted = await db
-      .select({ key: modelVersions.weightsKey })
-      .from(modelVersions)
-      .where(inArray(modelVersions.weightsKey, chunk))
-      .union(
-        db
-          .select({ key: modelUploads.weightsKey })
-          .from(modelUploads)
-          .where(inArray(modelUploads.weightsKey, chunk)),
-      );
-    const live = new Set(rooted.map((row) => row.key));
+  for (const chunk of queryBatches(keys)) {
+    const live = await rootedWeights(chunk, db);
     for (const key of chunk) {
       if (live.has(key)) continue;
-      await removeBlob(key);
-      removed.push(key);
+      const swept = await transaction(async (db) => {
+        await lockModelWeights(key, db);
+        if ((await rootedWeights([key], db)).size > 0) return false;
+        await removeBlob(key);
+        return true;
+      });
+      if (swept) removed.push(key);
     }
   }
   return removed;

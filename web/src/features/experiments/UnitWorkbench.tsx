@@ -27,10 +27,13 @@ import type {
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
-import { createImageAnalysisRetry } from "../../functions/experiments";
+import {
+  createImageAnalysisRetry,
+  getObservationImageStamp,
+} from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useRouteRefresh } from "../../ui/hooks/useRouteRefresh";
+import { useRefreshOnChange } from "../../ui/hooks/useRefreshOnChange";
 import { useStep } from "../../ui/hooks/useStep";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
@@ -79,6 +82,7 @@ import {
 } from "./DayComparison";
 import { EnterManualReadingsDialog } from "./EnterManualReadingsDialog";
 import {
+  cultureEventLabel,
   exclusionNote,
   imageReviewLabel,
   imageReviewTone,
@@ -119,15 +123,19 @@ export function UnitWorkbench({
 }) {
   const { experiment, unit, treatments, navigation, shown } = series;
 
-  useRouteRefresh(
+  const active = experiment.archivedAt === null;
+  useRefreshOnChange(
+    () => getObservationImageStamp({ data: shown!.ref }),
+    shown?.stamp ?? null,
     5000,
-    shown !== null &&
+    active &&
+      shown !== null &&
       ((shown.canInfer &&
         shown.review.detection === null &&
         !shown.review.complete &&
         shown.failure === null) ||
         shown.review.progress !== null ||
-        (shown.model.area === "dish" && shown.dish.status === "pending")),
+        (shown.model.area === "dish" && shown.dish?.status === "pending")),
   );
 
   const treatment = treatments.find((item) => item.id === unit.treatment)!;
@@ -143,7 +151,6 @@ export function UnitWorkbench({
     series.observations,
     frame,
   );
-  const active = experiment.archivedAt === null;
   const at = series.observations.findIndex(
     (item) => item.observation.id === series.observation,
   );
@@ -326,6 +333,23 @@ export function UnitWorkbench({
               />
             </DescriptionsItem>
           )}
+        {series.records.length > 0 && (
+          <DescriptionsItem label={m.unit_recorded_by()}>
+            <span className="flex flex-col">
+              {series.records.map(({ record, recordedBy }) => (
+                <span key={record}>
+                  {m.unit_recorded_by_value({
+                    name: recordedBy,
+                    record:
+                      record === "count"
+                        ? m.manual_readings_label()
+                        : cultureEventLabel(record),
+                  })}
+                </span>
+              ))}
+            </span>
+          </DescriptionsItem>
+        )}
         {day?.rate != null && (
           <DescriptionsItem label={m.summary_measure_rate()}>
             <Text
@@ -596,7 +620,7 @@ export function UnitWorkbench({
     );
   }
 
-  if (!shown || !active) {
+  if (!shown?.dish) {
     const image = inView?.image;
     return (
       <Workbench title={title}>

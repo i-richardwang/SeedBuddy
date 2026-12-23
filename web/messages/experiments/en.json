@@ -58,6 +58,51 @@
   "exp_active": "Ongoing",
   "exp_all_models": "All models",
   "exp_archive": "Archive experiment",
+  "exp_archive_anyway": "Archive anyway",
+  "exp_archive_gaps_description": "Archiving freezes the experiment as it stands. Missing detections are not filled in later: to complete them, reopen the experiment and archive it again.",
+  "exp_archive_gaps_failed": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} photo failed to count",
+        "countPlural=other": "{formattedCount} photos failed to count"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "exp_archive_gaps_title": "Archive with unfinished photos?",
+  "exp_archive_gaps_unread": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} photo has no reading",
+        "countPlural=other": "{formattedCount} photos have no reading"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "exp_archive_gaps_waiting": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} photo is waiting for detection",
+        "countPlural=other": "{formattedCount} photos are waiting for detection"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "exp_archived": "Archived",
   "exp_archived_empty": "No archived experiments",
   "exp_archived_plain_toast": "Experiment archived",
@@ -451,6 +496,8 @@
   "unit_photo_not_unmatched": "Photo not unmatched",
   "unit_photo_unmatched": "Photo unmatched",
   "unit_previous": "Previous unit",
+  "unit_recorded_by": "Recorded by",
+  "unit_recorded_by_value": "{name} ({record})",
   "unit_replace": "Replace",
   "unit_replace_heading": "Replace {file}",
   "unit_retry": "Count again",
