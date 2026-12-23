@@ -4,6 +4,7 @@ import {
   observationCells,
   unitDays,
 } from "./cell-reading";
+import { rateKind } from "./measurement";
 import type {
   ExperimentRecords,
   ObservationImageCell,
@@ -67,6 +68,7 @@ export function unitRow(
     treatment,
     unit,
     observations: records.observations,
+    rateKind: rateKind(records.experiment.measurement),
     cells: row!.cells,
     baseline: row!.baseline,
   };

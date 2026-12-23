@@ -33,14 +33,14 @@ export const modelOperations = [
     ...modelCommands.create,
     transaction: "operation",
     description:
-      "Create a model with fixed classes, optional default `countedClasses`, and `area` (`dish` or `image`). Can be used for observations and annotation immediately before any trained version exists.",
+      "Create a model with fixed classes, optional defaults for what new experiments count (`numeratorClasses`) and divide by (`denominatorClasses`), each every class when omitted, and `area` (`dish` or `image`). Can be used for observations and annotation immediately before any trained version exists.",
     handler: (input, db) => createModel(input, db),
   }),
   command({
     ...modelCommands.updateSettings,
     transaction: "operation",
     description:
-      "Update a model's default `countedClasses`, `area` (`dish` or `image`), and AI annotation instructions/tiling. Classes remain immutable; existing observations, runs, snapshots, and versions keep their prior settings.",
+      "Update the `numeratorClasses` and `denominatorClasses` new experiments start with, `area` (`dish` or `image`), and AI annotation instructions/tiling. Classes remain immutable; existing experiments, runs, snapshots, and versions keep their prior settings.",
     handler: (input, db) => setModelSettings(input, db),
   }),
   command({

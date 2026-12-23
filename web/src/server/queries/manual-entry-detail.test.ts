@@ -6,7 +6,7 @@ import { manualEntryDetail } from "./manual-entry-detail";
 
 describe("entering a day's counts", () => {
   test("lists one treatment's units on the bench with what each reads", async () => {
-    const { experiment, first, second } = await observedTwice("Entry");
+    const { experiment, first, second, version } = await observedTwice("Entry");
     const records = await experimentRecordsDetail(experiment.id);
     const [a, b] = records!.treatments;
     const firstA = await manualEntryDetail({
@@ -35,10 +35,7 @@ describe("entering a day's counts", () => {
     ).toEqual([
       ["A-1", null],
       ["A-2", null],
-      [
-        "A-3",
-        Object.fromEntries(second.countedClasses.map((name) => [name, 2])),
-      ],
+      ["A-3", Object.fromEntries(version.classes.map((name) => [name, 2]))],
     ]);
     const secondB = await manualEntryDetail({
       experiment: experiment.id,

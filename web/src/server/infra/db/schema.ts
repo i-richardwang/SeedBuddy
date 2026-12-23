@@ -37,6 +37,7 @@ import {
 import type { RegionProposal } from "../../../domain/annotation-runs/tasks";
 import type { DetectionResult } from "../../../domain/detection/schema";
 import { CULTURE_EVENT_TYPES } from "../../../domain/experiments/culture-events";
+import { BASELINE_MODES } from "../../../domain/experiments/measurement";
 import type { TreatmentFactor } from "../../../domain/experiments/schema";
 import type {
   DishAnalysis,
@@ -73,13 +74,19 @@ import { instant } from "./columns";
 
 export * from "./auth-schema";
 
+const namesClasses = (column: AnyPgColumn) =>
+  sql`jsonb_typeof(${column}) = 'array' and jsonb_array_length(${column}) > 0`;
+
 export const models = pgTable(
   "models",
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     classes: jsonb("classes").$type<string[]>().notNull(),
-    countedClasses: jsonb("counted_classes").$type<string[]>().notNull(),
+    numeratorClasses: jsonb("numerator_classes").$type<string[]>().notNull(),
+    denominatorClasses: jsonb("denominator_classes")
+      .$type<string[]>()
+      .notNull(),
     area: text("area", { enum: MODEL_AREAS }).notNull(),
     annotation: jsonb("annotation").$type<ModelAnnotation>().notNull(),
     currentVersionId: text("current_version_id"),
@@ -95,8 +102,12 @@ export const models = pgTable(
       sql`jsonb_typeof(${table.classes}) = 'array' and jsonb_array_length(${table.classes}) between 1 and ${sql.raw(String(MAX_CLASSES))}`,
     ),
     check(
-      "models_counted_classes_check",
-      sql`jsonb_typeof(${table.countedClasses}) = 'array' and jsonb_array_length(${table.countedClasses}) > 0`,
+      "models_numerator_classes_check",
+      namesClasses(table.numeratorClasses),
+    ),
+    check(
+      "models_denominator_classes_check",
+      namesClasses(table.denominatorClasses),
     ),
   ],
 );
@@ -545,6 +556,10 @@ export const experiments = pgTable(
       .notNull()
       .generatedAlwaysAs(sql`archived_at is not null`),
     countsUnclear: boolean("counts_unclear").notNull().default(false),
+    numeratorClasses: jsonb("numerator_classes").$type<string[]>().notNull(),
+    baselineMode: text("baseline_mode", { enum: BASELINE_MODES }).notNull(),
+    denominatorClasses: jsonb("denominator_classes").$type<string[]>(),
+    defaultInitialCount: integer("default_initial_count"),
     createdAt: instant("created_at"),
   },
   (table) => [
@@ -581,6 +596,20 @@ export const experiments = pgTable(
     check(
       "experiments_notes_check",
       sql`${table.notes} = btrim(${table.notes}) and length(${table.notes}) <= 2000`,
+    ),
+    check(
+      "experiments_numerator_classes_check",
+      namesClasses(table.numeratorClasses),
+    ),
+    // One shape per baseline mode. A visible proportion is part of its own denominator.
+    check(
+      "experiments_measurement_check",
+      sql`case ${table.baselineMode}
+        when 'measured_day' then ${table.denominatorClasses} is not null and ${namesClasses(table.denominatorClasses)} and ${table.defaultInitialCount} is null
+        when 'fixed_count' then ${table.denominatorClasses} is null and ${table.defaultInitialCount} is not null and ${table.defaultInitialCount} >= 1
+        when 'same_day' then ${table.denominatorClasses} is not null and ${namesClasses(table.denominatorClasses)} and ${table.denominatorClasses} @> ${table.numeratorClasses} and ${table.defaultInitialCount} is null
+        else false
+      end`,
     ),
   ],
 );
@@ -636,7 +665,6 @@ export const experimentObservations = pgTable(
     inoculatedOn: date("inoculated_on", { mode: "string" }).notNull(),
     observedOn: date("observed_on", { mode: "string" }).notNull(),
     note: text("note").notNull(),
-    countedClasses: jsonb("counted_classes").$type<string[]>().notNull(),
     createdAt: instant("created_at"),
   },
   (table) => [
@@ -659,10 +687,6 @@ export const experimentObservations = pgTable(
       "experiment_observations_date_check",
       sql`${table.observedOn} >= ${table.inoculatedOn}`,
     ),
-    check(
-      "experiment_observations_counted_classes_check",
-      sql`jsonb_typeof(${table.countedClasses}) = 'array' and jsonb_array_length(${table.countedClasses}) > 0`,
-    ),
   ],
 );
 
@@ -679,8 +703,10 @@ export const experimentUnits = pgTable(
       .notNull()
       .generatedAlwaysAs(sql`unit_code_order(code)`),
     treatmentId: uuid("treatment_id").notNull(),
-    // Null falls back to the experiment's first observation.
+    // Read under `measured_day`; null falls back to the experiment's first observation.
     baselineObservationId: uuid("baseline_observation_id"),
+    // Read under `fixed_count`; null falls back to the experiment's default initial count.
+    initialCount: integer("initial_count"),
   },
   (table) => [
     primaryKey({ columns: [table.experimentId, table.id] }),
@@ -710,6 +736,10 @@ export const experimentUnits = pgTable(
     check(
       "experiment_units_code_check",
       sql`${table.code} = btrim(${table.code}) and length(${table.code}) between 1 and 60`,
+    ),
+    check(
+      "experiment_units_initial_count_check",
+      sql`${table.initialCount} is null or ${table.initialCount} >= 1`,
     ),
   ],
 );

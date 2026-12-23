@@ -1,12 +1,11 @@
-import { sameClasses } from "../models/classes";
-import { firstObservation } from "./analysis";
+import { denominatorGap } from "./analysis";
+import { rateKind } from "./measurement";
 import type {
   ExperimentRecords,
   ExperimentSummary,
   Statistic,
   TreatmentDaySummary,
 } from "./read-model";
-import type { ExperimentObservation } from "./schema";
 import { sheetRows } from "./sheet";
 
 export function summaryCell(
@@ -32,19 +31,6 @@ export function summaryMeasure(
     : "count";
 }
 
-/** The observations that count other classes than the one before them, so their numbers start a new series. */
-export function countingChanges(
-  observations: readonly ExperimentObservation[],
-): ExperimentObservation[] {
-  return observations.filter((observation, index) => {
-    const previous = observations[index - 1];
-    return (
-      previous !== undefined &&
-      !sameClasses(previous.countedClasses, observation.countedClasses)
-    );
-  });
-}
-
 export function statistic(values: readonly number[]): Statistic | null {
   const n = values.length;
   if (n === 0) return null;
@@ -65,9 +51,9 @@ export function recordsSummary(
 ): ExperimentSummary {
   const numbers = new Map<string, { count: number; rate: number | null }[]>();
   const unrated: ExperimentSummary["unrated"] = [];
-  for (const { unit, cells, baseline } of rows) {
-    if (baseline?.wanted && baseline.gap)
-      unrated.push({ id: unit.id, code: unit.code, gap: baseline.gap });
+  for (const { unit, cells } of rows) {
+    const gap = cells.map(denominatorGap).find((gap) => gap !== null);
+    if (gap) unrated.push({ id: unit.id, code: unit.code, gap });
     for (const cell of cells) {
       if (cell.exclusion || !cell.reading) continue;
       const key = summaryKey(unit.treatment, cell.observation);
@@ -78,7 +64,7 @@ export function recordsSummary(
   }
 
   return {
-    first: firstObservation(records.observations)?.id ?? null,
+    rateKind: rateKind(records.experiment.measurement),
     unrated,
     cells: records.treatments.flatMap((treatment) =>
       records.observations.map((observation): TreatmentDaySummary => {

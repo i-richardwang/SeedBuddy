@@ -4,10 +4,10 @@ import { useState } from "react";
 import type { ModelTag } from "../../domain/corpus/schema";
 import type { ObservationFrame } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
-import type { Model } from "../../domain/models/schema";
 import { getModelTags } from "../../functions/corpus";
 import { removeObservation } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
@@ -20,7 +20,6 @@ import { TableHeadMenu } from "../../ui/kit/Table";
 import { toast } from "../../ui/kit/Toast";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
 import { AddPhotosDialog } from "./AddPhotosDialog";
-import { observationQuestion } from "./copy";
 import {
   EnterManualReadingsDialog,
   type ManualEntry,
@@ -39,28 +38,23 @@ type DayReads = {
 export function ObservationMenu({
   experiment,
   readOnly,
-  inoculatedOn,
   observation,
   observations,
   treatments,
   treatment,
-  model,
 }: {
-  experiment: string;
+  experiment: Experiment;
   readOnly: boolean;
-  inoculatedOn: string;
   observation: ObservationFrame;
   observations: readonly ExperimentObservation[];
   treatments: readonly Treatment[];
   treatment: string | null;
-  model: Model;
 }) {
   const confirmDestructive = useConfirmDestructive();
   const [editing, setEditing] = useState(false);
   const day = useLoadedDialog<DayReads>();
-  const ref = { experiment, observation: observation.id };
+  const ref = { experiment: experiment.id, observation: observation.id };
   const name = observationLabel(observation);
-  const question = observationQuestion(observation, model);
   const addPhotos = () =>
     day.show("images", () => readPhotoPlacing(ref), m.observation_not_loaded());
   // Only offered when observation.available > 0, so treatments is non-empty.
@@ -73,23 +67,17 @@ export function ObservationMenu({
   const addToCorpus = () =>
     day.show(
       "corpus",
-      () => getModelTags({ data: { model: model.id } }),
+      () => getModelTags({ data: { model: experiment.modelId } }),
       m.observation_not_loaded(),
     );
 
-  const hasDetail = Boolean(question || observation.note.trim());
-  const detailIcon = hasDetail ? (
+  const detailIcon = observation.note.trim() ? (
     <HelpTip
       size={12}
       label={m.observation_detail_label()}
       title={
-        <span className="flex max-w-xs flex-col gap-1 whitespace-pre-wrap">
-          {question ? (
-            <span>
-              {m.observation_counted_classes_value({ classes: question })}
-            </span>
-          ) : null}
-          {observation.note.trim() ? <span>{observation.note}</span> : null}
+        <span className="block max-w-xs whitespace-pre-wrap">
+          {observation.note}
         </span>
       }
     />
@@ -147,7 +135,7 @@ export function ObservationMenu({
             failure: m.observation_not_deleted(),
             onConfirm: async () => {
               await removeObservation({
-                data: { experiment, observation: observation.id },
+                data: ref,
               });
             },
             onSuccess: () => {
@@ -163,11 +151,7 @@ export function ObservationMenu({
       <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
         {detailIcon}
         <TableHeadMenu
-          aria-label={m.item_actions({
-            name: question
-              ? m.observation_heading({ day: name, question })
-              : name,
-          })}
+          aria-label={m.item_actions({ name })}
           items={items}
           busy={day.loading}
         >
@@ -177,7 +161,6 @@ export function ObservationMenu({
 
       {day.last ? (
         <ObservationDayDialog
-          model={model.id}
           experiment={experiment}
           observation={observation}
           treatments={treatments}
@@ -188,9 +171,8 @@ export function ObservationMenu({
       ) : null}
 
       <ObservationDialog
-        experiment={experiment}
-        inoculatedOn={inoculatedOn}
-        model={model}
+        experiment={experiment.id}
+        inoculatedOn={experiment.inoculatedOn}
         observation={observation}
         observations={observations}
         open={editing}
@@ -201,7 +183,6 @@ export function ObservationMenu({
 }
 
 function ObservationDayDialog({
-  model,
   experiment,
   observation,
   treatments,
@@ -209,10 +190,9 @@ function ObservationDayDialog({
   open,
   onClose,
 }: {
-  experiment: string;
+  experiment: Experiment;
   observation: ExperimentObservation;
   treatments: readonly Treatment[];
-  model: string;
   dialog: ShownDialog<DayReads>;
   open: boolean;
   onClose: () => void;
@@ -221,7 +201,7 @@ function ObservationDayDialog({
     case "images":
       return (
         <AddPhotosDialog
-          experiment={experiment}
+          experiment={experiment.id}
           observation={observation}
           placing={dialog.value}
           open={open}
@@ -231,7 +211,6 @@ function ObservationDayDialog({
     case "readings":
       return (
         <EnterManualReadingsDialog
-          modelId={model}
           experiment={experiment}
           observation={observation}
           treatments={treatments}
@@ -243,9 +222,9 @@ function ObservationDayDialog({
     case "corpus":
       return (
         <AddSamplesDialog
-          model={model}
+          model={experiment.modelId}
           open={open}
-          images={{ experiment, observation: observation.id }}
+          images={{ experiment: experiment.id, observation: observation.id }}
           tags={dialog.value}
           onClose={onClose}
         />

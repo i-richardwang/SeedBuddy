@@ -29,6 +29,7 @@ import {
   treatmentSchema,
   treatmentUpdateSchema,
   unitBaselinesUpdateSchema,
+  unitInitialCountsUpdateSchema,
   unitRefSchema,
   unitsReachedSchema,
   unitsTreatmentUpdateSchema,
@@ -125,6 +126,13 @@ export const experimentCommands = {
     scopes: ["experiments"],
     destructive: true,
     input: unitBaselinesUpdateSchema,
+    output: unitsReachedSchema,
+  }),
+  setUnitInitialCounts: defineCommand({
+    name: "set-unit-initial-counts",
+    scopes: ["experiments"],
+    destructive: true,
+    input: unitInitialCountsUpdateSchema,
     output: unitsReachedSchema,
   }),
   deleteUnit: defineCommand({

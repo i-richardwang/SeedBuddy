@@ -1,9 +1,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { unansweredClasses } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
 import { ManualReadingConflictError } from "../../domain/experiments/errors";
+import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type {
-  ExperimentObservation,
   ManualReading,
   ManualReadingsRequest,
 } from "../../domain/experiments/schema";
@@ -24,10 +25,10 @@ import {
   requireUnits,
 } from "./records";
 
-// Manual tallies must explicitly include every counted class (omission is not treated as zero, unlike detections).
+// A manual tally answers each required class itself: leaving one out does not mean zero.
 function checkTally(
   tally: Tally,
-  observation: ExperimentObservation,
+  required: readonly string[],
   modelClasses: readonly string[],
   unitCode: string,
 ): void {
@@ -39,12 +40,10 @@ function checkTally(
       `The model does not recognize ${unknown.length === 1 ? "class" : "classes"} counted for ${unitCode}: ${unknown.join(", ")}`,
     );
   }
-  const unanswered = observation.countedClasses.filter(
-    (name) => !Object.hasOwn(tally, name),
-  );
+  const unanswered = unansweredClasses(tally, required);
   if (unanswered.length > 0) {
     throw new ManualReadingConflictError(
-      `The count for ${unitCode} leaves out ${unanswered.length === 1 ? "a class" : "classes"} this day counts: ${unanswered.join(", ")}`,
+      `The count for ${unitCode} leaves out ${unanswered.length === 1 ? "a class" : "classes"} this day needs: ${unanswered.join(", ")}`,
     );
   }
 }
@@ -84,8 +83,9 @@ export async function recordManualReadings(
         `Counts cannot be entered for units that left the bench before this observation: ${unavailable.map(({ unit }) => unit.code).join(", ")}`,
       );
     }
+    const required = requiredManualClasses(experiment.measurement, observation);
     for (const { unit, tally } of counted) {
-      checkTally(tally, observation, model.classes, unit.code);
+      checkTally(tally, required, model.classes, unit.code);
     }
 
     if (withdrawn.length > 0) {

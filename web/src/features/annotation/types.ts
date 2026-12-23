@@ -12,7 +12,10 @@ export interface ImageWorkbenchContext {
   menu?: (controls: ImageWorkbenchMenuControls) => ReactNode;
   steps?: ReactNode;
   alert?: ReactNode;
+  /** The classes the page's count sums, where that is not every class. */
   counted?: readonly string[];
+  /** The classes the page uses at all, such as for a baseline beside the count. */
+  used?: readonly string[];
   sections?: ReactNode;
   facts?: ReactNode;
   detailsCollapsible?: boolean;

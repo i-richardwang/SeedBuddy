@@ -21,16 +21,16 @@ const observations: ExperimentObservation[] = [
     ordinal: 1,
     observedOn: "2026-08-08",
     note: "",
-    countedClasses: ["ungerminated", "germinated"],
     hasRecords: true,
+    baselineDay: true,
   },
   {
     id: "71f62341-1071-4641-aa80-ac3b7f9c73e8",
     ordinal: 2,
     observedOn: "2026-08-15",
     note: "",
-    countedClasses: ["ungerminated", "germinated"],
     hasRecords: false,
+    baselineDay: false,
   },
 ];
 

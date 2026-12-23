@@ -58,7 +58,7 @@ contendedTest(
 );
 
 contendedTest(
-  "concurrent PostgreSQL startups serialize a 0024 to 0027 Drizzle upgrade transaction",
+  "concurrent PostgreSQL startups serialize a Drizzle upgrade transaction from 0024 to the latest",
   async () => {
     await withTempDatabase(async (databaseUrl) => {
       const setup = postgres(databaseUrl, { max: 1, onnotice: () => {} });
@@ -90,7 +90,7 @@ contendedTest(
             values(${entry.tag}, ${entry.when})
           `;
         }
-        // Seed representative pre-0025 rows exercised by 0025, 0026, and 0027 in one transaction.
+        // Seed representative pre-0025 rows exercised by 0025 to 0028 in one transaction.
         await setup.unsafe(`
           insert into models(id,name,classes,counted_classes,area,annotation)
             values('m','Model','["seed"]','["seed"]','dish','{}');
@@ -169,6 +169,16 @@ contendedTest(
             from worker_sessions where worker_id = 'w'
           `;
           expect(session).toEqual({ leased: true, slot: null });
+          const [measurement] = await verify<Record<string, unknown>[]>`
+            select baseline_mode, numerator_classes, denominator_classes, default_initial_count
+            from experiments where id = ${expId}
+          `;
+          expect(measurement).toEqual({
+            baseline_mode: "measured_day",
+            numerator_classes: ["seed"],
+            denominator_classes: ["seed"],
+            default_initial_count: null,
+          });
         } finally {
           await verify.end();
         }

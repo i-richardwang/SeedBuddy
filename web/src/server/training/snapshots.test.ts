@@ -69,7 +69,8 @@ test("a dish model's snapshot freezes each image's coverage, and keeps it when t
   const version = await singleClassVersion("dish-snapshot-detector", "dish-v1");
   const settings = {
     model: version.modelId,
-    countedClasses: SEED_DETECTOR.classes,
+    numeratorClasses: SEED_DETECTOR.classes,
+    denominatorClasses: SEED_DETECTOR.classes,
     annotation: DEFAULT_MODEL_ANNOTATION,
   };
   await setModelSettings({ ...settings, area: "dish" });
@@ -107,7 +108,8 @@ test("starting a dish training run settles pending dish analysis before freezing
   const version = await singleClassVersion("dish-settle-train", "dish-v1");
   await setModelSettings({
     model: version.modelId,
-    countedClasses: SEED_DETECTOR.classes,
+    numeratorClasses: SEED_DETECTOR.classes,
+    denominatorClasses: SEED_DETECTOR.classes,
     area: "dish",
     annotation: DEFAULT_MODEL_ANNOTATION,
   });

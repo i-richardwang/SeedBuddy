@@ -8,6 +8,7 @@ export {
   deleteUnit,
   moveUnits,
   setUnitBaselines,
+  setUnitInitialCounts,
   unitDeletionRefusal,
   updateExperiment,
   updateTreatment,

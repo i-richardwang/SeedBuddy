@@ -17,12 +17,14 @@ import {
 } from "../../domain/experiments/read-model";
 import {
   DEFAULT_UNIT_PAGE_SIZE,
+  type Experiment,
   experimentIdSchema,
   MAX_UNIT_QUERY_LENGTH,
   treatmentIdSchema,
 } from "../../domain/experiments/schema";
 import { bindingLabel } from "../../features/experiments/copy";
 import { ExperimentMenu } from "../../features/experiments/ExperimentMenu";
+import { measurementFormula } from "../../features/experiments/labels";
 import {
   type PhotoPlacing,
   readPhotoPlacing,
@@ -171,11 +173,6 @@ function ExperimentPage() {
     frame.effectiveVersionId,
   );
   const isPinned = experiment.pinnedVersionId !== null;
-  const hasCultureExtras = Boolean(
-    experiment.explantType || experiment.baseMedium || experiment.countsUnclear,
-  );
-  const hasNotes = experiment.notes.trim().length > 0;
-  const showDetailsBar = hasNotes || hasCultureExtras;
 
   const topBanner = !active ? (
     <Alert type="info" title={m.exp_readonly()} />
@@ -287,7 +284,7 @@ function ExperimentPage() {
             </Button>
           ) : null}
           <ExperimentMenu
-            modelFixed={frame.observations.length > 0}
+            observations={observations}
             experiment={experiment}
             models={models}
             versions={versions}
@@ -297,17 +294,12 @@ function ExperimentPage() {
         </>
       }
     >
-      {showDetailsBar ? (
-        <ExperimentDetailsDisclosure
-          notes={experiment.notes}
-          explantType={experiment.explantType}
-          baseMedium={experiment.baseMedium}
-          countsUnclear={experiment.countsUnclear}
-          versionSummary={versionSummary}
-          open={notesOpen}
-          onToggle={() => setNotesOpen((current) => !current)}
-        />
-      ) : null}
+      <ExperimentDetailsDisclosure
+        experiment={experiment}
+        versionSummary={versionSummary}
+        open={notesOpen}
+        onToggle={() => setNotesOpen((current) => !current)}
+      />
       {topBanner}
       <Tabs
         aria-label={experiment.name}
@@ -358,8 +350,7 @@ function ExperimentPage() {
       ) : view.tab === "summary" ? (
         <TreatmentSummary
           key={experiment.id}
-          experiment={experiment.id}
-          modelId={frame.model.id}
+          experiment={experiment}
           treatments={treatments}
           observations={observations}
           summary={view.summary}
@@ -398,9 +389,7 @@ function ExperimentPage() {
 
       {active && recording.last ? (
         <RecordObservationDialog
-          experiment={experiment.id}
-          inoculatedOn={experiment.inoculatedOn}
-          model={frame.model}
+          experiment={experiment}
           observations={observations}
           placing={recording.last.value}
           open={recording.open}
@@ -412,27 +401,33 @@ function ExperimentPage() {
 }
 
 function ExperimentDetailsDisclosure({
-  notes,
-  explantType,
-  baseMedium,
-  countsUnclear,
+  experiment: {
+    notes,
+    explantType,
+    baseMedium,
+    countsUnclear,
+    measurement,
+    modelId,
+  },
   versionSummary,
   open,
   onToggle,
 }: {
-  notes: string;
-  explantType: string;
-  baseMedium: string;
-  countsUnclear: boolean;
+  experiment: Experiment;
   versionSummary: string;
   open: boolean;
   onToggle: () => void;
 }) {
   const trimmedNotes = notes.trim();
-  const preview =
-    trimmedNotes.split(/\r?\n/)[0] ||
-    [explantType, baseMedium].filter(Boolean).join(" · ") ||
-    m.experiment_counts_unclear_enabled();
+  const formula = measurementFormula(measurement, modelId);
+  const preview = [
+    formula,
+    ...(trimmedNotes
+      ? [trimmedNotes.split(/\r?\n/)[0]]
+      : [explantType, baseMedium]),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Block variant="filled" className="px-3 py-2" gap={8}>
       <button
@@ -473,6 +468,9 @@ function ExperimentDetailsDisclosure({
             </Text>
           ) : null}
           <Descriptions>
+            <DescriptionsItem label={m.measurement_label()}>
+              {formula}
+            </DescriptionsItem>
             <DescriptionsItem label={m.exp_version_column()}>
               {versionSummary}
             </DescriptionsItem>

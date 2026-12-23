@@ -36,29 +36,36 @@ export const modelSchema = z
     id: resourceIdSchema,
     name: z.string().min(1),
     classes: classListSchema,
-    /** Default subset of `classes` included in observation counts. */
-    countedClasses: classListSchema,
+    /** What a new experiment counts, and what it divides that count by, unless it says otherwise. */
+    numeratorClasses: classListSchema,
+    denominatorClasses: classListSchema,
     area: modelAreaSchema,
     annotation: modelAnnotationSchema,
   })
-  .refine((model) => classesAmong(model.countedClasses, model.classes), {
-    path: ["countedClasses"],
-    message: "Counted classes must be the model's, in the model's order",
+  .refine((model) => classesAmong(model.numeratorClasses, model.classes), {
+    path: ["numeratorClasses"],
+    message: "Numerator classes must be the model's, in the model's order",
+  })
+  .refine((model) => classesAmong(model.denominatorClasses, model.classes), {
+    path: ["denominatorClasses"],
+    message: "Denominator classes must be the model's, in the model's order",
   });
 
 export const modelRequestSchema = z.strictObject({
   id: resourceIdSchema,
   name: z.string().min(1),
   classes: classListSchema,
-  countedClasses: classListSchema.optional(),
+  numeratorClasses: classListSchema.optional(),
+  denominatorClasses: classListSchema.optional(),
   area: modelAreaSchema.optional(),
   annotation: modelAnnotationFields.partial().optional(),
 });
 
-/** Applies only to newly created observations, snapshots, and runs; existing records keep their prior settings. */
+/** Applies only to newly created experiments, snapshots, and runs; existing records keep their prior settings. */
 export const modelSettingsRequestSchema = z.strictObject({
   model: resourceIdSchema,
-  countedClasses: classListSchema,
+  numeratorClasses: classListSchema,
+  denominatorClasses: classListSchema,
   area: modelAreaSchema,
   annotation: modelAnnotationSchema,
 });

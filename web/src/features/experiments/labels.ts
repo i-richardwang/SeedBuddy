@@ -7,6 +7,11 @@ import type {
   CultureEventType,
 } from "../../domain/experiments/culture-events";
 import type {
+  BaselineMode,
+  Measurement,
+  RateKind,
+} from "../../domain/experiments/measurement";
+import type {
   BaselineGap,
   CountDrop,
   Exclusion,
@@ -17,7 +22,8 @@ import type { SummaryMeasure } from "../../domain/experiments/summary";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import type { StatusTone } from "../../ui/kit/Status";
-import { formatPercent, formatRate } from "../../ui/numbers";
+import { classLabel } from "../../ui/model-names";
+import { formatCount, formatPercent, formatRate } from "../../ui/numbers";
 
 export function observationLabel(observation: ExperimentObservation): string {
   return formatDay(observation.observedOn);
@@ -62,13 +68,89 @@ export function imageReviewTone(value: ReviewState): StatusTone {
   return IMAGE_REVIEW_LABELS[value].tone;
 }
 
-const SUMMARY_MEASURE_LABELS = {
+const RATE_LABELS = {
   rate: m.summary_measure_rate,
-  count: m.summary_measure_count,
-} as const satisfies Record<SummaryMeasure, () => string>;
+  visible_proportion: m.visible_proportion_label,
+} as const satisfies Record<RateKind, () => string>;
 
-export function summaryMeasureLabel(measure: SummaryMeasure): string {
-  return SUMMARY_MEASURE_LABELS[measure]();
+/** Every place that shows a rate names it here, so the two kinds never pass for each other. */
+export function rateLabel(kind: RateKind): string {
+  return RATE_LABELS[kind]();
+}
+
+export function summaryMeasureLabel(
+  measure: SummaryMeasure,
+  kind: RateKind,
+): string {
+  return measure === "rate" ? rateLabel(kind) : m.summary_measure_count();
+}
+
+const BASELINE_MODE_LABELS = {
+  measured_day: {
+    label: m.measurement_mode_measured_day,
+    description: m.measurement_mode_measured_day_description,
+  },
+  fixed_count: {
+    label: m.measurement_mode_fixed_count,
+    description: m.measurement_mode_fixed_count_description,
+  },
+  same_day: {
+    label: m.visible_proportion_label,
+    description: m.measurement_mode_same_day_description,
+  },
+} as const satisfies Record<
+  BaselineMode,
+  { label: () => string; description: () => string }
+>;
+
+export function baselineModeLabel(mode: BaselineMode): string {
+  return BASELINE_MODE_LABELS[mode].label();
+}
+
+export function baselineModeDescription(mode: BaselineMode): string {
+  return BASELINE_MODE_LABELS[mode].description();
+}
+
+/** The whole measurement on one line, such as "germinated ÷ first day (ungerminated + germinated)". */
+export function measurementFormula(
+  measurement: Measurement,
+  modelId: string,
+): string {
+  const sum = (classes: readonly string[]) =>
+    classes.map((name) => classLabel(name, modelId)).join(" + ");
+  const { numeratorClasses } = measurement;
+  const numerator =
+    numeratorClasses.length > 1
+      ? `(${sum(numeratorClasses)})`
+      : sum(numeratorClasses);
+  switch (measurement.baselineMode) {
+    case "measured_day":
+      return m.measurement_formula_measured_day({
+        numerator,
+        denominator: sum(measurement.denominatorClasses),
+      });
+    case "fixed_count":
+      return m.measurement_formula_fixed_count({
+        numerator,
+        count: formatCount(measurement.defaultInitialCount),
+      });
+    case "same_day":
+      return m.measurement_formula_same_day({
+        numerator,
+        denominator: sum(measurement.denominatorClasses),
+      });
+  }
+}
+
+const RATE_NOTES = {
+  measured_day: m.summary_note_measured_day,
+  fixed_count: m.summary_note_fixed_count,
+  same_day: m.summary_note_same_day,
+} as const satisfies Record<BaselineMode, () => string>;
+
+/** How to read the experiment's rates, for the summary and the exported workbook. */
+export function rateNote(mode: BaselineMode): string {
+  return RATE_NOTES[mode]();
 }
 
 export function exclusionNote(exclusion: Exclusion): string {

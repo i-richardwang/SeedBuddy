@@ -96,7 +96,8 @@ test("an image waits once per model until someone reads it or while a run on it 
 
   await setModelSettings({
     model: model.id,
-    countedClasses: model.countedClasses,
+    numeratorClasses: model.numeratorClasses,
+    denominatorClasses: model.denominatorClasses,
     area: "image",
     annotation: { ...annotation, instructions: "" },
   });

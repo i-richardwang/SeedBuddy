@@ -1,4 +1,5 @@
 import { TreatmentNotFoundError } from "../../domain/experiments/errors";
+import { rateKind } from "../../domain/experiments/measurement";
 import type {
   ExperimentSheetDetail,
   UnitPageRequest,
@@ -20,6 +21,10 @@ export function experimentSheetDetail(
         `Unknown treatment: ${request.treatment}`,
       );
     }
-    return { ...design, units };
+    return {
+      ...design,
+      rateKind: rateKind(design.experiment.measurement),
+      units,
+    };
   });
 }

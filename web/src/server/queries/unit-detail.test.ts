@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test } from "bun:test";
 
+import { requiredManualClasses } from "../../domain/experiments/measurement";
 import { SEED_DETECTOR } from "../../domain/models/builtins";
 import { storeAnnotation } from "../annotations/public";
 import { createObservation } from "../experiments/observations";
@@ -166,7 +167,12 @@ test("the next unit to review is the first after this one, then around again", a
     readings: [
       {
         unit: units.get("Q-2")!,
-        tally: Object.fromEntries(day.countedClasses.map((name) => [name, 0])),
+        tally: Object.fromEntries(
+          requiredManualClasses(experiment.measurement, day).map((name) => [
+            name,
+            0,
+          ]),
+        ),
       },
     ],
   });
@@ -181,6 +187,7 @@ test("the next unit to review is the first after this one, then around again", a
     explantType: "",
     plantMaterial: "",
     countsUnclear: true,
+    measurement: experiment.measurement,
   });
   expect(await queue("Q-3")).toMatchObject({
     toReview: 1,
@@ -234,7 +241,10 @@ test("the day on show names who recorded its count and events, where that is kno
         {
           unit: ref.unit,
           tally: Object.fromEntries(
-            first.countedClasses.map((name) => [name, 2]),
+            requiredManualClasses(experiment.measurement, first).map((name) => [
+              name,
+              2,
+            ]),
           ),
         },
       ],

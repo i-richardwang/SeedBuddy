@@ -1,6 +1,7 @@
 import { SEED_DETECTOR } from "../models/builtins";
 import { cellReading, type ObservationCells, unitDays } from "./cell-reading";
 import type { CultureEvent } from "./culture-events";
+import { type Measurement, numeratorCounting } from "./measurement";
 import type {
   CellReading,
   ExperimentRecords,
@@ -10,19 +11,35 @@ import type {
 } from "./read-model";
 import type { ExperimentObservation, ManualReading } from "./schema";
 
-export function observation(
-  ordinal: number,
-  counted = ["ungerminated", "germinated"],
-): ExperimentObservation {
+export function observation(ordinal: number): ExperimentObservation {
   return {
     id: `day-${ordinal}`,
     ordinal,
     observedOn: `2026-09-0${ordinal}`,
     note: "",
-
-    countedClasses: counted,
     hasRecords: true,
+    baselineDay: ordinal === 1,
   };
+}
+
+/** Germinated seeds over the seeds of the first day, unless told otherwise. */
+export function measuredDay(
+  numeratorClasses = ["germinated"],
+  denominatorClasses = ["ungerminated", "germinated"],
+): Measurement {
+  return { baselineMode: "measured_day", numeratorClasses, denominatorClasses };
+}
+export function fixedCount(
+  defaultInitialCount: number,
+  numeratorClasses = ["germinated"],
+): Measurement {
+  return { baselineMode: "fixed_count", numeratorClasses, defaultInitialCount };
+}
+export function sameDay(
+  numeratorClasses = ["germinated"],
+  denominatorClasses = ["ungerminated", "germinated"],
+): Measurement {
+  return { baselineMode: "same_day", numeratorClasses, denominatorClasses };
 }
 export function photograph(
   unit: string,
@@ -89,6 +106,7 @@ export function records(
       notes: "",
       inoculatedOn: "2026-08-01",
       countsUnclear: false,
+      measurement: measuredDay(),
       createdAt: "2026-08-01T00:00:00.000Z",
     },
     treatments: [],
@@ -104,9 +122,10 @@ export function unitReading(
   cells: ObservationCells,
   unit: string,
   observation: ExperimentObservation,
+  measurement: Measurement = measuredDay(),
 ): CellReading | null {
   const [day] = unitDays(cells, unit, [observation]);
-  return cellReading(day, observation);
+  return cellReading(day, numeratorCounting(measurement));
 }
 
 export function rowCell(

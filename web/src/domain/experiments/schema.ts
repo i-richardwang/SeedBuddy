@@ -2,8 +2,9 @@ import { z } from "zod";
 
 import { resourceIdSchema } from "../identifiers/schema";
 import { imageDigestSchema, imageFilenameSchema } from "../images/schema";
-import { classListSchema, tallySchema } from "../models/classes";
+import { tallySchema } from "../models/classes";
 import { timestampSchema } from "../time";
+import { initialCountSchema, measurementSchema } from "./measurement";
 
 export const experimentIdSchema = z.uuid();
 export const observationIdSchema = z.uuid();
@@ -119,6 +120,7 @@ export const experimentSchema = z.strictObject({
   notes: experimentNotesSchema,
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean(),
+  measurement: measurementSchema,
   createdAt: timestampSchema,
 });
 
@@ -156,6 +158,8 @@ export const experimentRequestSchema = z.strictObject({
   notes: experimentNotesSchema.default(""),
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean().default(false),
+  // Omitted, the model's default classes over each unit's first observation.
+  measurement: measurementSchema.optional(),
   treatments: z
     .array(treatmentDesignSchema)
     .min(1, "An experiment needs at least one treatment")
@@ -176,6 +180,7 @@ export const experimentUpdateSchema = z.strictObject({
   notes: experimentNotesSchema,
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean(),
+  measurement: measurementSchema,
   model: resourceIdSchema.optional(),
 });
 
@@ -287,6 +292,17 @@ export const unitBaselinesUpdateSchema = z.strictObject({
 
 export type UnitBaselinesUpdate = z.infer<typeof unitBaselinesUpdateSchema>;
 
+/** Null returns the units to the experiment's default initial count. */
+export const unitInitialCountsUpdateSchema = z.strictObject({
+  experiment: experimentIdSchema,
+  units: unitSelectionSchema,
+  initialCount: initialCountSchema.nullable(),
+});
+
+export type UnitInitialCountsUpdate = z.infer<
+  typeof unitInitialCountsUpdateSchema
+>;
+
 export const unitsReachedSchema = z.strictObject({
   units: z.int().min(0),
 });
@@ -336,8 +352,9 @@ export const experimentObservationSchema = z.strictObject({
   ordinal: z.int().min(1),
   observedOn: calendarDaySchema,
   note: observationNoteSchema,
-  countedClasses: classListSchema,
   hasRecords: z.boolean(),
+  // Whether a unit takes its baseline on this day, which matters only under `measured_day`.
+  baselineDay: z.boolean(),
 });
 
 export type ExperimentObservation = z.infer<typeof experimentObservationSchema>;
@@ -363,7 +380,6 @@ const observationRequestSchema = z.strictObject({
   experiment: experimentIdSchema,
   observedOn: calendarDaySchema,
   note: observationNoteSchema.default(""),
-  countedClasses: classListSchema.optional(),
 });
 
 export type ObservationRequest = z.infer<typeof observationRequestSchema>;
@@ -371,7 +387,6 @@ export type ObservationRequest = z.infer<typeof observationRequestSchema>;
 export const observationUpdateSchema = observationRefSchema.extend({
   observedOn: calendarDaySchema,
   note: observationNoteSchema,
-  countedClasses: classListSchema,
 });
 
 export type ObservationUpdate = z.infer<typeof observationUpdateSchema>;

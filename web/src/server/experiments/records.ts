@@ -5,6 +5,7 @@ import {
   eq,
   exists,
   inArray,
+  isNull,
   or,
   type SQL,
   sql,
@@ -24,6 +25,7 @@ import {
   UnitNotFoundError,
   UnitSelectionConflictError,
 } from "../../domain/experiments/errors";
+import type { Measurement } from "../../domain/experiments/measurement";
 import type { Unit } from "../../domain/experiments/read-model";
 import {
   type Experiment,
@@ -48,6 +50,24 @@ import {
   experimentUnits,
 } from "../infra/db/schema";
 
+/** The columns of one baseline mode; the others stay null. */
+export function measurementColumns(measurement: Measurement) {
+  const { baselineMode, numeratorClasses } = measurement;
+  return {
+    baselineMode,
+    numeratorClasses,
+    ...(measurement.baselineMode === "fixed_count"
+      ? {
+          denominatorClasses: null,
+          defaultInitialCount: measurement.defaultInitialCount,
+        }
+      : {
+          denominatorClasses: measurement.denominatorClasses,
+          defaultInitialCount: null,
+        }),
+  };
+}
+
 export function toExperiment(row: typeof experiments.$inferSelect): Experiment {
   return experimentSchema.parse({
     id: row.id,
@@ -61,6 +81,13 @@ export function toExperiment(row: typeof experiments.$inferSelect): Experiment {
     notes: row.notes,
     inoculatedOn: row.inoculatedOn,
     countsUnclear: row.countsUnclear,
+    measurement: {
+      baselineMode: row.baselineMode,
+      numeratorClasses: row.numeratorClasses,
+      ...(row.baselineMode === "fixed_count"
+        ? { defaultInitialCount: row.defaultInitialCount }
+        : { denominatorClasses: row.denominatorClasses }),
+    },
     createdAt: row.createdAt.toISOString(),
   });
 }
@@ -87,6 +114,7 @@ export function toUnit(
     treatment: row.treatmentId,
     events,
     baseline: row.baselineObservationId,
+    initialCount: row.initialCount,
   };
 }
 
@@ -104,15 +132,14 @@ export function toCultureEvent(
 function toObservation(
   row: typeof experimentObservations.$inferSelect,
   ordinal: number,
-  hasRecords: boolean,
+  facts: Pick<ExperimentObservation, "hasRecords" | "baselineDay">,
 ): ExperimentObservation {
   return experimentObservationSchema.parse({
     id: row.id,
     ordinal,
     observedOn: row.observedOn,
     note: row.note,
-    countedClasses: row.countedClasses,
-    hasRecords,
+    ...facts,
   });
 }
 
@@ -431,16 +458,28 @@ export async function listObservations(
           ),
         ),
     );
+  const unitsTaking = (baseline: SQL) =>
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(experimentUnits)
+        .where(and(eq(experimentUnits.experimentId, experimentId), baseline)),
+    );
   const rows = await db
     .select({
       observation,
+      named: sql<boolean>`${unitsTaking(eq(experimentUnits.baselineObservationId, observation.id))}`,
+      firstTaken: sql<boolean>`${unitsTaking(isNull(experimentUnits.baselineObservationId))}`,
       hasRecords: sql<boolean>`${recordedOn(experimentObservationImages)} or ${recordedOn(experimentManualReadings)} or ${recordedOn(experimentCultureEvents)}`,
     })
     .from(observation)
     .where(eq(observation.experimentId, experimentId))
     .orderBy(asc(observation.observedOn));
   return rows.map((row, index) =>
-    toObservation(row.observation, index + 1, row.hasRecords),
+    toObservation(row.observation, index + 1, {
+      hasRecords: row.hasRecords,
+      baselineDay: row.named || (index === 0 && row.firstTaken),
+    }),
   );
 }
 

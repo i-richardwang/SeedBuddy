@@ -43,7 +43,8 @@ async function unitsPage(
 
 describe("the experiment's page", () => {
   test("frames the design and every observation by their counts alone", async () => {
-    const { experiment, first, second } = await observedTwice("Page frame");
+    const { experiment, first, second, version } =
+      await observedTwice("Page frame");
     const page = await experimentPage(experiment.id, { tab: "treatments" });
     expect(shown(page).view).toEqual({ tab: "treatments" });
     const frame = shown(page).frame;
@@ -63,7 +64,7 @@ describe("the experiment's page", () => {
       vacant: 2,
     });
     expect(day(second.id)).toMatchObject({
-      manualCoverage: [...second.countedClasses].sort(),
+      manualCoverage: [...version.classes].sort(),
       photographed: 0,
       available: 4,
       vacant: 4,

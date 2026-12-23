@@ -9,6 +9,7 @@ import { inferenceTaskFailureSchema } from "../inference/tasks";
 import { classNameSchema, tallySchema } from "../models/classes";
 import { modelSchema } from "../models/schema";
 import { cultureEventSchema } from "./culture-events";
+import { initialCountSchema, rateKindSchema } from "./measurement";
 import {
   calendarDaySchema,
   DEFAULT_UNIT_PAGE_SIZE,
@@ -35,8 +36,10 @@ export const unitSchema = z.strictObject({
   code: unitCodeSchema,
   treatment: treatmentIdSchema,
   events: z.array(cultureEventSchema),
-  // Explicit baseline observation ID; null defaults to the first observation.
+  // The day that supplies this unit's denominator; null for the first. Used only under "measured_day".
   baseline: observationIdSchema.nullable(),
+  // What this unit started with; null for the experiment's default. Used only under "fixed_count".
+  initialCount: initialCountSchema.nullable(),
 });
 
 export type Unit = z.infer<typeof unitSchema>;
@@ -49,7 +52,7 @@ const observationImageCellSchema = z.strictObject({
   filename: z.string(),
   state: imageAnalysisStateSchema,
   detectionTally: tallySchema.nullable(),
-  // Version vocabulary also supports evaluating custom baselines using the first day’s classes.
+  // What the version can find: a class outside it is unread, not zero.
   detectionClasses: z.array(classNameSchema),
   // Null unless an unreviewed detection found boxes. Reads of a whole experiment leave it out.
   uncertainty: detectionUncertaintySchema.nullable(),
@@ -208,26 +211,32 @@ const baselineGapSchema = z.enum(["unread", "unclear", "event", "zero"]);
 
 export type BaselineGap = z.infer<typeof baselineGapSchema>;
 
-const baselineDaySchema = z.strictObject({
-  observation: observationIdSchema,
+/** What a count divides by, and why it cannot when `gap` is set. */
+const denominatorSchema = z.strictObject({
+  // The day it was counted on; null for an initial count, which was set up and not observed.
+  observation: observationIdSchema.nullable(),
   count: z.int().min(0).nullable(),
-  source: cellReadingSchema.shape.source.nullable(),
+  source: z
+    .enum([...cellReadingSchema.shape.source.options, "fixed"])
+    .nullable(),
   gap: baselineGapSchema.nullable(),
 });
 
-export type BaselineDay = z.infer<typeof baselineDaySchema>;
+export type Denominator = z.infer<typeof denominatorSchema>;
 
-const unitBaselineSchema = baselineDaySchema.extend({
+/** The one denominator a unit's days share. A visible proportion has none. */
+const unitBaselineSchema = denominatorSchema.extend({
+  // True when set for this unit and not taken from the experiment.
   named: z.boolean(),
-  // True when a rated day exists but this baseline has no usable count.
+  // True when a valid count waits for this denominator and cannot use it.
   wanted: z.boolean(),
 });
 
 export type UnitBaseline = z.infer<typeof unitBaselineSchema>;
 
 export const experimentSummarySchema = z.strictObject({
-  first: observationIdSchema.nullable(),
-  // Units with an active rated day but no usable baseline.
+  rateKind: rateKindSchema,
+  // Units with a valid count that has no usable denominator.
   unrated: z.array(
     z.strictObject({
       id: unitIdSchema,
@@ -250,7 +259,7 @@ const cellManualSchema = manualReadingSchema.omit({
   observation: true,
 });
 
-/** The last valid observation before this one, when it counted more of the same classes. */
+/** The last valid observation before this one, when it counted more. */
 const countDropSchema = z.strictObject({
   previousCount: z.int().min(1),
   previousObservation: observationIdSchema,
@@ -263,6 +272,8 @@ const sheetCellSchema = z.strictObject({
   reading: cellReadingSchema.nullable(),
   unfoundClasses: z.array(classNameSchema),
   exclusion: exclusionSchema.nullable(),
+  // Null on a day the measurement gives no rate: the baseline day itself and those before it.
+  denominator: denominatorSchema.nullable(),
   rate: z.number().nullable(),
   countDrop: countDropSchema.nullable(),
   image: cellImageSchema.nullable(),
@@ -330,6 +341,7 @@ export const experimentPageRequestSchema = z.strictObject({
 });
 
 export const experimentSheetSchema = experimentDesignSchema.extend({
+  rateKind: rateKindSchema,
   units: unitPageSchema,
 });
 
@@ -413,6 +425,7 @@ export const unitRowOverviewSchema = z.strictObject({
   treatment: treatmentSchema,
   unit: unitSchema,
   observations: z.array(experimentObservationSchema),
+  rateKind: rateKindSchema,
   cells: z.array(sheetCellSchema),
   baseline: unitBaselineSchema.nullable(),
 });

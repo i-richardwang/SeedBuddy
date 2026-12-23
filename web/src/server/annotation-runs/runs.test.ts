@@ -49,7 +49,8 @@ test("the model's instructions and region are frozen into the run definition", a
   };
   const settings = {
     model: model.id,
-    countedClasses: model.countedClasses,
+    numeratorClasses: model.numeratorClasses,
+    denominatorClasses: model.denominatorClasses,
     area: "image" as const,
   };
   await setModelSettings({ ...settings, annotation });
@@ -157,7 +158,8 @@ test("dish runs freeze coverage and actual task totals while later model edits l
   expect(tasks.some((task) => task.region.id === "tile-000-000")).toBe(false);
   await setModelSettings({
     model: model.id,
-    countedClasses: model.countedClasses,
+    numeratorClasses: model.numeratorClasses,
+    denominatorClasses: model.denominatorClasses,
     area: "image",
     annotation: model.annotation,
   });

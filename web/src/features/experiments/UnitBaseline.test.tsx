@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type {
-  BaselineDay,
+  Denominator,
   UnitBaseline,
 } from "../../domain/experiments/read-model";
 import { observation } from "../../domain/experiments/testing";
@@ -10,8 +10,8 @@ import { UnitBaselineValue } from "./UnitBaseline";
 import { optionLabel } from "./UnitBaselineDialog";
 
 const sown = observation(1);
-const grown = observation(2, ["germinated"]);
-const rooted = observation(3, ["rooted"]);
+const grown = observation(2);
+const rooted = observation(3);
 const observations = [sown, grown, rooted];
 
 function baseline(overrides: Partial<UnitBaseline> = {}): UnitBaseline {
@@ -68,7 +68,7 @@ test("a baseline nothing waits on is only absent", () => {
 });
 
 test("the dialog offers each observation with what it would give", () => {
-  const days = new Map<string, BaselineDay>([
+  const days = new Map<string, Denominator>([
     [
       sown.id,
       { observation: sown.id, count: null, source: null, gap: "unclear" },
@@ -89,6 +89,27 @@ test("the dialog offers each observation with what it would give", () => {
 test("a zero baseline keeps its measured count and explains the denominator", () => {
   const html = shown(baseline({ count: 0, wanted: true, gap: "zero" }));
   expect(html).toContain(">0<");
-  expect(html).toContain("Zero baseline");
+  expect(html).toContain("Sep 1, 2026: zero baseline");
   expect(html).not.toContain("Not set");
+});
+
+test("an initial count is a number without a day, marked where the unit sets its own", () => {
+  const setUp = { observation: null, count: 50, source: "fixed" } as const;
+  const shared = shown(baseline(setUp));
+  expect(shared).toContain("50");
+  expect(shared).toContain('data-type="tertiary"');
+  expect(shared).not.toContain("Set for this unit");
+  const own = shown(baseline({ ...setUp, count: 48, named: true }));
+  expect(own).toContain("48");
+  expect(own).not.toContain('data-weight="medium" data-type="tertiary"');
+  expect(own).toContain("Set for this unit");
+  const control = renderToStaticMarkup(
+    <UnitBaselineValue
+      baseline={baseline(setUp)}
+      observations={observations}
+      onClick={() => {}}
+    />,
+  );
+  expect(control).toContain("Set initial count");
+  expect(control).not.toContain("Set rate baseline");
 });

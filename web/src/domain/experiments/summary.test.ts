@@ -2,13 +2,17 @@ import { describe, expect, test } from "bun:test";
 
 import type { ExperimentRecords } from "./read-model";
 import type { Experiment } from "./schema";
+import { recordsSummary, statistic, summaryCell } from "./summary";
 import {
-  countingChanges,
-  recordsSummary,
-  statistic,
-  summaryCell,
-} from "./summary";
-import { counted, event, observation, photograph, records } from "./testing";
+  counted,
+  event,
+  fixedCount,
+  measuredDay,
+  observation,
+  photograph,
+  records,
+  sameDay,
+} from "./testing";
 
 const experiment: Experiment = {
   id: "experiment",
@@ -22,12 +26,12 @@ const experiment: Experiment = {
   notes: "",
   inoculatedOn: "2026-08-01",
   countsUnclear: false,
+  measurement: measuredDay(),
   createdAt: "2026-08-01T00:00:00.000Z",
 };
 
-const sown = observation(1, ["ungerminated", "germinated"]);
-const grown = observation(2, ["germinated"]);
-const dead = observation(3, ["dead"]);
+const sown = observation(1);
+const grown = observation(2);
 
 const DISHES = [
   photograph("a", sown, { detectionTally: { ungerminated: 10 } }),
@@ -52,10 +56,38 @@ function scenario(
       { id: "c", name: "Control", factor: null, note: "", position: 2 },
     ],
     units: [
-      { id: "a", code: "T-1", treatment: "t", events: [], baseline: null },
-      { id: "b", code: "T-2", treatment: "t", events: [], baseline: null },
-      { id: "c", code: "T-3", treatment: "t", events: [], baseline: null },
-      { id: "k", code: "C-1", treatment: "c", events: [], baseline: null },
+      {
+        id: "a",
+        code: "T-1",
+        treatment: "t",
+        events: [],
+        baseline: null,
+        initialCount: null,
+      },
+      {
+        id: "b",
+        code: "T-2",
+        treatment: "t",
+        events: [],
+        baseline: null,
+        initialCount: null,
+      },
+      {
+        id: "c",
+        code: "T-3",
+        treatment: "t",
+        events: [],
+        baseline: null,
+        initialCount: null,
+      },
+      {
+        id: "k",
+        code: "C-1",
+        treatment: "c",
+        events: [],
+        baseline: null,
+        initialCount: null,
+      },
     ],
     observations: [sown, grown],
     images: DISHES,
@@ -82,22 +114,10 @@ describe("a statistic", () => {
   });
 });
 
-test("a series starts anew only on the observations that change the counted classes", () => {
-  const again = observation(4, ["germinated"]);
-  const more = observation(5, ["germinated"]);
-  expect(countingChanges([sown, grown, dead, again, more])).toEqual([
-    grown,
-    dead,
-    again,
-  ]);
-  expect(countingChanges([again, more])).toEqual([]);
-  expect(countingChanges([])).toEqual([]);
-});
-
 describe("the summary by treatment", () => {
   test("has a cell for every treatment on every observation, treatments in the design's order", () => {
     const summary = recordsSummary(scenario());
-    expect(summary.first).toBe(sown.id);
+    expect(summary.rateKind).toBe("rate");
     expect(
       summary.cells.map(
         ({ treatment, observation }) => `${treatment}/${observation}`,
@@ -107,8 +127,7 @@ describe("the summary by treatment", () => {
 
   test("summarises the counts of the first observation, which has no rate", () => {
     const first = summaryCell(recordsSummary(scenario()), "t", sown.id)!;
-    expect(first.count?.n).toBe(3);
-    expect(first.count?.mean).toBeCloseTo(23.333, 3);
+    expect(first.count).toEqual({ n: 3, mean: 0, sd: 0, se: 0 });
     expect(first.rate).toBeNull();
   });
 
@@ -139,16 +158,38 @@ describe("the summary by treatment", () => {
     const summary = recordsSummary(
       scenario({
         units: [
-          { id: "a", code: "T-1", treatment: "t", events: [], baseline: null },
+          {
+            id: "a",
+            code: "T-1",
+            treatment: "t",
+            events: [],
+            baseline: null,
+            initialCount: null,
+          },
           {
             id: "b",
             code: "T-2",
             treatment: "t",
             events: [event("contaminated", grown)],
             baseline: null,
+            initialCount: null,
           },
-          { id: "c", code: "T-3", treatment: "t", events: [], baseline: null },
-          { id: "k", code: "C-1", treatment: "c", events: [], baseline: null },
+          {
+            id: "c",
+            code: "T-3",
+            treatment: "t",
+            events: [],
+            baseline: null,
+            initialCount: null,
+          },
+          {
+            id: "k",
+            code: "C-1",
+            treatment: "c",
+            events: [],
+            baseline: null,
+            initialCount: null,
+          },
         ],
       }),
     );
@@ -207,10 +248,32 @@ describe("the summary by treatment", () => {
             treatment: "t",
             events: [],
             baseline: grown.id,
+            initialCount: null,
           },
-          { id: "b", code: "T-2", treatment: "t", events: [], baseline: null },
-          { id: "c", code: "T-3", treatment: "t", events: [], baseline: null },
-          { id: "k", code: "C-1", treatment: "c", events: [], baseline: null },
+          {
+            id: "b",
+            code: "T-2",
+            treatment: "t",
+            events: [],
+            baseline: null,
+            initialCount: null,
+          },
+          {
+            id: "c",
+            code: "T-3",
+            treatment: "t",
+            events: [],
+            baseline: null,
+            initialCount: null,
+          },
+          {
+            id: "k",
+            code: "C-1",
+            treatment: "c",
+            events: [],
+            baseline: null,
+            initialCount: null,
+          },
         ],
       }),
     );
@@ -256,20 +319,43 @@ describe("the summary by treatment", () => {
     expect(summaryCell(summary, "t", grown.id)!.rate?.mean).toBe(0.75);
   });
 
-  test("later days with a different counted class share the baseline", () => {
+  test("a set initial count rates the first observation, each unit over its own", () => {
+    const measured = scenario({
+      experiment: { ...experiment, measurement: fixedCount(50) },
+    });
+    const summary = recordsSummary({
+      ...measured,
+      units: measured.units.map((unit) =>
+        unit.id === "a" ? { ...unit, initialCount: 25 } : unit,
+      ),
+    });
+    expect(summary.rateKind).toBe("rate");
+    expect(summary.unrated).toEqual([]);
+    expect(summaryCell(summary, "t", sown.id)!.rate).toMatchObject({
+      n: 3,
+      mean: 0,
+    });
+    // 5/25, 15/50 and 40/50.
+    expect(summaryCell(summary, "t", grown.id)!.rate?.mean).toBeCloseTo(
+      1.3 / 3,
+      10,
+    );
+  });
+
+  test("a visible proportion is named as one, and needs a single observation", () => {
     const summary = recordsSummary(
       scenario({
-        observations: [sown, grown, dead],
-        images: [
-          ...DISHES,
-          photograph("a", dead, { detectionTally: { dead: 3 } }),
-        ],
+        experiment: { ...experiment, measurement: sameDay() },
+        observations: [grown],
+        images: DISHES.filter((image) => image.observation === grown.id),
       }),
     );
-    const cell = summaryCell(summary, "t", dead.id)!;
-    expect(cell.count?.n).toBe(1);
-    expect(cell.count?.mean).toBe(3);
-    expect(cell.rate?.mean).toBe(3 / 10);
+    expect(summary.rateKind).toBe("visible_proportion");
+    // 5/10, 15/20 and 40/40.
+    expect(summaryCell(summary, "t", grown.id)!.rate).toMatchObject({
+      n: 3,
+      mean: 0.75,
+    });
   });
 
   test("a unit that counted nothing on the first day has no rate", () => {
@@ -295,9 +381,9 @@ describe("the summary by treatment", () => {
     expect(summaryCell(summary, "c", grown.id)!.rate).toBeNull();
   });
 
-  test("an experiment without observations has no first observation and no cells", () => {
+  test("an experiment without observations has no cells", () => {
     expect(recordsSummary(scenario({ observations: [], images: [] }))).toEqual({
-      first: null,
+      rateKind: "rate",
       unrated: [],
       cells: [],
     });

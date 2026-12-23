@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { rateKind } from "../src/domain/experiments/measurement";
 import type {
   ArchiveGaps,
   ExperimentFrame,
@@ -21,9 +22,12 @@ import { MAX_UNIT_QUERY_LENGTH } from "../src/domain/experiments/schema";
 import {
   counted,
   event,
+  fixedCount,
+  measuredDay,
   observation,
   photograph,
   records,
+  sameDay,
 } from "../src/domain/experiments/testing";
 import { m } from "../src/paraglide/messages";
 import {
@@ -125,6 +129,12 @@ mock.module("../src/functions/experiments", () => ({
     calls.push(data);
     return [];
   },
+  updateExperiment: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+  },
+  updateUnitInitialCounts: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+  },
   getExperimentArchiveGaps: async () => gaps,
   archiveExperiment: async ({ data }: { data: unknown }) => {
     calls.push(data);
@@ -170,8 +180,8 @@ const { UnitWorkbench } =
   await import("../src/features/experiments/UnitWorkbench");
 const { ExperimentMenu } =
   await import("../src/features/experiments/ExperimentMenu");
-const { ObservationDialog } =
-  await import("../src/features/experiments/ObservationDialog");
+const { ExperimentDialog } =
+  await import("../src/features/experiments/ExperimentDialog");
 const { ExperimentsTable, experimentSearchText } =
   await import("../src/features/experiments/ExperimentsTable");
 type ExperimentTableSearch =
@@ -185,14 +195,15 @@ const { DesignField } = await import("../src/features/experiments/DesignField");
 const { Button } = await import("../src/ui/kit/Button");
 const { ModalHost } = await import("../src/ui/kit/Modal");
 const source = records();
-const first = observation(1, ["germinated"]);
-const second = observation(2, ["germinated"]);
+const first = observation(1);
+const second = observation(2);
 const unit = {
   id: "unit",
   code: "A1",
   treatment: "treatment",
   events: [],
   baseline: null,
+  initialCount: null,
 };
 const treatment = {
   id: unit.treatment,
@@ -367,14 +378,13 @@ assert.equal(dayMark(), undefined);
 assert.ok(facts().includes(fallen));
 assert.ok(!facts().includes(m.unit_confidence_label()));
 // Stale manual count and unclear exclusion both offer direct manual count actions.
-const staleDay = observation(1, ["ungerminated", "germinated"]);
 await show({
   ...series,
   observations: [
     {
-      observation: staleDay,
+      observation: first,
       image: { ...photo, unclear: true },
-      manual,
+      manual: { ...manual, tally: { ungerminated: 3 } },
     },
     { observation: second, image: null, manual: null },
   ],
@@ -420,7 +430,7 @@ const archived = {
 await render(
   <ExperimentMenu
     experiment={archived}
-    modelFixed
+    observations={[]}
     hasRecords
     models={[]}
     versions={[{ id: "old" }]}
@@ -444,7 +454,7 @@ assert.deepEqual(calls.pop(), {
 await render(
   <ExperimentMenu
     experiment={archived}
-    modelFixed
+    observations={[]}
     hasRecords
     models={[]}
     versions={[{ id: "old" }]}
@@ -467,7 +477,7 @@ const requestArchive = async () => {
     <>
       <ExperimentMenu
         experiment={source.experiment}
-        modelFixed
+        observations={[]}
         hasRecords
         models={[]}
         versions={[]}
@@ -508,12 +518,11 @@ const other = { ...treatment, id: "other", name: "Second", position: 2 };
 const counts = { n: 1, mean: 19, sd: null, se: null };
 await render(
   <TreatmentSummary
-    experiment={source.experiment.id}
-    modelId={source.model.id}
+    experiment={source.experiment}
     treatments={[treatment, other]}
     observations={[first, second]}
     summary={{
-      first: first.id,
+      rateKind: "rate",
       unrated: [{ id: unit.id, code: unit.code, gap: "zero" }],
       cells: [
         {
@@ -539,48 +548,55 @@ assert.ok(
 );
 await press(button(m.summary_measure_count()));
 assert.ok(body.querySelector("table")?.textContent.includes("19.0"));
-/** The longitudinal chart's strokes, as the points each one joins. */
-const strokesOver = async (days: ReturnType<typeof observation>[]) => {
-  await render(
-    <TreatmentSummary
-      key={days.map((day) => day.countedClasses.join()).join("/")}
-      experiment={source.experiment.id}
-      modelId={source.model.id}
-      treatments={[treatment]}
-      observations={days}
-      summary={{
-        first: days[0]!.id,
-        unrated: [],
-        cells: days.map((day) => ({
-          treatment: treatment.id,
-          observation: day.id,
-          count: counts,
-          rate: null,
-        })),
-      }}
-      empty={null}
-    />,
-  );
-  assert.equal(
-    body.querySelectorAll("figure .ui-legend-item").length,
-    1,
-    "a broken line stays one treatment in the legend",
-  );
-  return [...body.querySelectorAll("path.recharts-line-curve")].map(
-    (path) => (path.getAttribute("d")?.match(/[ML]/g) ?? []).length,
-  );
-};
-const germinated = [1, 2, 3, 4].map((day) => observation(day, ["germinated"]));
-assert.deepEqual(await strokesOver(germinated), [4]);
-assert.equal(body.textContent.includes(m.summary_note_series()), false);
+// Every observation counts the same thing, so a treatment's line has one stroke.
+const summaryOf = (
+  measurement: ExperimentFrame["experiment"]["measurement"],
+  rate: typeof counts | null,
+) => (
+  <TreatmentSummary
+    key={measurement.baselineMode}
+    experiment={{ ...source.experiment, measurement }}
+    treatments={[treatment]}
+    observations={[first, second, observation(3), observation(4)]}
+    summary={{
+      rateKind: rateKind(measurement),
+      unrated: [],
+      cells: [1, 2, 3, 4].map((day) => ({
+        treatment: treatment.id,
+        observation: observation(day).id,
+        count: counts,
+        rate,
+      })),
+    }}
+    empty={null}
+  />
+);
+await render(summaryOf(measuredDay(), null));
 assert.deepEqual(
-  await strokesOver([
-    observation(1, ["ungerminated", "germinated"]),
-    observation(2, ["ungerminated", "germinated"]),
-    ...germinated.slice(2),
-  ]),
-  [2, 2],
-  "no stroke joins counts of different classes",
+  [...body.querySelectorAll("path.recharts-line-curve")].map(
+    (path) => (path.getAttribute("d")?.match(/[ML]/g) ?? []).length,
+  ),
+  [4],
+);
+// The charts, the table and the switch all name a visible proportion as one.
+await render(summaryOf(sameDay(), { ...counts, mean: 0.5 }));
+assert.ok(!body.textContent.includes(m.summary_measure_rate()));
+for (const title of [
+  m.summary_longitudinal({ measure: m.visible_proportion_label() }),
+  m.summary_chart_title({ measure: m.visible_proportion_label() }),
+])
+  assert.ok(body.textContent.includes(title), title);
+assert.ok(
+  body
+    .querySelector("table")
+    ?.textContent.includes(m.visible_proportion_label()),
+);
+await render(summaryOf(fixedCount(50), { ...counts, mean: 0.5 }));
+assert.ok(!body.textContent.includes(m.visible_proportion_label()));
+assert.ok(
+  body.textContent.includes(
+    m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
+  ),
 );
 await render(
   <RecordCultureEventDialog
@@ -599,29 +615,64 @@ assert.ok(
   ),
 );
 assert.ok(body.textContent.includes(m.culture_desc_contaminated()));
-await render(
-  <ObservationDialog
-    experiment={series.experiment.id}
-    model={source.model}
-    inoculatedOn={source.experiment.inoculatedOn}
-    observation={{
-      ...first,
-      photographed: 0,
-      available: 1,
-      vacant: 1,
-      manualCoverage: first.countedClasses,
-    }}
-    observations={[first, second]}
-    open
-    onClose={() => {}}
-  />,
+// The measurement is set on the experiment, and says what it computes before it is saved.
+const editMeasurement = (
+  measurement: ExperimentFrame["experiment"]["measurement"],
+) =>
+  render(
+    <ExperimentDialog
+      key={measurement.baselineMode}
+      experiment={{ ...source.experiment, measurement }}
+      observations={[
+        {
+          ...first,
+          photographed: 0,
+          available: 1,
+          vacant: 1,
+          manualCoverage: ["germinated"],
+        },
+      ]}
+      models={[{ ...source.model, currentVersionId: null }]}
+      open
+      onClose={() => {}}
+    />,
+  );
+const chooseMode = (label: string) =>
+  press(
+    Array.from(body.querySelectorAll("label")).find((node) =>
+      node.textContent.startsWith(label),
+    ),
+  );
+await editMeasurement(fixedCount(50));
+assert.ok(
+  body.textContent.includes(
+    m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
+  ),
 );
-assert.ok(!body.textContent.includes(m.observation_manual_incomplete()));
-const label = Array.from(body.querySelectorAll("label")).find(
-  (node) => node.textContent === "Ungerminated",
+assert.ok(!body.textContent.includes(m.measurement_manual_incomplete()));
+await chooseMode(m.visible_proportion_label());
+assert.ok(
+  body.textContent.includes(m.measurement_manual_incomplete()),
+  "counts entered as one number lack what a visible proportion divides by",
 );
-await press(label);
-assert.ok(body.textContent.includes(m.observation_manual_incomplete()));
+await chooseMode(m.measurement_mode_fixed_count());
+assert.ok(!body.textContent.includes(m.measurement_manual_incomplete()));
+await press(button(m.experiment_save_changes()));
+assert.deepEqual(
+  (calls.pop() as unknown as { measurement: unknown }).measurement,
+  fixedCount(50),
+);
+await editMeasurement(measuredDay());
+await chooseMode(m.measurement_mode_fixed_count());
+await press(button(m.experiment_save_changes()));
+assert.equal(calls.length, 0, "a fixed count is not saved without its number");
+await chooseMode(m.measurement_mode_measured_day());
+await press(button(m.experiment_save_changes()));
+assert.deepEqual(
+  (calls.pop() as unknown as { measurement: unknown }).measurement,
+  measuredDay(),
+);
+
 const overview = {
   model: source.model,
   experiment: { ...source.experiment, notes: "Sucrose series" },
@@ -754,6 +805,7 @@ const unitPage = (overrides: Partial<UnitPage> = {}): UnitPage => ({
           reading: null,
           unfoundClasses: [],
           exclusion: null,
+          denominator: null,
           rate: null,
           countDrop: null,
         },
@@ -1187,6 +1239,64 @@ assert.equal(
   pageChanges.length,
   changesBeforeTab,
   "switching away from the units tab cancels any pending search debounce",
+);
+
+// The denominator column follows the measurement: a day's count, a set number, or none.
+const measured = (
+  measurement: ExperimentFrame["experiment"]["measurement"],
+  baseline: UnitPage["rows"][number]["baseline"],
+) => {
+  const frame = unitFrame(`exp-${measurement.baselineMode}`);
+  const [row] = unitPage().rows;
+  return render(
+    <UnitsTable
+      frame={{ ...frame, experiment: { ...frame.experiment, measurement } }}
+      units={unitPage({ rows: [{ ...row!, baseline }] })}
+      onPage={() => {}}
+    />,
+  );
+};
+const headings = () =>
+  Array.from(body.querySelectorAll("th")).map((cell) => cell.textContent);
+const shared = { gap: null, named: false, wanted: false };
+await measured(measuredDay(), {
+  ...shared,
+  observation: first.id,
+  count: 20,
+  source: "review",
+});
+assert.ok(headings().includes(m.unit_baseline_column()));
+assert.equal(
+  Array.from(body.querySelectorAll("td button")).length,
+  0,
+  "one observation leaves no other day to choose",
+);
+await measured(sameDay(), null);
+assert.ok(!headings().includes(m.unit_baseline_column()));
+assert.ok(!headings().includes(m.unit_initial_count()));
+await measured(fixedCount(50), {
+  ...shared,
+  observation: null,
+  count: 50,
+  source: "fixed",
+});
+assert.ok(headings().includes(m.unit_initial_count()));
+await press(
+  Array.from(body.querySelectorAll("td button")).find((node) =>
+    node.textContent.includes("50"),
+  ),
+);
+await waitFor(() => byRole("dialog").length, "the initial count dialog opens");
+await typeInto(byRole("dialog")[0]!.querySelector("input")!, "48");
+await press(button(m.unit_initial_count_save()));
+assert.deepEqual(calls.pop(), {
+  experiment: "exp-fixed_count",
+  units: [unit.id],
+  initialCount: 48,
+});
+await waitFor(
+  () => !byRole("dialog").length,
+  "the initial count dialog closes",
 );
 
 // DesignField flags an unnamed treatment row that has a filled factor on validation.

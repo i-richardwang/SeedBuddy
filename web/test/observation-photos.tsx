@@ -3,11 +3,7 @@ import assert from "node:assert/strict";
 import { mock } from "bun:test";
 import { act } from "react";
 
-import { observation } from "../src/domain/experiments/testing";
-import {
-  DEFAULT_MODEL_ANNOTATION,
-  type Model,
-} from "../src/domain/models/schema";
+import { observation, records } from "../src/domain/experiments/testing";
 import {
   body,
   browser,
@@ -61,14 +57,6 @@ const singlePhotos = [
   firstPhoto,
   { ...firstPhoto, digest: "b".repeat(64), filename: "B1.jpg" },
 ];
-const model: Model = {
-  annotation: DEFAULT_MODEL_ANNOTATION,
-  id: "seeds",
-  name: "Seeds",
-  classes: ["seed"],
-  countedClasses: ["seed"],
-  area: "image",
-};
 
 if (process.argv[2] === "single") {
   const { UnitPhotoDialog } =
@@ -126,9 +114,10 @@ if (process.argv[2] === "single") {
         />
       ) : (
         <RecordObservationDialog
-          experiment="experiment"
-          inoculatedOn="2026-09-01"
-          model={model}
+          experiment={{
+            ...records().experiment,
+            inoculatedOn: "2026-09-01",
+          }}
           observations={[]}
           placing={placing}
           open

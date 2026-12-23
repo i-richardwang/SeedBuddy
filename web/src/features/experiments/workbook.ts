@@ -1,9 +1,14 @@
 import { parseDate } from "@internationalized/date";
 
+import { denominatorGap } from "../../domain/experiments/analysis";
 import {
   latestCultureEvent,
   observationOrdinals,
 } from "../../domain/experiments/culture-events";
+import {
+  type BaselineMode,
+  rateKind,
+} from "../../domain/experiments/measurement";
 import type {
   ExperimentRecords,
   ExperimentSummary,
@@ -41,6 +46,8 @@ import {
   baselineGapLabel,
   cultureEventLabel,
   exclusionNote,
+  measurementFormula,
+  rateNote,
   summaryMeasureLabel,
 } from "./labels";
 
@@ -70,26 +77,78 @@ export function experimentWorkbook(
   };
 }
 
+interface DenominatorColumn {
+  heading: string;
+  width: number;
+  value: (row: SheetRow) => WorkbookCell;
+}
+
+/** The denominator each unit's rates share, in the columns its kind needs. */
+function denominatorColumns(
+  mode: BaselineMode,
+  days: ReadonlyMap<string, { observedOn: CalendarDay }>,
+): DenominatorColumn[] {
+  const count = ({ baseline }: SheetRow) =>
+    baseline?.count == null ? blankCell : countCell(baseline.count);
+  switch (mode) {
+    case "measured_day":
+      return [
+        {
+          heading: m.workbook_custom_baseline(),
+          width: 20,
+          value: ({ unit }) =>
+            unit.baseline
+              ? calendarCell(days.get(unit.baseline)!.observedOn)
+              : blankCell,
+        },
+        { heading: m.unit_baseline(), width: 14, value: count },
+      ];
+    case "fixed_count":
+      return [{ heading: m.unit_initial_count(), width: 14, value: count }];
+    case "same_day":
+      return [];
+  }
+}
+
+/** Why a valid count has no rate, naming the day at fault when it is another one. */
+function rateGapNote(
+  cell: SheetCell,
+  days: ReadonlyMap<string, { observedOn: CalendarDay }>,
+): string | null {
+  const gap = denominatorGap(cell);
+  if (gap === null) return null;
+  const day = cell.denominator!.observation;
+  return day === null || day === cell.observation
+    ? baselineGapLabel(gap)
+    : m.unit_baseline_gap_on({
+        day: formatDay(days.get(day)!.observedOn),
+        gap: baselineGapLabel(gap),
+      });
+}
+
 function unitWorkbookSheet(
   source: ExperimentRecords,
   units: SheetRow[],
   measure: SummaryMeasure,
   preamble: WorkbookCell[][],
 ): WorkbookSheet {
-  const { observations, treatments, model } = source;
+  const { experiment, observations, treatments, model } = source;
   const byTreatment = new Map(
     treatments.map((treatment) => [treatment.id, treatment]),
   );
   const ordinals = observationOrdinals(observations);
   const byDay = new Map(observations.map((day) => [day.id, day]));
+  const denominator = denominatorColumns(
+    experiment.measurement.baselineMode,
+    byDay,
+  );
   const design = [
     m.treatment_label(),
     m.treatment_factor_label(),
     m.workbook_treatment_note(),
     m.experiment_column_unit(),
     m.unit_culture_status(),
-    m.workbook_custom_baseline(),
-    m.unit_baseline(),
+    ...denominator.map(({ heading }) => heading),
   ];
   const rows = [
     ...preamble,
@@ -100,16 +159,18 @@ function unitWorkbookSheet(
         headingCell(m.status_label()),
       ]),
     ],
-    [
-      ...design.map(() => blankCell),
-      ...observations.flatMap((day) => [
-        textCell(countedClassesLabel(day.countedClasses, model.id)),
-        fieldCell(day.note),
-      ]),
-    ],
+    ...(observations.some((day) => day.note)
+      ? [
+          [
+            ...design.map(() => blankCell),
+            ...observations.flatMap((day) => [blankCell, fieldCell(day.note)]),
+          ],
+        ]
+      : []),
   ];
   const stickyRows = rows.length;
-  for (const { unit, baseline, cells } of units) {
+  for (const row of units) {
+    const { unit, cells } = row;
     const treatment = byTreatment.get(unit.treatment)!;
     const status = latestCultureEvent(unit.events, ordinals);
     rows.push([
@@ -118,31 +179,14 @@ function unitWorkbookSheet(
       fieldCell(treatment.note),
       textCell(unit.code),
       textCell(status ? cultureEventLabel(status.type) : m.active_label()),
-      unit.baseline
-        ? calendarCell(byDay.get(unit.baseline)!.observedOn)
-        : blankCell,
-      baseline?.count == null ? blankCell : countCell(baseline.count),
+      ...denominator.map(({ value }) => value(row)),
       ...cells.flatMap((cell) => {
         const status = readingStatus(cell, model.id);
-        if (measure === "rate" && cell.rate !== null && cell.rate > 1)
-          status.push(m.rate_anomaly());
-        if (
-          measure === "rate" &&
-          cell.reading !== null &&
-          cell.exclusion === null &&
-          cell.rate === null &&
-          baseline?.gap &&
-          byDay.get(cell.observation)!.ordinal >
-            byDay.get(baseline.observation)!.ordinal
-        ) {
-          status.push(
-            baseline.gap === "zero"
-              ? baselineGapLabel("zero")
-              : m.unit_baseline_gap_on({
-                  day: formatDay(byDay.get(baseline.observation)!.observedOn),
-                  gap: baselineGapLabel(baseline.gap),
-                }),
-          );
+        if (measure === "rate") {
+          if (cell.rate !== null && cell.rate > 1)
+            status.push(m.rate_anomaly());
+          const gap = rateGapNote(cell, byDay);
+          if (gap !== null) status.push(gap);
         }
         const value =
           measure === "count"
@@ -163,15 +207,19 @@ function unitWorkbookSheet(
     ]);
   }
   return {
-    name: measure === "count" ? m.workbook_records() : m.workbook_rates(),
+    name:
+      measure === "count"
+        ? m.workbook_records()
+        : rateKind(experiment.measurement) === "rate"
+          ? m.workbook_rates()
+          : m.visible_proportion_label(),
     columns: [
       22,
       16,
       32,
       16,
       18,
-      20,
-      14,
+      ...denominator.map(({ width }) => width),
       ...observations.flatMap(() => [22, 42]),
     ].map((width) => ({ width })),
     rows,
@@ -185,7 +233,7 @@ function summaryWorkbookSheet(
   summary: ExperimentSummary,
   preamble: WorkbookCell[][],
 ): WorkbookSheet {
-  const { observations, model } = source;
+  const { experiment, observations } = source;
   const treatments = new Map(
     source.treatments.map((treatment) => [treatment.id, treatment]),
   );
@@ -193,7 +241,6 @@ function summaryWorkbookSheet(
   const headings = [
     m.treatment_label(),
     m.observation_date_label(),
-    m.observation_counted_classes_label(),
     m.note_label(),
     m.version_dialog_metric(),
     m.summary_column_n(),
@@ -210,19 +257,17 @@ function summaryWorkbookSheet(
       rows.push([
         textCell(treatment.name),
         calendarCell(day.observedOn),
-        textCell(countedClassesLabel(day.countedClasses, model.id)),
         fieldCell(day.note),
-        textCell(summaryMeasureLabel(measure)),
+        textCell(summaryMeasureLabel(measure, summary.rateKind)),
         ...statisticCells(stats[measure], measure),
       ]);
     }
   }
-  rows.push([], [textCell(m.workbook_note_statistics())]);
-  const first = summary.first === null ? undefined : days.get(summary.first);
-  if (first)
-    rows.push([
-      textCell(m.summary_note_rate({ day: formatDay(first.observedOn) })),
-    ]);
+  rows.push(
+    [],
+    [textCell(m.workbook_note_statistics())],
+    [textCell(rateNote(experiment.measurement.baselineMode))],
+  );
   for (const unit of summary.unrated)
     rows.push([
       textCell(m.summary_unrated_title()),
@@ -231,7 +276,7 @@ function summaryWorkbookSheet(
     ]);
   return {
     name: m.experiment_summary(),
-    columns: [22, 18, 36, 32, 16, 8, 14, 14, 14].map((width) => ({ width })),
+    columns: [22, 18, 32, 18, 8, 14, 14, 14].map((width) => ({ width })),
     rows,
     stickyRows,
     stickyColumns: 1,
@@ -305,12 +350,9 @@ function provenance(
 ): WorkbookCell[][] {
   const fields: [label: string, value: WorkbookCell][] = [
     [m.model_label(), textCell(modelName(model))],
-    // The model's default can change after archiving; each observation names what it counted.
     [
-      m.model_counted_classes_label(),
-      experiment.archivedAt === null
-        ? textCell(countedClassesLabel(model.countedClasses, model.id))
-        : blankCell,
+      m.measurement_label(),
+      textCell(measurementFormula(experiment.measurement, model.id)),
     ],
     [m.version_label(), textCell(effectiveVersionId ?? m.exp_no_version())],
     [m.experiment_field_plant_material(), fieldCell(experiment.plantMaterial)],

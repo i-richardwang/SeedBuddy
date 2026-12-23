@@ -35,6 +35,7 @@ import {
   retryObservationImageAnalysis,
   setExperimentVersionPin,
   setUnitBaselines,
+  setUnitInitialCounts,
   unarchiveExperiment,
   unassignObservationImage,
   updateExperiment,
@@ -86,7 +87,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-experiment",
     description:
-      "Read an experiment's design and a paginated sheet of resolved unit rows (counts, rates, exclusions, baselines, and sources). Filter optionally by treatment; unknown treatments return not_found, and pages past the end return empty rows.",
+      "Read an experiment's design and a paginated sheet of resolved unit rows (counts, rates, what each rate divides by, exclusions and sources). `experiment.measurement` states what is counted. `rateKind` says what every `rate` means: `rate` is relative to the unit's baseline or initial count, `visible_proportion` only to what is visible that same day and is not a germination rate. Filter optionally by treatment; unknown treatments return not_found, and pages past the end return empty rows.",
     input: experimentRefSchema.extend(unitPageRequestSchema.shape),
     output: experimentSheetSchema,
     handler: async ({ experiment, ...page }) => {
@@ -101,7 +102,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-experiment-summary",
     description:
-      "Read full-experiment treatment statistics (n, mean, SD, SE for counts and rates) across all units, plus units missing a usable rate baseline (`unrated`).",
+      "Read full-experiment treatment statistics (n, mean, SD, SE for counts and rates) across all units, plus units with a valid count but no usable denominator (`unrated`). `rateKind` distinguishes a `rate` from a same-day `visible_proportion`.",
     input: experimentRefSchema,
     output: experimentSummarySchema,
     handler: async ({ experiment }) => {
@@ -116,7 +117,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-unit",
     description:
-      "Read a single unit's resolved row (treatment, culture events, observation cells, and rate baseline).",
+      "Read a single unit's resolved row (treatment, culture events, observation cells with their denominators, and the unit's baseline).",
     input: unitRefSchema,
     output: unitRowOverviewSchema,
     handler: async (ref) => {
@@ -133,14 +134,14 @@ export const experimentOperations = [
     ...experimentCommands.create,
     transaction: "operation",
     description:
-      "Create an experiment and its initial design. `countsUnclear` controls whether unclear photos stay in statistics (default false).",
+      "Create an experiment and its initial design. `measurement` states what every observation counts (`numeratorClasses`) and what rates divide by. `baselineMode` `measured_day` divides by `denominatorClasses` counted on the unit's first or chosen observation, so only later days have a rate. `fixed_count` divides by `defaultInitialCount`, such as seeds sown per dish, so every day has a rate. `same_day` divides by `denominatorClasses` counted that same day and gives a visible proportion, not a germination rate. Omit it to use the model's default classes with `measured_day`. `countsUnclear` controls whether unclear photos stay in statistics (default false).",
     handler: (input, db) => createExperiment(input, db),
   }),
   command({
     ...experimentCommands.update,
     transaction: "operation",
     description:
-      "Update experiment metadata, inoculation date and countsUnclear. Set model before the first observation. Changing countsUnclear preserves existing inference results.",
+      "Update experiment metadata, start date, `measurement` and `countsUnclear`. Set `model` before the first observation, together with a `measurement` in its classes. Changing `measurement` or `countsUnclear` recounts existing records without re-running inference.",
     handler: (input, db) => updateExperiment(input, db),
   }),
   command({
@@ -192,8 +193,15 @@ export const experimentOperations = [
     ...experimentCommands.setUnitBaselines,
     transaction: "operation",
     description:
-      "Set a custom baseline observation for units' rate denominator (evaluated over the first observation's counted classes), or null to revert to the first observation. Accepts explicit unit IDs or a `{treatment, expected}` selection; does not re-run inference.",
+      "Under `baselineMode` `measured_day`, choose the observation that supplies units' rate denominator, or null to revert to the first observation. Rejected under other modes. Accepts explicit unit IDs or a `{treatment, expected}` selection; does not re-run inference.",
     handler: (input, db) => setUnitBaselines(input, db),
+  }),
+  command({
+    ...experimentCommands.setUnitInitialCounts,
+    transaction: "operation",
+    description:
+      "Under `baselineMode` `fixed_count`, set what units started with where it differs from the experiment's `defaultInitialCount`, or null to revert to it. Rejected under other modes. Accepts explicit unit IDs or a `{treatment, expected}` selection.",
+    handler: (input, db) => setUnitInitialCounts(input, db),
   }),
   command({
     ...experimentCommands.deleteUnit,
@@ -206,14 +214,13 @@ export const experimentOperations = [
     ...experimentCommands.createObservation,
     transaction: "operation",
     description:
-      "Create an observation for a date, optionally assigning uploaded photos atomically. `countedClasses` defaults to the model's default counted classes.",
+      "Create an observation for a date, optionally assigning uploaded photos atomically. What it counts comes from the experiment's `measurement`.",
     handler: (input, db, user) => recordObservation(input, db, user),
   }),
   command({
     ...experimentCommands.updateObservation,
     transaction: "operation",
-    description:
-      "Update an observation's date, note, or `countedClasses`. Changing `countedClasses` recounts existing tallies only.",
+    description: "Update an observation's date or note.",
     handler: (input, db) => updateObservation(input, db),
   }),
   command({
@@ -260,7 +267,7 @@ export const experimentOperations = [
     ...experimentCommands.enterManualReadings,
     transaction: "operation",
     description:
-      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover every counted class and take precedence over photo readings; rejected for units that already exited the bench.",
+      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover the experiment's `numeratorClasses`, and its `denominatorClasses` too under `same_day` or on an observation that serves any unit as its baseline. They take precedence over photo readings; rejected for units that already exited the bench.",
     handler: (input, db, user) => recordManualReadings(input, db, user),
   }),
   command({

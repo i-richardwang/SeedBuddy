@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import {
+  ExperimentMeasurementConflictError,
   ExperimentNameTakenError,
   ExperimentNotFoundError,
   ExperimentRecordsConflictError,
@@ -19,12 +21,22 @@ import {
   calendarDaySchema,
   formatFactor,
 } from "../../domain/experiments/schema";
+import {
+  fixedCount,
+  measuredDay,
+  sameDay,
+} from "../../domain/experiments/testing";
 import { SEED_DETECTOR_MODEL_ID } from "../../domain/models/builtins";
+import { ClassInvalidError } from "../../domain/models/errors";
 import { imageBlobKey } from "../images/keys";
 import { blobExists } from "../infra/blobs/store";
 import { database } from "../infra/db/client";
-import { experimentUnits } from "../infra/db/schema";
-import { listModelVersions } from "../models/registry";
+import { experiments, experimentUnits } from "../infra/db/schema";
+import {
+  createModel,
+  listModelVersions,
+  setModelSettings,
+} from "../models/registry";
 import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { experimentSummaryDetail } from "../queries/experiment-summary-detail";
 import { listExperimentOverviews } from "../queries/list-experiment-overviews";
@@ -44,6 +56,7 @@ import {
   deleteUnit,
   moveUnits,
   setUnitBaselines,
+  setUnitInitialCounts,
   updateExperiment,
   updateTreatment,
   updateUnit,
@@ -62,13 +75,10 @@ test("start on a fresh deployment with the builtin seed germination model", asyn
     inoculatedOn: INOCULATED,
   });
   expect(experiment.inoculatedOn).toBe(INOCULATED);
-  const observation = await createObservation({
-    experiment: experiment.id,
-    observedOn: INOCULATED,
-    note: "",
-  });
   expect(experiment.modelId).toBe(SEED_DETECTOR_MODEL_ID);
-  expect(observation.countedClasses).toContain("germinated");
+  expect(experiment.measurement).toEqual(
+    measuredDay(["germinated"], ["ungerminated", "germinated", "dead"]),
+  );
 });
 
 test("have server-owned identities and one name each", async () => {
@@ -465,6 +475,7 @@ test("the notebook stays editable after an observation is added", async () => {
     notes: experiment.notes,
     inoculatedOn: experiment.inoculatedOn,
     countsUnclear: experiment.countsUnclear,
+    measurement: experiment.measurement,
   });
   expect(protocol.baseMedium).toBe("B5");
   await expect(
@@ -477,6 +488,7 @@ test("the notebook stays editable after an observation is added", async () => {
       notes: experiment.notes,
       inoculatedOn: "2026-08-09",
       countsUnclear: experiment.countsUnclear,
+      measurement: experiment.measurement,
     }),
   ).rejects.toThrow(ObservationConflictError);
 
@@ -489,6 +501,7 @@ test("the notebook stays editable after an observation is added", async () => {
     notes: "Protocol note corrected",
     inoculatedOn: experiment.inoculatedOn,
     countsUnclear: true,
+    measurement: experiment.measurement,
   });
   expect([annotated.name, annotated.notes, annotated.countsUnclear]).toEqual([
     "Notebook, first run",
@@ -542,6 +555,7 @@ test("images keep their units, and experiments without them can be deleted", asy
     notes: "Draft protocol",
     inoculatedOn: "2026-08-02",
     countsUnclear: false,
+    measurement: experiment.measurement,
   });
   expect([revised.name, revised.inoculatedOn]).toEqual(["Final", "2026-08-02"]);
 
@@ -589,20 +603,16 @@ test("a unit takes its rates against the observation it names, until it names no
     model: version.modelId,
     name: "Named baseline",
     inoculatedOn: INOCULATED,
+    measurement: measuredDay(),
     treatments: [{ name: "A", replicates: 2 }],
   });
   const units = await unitsOf(experiment.id);
   const [a1, a2] = [units.get("A-1")!, units.get("A-2")!];
-  const observe = (observedOn: string, countedClasses: string[]) =>
-    createObservation({
-      experiment: experiment.id,
-      observedOn,
-      note: "",
-      countedClasses,
-    });
-  const sown = await observe(INOCULATED, ["ungerminated", "germinated"]);
-  const grown = await observe("2026-08-08", ["germinated"]);
-  const spare = await observe("2026-08-15", ["germinated"]);
+  const observe = (observedOn: string) =>
+    createObservation({ experiment: experiment.id, observedOn, note: "" });
+  const sown = await observe(INOCULATED);
+  const grown = await observe("2026-08-08");
+  const spare = await observe("2026-08-15");
   await recordManualReadings({
     experiment: experiment.id,
     observation: sown.id,
@@ -682,4 +692,208 @@ test("a unit takes its rates against the observation it names, until it names no
     observation: null,
   });
   expect((await baselines()).get("A-2")).toBeNull();
+});
+
+test("an experiment measures what its model suggests, and keeps it when the suggestion changes", async () => {
+  const model = await createModel({
+    id: "suggested-measurement",
+    name: "Suggested measurement",
+    classes: ["seed", "germinated", "empty"],
+    numeratorClasses: ["germinated"],
+    denominatorClasses: ["germinated", "seed"],
+  });
+  const experiment = await createExperiment({
+    model: model.id,
+    name: "Suggested measurement",
+    inoculatedOn: INOCULATED,
+  });
+  const suggested = measuredDay(["germinated"], ["seed", "germinated"]);
+  expect(experiment.measurement).toEqual(suggested);
+  await setModelSettings({
+    model: model.id,
+    numeratorClasses: ["seed"],
+    denominatorClasses: ["seed"],
+    area: model.area,
+    annotation: model.annotation,
+  });
+  expect(
+    (await experimentRecordsDetail(experiment.id))!.experiment.measurement,
+  ).toEqual(suggested);
+});
+
+test("an experiment changes how it measures at any time, in its model's classes", async () => {
+  const experiment = await createExperiment({
+    name: "Changed measurement",
+    inoculatedOn: INOCULATED,
+    measurement: fixedCount(50),
+  });
+  expect(experiment.measurement).toEqual(fixedCount(50));
+  await createObservation({
+    experiment: experiment.id,
+    observedOn: INOCULATED,
+    note: "",
+  });
+  const { id, name, plantMaterial, explantType, baseMedium, notes } =
+    experiment;
+  const measure = (measurement: typeof experiment.measurement) =>
+    updateExperiment({
+      experiment: id,
+      name,
+      plantMaterial,
+      explantType,
+      baseMedium,
+      notes,
+      inoculatedOn: experiment.inoculatedOn,
+      countsUnclear: experiment.countsUnclear,
+      measurement,
+    });
+  expect(
+    (await measure(sameDay(["germinated"], ["germinated", "ungerminated"])))
+      .measurement,
+  ).toEqual(sameDay(["germinated"], ["ungerminated", "germinated"]));
+  await expect(measure(fixedCount(50, ["shoot"]))).rejects.toThrow(
+    ClassInvalidError,
+  );
+  expect((await measure(measuredDay())).measurement).toEqual(measuredDay());
+});
+
+test("the database holds each baseline mode to its own fields", async () => {
+  const experiment = await createExperiment({
+    name: "Mode fields",
+    inoculatedOn: INOCULATED,
+  });
+  const db = await database();
+  const write = async (values: Partial<typeof experiments.$inferInsert>) => {
+    await db
+      .update(experiments)
+      .set(values)
+      .where(eq(experiments.id, experiment.id));
+  };
+  const germinated = ["germinated"];
+  const refused: Partial<typeof experiments.$inferInsert>[] = [
+    { numeratorClasses: [] },
+    { denominatorClasses: null },
+    { denominatorClasses: [] },
+    { defaultInitialCount: 50 },
+    { baselineMode: "fixed_count", denominatorClasses: null },
+    { baselineMode: "fixed_count", defaultInitialCount: 50 },
+    {
+      baselineMode: "fixed_count",
+      denominatorClasses: null,
+      defaultInitialCount: 0,
+    },
+    { baselineMode: "same_day", denominatorClasses: null },
+    { baselineMode: "same_day", denominatorClasses: ["ungerminated"] },
+    { baselineMode: "same_day", defaultInitialCount: 50 },
+  ];
+  for (const values of refused) await expect(write(values)).rejects.toThrow();
+  await write({
+    baselineMode: "fixed_count",
+    denominatorClasses: null,
+    defaultInitialCount: 1,
+  });
+  await write({
+    baselineMode: "same_day",
+    numeratorClasses: germinated,
+    denominatorClasses: germinated,
+    defaultInitialCount: null,
+  });
+  await expect(
+    (async () => {
+      await db
+        .update(experimentUnits)
+        .set({ initialCount: 0 })
+        .where(eq(experimentUnits.experimentId, experiment.id));
+    })(),
+  ).rejects.toThrow();
+});
+
+test("units start from their experiment's initial count unless they set their own", async () => {
+  const experiment = await createExperiment({
+    name: "Initial counts",
+    inoculatedOn: INOCULATED,
+    treatments: [{ name: "A", replicates: 2 }],
+    measurement: fixedCount(50),
+  });
+  const units = await unitsOf(experiment.id);
+  const [a1, a2] = [units.get("A-1")!, units.get("A-2")!];
+  const day = await createObservation({
+    experiment: experiment.id,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  await recordManualReadings({
+    experiment: experiment.id,
+    observation: day.id,
+    readings: [
+      { unit: a1, tally: { germinated: 20 } },
+      { unit: a2, tally: { germinated: 20 } },
+    ],
+  });
+  const mean = async () =>
+    (await experimentSummaryDetail(experiment.id))!.cells[0]!.rate!.mean;
+  // One observation is enough, since nothing has to be measured first.
+  expect(await mean()).toBe(0.4);
+
+  expect(
+    await setUnitInitialCounts({
+      experiment: experiment.id,
+      units: [a2],
+      initialCount: 40,
+    }),
+  ).toEqual({ units: 1 });
+  expect(await mean()).toBeCloseTo(0.45, 10);
+  await expect(
+    setUnitInitialCounts({
+      experiment: experiment.id,
+      units: { treatment: null, expected: 3 },
+      initialCount: 40,
+    }),
+  ).rejects.toThrow(UnitSelectionConflictError);
+  await expect(
+    setUnitInitialCounts({
+      experiment: experiment.id,
+      units: [randomUUID()],
+      initialCount: 40,
+    }),
+  ).rejects.toThrow(UnitNotFoundError);
+  await setUnitInitialCounts({
+    experiment: experiment.id,
+    units: { treatment: null, expected: 2 },
+    initialCount: null,
+  });
+  expect(await mean()).toBe(0.4);
+});
+
+test("a unit cannot set what its experiment does not divide by", async () => {
+  const setting = async (measurement: ReturnType<typeof measuredDay>) => {
+    const experiment = await createExperiment({
+      name: `Setting ${measurement.baselineMode}`,
+      inoculatedOn: INOCULATED,
+      measurement,
+    });
+    const target = {
+      experiment: experiment.id,
+      units: [(await unitsOf(experiment.id)).get("A-1")!],
+    };
+    const { id: observation } = await createObservation({
+      experiment: experiment.id,
+      observedOn: INOCULATED,
+      note: "",
+    });
+    return {
+      baseline: () => setUnitBaselines({ ...target, observation }),
+      initialCount: () => setUnitInitialCounts({ ...target, initialCount: 48 }),
+    };
+  };
+  const refusal = ExperimentMeasurementConflictError;
+  const measured = await setting(measuredDay());
+  await measured.baseline();
+  await expect(measured.initialCount()).rejects.toThrow(refusal);
+  const fixed = await setting(fixedCount(50));
+  await fixed.initialCount();
+  await expect(fixed.baseline()).rejects.toThrow(refusal);
+  const visible = await setting(sameDay());
+  await expect(visible.baseline()).rejects.toThrow(refusal);
+  await expect(visible.initialCount()).rejects.toThrow(refusal);
 });

@@ -124,6 +124,7 @@ describe("agent operations", () => {
       "update-unit",
       "move-units",
       "set-unit-baselines",
+      "set-unit-initial-counts",
       "delete-unit",
       "update-observation",
       "delete-observation",
@@ -358,6 +359,11 @@ describe("agent operations", () => {
           model: version.modelId,
           name: "Counted at the bench",
           inoculatedOn: "2026-08-01",
+          measurement: {
+            baselineMode: "fixed_count",
+            numeratorClasses: ["germinated"],
+            defaultInitialCount: 50,
+          },
           treatments: [{ name: "T1", replicates: 2 }],
         },
         account,
@@ -372,7 +378,6 @@ describe("agent operations", () => {
         {
           experiment: experiment.id,
           observedOn: "2026-08-15",
-          countedClasses: ["germinated"],
           images: [
             { unit: photographed!.id, digest: photo, filename: "dish-1.jpg" },
           ],
@@ -425,9 +430,37 @@ describe("agent operations", () => {
     expect(cellOf(sheet, counted!.id, observation.id)).toMatchObject({
       reading: { count: 7, source: "manual" },
       exclusion: null,
+      rate: 0.14,
       image: null,
       manual: { tally: { germinated: 7 } },
     });
+    expect(
+      output(
+        await executeAgentOperation(
+          "set-unit-initial-counts",
+          { experiment: experiment.id, units: [counted!.id], initialCount: 35 },
+          account,
+        ),
+      ),
+    ).toEqual({ units: 1 });
+    sheet = await readSheet(experiment.id);
+    expect(cellOf(sheet, counted!.id, observation.id)).toMatchObject({
+      denominator: { observation: null, count: 35, source: "fixed", gap: null },
+      rate: 0.2,
+    });
+    expect(
+      failure(
+        await executeAgentOperation(
+          "set-unit-baselines",
+          {
+            experiment: experiment.id,
+            units: [counted!.id],
+            observation: observation.id,
+          },
+          account,
+        ),
+      ).code,
+    ).toBe("conflict");
 
     const row = output(
       await executeAgentOperation(
@@ -593,7 +626,11 @@ describe("agent operations", () => {
         account,
       ),
     ) as ExperimentSummary;
-    expect(summary).toEqual({ first: null, unrated: [], cells: [] });
+    expect(summary).toEqual({
+      rateKind: "rate",
+      unrated: [],
+      cells: [],
+    });
   });
 
   test("a photograph is marked unclear by digest, or as it is assigned", async () => {

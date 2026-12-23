@@ -30,6 +30,7 @@ import {
   retryObservationImageAnalysis,
   setExperimentVersionPin as setExperimentVersionPinService,
   setUnitBaselines,
+  setUnitInitialCounts,
   unarchiveExperiment as unarchiveExperimentService,
   unassignObservationImage,
   updateExperiment as updateExperimentService,
@@ -153,6 +154,11 @@ export const updateUnitBaselines = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(experimentCommands.setUnitBaselines.input)
   .handler(({ data }) => setUnitBaselines(data));
+
+export const updateUnitInitialCounts = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(experimentCommands.setUnitInitialCounts.input)
+  .handler(({ data }) => setUnitInitialCounts(data));
 
 export const removeUnit = createServerFn({ method: "POST" })
   .middleware([signedIn])

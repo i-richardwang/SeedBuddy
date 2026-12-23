@@ -54,7 +54,17 @@ See [Corpus transfer](domain.md#corpus-transfer) for scope names, limits and arc
 
 ## Experiment lifecycle
 
-`create-experiment` requires `model`. `update-experiment` accepts a different model while the experiment has zero observations. Observation operations inherit the experiment model and accept per-day `countedClasses`. `set-experiment-version-pin` takes `{experiment, versionId}`, with null following the model default on an active experiment. Experiment mutations on an archived experiment return HTTP 409 with code `experiment_archived`. Read operations and workbook export remain available. `archive-experiment` records the archive time and captures the default version when available. `unarchive-experiment` accepts `{experiment, followDefault?}`. Omitting `followDefault` or passing false retains the pin. Passing true resumes the model default on reopen. Experiment sheet cells return `unfoundClasses` and a null reading when a detection cannot cover the requested classes. `countDrop` and `image.uncertainty` flag [counts worth checking](readings.md#doubts-worth-checking) without changing them; `image.uncertainty` is null in reads of a whole experiment. Summary `unrated` entries give the unit ID, code and baseline gap.
+`create-experiment` requires `model`. `update-experiment` accepts a different model while the experiment has zero observations. Observation operations inherit the experiment’s model and measurement; an observation takes only a date, a note and photos. `set-experiment-version-pin` takes `{experiment, versionId}`, with null following the model default on an active experiment. Experiment mutations on an archived experiment return HTTP 409 with code `conflict`. Read operations and workbook export remain available. `archive-experiment` records the archive time and captures the default version when available. `unarchive-experiment` accepts `{experiment, followDefault?}`. Omitting `followDefault` or passing false retains the pin. Passing true resumes the model default on reopen. Experiment sheet cells return `unfoundClasses` and a null reading when a detection cannot cover the measured classes. `countDrop` and `image.uncertainty` flag [counts worth checking](readings.md#doubts-worth-checking) without changing them; `image.uncertainty` is null in reads of a whole experiment. Summary `unrated` entries give the unit ID, code and baseline gap.
+
+`measurement` states what the experiment [counts and divides by](readings.md#measurement). It is optional on `create-experiment`, where omitting it applies the model’s suggested classes under `measured_day`, and required on `update-experiment`. Give one of three shapes, with no fields from another:
+
+```json
+{"baselineMode": "measured_day", "numeratorClasses": ["germinated"], "denominatorClasses": ["ungerminated", "germinated", "dead"]}
+{"baselineMode": "fixed_count", "numeratorClasses": ["germinated"], "defaultInitialCount": 50}
+{"baselineMode": "same_day", "numeratorClasses": ["germinated"], "denominatorClasses": ["ungerminated", "germinated", "dead"]}
+```
+
+`set-unit-baselines` chooses the baseline observation of units under `measured_day`, and `set-unit-initial-counts` the initial count of units under `fixed_count`. Each returns HTTP 409 with code `conflict` under another mode. Sheets, unit rows and summaries carry `rateKind`. When it is `visible_proportion`, do not report `rate` as a germination rate.
 
 ## Model corpus operations
 

@@ -1,5 +1,6 @@
 import { cellReadingFromImage } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
+import { numeratorCounting } from "../../domain/experiments/measurement";
 import type { ManualEntryRow } from "../../domain/experiments/read-model";
 import type { ObservationRef } from "../../domain/experiments/schema";
 import { listManualReadings, listUnits } from "../experiments/public";
@@ -29,6 +30,7 @@ export function manualEntryDetail(
       listManualReadings(ref.experiment, db, scope),
     ]);
     const photographs = new Map(images.map((image) => [image.unit, image]));
+    const counting = numeratorCounting(design.experiment.measurement);
     const entered = new Map(manualReadings.map((item) => [item.unit, item]));
     return listed
       .filter((unit) =>
@@ -36,10 +38,7 @@ export function manualEntryDetail(
       )
       .map((unit) => ({
         unit: { id: unit.id, code: unit.code },
-        photographed: cellReadingFromImage(
-          photographs.get(unit.id),
-          observation,
-        ),
+        photographed: cellReadingFromImage(photographs.get(unit.id), counting),
         manual: entered.get(unit.id) ?? null,
       }));
   });

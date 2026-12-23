@@ -494,11 +494,18 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
     const before =
       populated &&
       (await db.transaction(async (tx) => {
-        // Expose 0021's observation binding and unclear membership to the production
-        // reader. There is no pin, archive or framing state in 0021.
+        // Expose 0021's observation binding, counted classes and unclear membership to the
+        // production reader. There is no pin, archive or framing state in 0021.
         await tx.execute(sql`create temp view experiments as select e.*,
-        (select o.model_id from public.experiment_observations o where o.experiment_id=e.id limit 1) as model_id,
-        null::text as pinned_version_id, null::timestamptz as archived_at, false as archived from public.experiments e`);
+        o.model_id, null::text as pinned_version_id, null::timestamptz as archived_at, false as archived,
+        o.counted_classes as numerator_classes, 'measured_day'::text as baseline_mode,
+        o.counted_classes as denominator_classes, null::integer as default_initial_count
+        from public.experiments e join public.experiment_observations o on o.experiment_id=e.id`);
+        await tx.execute(sql`create temp view models as select m.*, m.counted_classes as numerator_classes,
+        m.counted_classes as denominator_classes from public.models m`);
+        await tx.execute(
+          sql`create temp view experiment_units as select u.*, null::integer as initial_count from public.experiment_units u`,
+        );
         await tx.execute(sql`create temp view images as select i.*,
         exists(select from public.unclear_images u where u.image_id=i.id) as unclear,
         null::jsonb as dish_override, null::text as dish_framing_digest from public.images i`);
@@ -525,7 +532,7 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
           );
         const reading = await historicalReading(exp, tx);
         await tx.execute(
-          sql`drop view pg_temp.experiments, pg_temp.images, pg_temp.model_versions,
+          sql`drop view pg_temp.experiments, pg_temp.models, pg_temp.experiment_units, pg_temp.images, pg_temp.model_versions,
             pg_temp.annotation_heads, pg_temp.inference_outcomes, pg_temp.inference_attempts,
             pg_temp.experiment_culture_events, pg_temp.experiment_manual_readings`,
         );

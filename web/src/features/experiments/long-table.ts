@@ -1,5 +1,6 @@
 import { parseDate } from "@internationalized/date";
 
+import { rateKind } from "../../domain/experiments/measurement";
 import type {
   ExperimentRecords,
   SheetCell,
@@ -24,6 +25,7 @@ interface LongRow {
   source: ExperimentRecords;
   treatment: Treatment;
   row: SheetRow;
+  /** The day the row's denominator was counted on. */
   baselineDay: ExperimentObservation | null;
   day: ExperimentObservation;
   cell: SheetCell;
@@ -51,11 +53,28 @@ const COLUMNS: readonly Column[] = [
         parseDate(source.experiment.inoculatedOn),
       ),
   ],
-  ["counted_classes", ({ day }) => day.countedClasses.join(";")],
-  ["count", ({ cell }) => cell.reading?.count ?? null],
-  ["baseline_count", ({ row }) => row.baseline?.count ?? null],
+  ["baseline_mode", ({ source }) => source.experiment.measurement.baselineMode],
+  ["rate_kind", ({ source }) => rateKind(source.experiment.measurement)],
+  [
+    "numerator_classes",
+    ({ source }) => source.experiment.measurement.numeratorClasses.join(";"),
+  ],
+  [
+    "denominator_classes",
+    ({
+      source: {
+        experiment: { measurement },
+      },
+    }) =>
+      measurement.baselineMode === "fixed_count"
+        ? null
+        : measurement.denominatorClasses.join(";"),
+  ],
+  ["numerator_count", ({ cell }) => cell.reading?.count ?? null],
+  ["denominator_count", ({ cell }) => cell.denominator?.count ?? null],
   ["baseline_date", ({ baselineDay }) => baselineDay?.observedOn ?? null],
   ["rate", ({ cell }) => cell.rate],
+  ["denominator_source", ({ cell }) => cell.denominator?.source ?? null],
   ["reading_source", ({ cell }) => cell.reading?.source ?? null],
   ["excluded", ({ cell }) => cell.exclusion !== null],
   [
@@ -69,8 +88,10 @@ const COLUMNS: readonly Column[] = [
 ];
 
 /**
- * One row per unit and observation, over the same cells as the workbook. An excluded row keeps its
- * counts beside the exclusion, and a class nobody looked for is missing rather than zero.
+ * One row per unit and observation, over the same cells as the workbook. A rate is always the
+ * row's own numerator_count over its denominator_count, and rate_kind says what it means. An
+ * excluded row keeps its counts beside the exclusion, and a class nobody looked for is missing
+ * rather than zero.
  */
 export function experimentLongTable(source: ExperimentRecords): CsvValue[][] {
   const treatments = new Map(source.treatments.map((item) => [item.id, item]));
@@ -86,13 +107,12 @@ export function experimentLongTable(source: ExperimentRecords): CsvValue[][] {
     columns.map(([name]) => name),
     ...sheetRows(source).flatMap((row) =>
       row.cells.map((cell) => {
+        const baselineDay = cell.denominator?.observation;
         const long: LongRow = {
           source,
           treatment: treatments.get(row.unit.treatment)!,
           row,
-          baselineDay: row.baseline
-            ? days.get(row.baseline.observation)!
-            : null,
+          baselineDay: baselineDay ? days.get(baselineDay)! : null,
           day: days.get(cell.observation)!,
           cell,
         };

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { requiredManualClasses } from "../src/domain/experiments/measurement";
 import type { Tally } from "../src/domain/models/classes";
 import { experimentWorkbook } from "../src/features/experiments/workbook";
 import { executeAgentOperation } from "../src/server/agent/execution";
@@ -224,7 +225,9 @@ test("manual readings and culture events name whoever recorded them", async () =
     observedOn: "2026-08-08",
     note: "",
   });
-  const tally = Object.fromEntries(day.countedClasses.map((name) => [name, 1]));
+  const tally = Object.fromEntries(
+    requiredManualClasses(experiment.measurement, day).map((name) => [name, 1]),
+  );
   const reading = {
     experiment: experiment.id,
     observation: day.id,

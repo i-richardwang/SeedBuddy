@@ -2,7 +2,10 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { Search, SearchX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { analysisFrame, baselineDays } from "../../domain/experiments/analysis";
+import {
+  analysisFrame,
+  denominatorDays,
+} from "../../domain/experiments/analysis";
 import {
   cultureEventExcludesFromAnalysis,
   latestCultureEvent,
@@ -44,8 +47,11 @@ import { cultureEventLabel } from "./labels";
 import { ObservationMenu } from "./ObservationMenu";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
-import { UnitBaselineDialog } from "./UnitBaselineDialog";
 import { UnitDayCount } from "./UnitDayCount";
+import {
+  denominatorSetting,
+  UnitDenominatorDialog,
+} from "./UnitDenominatorDialog";
 import { UnitSelectionBar } from "./UnitSelectionBar";
 import type { UnitChoice } from "./unit-choice";
 import { unitTableSearch } from "./unit-table";
@@ -208,10 +214,18 @@ export function UnitsTable({
     selection.scope === selectionScope ? selection.ticked : new Set<string>();
   const every = selection.scope === selectionScope ? selection.every : null;
 
-  const baselineDialog = useDialog<{ row: SheetRow }>();
+  const denominatorDialog = useDialog<{ row: SheetRow }>();
   const treatmentOf = new Map(treatments.map((item) => [item.id, item]));
   const totalUnits = treatments.reduce((sum, item) => sum + item.units, 0);
-  const showBaseline = observations.length >= 2;
+  const denominator = denominatorSetting(experiment.measurement, observations);
+  // An initial count is known before anything is observed; a measured one is not.
+  const denominatorColumn = !denominator
+    ? null
+    : experiment.measurement.baselineMode === "fixed_count"
+      ? m.unit_initial_count()
+      : observations.length > 0
+        ? m.unit_baseline_column()
+        : null;
   const onPageTicked = rows.filter((row) => ticked.has(row.unit.id));
   const wholePage = rows.length > 0 && onPageTicked.length === rows.length;
   const choice: UnitChoice =
@@ -303,7 +317,7 @@ export function UnitsTable({
     },
   });
   const colSpan =
-    observations.length + (active ? 1 : 0) + 2 + (showBaseline ? 1 : 0);
+    observations.length + (active ? 1 : 0) + 2 + (denominatorColumn ? 1 : 0);
 
   return (
     <>
@@ -436,22 +450,20 @@ export function UnitsTable({
             <TableHead className="min-w-36 max-w-48">
               {m.treatment_label()}
             </TableHead>
-            {showBaseline ? (
+            {denominatorColumn ? (
               <TableHead className="w-24" numeric>
-                {m.unit_baseline_column()}
+                {denominatorColumn}
               </TableHead>
             ) : null}
             {observations.map((observation) => (
               <TableHead key={observation.id} className="min-w-28" numeric>
                 <ObservationMenu
                   readOnly={!active}
-                  experiment={experiment.id}
-                  inoculatedOn={experiment.inoculatedOn}
+                  experiment={experiment}
                   observation={observation}
                   observations={observations}
                   treatments={treatments}
                   treatment={treatment}
-                  model={frame.model}
                 />
               </TableHead>
             ))}
@@ -485,7 +497,9 @@ export function UnitsTable({
                 baseline={row.baseline}
                 observations={observations}
                 onClick={
-                  active ? () => baselineDialog.show("row", row) : undefined
+                  active && denominator?.unavailable === null
+                    ? () => denominatorDialog.show("row", row)
+                    : undefined
                 }
               />
             );
@@ -537,7 +551,7 @@ export function UnitsTable({
                 <TableCell className="max-w-48">
                   {owner ? <TreatmentName treatment={owner} /> : null}
                 </TableCell>
-                {showBaseline ? (
+                {denominatorColumn ? (
                   <TableCell numeric>{baseline}</TableCell>
                 ) : null}
                 {cells.map((cell) => (
@@ -564,20 +578,20 @@ export function UnitsTable({
           })}
         </TableBody>
       </Table>
-      {active && baselineDialog.last ? (
-        <UnitBaselineDialog
-          experiment={experiment.id}
-          choice={{ units: [baselineDialog.last.value.unit] }}
+      {active && denominatorDialog.last ? (
+        <UnitDenominatorDialog
+          experiment={experiment}
+          choice={{ units: [denominatorDialog.last.value.unit] }}
           observations={observations}
-          days={rowBaselineDays(baselineDialog.last.value, frame)}
-          open={baselineDialog.open}
-          onClose={baselineDialog.close}
-          onDone={baselineDialog.close}
+          days={rowDenominators(denominatorDialog.last.value, frame)}
+          open={denominatorDialog.open}
+          onClose={denominatorDialog.close}
+          onDone={denominatorDialog.close}
         />
       ) : null}
       {active && (
         <UnitSelectionBar
-          experiment={experiment.id}
+          experiment={experiment}
           choice={choice}
           treatments={treatments}
           observations={observations}
@@ -588,11 +602,11 @@ export function UnitsTable({
   );
 }
 
-function rowBaselineDays(
+function rowDenominators(
   { unit, cells }: SheetRow,
   { experiment, observations }: ExperimentFrame,
 ) {
-  return baselineDays(
+  return denominatorDays(
     unit.events,
     observations.map((observation, index) => ({
       observation,

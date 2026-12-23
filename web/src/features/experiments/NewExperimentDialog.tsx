@@ -21,6 +21,7 @@ import {
   initialExperimentDraft,
 } from "./ExperimentFields";
 import type { ModelOption } from "./ModelField";
+import { draftedMeasurement, draftForModel } from "./measurement-draft";
 
 const FORM_ID = "new-experiment";
 
@@ -48,14 +49,15 @@ function NewExperimentSession({
 }: NewExperimentDialogProps & { afterClose: () => void }) {
   const navigateAfterWrite = useNavigateAfterWrite();
   const action = useAsyncAction({ report: "inline" });
+  // The built-in model is always there.
+  const [initial] = useState(
+    () => models.find((model) => model.currentVersionId) ?? models[0]!,
+  );
+  const [modelId, setModelId] = useState(initial.id);
   const [draft, setDraft] = useState<ExperimentDraft>(() =>
-    initialExperimentDraft(today()),
+    initialExperimentDraft(today(), draftForModel(initial)),
   );
   const [design, setDesign] = useState<DesignRow[]>(initialDesign);
-  const [modelId, setModelId] = useState(
-    () =>
-      models.find((model) => model.currentVersionId)?.id ?? models[0]?.id ?? "",
-  );
   const [attempted, setAttempted] = useState(false);
   const treatments = submittedDesign(design);
 
@@ -68,7 +70,6 @@ function NewExperimentSession({
       okText={m.experiment_start()}
       formId={FORM_ID}
       busy={action.busy}
-      okDisabled={!modelId}
       width="wide"
     >
       <Form
@@ -76,9 +77,14 @@ function NewExperimentSession({
         onSubmit={(event) => {
           event.preventDefault();
           setAttempted(true);
+          const { measurement: drafted, ...page } = draft;
+          const measurement = draftedMeasurement(
+            drafted,
+            models.find((model) => model.id === modelId)!,
+          );
           if (
-            !modelId ||
-            !draft.name.trim() ||
+            !measurement ||
+            !page.name.trim() ||
             treatments.length === 0 ||
             incompleteDesign(design)
           )
@@ -87,7 +93,8 @@ function NewExperimentSession({
             () =>
               createExperiment({
                 data: {
-                  ...draft,
+                  ...page,
+                  measurement,
                   treatments,
                   model: modelId,
                 },

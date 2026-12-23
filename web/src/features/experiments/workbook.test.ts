@@ -10,15 +10,22 @@ import type {
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
+import {
+  fixedCount,
+  measuredDay,
+  sameDay,
+} from "../../domain/experiments/testing";
 import type { Model } from "../../domain/models/schema";
 import { DEFAULT_MODEL_ANNOTATION } from "../../domain/models/schema";
+import type { WorkbookCell } from "../../lib/spreadsheet/workbook";
 import { experimentWorkbook, experimentWorkbookFilename } from "./workbook";
 
 const SEEDS: Model = {
   id: "seed-detector",
   name: "Seed germination",
   classes: ["ungerminated", "germinated"],
-  countedClasses: ["ungerminated", "germinated"],
+  numeratorClasses: ["germinated"],
+  denominatorClasses: ["ungerminated", "germinated"],
   area: "image",
   annotation: DEFAULT_MODEL_ANNOTATION,
 };
@@ -35,6 +42,7 @@ const EXPERIMENT: Experiment = {
   notes: "",
   inoculatedOn: "2026-09-01",
   countsUnclear: false,
+  measurement: measuredDay(),
   createdAt: "2026-09-01T00:00:00.000Z",
 };
 
@@ -43,8 +51,8 @@ const SOWN: ExperimentObservation = {
   ordinal: 1,
   observedOn: "2026-09-01",
   note: "",
-  countedClasses: SEEDS.classes,
   hasRecords: true,
+  baselineDay: true,
 };
 
 const ROOTED: ExperimentObservation = {
@@ -52,8 +60,8 @@ const ROOTED: ExperimentObservation = {
   ordinal: 2,
   observedOn: "2026-09-15",
   note: "",
-  countedClasses: ["germinated"],
   hasRecords: true,
+  baselineDay: false,
 };
 
 const TREATMENT: Treatment = {
@@ -74,7 +82,14 @@ const CONTAMINATED: Unit["events"] = [
 ];
 
 function unit(code: string, events: Unit["events"] = []): Unit {
-  return { id: code, code, treatment: TREATMENT.id, events, baseline: null };
+  return {
+    id: code,
+    code,
+    treatment: TREATMENT.id,
+    events,
+    baseline: null,
+    initialCount: null,
+  };
 }
 
 function image(
@@ -145,16 +160,64 @@ test.each(["Summary", "汇总", "Rates", "比率"])(
     ).toEqual(["Records", "Rates", "Summary"]);
   },
 );
-test("the rate note names the first observation by ordinal regardless of export order", () => {
-  const [, , summary] = book({ observations: [ROOTED, SOWN] });
-  const note = summary!.rows
-    .flat()
-    .find(
-      (cell) => cell.kind === "text" && cell.text.includes("first observation"),
-    );
-  expect(note).toMatchObject({
-    text: expect.stringContaining("first observation (Sep 1, 2026)"),
+const texts = (sheet: { rows: readonly (readonly WorkbookCell[])[] }) =>
+  sheet.rows.flat().flatMap((cell) => (cell.kind === "text" ? cell.text : []));
+
+test("every sheet says what the experiment measures", () => {
+  for (const [measurement, formula] of [
+    [
+      measuredDay(),
+      "Germinated ÷ first observation (Ungerminated + Germinated)",
+    ],
+    [fixedCount(50), "Germinated ÷ initial count of 50"],
+    [sameDay(), "Germinated ÷ visible that day (Ungerminated + Germinated)"],
+  ] as const)
+    for (const sheet of book({ experiment: { ...EXPERIMENT, measurement } }))
+      expect(texts(sheet)).toContain(formula);
+});
+
+test("a set initial count heads its own column and rates every day", () => {
+  const [, rates, summary] = book({
+    experiment: { ...EXPERIMENT, measurement: fixedCount(50) },
+    units: [unit("A1"), { ...unit("A2"), initialCount: 40 }],
   });
+  const header = rates!.rows[rates!.stickyRows - 1]!;
+  expect(header[5]).toMatchObject({ text: "Initial count" });
+  expect(rates!.rows.slice(rates!.stickyRows).map((row) => row[5])).toEqual([
+    { kind: "count", count: 50 },
+    { kind: "count", count: 40 },
+  ]);
+  expect(
+    rates!.rows.slice(rates!.stickyRows).map((row) => [row[6], row[8]]),
+  ).toEqual([
+    [
+      { kind: "ratio", ratio: 0 },
+      { kind: "ratio", ratio: 0.3 },
+    ],
+    [
+      { kind: "ratio", ratio: 0 },
+      { kind: "ratio", ratio: 0.25 },
+    ],
+  ]);
+  expect(texts(summary!)).toContain("Rate");
+});
+
+test("a visible proportion is never labelled a rate", () => {
+  const sheets = book({
+    experiment: { ...EXPERIMENT, measurement: sameDay() },
+  });
+  expect(sheets.map((sheet) => sheet.name)).toEqual([
+    "Records",
+    "Visible proportion",
+    "Summary",
+  ]);
+  const [, proportions, summary] = sheets;
+  const header = proportions!.rows[proportions!.stickyRows - 1]!;
+  expect(
+    header.flatMap((cell) => (cell.kind === "text" ? cell.text : [])),
+  ).not.toContain("Rate baseline");
+  expect(texts(summary!)).toContain("Visible proportion");
+  expect(texts(summary!)).not.toContain("Rate");
 });
 
 test("records include design, per-day metadata, and typed values with their sources", () => {
@@ -186,18 +249,17 @@ test("records include design, per-day metadata, and typed values with their sour
     ratio: 0.75,
   });
   const result = summary!.rows[summary!.stickyRows + 3]!;
-  expect(result.slice(2, 7)).toEqual([
-    { kind: "text", text: "Germinated" },
+  expect(result.slice(2, 6)).toEqual([
     { kind: "text", text: "Day note" },
     { kind: "text", text: "Rate" },
     { kind: "count", count: 2 },
     { kind: "ratio", ratio: 0.625 },
   ]);
-  expect(result[7]).toMatchObject({
+  expect(result[6]).toMatchObject({
     kind: "ratio",
     ratio: expect.closeTo(0.17678, 4),
   });
-  expect(result[8]).toMatchObject({
+  expect(result[7]).toMatchObject({
     kind: "ratio",
     ratio: expect.closeTo(0.125, 4),
   });
@@ -273,7 +335,7 @@ test("rates status cites the baseline day for non-zero gaps and omits gap notes 
     images: [
       // A1: unread baseline, rated day has count -> cites baseline day ("Sep 1, 2026: no count")
       image("A1", ROOTED.id, { germinated: 5 }),
-      // A2: zero baseline, rated day has count -> self-contained zero-baseline message
+      // A2: zero baseline, rated day has count -> cites the day that counted nothing
       image("A2", SOWN.id, { ungerminated: 0 }),
       image("A2", ROOTED.id, { germinated: 2 }),
       // A3: unclear baseline, empty later day -> no misleading baseline gap on empty cell
@@ -289,7 +351,7 @@ test("rates status cites the baseline day for non-zero gaps and omits gap notes 
   });
   expect(dataRows[1]!.at(-1)).toEqual({
     kind: "text",
-    text: "Unreviewed detection · Zero baseline · rate undefined",
+    text: "Unreviewed detection · Sep 1, 2026: zero baseline",
   });
   expect(dataRows[2]!.at(-1)).toEqual({ kind: "blank" });
   expect(dataRows[3]!.at(-1)).toEqual({
@@ -298,20 +360,7 @@ test("rates status cites the baseline day for non-zero gaps and omits gap notes 
   });
 });
 
-test("an archived experiment names each day's classes, not the model's changeable default", () => {
-  const archived = { ...EXPERIMENT, archivedAt: "2026-10-01T12:00:00.000Z" };
-  const labels = (overrides: Partial<ExperimentRecords>) =>
-    book(overrides).map(({ rows }) =>
-      rows.some((row) =>
-        row.some((cell) => cell.kind === "text" && cell.text === DEFAULTS),
-      ),
-    );
-  const DEFAULTS = "Counted by default";
-  expect(labels({})).toEqual([true, true, true]);
-  expect(labels({ experiment: archived })).toEqual([false, false, false]);
-
-  const later = { ...SEEDS, countedClasses: ["germinated"] };
-  expect(book({ experiment: archived, model: later })).toEqual(
-    book({ experiment: archived }),
-  );
+test("the export follows the experiment, not its model's changeable defaults", () => {
+  const later = { ...SEEDS, numeratorClasses: ["ungerminated"] };
+  expect(book({ model: later })).toEqual(book());
 });

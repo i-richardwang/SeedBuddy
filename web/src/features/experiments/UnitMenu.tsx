@@ -11,12 +11,13 @@ import { useState } from "react";
 
 import type { ModelTag } from "../../domain/corpus/schema";
 import type {
-  BaselineDay,
+  Denominator,
   ExperimentObservationImageDetail,
   Unit,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
@@ -33,19 +34,22 @@ import type { DropdownItem } from "../../ui/kit/DropdownMenu";
 import { Flexbox } from "../../ui/kit/Flex";
 import { toast } from "../../ui/kit/Toast";
 import { AddSamplesDialog } from "../corpus/AddSamplesDialog";
-import { UnitBaselineDialog } from "./UnitBaselineDialog";
+import {
+  denominatorSetting,
+  UnitDenominatorDialog,
+} from "./UnitDenominatorDialog";
 import { UnitDialog } from "./UnitDialog";
 import { UnitPhotoDialog } from "./UnitPhotoDialog";
 import { unitTableSearch } from "./unit-table";
 
-type Action = "replace" | "edit" | "baseline" | "corpus";
+type Action = "replace" | "edit" | "denominator" | "corpus";
 
 export function UnitMenu({
   experiment,
   unit,
   treatments,
   observations,
-  baselineDays,
+  denominators,
   canRemove,
   image,
   tags,
@@ -55,11 +59,12 @@ export function UnitMenu({
   disabled = false,
   extraItems = [],
 }: {
-  experiment: string;
+  experiment: Experiment;
   unit: Unit;
   treatments: Treatment[];
   observations: ExperimentObservation[];
-  baselineDays: ReadonlyMap<string, BaselineDay>;
+  /** What each day would give as the unit's denominator. */
+  denominators: ReadonlyMap<string, Denominator>;
   canRemove: boolean;
   image: ExperimentObservationImageDetail | null;
   tags: ModelTag[];
@@ -108,12 +113,13 @@ export function UnitMenu({
     label: m.unit_menu_edit(),
     onClick: () => setOpen("edit"),
   });
-  if (observations.length > 1) {
+  const denominator = denominatorSetting(experiment.measurement, observations);
+  if (denominator && denominator.unavailable === null) {
     items.push({
-      key: "baseline",
+      key: "denominator",
       icon: Divide,
-      label: m.unit_baseline_menu(),
-      onClick: () => setOpen("baseline"),
+      label: denominator.menu,
+      onClick: () => setOpen("denominator"),
     });
   }
   if (image || canRemove) items.push({ type: "divider" });
@@ -164,13 +170,15 @@ export function UnitMenu({
           confirmLabel: m.unit_delete(),
           failure: m.unit_not_deleted(),
           onConfirm: async () => {
-            await removeUnit({ data: { experiment, unit: unit.id } });
+            await removeUnit({
+              data: { experiment: experiment.id, unit: unit.id },
+            });
           },
           onSuccess: async () => {
             toast.success(m.item_deleted({ name: unit.code }));
             await navigateAfterWrite({
               to: "/experiments/$experiment",
-              params: { experiment },
+              params: { experiment: experiment.id },
               search: unitTableSearch(table),
             });
           },
@@ -189,29 +197,27 @@ export function UnitMenu({
       />
 
       <UnitDialog
-        experiment={experiment}
+        experiment={experiment.id}
         unit={unit}
         treatments={treatments}
         open={open === "edit"}
         onClose={close}
       />
 
-      {observations.length > 1 ? (
-        <UnitBaselineDialog
-          experiment={experiment}
-          choice={{ units: [unit] }}
-          observations={observations}
-          days={baselineDays}
-          open={open === "baseline"}
-          onClose={close}
-          onDone={close}
-        />
-      ) : null}
+      <UnitDenominatorDialog
+        experiment={experiment}
+        choice={{ units: [unit] }}
+        observations={observations}
+        days={denominators}
+        open={open === "denominator"}
+        onClose={close}
+        onDone={close}
+      />
 
       {image ? (
         <>
           <UnitPhotoDialog
-            experiment={experiment}
+            experiment={experiment.id}
             observation={image.observation.id}
             unit={unit.id}
             filename={image.review.filename}

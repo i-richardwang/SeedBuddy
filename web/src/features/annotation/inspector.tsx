@@ -23,6 +23,7 @@ export function CountsSection({
   modelId,
   classes,
   counted,
+  used = counted,
   counts,
   title,
   children,
@@ -30,6 +31,8 @@ export function CountsSection({
   modelId: string;
   classes: string[];
   counted: readonly string[];
+  /** A class outside these is shown struck out. */
+  used?: readonly string[];
   counts: Tally;
   title?: string;
   children?: ReactNode;
@@ -59,7 +62,7 @@ export function CountsSection({
                 <ClassLabel modelId={modelId} classes={classes} name={name} />
               }
             >
-              {counted.includes(name) ? (
+              {used.includes(name) ? (
                 formatCount(classCount(counts, name))
               ) : (
                 <Text as="span" type="quaternary" className="line-through">

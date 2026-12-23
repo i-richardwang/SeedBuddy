@@ -37,6 +37,7 @@ test("archived experiment refuses all record, design, baseline and version write
         plantMaterial: "",
         baseMedium: "",
         countsUnclear: false,
+        measurement: experiment.measurement,
       }),
     () => writes.deleteExperiment(ref),
     () => writes.addTreatment({ ...ref, ...design, replicates: 1 }),
@@ -50,6 +51,8 @@ test("archived experiment refuses all record, design, baseline and version write
     () => writes.moveUnits({ ...ref, units: [unit], treatment: treatment.id }),
     () => writes.deleteUnit({ ...ref, unit }),
     () => writes.setUnitBaselines({ ...day, units: [unit] }),
+    () =>
+      writes.setUnitInitialCounts({ ...ref, units: [unit], initialCount: 48 }),
     () => createObservation(newDay),
     () => writes.recordObservation({ ...newDay, images: [imageAssignment] }),
     () =>
@@ -57,7 +60,6 @@ test("archived experiment refuses all record, design, baseline and version write
         ...day,
         observedOn: first.observedOn,
         note: "Changed",
-        countedClasses: first.countedClasses,
       }),
     () => writes.deleteObservation(day),
     () => writes.assignObservationImages({ ...day, images: [imageAssignment] }),

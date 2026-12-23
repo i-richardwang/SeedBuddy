@@ -14,8 +14,8 @@ import type { ModelTag } from "../../domain/corpus/schema";
 import { isDoubtful } from "../../domain/detection/uncertainty";
 import {
   analysisFrame,
-  baselineDays,
   countUncertainty,
+  denominatorDays,
   type RatedDay,
   unitAnalysis,
 } from "../../domain/experiments/analysis";
@@ -24,6 +24,11 @@ import {
   imageReview,
 } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
+import {
+  numeratorCounting,
+  rateKind,
+  requiredManualClasses,
+} from "../../domain/experiments/measurement";
 import type {
   ObservationImageCell,
   UnitDetail,
@@ -95,12 +100,16 @@ import {
   imageReviewLabel,
   imageReviewTone,
   observationLabel,
+  rateLabel,
   uncertaintyNote,
 } from "./labels";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
-import { UnitBaselineDialog } from "./UnitBaselineDialog";
 import { UnitDayCount } from "./UnitDayCount";
+import {
+  denominatorSetting,
+  UnitDenominatorDialog,
+} from "./UnitDenominatorDialog";
 import { UnitMenu } from "./UnitMenu";
 import { UnitPhotoDialog } from "./UnitPhotoDialog";
 
@@ -155,11 +164,8 @@ export function UnitWorkbench({
   const observations = series.observations.map((item) => item.observation);
   const frame = analysisFrame(experiment, observations);
   const analysis = unitAnalysis(unit, series.observations, frame);
-  const unitBaselineDays = baselineDays(
-    unit.events,
-    series.observations,
-    frame,
-  );
+  const denominators = denominatorDays(unit.events, series.observations, frame);
+  const denominator = denominatorSetting(experiment.measurement, observations);
   const at = series.observations.findIndex(
     (item) => item.observation.id === series.observation,
   );
@@ -169,9 +175,9 @@ export function UnitWorkbench({
     active &&
     inView &&
     unitIsOnBench(unit.events, observations, inView.observation);
-  const [dialog, setDialog] = useState<"manual" | "photo" | "baseline" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "manual" | "photo" | "denominator" | null
+  >(null);
   const close = () => setDialog(null);
   const manualAction = editable && (
     <Button size="small" onClick={() => setDialog("manual")}>
@@ -273,8 +279,7 @@ export function UnitWorkbench({
       {editable ? (
         <>
           <EnterManualReadingsDialog
-            modelId={experiment.modelId}
-            experiment={experiment.id}
+            experiment={experiment}
             observation={inView.observation}
             treatments={[treatment]}
             entry={{
@@ -285,7 +290,7 @@ export function UnitWorkbench({
                   manual: inView.manual,
                   photographed: cellReadingFromImage(
                     inView.image,
-                    inView.observation,
+                    numeratorCounting(experiment.measurement),
                   ),
                 },
               ],
@@ -302,13 +307,13 @@ export function UnitWorkbench({
           />
         </>
       ) : null}
-      {active && observations.length >= 2 ? (
-        <UnitBaselineDialog
-          experiment={experiment.id}
+      {active ? (
+        <UnitDenominatorDialog
+          experiment={experiment}
           choice={{ units: [unit] }}
           observations={observations}
-          days={unitBaselineDays}
-          open={dialog === "baseline"}
+          days={denominators}
+          open={dialog === "denominator"}
           onClose={close}
           onDone={close}
         />
@@ -389,7 +394,7 @@ export function UnitWorkbench({
           </DescriptionsItem>
         )}
         {day?.rate != null && (
-          <DescriptionsItem label={m.summary_measure_rate()}>
+          <DescriptionsItem label={rateLabel(rateKind(experiment.measurement))}>
             <Text
               as="span"
               type={day.rate > 1 ? "warning" : undefined}
@@ -405,17 +410,19 @@ export function UnitWorkbench({
             </Text>
           </DescriptionsItem>
         )}
-        <DescriptionsItem label={m.unit_baseline()}>
-          <UnitBaselineValue
-            baseline={analysis.baseline}
-            observations={observations}
-            onClick={
-              active && observations.length >= 2
-                ? () => setDialog("baseline")
-                : undefined
-            }
-          />
-        </DescriptionsItem>
+        {denominator && (
+          <DescriptionsItem label={denominator.label}>
+            <UnitBaselineValue
+              baseline={analysis.baseline}
+              observations={observations}
+              onClick={
+                active && denominator.unavailable === null
+                  ? () => setDialog("denominator")
+                  : undefined
+              }
+            />
+          </DescriptionsItem>
+        )}
       </Descriptions>
       {inspectorNotices.length > 0 ? (
         <div className="flex flex-col items-start gap-2 border-t pt-2">
@@ -536,11 +543,11 @@ export function UnitWorkbench({
     <UnitMenu
       disabled={controls?.disabled}
       extraItems={controls?.extraItems}
-      experiment={experiment.id}
+      experiment={experiment}
       unit={unit}
       treatments={treatments}
       observations={observations}
-      baselineDays={unitBaselineDays}
+      denominators={denominators}
       canRemove={series.removable}
       image={shown}
       tags={tags}
@@ -641,7 +648,7 @@ export function UnitWorkbench({
         {active ? <ShellActions>{unitMenu()}</ShellActions> : null}
         <WorkbenchInspector>
           <DayCountsSection
-            modelId={experiment.modelId}
+            experiment={experiment}
             observations={observations}
             reference={reference}
             inView={inView}
@@ -766,7 +773,11 @@ export function UnitWorkbench({
         context={{
           queue: !!pendingQueue,
           menu: unitMenu,
-          counted: shown.observation.countedClasses,
+          counted: experiment.measurement.numeratorClasses,
+          used: requiredManualClasses(
+            experiment.measurement,
+            shown.observation,
+          ),
           alert,
           sections: unitSection,
           facts: technicalFacts,

@@ -20,13 +20,14 @@ import { m } from "../src/paraglide/messages";
 import { body, browser, byRole, press, render, unmount, waitFor } from "./dom";
 
 const source = records();
-const first = observation(1, ["germinated"]);
+const first = observation(1);
 const unit = {
   id: "unit-1",
   code: "A1",
   treatment: "t-1",
   events: [],
   baseline: null,
+  initialCount: null,
 };
 const firstTreatment = {
   id: "t-1",
@@ -83,6 +84,7 @@ const unitPage = (search: Record<string, unknown>): UnitPage => ({
           reading: null,
           unfoundClasses: [],
           exclusion: null,
+          denominator: null,
           rate: null,
           countDrop: null,
         },

@@ -222,9 +222,7 @@ export async function observedTwice(name: string) {
     readings: [
       {
         unit: units.get("A-3")!,
-        tally: Object.fromEntries(
-          second.countedClasses.map((name) => [name, 2]),
-        ),
+        tally: Object.fromEntries(version.classes.map((name) => [name, 2])),
       },
     ],
   });

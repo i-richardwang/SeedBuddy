@@ -3,31 +3,40 @@ import { describe, expect, test } from "bun:test";
 import {
   type AnalysisFrame,
   analysisFrame,
-  baselineDays,
   countUncertainty,
   dayAnalysis,
+  denominatorDays,
+  denominatorGap,
   unitAnalysis,
 } from "./analysis";
 import type { UnitDay } from "./cell-reading";
 import type { CultureEvent } from "./culture-events";
+import type { Measurement } from "./measurement";
 import type { ExperimentObservation } from "./schema";
-import { counted, event, observation, photograph } from "./testing";
+import {
+  counted,
+  event,
+  fixedCount,
+  measuredDay,
+  observation,
+  photograph,
+  sameDay,
+} from "./testing";
 
 const SOWN = ["ungerminated", "germinated", "dead"];
-const days = [
-  observation(1, SOWN),
-  observation(2, ["germinated"]),
-  observation(3, ["germinated"]),
-];
+const GERMINATION = measuredDay(["germinated"], SOWN);
+const days = [observation(1), observation(2), observation(3)];
 const [day1, day2, day3] = days as [
   ExperimentObservation,
   ExperimentObservation,
   ExperimentObservation,
 ];
-const frame = analysisFrame({ countsUnclear: false }, days);
+const measuring = (measurement: Measurement) =>
+  analysisFrame({ countsUnclear: false, measurement }, days);
+const frame = measuring(GERMINATION);
 const counting: AnalysisFrame = {
   ...frame,
-  experiment: { countsUnclear: true },
+  experiment: { countsUnclear: true, measurement: GERMINATION },
 };
 
 const TALLIES: Record<string, number>[] = [
@@ -89,7 +98,7 @@ describe("why a unit's day stays out of the analysis", () => {
     });
   });
 
-  test("an entered count that leaves out a class the day counts does not stand in for an unclear photograph", () => {
+  test("an entered count that leaves out a counted class does not stand in for an unclear photograph", () => {
     const unit = photographed([day1]).map((day) =>
       day.observation === day1
         ? { ...day, manual: counted("dish", day1, { ungerminated: 20 }) }
@@ -125,14 +134,21 @@ describe("why a unit's day stays out of the analysis", () => {
 function baselineOf(
   unit: readonly UnitDay[],
   baseline: string | null = null,
-  events: readonly CultureEvent[] = [],
+  events: CultureEvent[] = [],
 ) {
-  return unitAnalysis({ events, baseline }, unit, frame).baseline;
+  return unitAnalysis({ events, baseline, initialCount: null }, unit, frame)
+    .baseline;
 }
 
 describe("what a unit's rates are taken over", () => {
   test("nothing before any observation", () => {
-    expect(unitAnalysis({ events: [], baseline: null }, [], frame)).toEqual({
+    expect(
+      unitAnalysis(
+        { events: [], baseline: null, initialCount: null },
+        [],
+        frame,
+      ),
+    ).toEqual({
       days: [],
       baseline: null,
     });
@@ -160,7 +176,7 @@ describe("what a unit's rates are taken over", () => {
     });
   });
 
-  test("the observation the unit names, counted over the classes the first observation counts", () => {
+  test("the observation the unit names, counted over the same denominator classes", () => {
     expect(baselineOf(photographed([day1]), day2.id)).toEqual({
       observation: day2.id,
       count: 20,
@@ -208,7 +224,7 @@ describe("what a unit's rates are taken over", () => {
   });
 
   test("each day says what it would give, were the unit to name it", () => {
-    const offered = baselineDays([], photographed([day1]), frame);
+    const offered = denominatorDays([], photographed([day1]), frame);
     expect([...offered.keys()]).toEqual(days.map((day) => day.id));
     expect(offered.get(day1.id)).toMatchObject({ count: null, gap: "unclear" });
     expect(offered.get(day2.id)).toMatchObject({ count: 20, gap: null });
@@ -218,9 +234,11 @@ describe("what a unit's rates are taken over", () => {
 
 describe("a unit's rate on a day", () => {
   const rates = (unit: readonly UnitDay[], baseline: string | null = null) =>
-    unitAnalysis({ events: [], baseline }, unit, frame).days.map(
-      (day) => day.rate,
-    );
+    unitAnalysis(
+      { events: [], baseline, initialCount: null },
+      unit,
+      frame,
+    ).days.map((day) => day.rate);
 
   test("is the day's count over the first day's, and none on the first", () => {
     expect(rates(photographed())).toEqual([null, 0.4, 0.6]);
@@ -260,14 +278,138 @@ describe("a unit's rate on a day", () => {
 
   test("a day keeps its reading and exclusion beside its rate", () => {
     const [, second] = unitAnalysis(
-      { events: [], baseline: null },
+      { events: [], baseline: null, initialCount: null },
       photographed([day2]),
       frame,
     ).days;
     expect(second).toEqual({
       ...dayAnalysis([], photographed([day2])[1]!, frame),
+      denominator: {
+        observation: day1.id,
+        count: 20,
+        source: "detection",
+        gap: null,
+      },
       rate: null,
       countDrop: null,
+    });
+  });
+});
+
+describe("a unit whose initial count is set up", () => {
+  const over = (
+    initialCount: number | null,
+    unit: readonly UnitDay[] = photographed(),
+    events: CultureEvent[] = [],
+  ) =>
+    unitAnalysis(
+      { events, baseline: null, initialCount },
+      unit,
+      measuring(fixedCount(50)),
+    );
+
+  test("has a rate on every valid day, the first among them", () => {
+    const first = photographed().map((day) =>
+      day.observation === day1
+        ? { ...day, manual: counted("dish", day1, { germinated: 5 }) }
+        : day,
+    );
+    expect(over(null, first).days.map((day) => day.rate)).toEqual([
+      0.1, 0.16, 0.24,
+    ]);
+    expect(over(null, first.slice(0, 1)).days[0]!.rate).toBe(0.1);
+  });
+
+  test("divides by its own count where it has one", () => {
+    expect(over(40).days.map((day) => day.rate)).toEqual([0, 0.2, 0.3]);
+    expect(over(40).baseline).toEqual({
+      observation: null,
+      count: 40,
+      source: "fixed",
+      gap: null,
+      named: true,
+      wanted: false,
+    });
+    expect(over(null).baseline).toMatchObject({ count: 50, named: false });
+  });
+
+  test("knows it before anything is observed, and ignores a baseline day", () => {
+    expect(over(null, []).baseline).toMatchObject({ count: 50 });
+    expect(
+      unitAnalysis(
+        { events: [], baseline: day3.id, initialCount: null },
+        photographed(),
+        measuring(fixedCount(50)),
+      ).days.map((day) => day.rate),
+    ).toEqual([0, 0.16, 0.24]);
+    expect(
+      denominatorDays([], photographed(), measuring(fixedCount(50))).size,
+    ).toBe(0);
+  });
+
+  test("still leaves out the days that are out of the analysis", () => {
+    const unit = photographed([day2]);
+    const { days, baseline } = over(null, unit, [event("contaminated", day3)]);
+    expect(days.map((day) => day.rate)).toEqual([0, null, null]);
+    expect(days.map(denominatorGap)).toEqual([null, null, null]);
+    expect(baseline).toMatchObject({ wanted: false });
+  });
+});
+
+describe("a proportion of what is visible that day", () => {
+  const visible = (unit: readonly UnitDay[], classes = SOWN) =>
+    unitAnalysis(
+      { events: [], baseline: day3.id, initialCount: 40 },
+      unit,
+      measuring(sameDay(["germinated"], classes)),
+    );
+
+  test("divides each day by its own total, and shares no baseline", () => {
+    const { days, baseline } = visible(photographed());
+    expect(days.map((day) => day.rate)).toEqual([0, 0.4, 0.6]);
+    expect(days.map((day) => day.denominator?.observation)).toEqual([
+      day1.id,
+      day2.id,
+      day3.id,
+    ]);
+    expect(baseline).toBeNull();
+  });
+
+  test("is there from a single photograph", () => {
+    expect(visible(photographed().slice(1, 2)).days[0]!.rate).toBe(0.4);
+  });
+
+  test("an unclear day has none, and the days around it keep theirs", () => {
+    expect(visible(photographed([day2])).days.map((day) => day.rate)).toEqual([
+      0,
+      null,
+      0.6,
+    ]);
+  });
+
+  test("a day where nothing is visible says so", () => {
+    const [day] = visible([
+      {
+        observation: day1,
+        image: photograph("dish", day1, { detectionTally: {} }),
+        manual: null,
+      },
+    ]).days;
+    expect(day).toMatchObject({ reading: { count: 0 }, rate: null });
+    expect(denominatorGap(day!)).toBe("zero");
+  });
+
+  test("never divides a count from one source by a total from another", () => {
+    const unit = photographed().map((day) =>
+      day.observation === day2
+        ? { ...day, manual: counted("dish", day2, { germinated: 30 }) }
+        : day,
+    );
+    // 30 by hand over the 20 the photograph shows would be 150%.
+    expect(visible(unit).days[1]).toMatchObject({
+      reading: { count: 8, source: "detection" },
+      denominator: { count: 20, source: "detection" },
+      rate: 0.4,
     });
   });
 });
@@ -275,29 +417,28 @@ describe("a unit's rate on a day", () => {
 describe("a count below the one before it", () => {
   function counts(
     values: readonly (number | null)[],
-    classes: readonly string[][] = values.map(() => ["germinated"]),
+    classes: string[] = ["germinated"],
     unclearOn: readonly number[] = [],
   ) {
-    const observed = values.map((_, index) =>
-      observation(index + 1, classes[index]),
-    );
+    const observed = values.map((_, index) => observation(index + 1));
     const unit = values.map((value, index) => ({
       observation: observed[index]!,
       image:
         value === null
           ? null
           : photograph("dish", observed[index]!, {
-              detectionTally: Object.fromEntries([
-                [classes[index]![0]!, value],
-              ]),
+              detectionTally: { [classes[0]!]: value },
               unclear: unclearOn.includes(index),
             }),
       manual: null,
     }));
     return unitAnalysis(
-      { events: [], baseline: null },
+      { events: [], baseline: null, initialCount: null },
       unit,
-      analysisFrame({ countsUnclear: false }, observed),
+      analysisFrame(
+        { countsUnclear: false, measurement: measuredDay(classes, classes) },
+        observed,
+      ),
     ).days;
   }
   const drops = (...args: Parameters<typeof counts>) =>
@@ -331,17 +472,9 @@ describe("a count below the one before it", () => {
     ]);
   });
 
-  test("means nothing between different classes, or where seeds leave the class as they germinate", () => {
-    expect(drops([22, 18], [["germinated", "dead"], ["germinated"]])).toEqual([
-      null,
-      null,
-    ]);
-    expect(drops([22, 18], [["ungerminated"], ["ungerminated"]])).toEqual([
-      null,
-      null,
-    ]);
-    const sown = ["ungerminated", "germinated"];
-    expect(drops([22, 18], [sown, sown])[1]).not.toBeNull();
+  test("means nothing where seeds leave the counted class as they germinate", () => {
+    expect(drops([22, 18], ["ungerminated"])).toEqual([null, null]);
+    expect(drops([22, 18], ["ungerminated", "germinated"])[1]).not.toBeNull();
   });
 });
 

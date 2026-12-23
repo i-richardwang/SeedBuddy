@@ -4,7 +4,10 @@ import { type ReactNode, useState } from "react";
 import type { RatedDay } from "../../domain/experiments/analysis";
 import { countChange } from "../../domain/experiments/cell-reading";
 import type { UnitDetail } from "../../domain/experiments/read-model";
-import type { ExperimentObservation } from "../../domain/experiments/schema";
+import type {
+  Experiment,
+  ExperimentObservation,
+} from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Select } from "../../ui/kit/Select";
@@ -113,13 +116,13 @@ export function DayComparison({
 }
 
 export function DayCountsSection({
-  modelId,
+  experiment: { modelId, measurement },
   observations,
   reference,
   inView,
   analysis,
 }: {
-  modelId: string;
+  experiment: Pick<Experiment, "modelId" | "measurement">;
   observations: readonly ExperimentObservation[];
   reference: UnitObservation;
   inView: UnitObservation | undefined;
@@ -129,7 +132,7 @@ export function DayCountsSection({
     inView &&
     analysis(reference).exclusion === null &&
     analysis(inView).exclusion === null
-      ? countChange(reference, inView)
+      ? countChange(reference, inView, measurement)
       : null;
   return (
     <WorkbenchSection title={m.counts_label()}>

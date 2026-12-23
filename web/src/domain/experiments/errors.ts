@@ -37,6 +37,10 @@ export class ObservationConflictError extends ConflictError {
 export class ExperimentArchivedError extends ConflictError {
   readonly code = "experiment_archived";
 }
+/** The setting has no effect under the way the experiment takes its denominator. */
+export class ExperimentMeasurementConflictError extends ConflictError {
+  readonly code = "experiment_measurement_conflict";
+}
 export class ExperimentRetiredPinError extends ConflictError {
   readonly code = "experiment_retired_pin";
 }

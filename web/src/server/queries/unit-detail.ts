@@ -16,6 +16,7 @@ import {
   cultureEventExcludesFromAnalysis,
   TERMINAL_CULTURE_EVENT_TYPES,
 } from "../../domain/experiments/culture-events";
+import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type {
   DayRecord,
   UnitDetailRead,
@@ -232,12 +233,12 @@ async function readReviewQueue(
   observation: ExperimentObservation,
   db: Executor,
 ): Promise<Pick<UnitNavigation, "toReview" | "nextToReview">> {
-  const { id: experimentId, modelId, countsUnclear } = experiment;
+  const { id: experimentId, modelId, countsUnclear, measurement } = experiment;
   const events = experimentCultureEvents;
   const manual = experimentManualReadings;
   const photo = experimentObservationImages;
   const requiredClasses = sql.join(
-    observation.countedClasses.map((name) => sql`${name}`),
+    requiredManualClasses(measurement, observation).map((name) => sql`${name}`),
     sql`, `,
   );
   const excluded = db

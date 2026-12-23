@@ -76,7 +76,7 @@ function FillPlaceDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const { experiment, model, observations } = frame;
+  const { experiment, observations } = frame;
   return observation ? (
     <AddPhotosDialog
       experiment={experiment.id}
@@ -87,9 +87,7 @@ function FillPlaceDialog({
     />
   ) : (
     <RecordObservationDialog
-      experiment={experiment.id}
-      inoculatedOn={experiment.inoculatedOn}
-      model={model}
+      experiment={experiment}
       observations={observations}
       placing={placing}
       open={open}

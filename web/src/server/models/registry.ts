@@ -41,7 +41,8 @@ export function toModel(row: typeof models.$inferSelect): Model {
     id: row.id,
     name: row.name,
     classes: row.classes,
-    countedClasses: row.countedClasses,
+    numeratorClasses: row.numeratorClasses,
+    denominatorClasses: row.denominatorClasses,
     area: row.area,
     annotation: row.annotation,
   });
@@ -135,7 +136,8 @@ export async function registerModel(
     !existing ||
     !sameModel(existing, {
       ...model,
-      countedClasses: existing.countedClasses,
+      numeratorClasses: existing.numeratorClasses,
+      denominatorClasses: existing.denominatorClasses,
       area: existing.area,
       annotation: existing.annotation,
     })
@@ -153,9 +155,13 @@ export async function createModel(
 ): Promise<Model> {
   const model = modelSchema.parse({
     ...request,
-    countedClasses: chosenClasses(
+    numeratorClasses: chosenClasses(
       request.classes,
-      request.countedClasses ?? request.classes,
+      request.numeratorClasses ?? request.classes,
+    ),
+    denominatorClasses: chosenClasses(
+      request.classes,
+      request.denominatorClasses ?? request.classes,
     ),
     area: request.area ?? DEFAULT_MODEL_AREA,
     annotation: { ...DEFAULT_MODEL_ANNOTATION, ...request.annotation },
@@ -181,7 +187,8 @@ export async function setModelSettings(
   const [row] = await db
     .update(models)
     .set({
-      countedClasses: chosenClasses(classes, request.countedClasses),
+      numeratorClasses: chosenClasses(classes, request.numeratorClasses),
+      denominatorClasses: chosenClasses(classes, request.denominatorClasses),
       area: request.area,
       annotation: request.annotation,
     })
@@ -357,12 +364,21 @@ export async function installBuiltinModels(db: Executor): Promise<void> {
 }
 
 function modelColumns(model: Model) {
-  const { id, name, classes, countedClasses, area, annotation } = model;
+  const {
+    id,
+    name,
+    classes,
+    numeratorClasses,
+    denominatorClasses,
+    area,
+    annotation,
+  } = model;
   return {
     id,
     name,
     classes: [...classes],
-    countedClasses: [...countedClasses],
+    numeratorClasses: [...numeratorClasses],
+    denominatorClasses: [...denominatorClasses],
     area,
     annotation,
   };

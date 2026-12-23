@@ -2,6 +2,7 @@ import { ArrowRightLeft, ClipboardPen, Divide } from "lucide-react";
 
 import type { Unit } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
@@ -10,7 +11,10 @@ import { useDialog } from "../../ui/hooks/useDialog";
 import { type SelectionAction, SelectionBar } from "../../ui/SelectionBar";
 import { MoveUnitsDialog } from "./MoveUnitsDialog";
 import { RecordCultureEventDialog } from "./RecordCultureEventDialog";
-import { UnitBaselineDialog } from "./UnitBaselineDialog";
+import {
+  denominatorSetting,
+  UnitDenominatorDialog,
+} from "./UnitDenominatorDialog";
 import { choiceSize, type UnitChoice } from "./unit-choice";
 
 export function UnitSelectionBar({
@@ -20,7 +24,7 @@ export function UnitSelectionBar({
   observations,
   onClear,
 }: {
-  experiment: string;
+  experiment: Experiment;
   choice: UnitChoice;
   treatments: Treatment[];
   observations: ExperimentObservation[];
@@ -29,7 +33,7 @@ export function UnitSelectionBar({
   // Snapshot selection on open so background refreshes do not alter the dialog target.
   const dialog = useDialog<{
     record: UnitChoice;
-    baseline: UnitChoice;
+    denominator: UnitChoice;
     move: Unit[];
   }>();
   const size = choiceSize(choice);
@@ -37,6 +41,7 @@ export function UnitSelectionBar({
     dialog.close();
     onClear();
   };
+  const denominator = denominatorSetting(experiment.measurement, observations);
   const actions: SelectionAction[] = [
     {
       key: "record",
@@ -46,14 +51,18 @@ export function UnitSelectionBar({
       disabledReason: m.unit_selection_need_observation(),
       onClick: () => dialog.show("record", choice),
     },
-    {
-      key: "baseline",
-      icon: Divide,
-      label: m.unit_baseline(),
-      disabled: observations.length < 2,
-      disabledReason: m.unit_selection_need_two_observations(),
-      onClick: () => dialog.show("baseline", choice),
-    },
+    ...(denominator
+      ? [
+          {
+            key: "denominator",
+            icon: Divide,
+            label: denominator.label,
+            disabled: denominator.unavailable !== null,
+            disabledReason: denominator.unavailable ?? undefined,
+            onClick: () => dialog.show("denominator", choice),
+          },
+        ]
+      : []),
     {
       key: "move",
       icon: ArrowRightLeft,
@@ -80,7 +89,7 @@ export function UnitSelectionBar({
       />
       {dialog.last?.key === "record" ? (
         <RecordCultureEventDialog
-          experiment={experiment}
+          experiment={experiment.id}
           choice={dialog.last.value}
           observations={observations}
           open={dialog.open}
@@ -88,8 +97,8 @@ export function UnitSelectionBar({
           onDone={done}
         />
       ) : null}
-      {dialog.last?.key === "baseline" ? (
-        <UnitBaselineDialog
+      {dialog.last?.key === "denominator" ? (
+        <UnitDenominatorDialog
           experiment={experiment}
           choice={dialog.last.value}
           observations={observations}
@@ -100,7 +109,7 @@ export function UnitSelectionBar({
       ) : null}
       {dialog.last?.key === "move" ? (
         <MoveUnitsDialog
-          experiment={experiment}
+          experiment={experiment.id}
           units={dialog.last.value}
           treatments={treatments}
           open={dialog.open}

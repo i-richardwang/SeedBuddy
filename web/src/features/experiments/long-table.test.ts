@@ -4,16 +4,23 @@ import type { ExperimentRecords } from "../../domain/experiments/read-model";
 import {
   counted,
   event,
+  fixedCount,
+  measuredDay,
   observation,
   photograph,
   records,
+  sameDay,
 } from "../../domain/experiments/testing";
 import { SEED_DETECTOR } from "../../domain/models/builtins";
 import { experimentLongTable, experimentLongTableFilename } from "./long-table";
 import { experimentWorkbook } from "./workbook";
 
-const sown = observation(1, ["ungerminated", "germinated", "dead"]);
-const later = observation(8, ["germinated"]);
+const sown = observation(1);
+const later = observation(8);
+const measurement = measuredDay(
+  ["germinated"],
+  ["ungerminated", "germinated", "dead"],
+);
 
 const treatment = {
   id: "control",
@@ -27,7 +34,11 @@ function source(overrides: Partial<ExperimentRecords> = {}): ExperimentRecords {
   const base = records();
   return {
     ...base,
-    experiment: { ...base.experiment, inoculatedOn: "2026-08-31" },
+    experiment: {
+      ...base.experiment,
+      inoculatedOn: "2026-08-31",
+      measurement,
+    },
     effectiveVersionId: "seeds.v3",
     treatments: [treatment],
     units: [
@@ -37,6 +48,7 @@ function source(overrides: Partial<ExperimentRecords> = {}): ExperimentRecords {
         treatment: treatment.id,
         events: [],
         baseline: null,
+        initialCount: null,
       },
     ],
     observations: [sown, later],
@@ -68,11 +80,15 @@ describe("the long table", () => {
         "unit_code",
         "observation_date",
         "days_after_inoculation",
-        "counted_classes",
-        "count",
-        "baseline_count",
+        "baseline_mode",
+        "rate_kind",
+        "numerator_classes",
+        "denominator_classes",
+        "numerator_count",
+        "denominator_count",
         "baseline_date",
         "rate",
+        "denominator_source",
         "reading_source",
         "excluded",
         "exclusion_reason",
@@ -106,11 +122,15 @@ describe("the long table", () => {
         unit_code: "A1",
         observation_date: "2026-09-01",
         days_after_inoculation: 1,
-        counted_classes: "ungerminated;germinated;dead",
-        count: 20,
-        baseline_count: 20,
-        baseline_date: "2026-09-01",
+        baseline_mode: "measured_day",
+        rate_kind: "rate",
+        numerator_classes: "germinated",
+        denominator_classes: "ungerminated;germinated;dead",
+        numerator_count: 2,
+        denominator_count: null,
+        baseline_date: null,
         rate: null,
+        denominator_source: null,
         reading_source: "detection",
         excluded: false,
         exclusion_reason: null,
@@ -122,9 +142,12 @@ describe("the long table", () => {
       },
       expect.objectContaining({
         days_after_inoculation: 8,
-        counted_classes: "germinated",
-        count: 15,
+        numerator_classes: "germinated",
+        numerator_count: 15,
+        denominator_count: 20,
+        baseline_date: "2026-09-01",
         rate: 0.75,
+        denominator_source: "detection",
         reading_source: "review",
         class_ungerminated: 4,
         class_germinated: 15,
@@ -146,13 +169,13 @@ describe("the long table", () => {
       manualReadings: [counted("u1", later, { germinated: 11 })],
     });
     expect(first).toMatchObject({
-      count: null,
+      numerator_count: null,
       reading_source: null,
       class_ungerminated: 18,
       class_germinated: null,
     });
     expect(second).toMatchObject({
-      count: 11,
+      numerator_count: 11,
       reading_source: "manual",
       class_ungerminated: null,
       class_germinated: 11,
@@ -168,6 +191,7 @@ describe("the long table", () => {
           treatment: treatment.id,
           events: [event("contaminated", later)],
           baseline: null,
+          initialCount: null,
         },
       ],
       images: [
@@ -179,19 +203,60 @@ describe("the long table", () => {
       ],
     });
     expect(first).toMatchObject({
-      count: 20,
+      numerator_count: 0,
       excluded: true,
       exclusion_reason: "unclear",
       unclear: true,
     });
     expect(second).toMatchObject({
-      count: 9,
+      numerator_count: 9,
       rate: null,
       excluded: true,
       exclusion_reason: "contaminated",
       unclear: false,
       class_germinated: 9,
     });
+  });
+
+  test("a rate is always the row's own numerator over its denominator", () => {
+    const images = [
+      photograph("u1", sown, {
+        detectionTally: { ungerminated: 18, germinated: 2 },
+      }),
+      photograph("u1", later, {
+        detectionTally: { ungerminated: 4, germinated: 12 },
+      }),
+    ];
+    const { experiment } = source();
+    const rows = (measurement: typeof experiment.measurement) =>
+      table({ experiment: { ...experiment, measurement }, images }).map(
+        ({
+          rate_kind,
+          denominator_classes,
+          numerator_count,
+          denominator_count,
+          denominator_source,
+          baseline_date,
+          rate,
+        }) => [
+          rate_kind,
+          denominator_classes,
+          numerator_count,
+          denominator_count,
+          denominator_source,
+          baseline_date,
+          rate,
+        ],
+      );
+    expect(rows(fixedCount(50))).toEqual([
+      ["rate", null, 2, 50, "fixed", null, 0.04],
+      ["rate", null, 12, 50, "fixed", null, 0.24],
+    ]);
+    const visible = "ungerminated;germinated";
+    expect(rows(sameDay())).toEqual([
+      ["visible_proportion", visible, 2, 20, "detection", "2026-09-01", 0.1],
+      ["visible_proportion", visible, 12, 16, "detection", "2026-09-08", 0.75],
+    ]);
   });
 
   test("agrees with the workbook on every count and rate", () => {
@@ -207,7 +272,7 @@ describe("the long table", () => {
       rows.map((row) => row[header!.indexOf(name)]);
     const cells = counts!.rows.at(-1)!;
     expect([cells.at(-4), cells.at(-2)]).toEqual(
-      column("count").map((count) => ({
+      column("numerator_count").map((count) => ({
         kind: "count",
         count: count as number,
       })),

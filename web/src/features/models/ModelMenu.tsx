@@ -23,7 +23,7 @@ import { Form } from "../../ui/kit/Form";
 import { InputNumber, TextArea } from "../../ui/kit/Input";
 import { toast } from "../../ui/kit/Toast";
 import { modelName } from "../../ui/model-names";
-import { CountedClassesField } from "./CountedClassesField";
+import { ClassesField } from "./ClassesField";
 import { ModelAreaField } from "./ModelAreaField";
 
 const FORM_ID = "model-settings";
@@ -142,7 +142,12 @@ function ModelSettingsForm({
   const [instructions, setInstructions] = useState(
     model.annotation.instructions,
   );
-  const [countedClasses, setCountedClasses] = useState(model.countedClasses);
+  const [numeratorClasses, setNumeratorClasses] = useState(
+    model.numeratorClasses,
+  );
+  const [denominatorClasses, setDenominatorClasses] = useState(
+    model.denominatorClasses,
+  );
   const [area, setArea] = useState<ModelArea>(model.area);
 
   const submit = () => {
@@ -151,7 +156,8 @@ function ModelSettingsForm({
         updateModelSettings({
           data: {
             model: model.id,
-            countedClasses,
+            numeratorClasses,
+            denominatorClasses,
             area,
             annotation: { ...tiling, instructions },
           },
@@ -181,13 +187,21 @@ function ModelSettingsForm({
           autoFocus
         />
       </Form.Field>
-      <CountedClassesField
-        label={m.model_counted_classes_label()}
-        desc={m.model_counted_classes_description()}
+      <ClassesField
+        label={m.model_numerator_classes_label()}
+        desc={m.model_numerator_classes_description()}
         disabled={busy}
         model={model}
-        value={countedClasses}
-        onChange={setCountedClasses}
+        value={numeratorClasses}
+        onChange={setNumeratorClasses}
+      />
+      <ClassesField
+        label={m.model_denominator_classes_label()}
+        desc={m.model_denominator_classes_description()}
+        disabled={busy}
+        model={model}
+        value={denominatorClasses}
+        onChange={setDenominatorClasses}
       />
       <Form.Group collapsible title={m.model_tiling()}>
         {(["coreSize", "halo", "displayScale"] as const).map((key) => (

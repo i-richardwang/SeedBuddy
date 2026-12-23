@@ -1,7 +1,9 @@
 import { useState } from "react";
 
+import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type { ManualEntryRow } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   ManualReading,
   ObservationRef,
@@ -34,7 +36,7 @@ import {
 } from "../../ui/kit/Table";
 import { Text } from "../../ui/kit/Text";
 import { formatList } from "../../ui/lists";
-import { classLabel } from "../../ui/model-names";
+import { classLabel, countedClassesLabel } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { observationLabel } from "./labels";
 import {
@@ -60,8 +62,7 @@ export async function readManualEntry(
 }
 
 export function EnterManualReadingsDialog(props: {
-  modelId: string;
-  experiment: string;
+  experiment: Experiment;
   observation: ExperimentObservation;
   treatments: readonly Treatment[];
   entry: ManualEntry;
@@ -78,7 +79,6 @@ export function EnterManualReadingsDialog(props: {
 }
 
 function ManualReadingsSession({
-  modelId,
   experiment,
   observation,
   treatments,
@@ -87,8 +87,7 @@ function ManualReadingsSession({
   onClose,
   afterClose,
 }: {
-  modelId: string;
-  experiment: string;
+  experiment: Experiment;
   observation: ExperimentObservation;
   treatments: readonly Treatment[];
   entry: ManualEntry;
@@ -112,7 +111,6 @@ function ManualReadingsSession({
       width={singleUnit ? undefined : "wide"}
     >
       <ManualReadingsForm
-        modelId={modelId}
         experiment={experiment}
         observation={observation}
         treatments={treatments}
@@ -126,8 +124,7 @@ function ManualReadingsSession({
 }
 
 function ManualReadingsForm({
-  modelId,
-  experiment,
+  experiment: { id: experiment, modelId, measurement },
   observation,
   treatments,
   entry,
@@ -135,8 +132,7 @@ function ManualReadingsForm({
   action,
   onDone,
 }: {
-  modelId: string;
-  experiment: string;
+  experiment: Experiment;
   observation: ExperimentObservation;
   treatments: readonly Treatment[];
   entry: ManualEntry;
@@ -144,7 +140,12 @@ function ManualReadingsForm({
   action: AsyncAction;
   onDone: () => void;
 }) {
-  const classes = observation.countedClasses;
+  const classes = requiredManualClasses(measurement, observation);
+  // The photograph's reading sums these, which are fewer than the classes entered on some days.
+  const photographedClasses = countedClassesLabel(
+    measurement.numeratorClasses,
+    modelId,
+  );
   const loading = useAsyncAction();
   const [shown, setShown] = useState(entry.treatment);
   const [read, setRead] = useState<ReadonlyMap<string, ManualEntryRow[]>>(
@@ -256,6 +257,7 @@ function ManualReadingsForm({
                   className="tabular-nums"
                 >
                   {m.manual_readings_from_photo({
+                    classes: photographedClasses,
                     count: formatCount(sole.photographed.count),
                   })}
                 </Text>
@@ -342,7 +344,9 @@ function ManualReadingsForm({
                 </TableHead>
               ))}
               <TableHead className="min-w-24" numeric>
-                {m.manual_readings_column_photograph()}
+                {m.manual_readings_column_photograph({
+                  classes: photographedClasses,
+                })}
               </TableHead>
             </tr>
           </TableHeader>

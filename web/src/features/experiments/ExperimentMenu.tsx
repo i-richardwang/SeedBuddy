@@ -9,7 +9,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type { ArchiveGaps } from "../../domain/experiments/read-model";
+import type {
+  ArchiveGaps,
+  ObservationFrame,
+} from "../../domain/experiments/read-model";
 import type { Experiment } from "../../domain/experiments/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
@@ -55,14 +58,14 @@ function describeVersion(
 
 export function ExperimentMenu({
   experiment,
-  modelFixed,
+  observations,
   hasRecords,
   models,
   versions,
   defaultVersionId,
 }: {
   experiment: Experiment;
-  modelFixed: boolean;
+  observations: readonly ObservationFrame[];
   hasRecords: boolean;
   models: ModelOption[];
   versions: { id: string }[];
@@ -214,7 +217,7 @@ export function ExperimentMenu({
         onClose={closeDialog}
       />
       <ExperimentDialog
-        modelFixed={modelFixed}
+        observations={observations}
         models={models}
         experiment={experiment}
         open={dialog === "edit"}

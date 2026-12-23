@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq } from "drizzle-orm";
 
-import { resolveCountedClasses } from "../../domain/experiments/cell-reading";
 import { ObservationConflictError } from "../../domain/experiments/errors";
 import type {
   Experiment,
@@ -18,7 +17,6 @@ import {
   single,
 } from "../infra/db/client";
 import { experimentObservations, experimentUnits } from "../infra/db/schema";
-import { requireModel } from "../models/public";
 import { assertRecordsEndOffBench } from "./culture-events";
 import {
   assertExperimentActive,
@@ -66,12 +64,11 @@ export async function createObservation(
   value: ObservationRequest,
   db?: Executor,
 ): Promise<ExperimentObservation> {
-  const { experiment: experimentId, observedOn, note, countedClasses } = value;
+  const { experiment: experimentId, observedOn, note } = value;
   return inTransaction(db, async (db) => {
     const experiment = await assertExperimentActive(experimentId, db);
     rejectBeforeInoculation(experiment, observedOn);
     await rejectSameDay(experimentId, observedOn, null, db);
-    const model = await requireModel(experiment.modelId, db);
     const row = single(
       await db
         .insert(experimentObservations)
@@ -81,7 +78,6 @@ export async function createObservation(
           inoculatedOn: experiment.inoculatedOn,
           observedOn,
           note,
-          countedClasses: resolveCountedClasses(model, countedClasses),
           createdAt: await operationTime(db),
         })
         .returning(),
@@ -100,7 +96,6 @@ export async function updateObservation(
     observation: observationId,
     observedOn,
     note,
-    countedClasses,
   } = value;
   return inTransaction(db, async (db) => {
     const experiment = await assertExperimentActive(experimentId, db);
@@ -110,15 +105,10 @@ export async function updateObservation(
     );
     rejectBeforeInoculation(experiment, observedOn);
     await rejectSameDay(experimentId, observedOn, observationId, db);
-    const model = await requireModel(experiment.modelId, db);
     const row = single(
       await db
         .update(experimentObservations)
-        .set({
-          observedOn,
-          note,
-          countedClasses: resolveCountedClasses(model, countedClasses),
-        })
+        .set({ observedOn, note })
         .where(atObservation(experimentId, observationId))
         .returning(),
       "experimentObservations",
