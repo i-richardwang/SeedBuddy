@@ -7,6 +7,7 @@ import {
   cultureEventsResultSchema,
 } from "./culture-events";
 import { unitSchema } from "./read-model";
+import { releaseRequestSchema, resultReleaseSchema } from "./releases";
 import {
   experimentObservationSchema,
   experimentRefSchema,
@@ -57,6 +58,13 @@ export const experimentCommands = {
     destructive: true,
     input: experimentRefSchema,
     output: experimentSchema,
+  }),
+  createRelease: defineCommand({
+    name: "create-experiment-release",
+    scopes: ["experiments"],
+    destructive: false,
+    input: releaseRequestSchema,
+    output: resultReleaseSchema,
   }),
   create: defineCommand({
     name: "create-experiment",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { observationCells } from "../../domain/experiments/cell-reading";
 import {
@@ -12,6 +13,7 @@ import {
   UnitNotFoundError,
 } from "../../domain/experiments/errors";
 import type { Measurement } from "../../domain/experiments/measurement";
+import type { ManualReadingEntry } from "../../domain/experiments/schema";
 import {
   fixedCount,
   measuredDay,
@@ -19,8 +21,11 @@ import {
   unitReading,
 } from "../../domain/experiments/testing";
 import { ClassInvalidError } from "../../domain/models/errors";
+import { database } from "../infra/db/client";
+import { experimentManualReadingRevisions, users } from "../infra/db/schema";
 import { createModel } from "../models/registry";
 import { experimentRecordsDetail } from "../queries/experiment-records-detail";
+import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
@@ -402,4 +407,215 @@ test("a new model cannot reinterpret existing manual counts", async () => {
     observation: observation.id,
   });
   expect((await updateExperiment(update)).modelId).toBe(other.id);
+});
+
+async function countedByHand(name: string, replicates = 2) {
+  const experiment = await createExperiment({
+    name,
+    inoculatedOn: INOCULATED,
+    measurement: fixedCount(50),
+    treatments: [{ name: "A", replicates }],
+  });
+  const units = await unitsOf(experiment.id);
+  const day = await createObservation({
+    experiment: experiment.id,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  return {
+    experiment,
+    unit: (code: string) => units.get(code)!,
+    day,
+    enter: (readings: ManualReadingEntry[], by?: string) =>
+      recordManualReadings(
+        { experiment: experiment.id, observation: day.id, readings },
+        undefined,
+        by,
+      ),
+    history: async (code: string) =>
+      (await unitSeries(
+        { experiment: experiment.id, unit: units.get(code)! },
+        { observation: day.id },
+      ))!.manualHistory,
+  };
+}
+
+test("every count, correction and withdrawal stays in the history, with who made it", async () => {
+  const { unit, enter, history } = await countedByHand("Counted over again");
+  const [first, second] = [
+    (await signInAs("member")).user,
+    (await signInAs("member")).user,
+  ];
+  const a1 = unit("A-1");
+  expect(await history("A-1")).toEqual([]);
+
+  await enter(
+    [
+      { unit: a1, tally: { germinated: 7 } },
+      { unit: unit("A-2"), tally: { germinated: 9 } },
+    ],
+    first.id,
+  );
+  await enter([{ unit: a1, tally: { germinated: 8 } }], second.id);
+  await enter([{ unit: a1, tally: null }], first.id);
+  const [recounted] = await enter(
+    [{ unit: a1, tally: { germinated: 8 } }],
+    second.id,
+  ).then((readings) => readings.filter((reading) => reading.unit === a1));
+
+  const entries = await history("A-1");
+  expect(
+    entries.map(({ number, tally, recordedBy }) => [number, tally, recordedBy]),
+  ).toEqual([
+    [4, { germinated: 8 }, second.name],
+    [3, null, first.name],
+    [2, { germinated: 8 }, second.name],
+    [1, { germinated: 7 }, first.name],
+  ]);
+  expect(recounted!.revisionId).toBe(entries[0]!.id);
+  expect(await history("A-2")).toHaveLength(1);
+
+  // Each revision follows the one before it, across the withdrawal too.
+  const db = await database();
+  const stored = await db
+    .select()
+    .from(experimentManualReadingRevisions)
+    .where(eq(experimentManualReadingRevisions.unitId, a1))
+    .orderBy(experimentManualReadingRevisions.sequence);
+  expect(stored.map((row) => row.parentRevisionId)).toEqual([
+    null,
+    ...stored.slice(0, -1).map((row) => row.id),
+  ]);
+
+  // Deleting an account forgets the name and nothing else.
+  await db.delete(users).where(eq(users.id, second.id));
+  expect(await history("A-1")).toEqual(
+    entries.map((entry) =>
+      entry.recordedBy === second.name ? { ...entry, recordedBy: null } : entry,
+    ),
+  );
+});
+
+test("a count that says nothing new adds no revision", async () => {
+  const { unit, enter, history } = await countedByHand("Entered twice");
+  const a1 = unit("A-1");
+  // Withdrawing what was never entered is nothing either.
+  expect(await enter([{ unit: a1, tally: null }])).toEqual([]);
+  expect(await history("A-1")).toEqual([]);
+
+  const [entered] = await enter([
+    { unit: a1, tally: { germinated: 7, dead: 0 } },
+  ]);
+  expect(
+    await enter([{ unit: a1, tally: { dead: 0, germinated: 7 } }]),
+  ).toEqual([entered!]);
+  expect(await history("A-1")).toHaveLength(1);
+  // Zero is an answer; leaving the class out is not the same one.
+  await enter([{ unit: a1, tally: { germinated: 7 } }]);
+  expect(await history("A-1")).toHaveLength(2);
+});
+
+test("a count made on an outdated view is refused whole, and names the units that moved on", async () => {
+  const { unit, enter, history } = await countedByHand("Two at once");
+  const [a1, a2] = [unit("A-1"), unit("A-2")];
+  const enterSeen = (
+    seen: string | null,
+    germinated: number | null,
+    also: ManualReadingEntry[] = [],
+  ) =>
+    enter([
+      {
+        unit: a1,
+        tally: germinated === null ? null : { germinated },
+        expectedRevisionId: seen,
+      },
+      ...also,
+    ]);
+  const standing = async () => (await history("A-1"))[0]!.id;
+
+  await enterSeen(null, 7);
+  const seen = await standing();
+  await enterSeen(seen, 8);
+
+  for (const [stale, germinated] of [
+    [seen, 9],
+    [null, 9],
+    [seen, null],
+    // Even the number that stands: whoever sends it has not seen who else counted.
+    [seen, 8],
+  ] as const) {
+    const refused = await enterSeen(stale, germinated, [
+      { unit: a2, tally: { germinated: 1 } },
+    ]).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ManualReadingConflictError);
+    expect((refused as ManualReadingConflictError).details).toEqual({
+      overtaken: [{ id: a1, code: "A-1" }],
+    });
+  }
+  expect(await history("A-1")).toHaveLength(2);
+  expect(await history("A-2")).toEqual([]);
+
+  // Withdrawn, there is no count to name; and without naming one, the last entry wins.
+  await enterSeen(await standing(), null);
+  await expect(enterSeen(seen, 9)).rejects.toThrow(ManualReadingConflictError);
+  await enterSeen(null, 9);
+  await enter([{ unit: a1, tally: { germinated: 10 } }]);
+  expect((await history("A-1")).map(({ tally }) => tally)).toEqual([
+    { germinated: 10 },
+    { germinated: 9 },
+    null,
+    { germinated: 8 },
+    { germinated: 7 },
+  ]);
+});
+
+test("of two counts made from the same view, one is kept and the other refused", async () => {
+  const { unit, enter, history } = await countedByHand("A race");
+  const outcomes = await Promise.allSettled(
+    [3, 4].map((germinated) =>
+      enter([
+        { unit: unit("A-1"), tally: { germinated }, expectedRevisionId: null },
+      ]),
+    ),
+  );
+  expect(outcomes.map(({ status }) => status).sort()).toEqual([
+    "fulfilled",
+    "rejected",
+  ]);
+  expect(await history("A-1")).toHaveLength(1);
+});
+
+test("the history cannot be rewritten, and leaves only with its unit or observation", async () => {
+  const { experiment, unit, day, enter, history } =
+    await countedByHand("Kept history");
+  const db = await database();
+  const revisions = experimentManualReadingRevisions;
+  const ofA1 = eq(revisions.unitId, unit("A-1"));
+  await enter([
+    { unit: unit("A-1"), tally: { germinated: 7 } },
+    { unit: unit("A-2"), tally: { germinated: 5 } },
+  ]);
+  await enter([{ unit: unit("A-1"), tally: null }]);
+  const immutable = {
+    cause: { message: expect.stringContaining("immutable") },
+  };
+  await expect(
+    db
+      .update(revisions)
+      .set({ tally: { germinated: 70 } })
+      .where(ofA1)
+      .execute(),
+  ).rejects.toMatchObject(immutable);
+  await expect(
+    db.delete(revisions).where(ofA1).execute(),
+  ).rejects.toMatchObject(immutable);
+  expect(await history("A-1")).toHaveLength(2);
+
+  await deleteUnit({ experiment: experiment.id, unit: unit("A-1") });
+  expect(await db.$count(revisions, ofA1)).toBe(0);
+  await enter([{ unit: unit("A-2"), tally: null }]);
+  await deleteObservation({ experiment: experiment.id, observation: day.id });
+  expect(
+    await db.$count(revisions, eq(revisions.experimentId, experiment.id)),
+  ).toBe(0);
 });

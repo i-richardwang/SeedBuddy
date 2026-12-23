@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  Bookmark,
   Download,
   Pencil,
   Pin,
@@ -9,10 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type {
-  ArchiveGaps,
-  ObservationFrame,
-} from "../../domain/experiments/read-model";
+import type { ObservationFrame } from "../../domain/experiments/read-model";
 import type { Experiment } from "../../domain/experiments/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
@@ -34,6 +32,7 @@ import { Form } from "../../ui/kit/Form";
 import { confirmModal } from "../../ui/kit/Modal";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
+import { ArchiveGapsNote, hasGaps } from "./ArchiveGapsNote";
 import { ExperimentDialog } from "./ExperimentDialog";
 import type { ModelOption } from "./ModelField";
 
@@ -60,16 +59,21 @@ export function ExperimentMenu({
   experiment,
   observations,
   hasRecords,
+  releases,
   models,
   versions,
   defaultVersionId,
+  onReleases,
 }: {
   experiment: Experiment;
   observations: readonly ObservationFrame[];
   hasRecords: boolean;
+  /** How many results are published. An experiment with one stays. */
+  releases: number;
   models: ModelOption[];
   versions: { id: string }[];
   defaultVersionId: string | null;
+  onReleases: () => void;
 }) {
   const confirmDestructive = useConfirmDestructive();
   const navigateAfterWrite = useNavigateAfterWrite();
@@ -101,13 +105,18 @@ export function ExperimentMenu({
     );
     if (!checked.ok) return;
     const gaps = checked.value;
-    if (!gaps || gaps.waiting + gaps.failed + gaps.unread === 0) {
+    if (!gaps || !hasGaps(gaps)) {
       await archive();
       return;
     }
     confirmModal({
       title: m.exp_archive_gaps_title(),
-      content: <ArchiveGapsNote gaps={gaps} />,
+      content: (
+        <ArchiveGapsNote
+          gaps={gaps}
+          description={m.exp_archive_gaps_description()}
+        />
+      ),
       okText: m.exp_archive_anyway(),
       onOk: async () => {
         const result = await archive();
@@ -129,6 +138,12 @@ export function ExperimentMenu({
       icon: Rows3,
       label: m.experiment_export_long(),
       href: `/experiments/${experiment.id}/records.csv`,
+    },
+    {
+      key: "releases",
+      icon: Bookmark,
+      label: m.release_menu(),
+      onClick: onReleases,
     },
     {
       key: "archive",
@@ -176,7 +191,7 @@ export function ExperimentMenu({
         key: "delete",
         icon: Trash2,
         danger: true,
-        disabled: hasRecords,
+        disabled: hasRecords || releases > 0,
         label: m.experiment_menu_delete(),
         onClick: () =>
           confirmDestructive({
@@ -224,24 +239,6 @@ export function ExperimentMenu({
         onClose={closeDialog}
       />
     </>
-  );
-}
-
-function ArchiveGapsNote({ gaps }: { gaps: ArchiveGaps }) {
-  const lines = [
-    gaps.waiting > 0 && m.exp_archive_gaps_waiting({ count: gaps.waiting }),
-    gaps.failed > 0 && m.exp_archive_gaps_failed({ count: gaps.failed }),
-    gaps.unread > 0 && m.exp_archive_gaps_unread({ count: gaps.unread }),
-  ].filter((line) => line !== false);
-  return (
-    <div className="flex flex-col gap-2">
-      <ul className="list-disc ps-5">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      <p>{m.exp_archive_gaps_description()}</p>
-    </div>
   );
 }
 

@@ -74,3 +74,18 @@ test("an image refusal names each photograph and where the experiment holds it",
   );
   expect(message).toContain("IMG_0412.jpg");
 });
+
+test("a count someone else changed is named, and other refusals of counts are not mistaken for it", () => {
+  const failure = {
+    kind: "business_failure",
+    code: "manual_reading_conflict",
+    category: "conflict",
+  };
+  expect(
+    errorMessage({
+      ...failure,
+      details: { overtaken: [{ id: crypto.randomUUID(), code: "A-1" }] },
+    }),
+  ).toBe(m.error_manual_reading_overtaken({ units: "A-1" }));
+  expect(errorMessage({ ...failure, details: {} })).toBe(m.error_conflict());
+});

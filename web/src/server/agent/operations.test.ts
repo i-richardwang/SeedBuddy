@@ -10,11 +10,16 @@ import type {
   UnitRowOverview,
 } from "../../domain/experiments/read-model";
 import type {
+  ReleaseSheet,
+  ResultRelease,
+} from "../../domain/experiments/releases";
+import type {
   Experiment,
   ExperimentObservation,
   ManualReading,
 } from "../../domain/experiments/schema";
 import { rowCell } from "../../domain/experiments/testing";
+import { SEED_DETECTOR } from "../../domain/models/builtins";
 import type { TrainingRun } from "../../domain/training/schema";
 import type { TrainingWorkerOverview } from "../../domain/workers/read-model";
 import { storeAnnotation } from "../annotations/documents";
@@ -86,6 +91,8 @@ describe("agent operations", () => {
       "get-experiment",
       "get-experiment-summary",
       "get-unit",
+      "list-experiment-releases",
+      "get-experiment-release",
       "list-model-samples",
       "find-images",
       "list-model-tags",
@@ -98,6 +105,7 @@ describe("agent operations", () => {
     ]);
     const additive = new Set([
       "create-experiment",
+      "create-experiment-release",
       "create-treatment",
       "add-replicates",
       "create-observation",
@@ -220,6 +228,83 @@ describe("agent operations", () => {
     expect(summaries.map((summary) => summary.experiment.id)).toContain(
       experiment.id,
     );
+  });
+
+  test("a release is frozen, listed and read back after the experiment moves on", async () => {
+    const version = await seedVersion();
+    const run = async (name: string, input: Record<string, unknown>) =>
+      output(await executeAgentOperation(name, input, account));
+    const experiment = (await run("create-experiment", {
+      model: version.modelId,
+      name: "Agent release",
+      inoculatedOn: "2026-08-01",
+      treatments: [{ name: "T1", replicates: 2 }],
+    })) as Experiment;
+    const release = (label: string) =>
+      executeAgentOperation(
+        "create-experiment-release",
+        { experiment: experiment.id, label },
+        account,
+      );
+    expect(failure(await release("Too early")).code).toBe("conflict");
+
+    const day = (await run("create-observation", {
+      experiment: experiment.id,
+      observedOn: "2026-08-15",
+    })) as ExperimentObservation;
+    const [unit] = unitsOn(await readSheet(experiment.id));
+    const enter = async (each: number, expected?: string | null) =>
+      executeAgentOperation(
+        "enter-manual-readings",
+        {
+          experiment: experiment.id,
+          observation: day.id,
+          readings: [
+            {
+              unit: unit!.id,
+              tally: Object.fromEntries(
+                SEED_DETECTOR.classes.map((name) => [name, each]),
+              ),
+              ...(expected === undefined
+                ? {}
+                : { expectedRevisionId: expected }),
+            },
+          ],
+        },
+        account,
+      );
+    const [first] = output(await enter(3, null)) as ManualReading[];
+    const published = output(await release("Mid-term")) as ResultRelease;
+    expect(published).toMatchObject({ version: 1, note: "" });
+
+    // An agent that names the count it replaces is held to it. One that does not, is not.
+    expect(failure(await enter(4, null)).code).toBe("conflict");
+    expect((await enter(4, first!.revisionId)).ok).toBe(true);
+    expect((await enter(5)).ok).toBe(true);
+
+    expect(
+      await run("list-experiment-releases", { experiment: experiment.id }),
+    ).toEqual([published]);
+    const frozen = (await run("get-experiment-release", {
+      experiment: experiment.id,
+      release: published.id,
+      pageSize: 1,
+    })) as ReleaseSheet;
+    expect(frozen.release).toEqual(published);
+    expect(frozen.units).toMatchObject({ total: 2, pages: 2 });
+    expect(frozen.units.rows[0]!.cells[0]!.manual).toMatchObject({
+      revisionId: first!.revisionId,
+    });
+    expect(frozen.summary.cells[0]!.count).toMatchObject({ n: 1, mean: 3 });
+    expect(
+      failure(
+        await executeAgentOperation(
+          "get-experiment-release",
+          { experiment: experiment.id, release: crypto.randomUUID() },
+          account,
+        ),
+      ).code,
+    ).toBe("not_found");
   });
 
   test("culture events are recorded on units together, and the sheet says what they take out", async () => {

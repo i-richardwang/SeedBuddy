@@ -10,15 +10,22 @@ import {
   useState,
 } from "react";
 
+import { composition } from "../src/domain/experiments/composition";
+import type { TreatmentEvidence } from "../src/domain/experiments/evidence";
 import { rateKind } from "../src/domain/experiments/measurement";
 import type {
   ArchiveGaps,
   ExperimentFrame,
   ExperimentOverview,
+  ManualEntryRow,
   UnitDetail,
   UnitPage,
 } from "../src/domain/experiments/read-model";
+import { releaseDiff } from "../src/domain/experiments/release-diff";
+import type { ResultRelease } from "../src/domain/experiments/releases";
 import { MAX_UNIT_QUERY_LENGTH } from "../src/domain/experiments/schema";
+import { sheetRows } from "../src/domain/experiments/sheet";
+import { recordsSummary } from "../src/domain/experiments/summary";
 import {
   counted,
   event,
@@ -122,12 +129,38 @@ mock.module("../src/functions/photos", () => ({
 }));
 const calls: unknown[] = [];
 let gaps: ArchiveGaps = { waiting: 0, failed: 0, unread: 0 };
+/** What the next save of manual counts is refused with. */
+let refusal: unknown = null;
+let entryRows: ManualEntryRow[] = [];
+let evidence: TreatmentEvidence | null = null;
 const functions = await import("../src/functions/experiments");
 mock.module("../src/functions/experiments", () => ({
   ...functions,
   updateManualReadings: async ({ data }: { data: unknown }) => {
     calls.push(data);
+    if (refusal !== null) {
+      const thrown = refusal;
+      refusal = null;
+      throw thrown;
+    }
     return [];
+  },
+  getManualEntry: async () => entryRows,
+  getTreatmentEvidence: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+    return evidence;
+  },
+  createExperimentRelease: async ({
+    data,
+  }: {
+    data: { label: string; note: string };
+  }): Promise<ResultRelease> => {
+    calls.push(data);
+    return { ...released, id: "release-2", version: 2, ...data };
+  },
+  getReleaseComparison: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+    return releaseDiff(frozenRecords, currentRecords);
   },
   updateExperiment: async ({ data }: { data: unknown }) => {
     calls.push(data);
@@ -190,6 +223,8 @@ const { RecordCultureEventDialog } =
   await import("../src/features/experiments/RecordCultureEventDialog");
 const { TreatmentSummary } =
   await import("../src/features/experiments/TreatmentSummary");
+const { ReleasesDrawer } =
+  await import("../src/features/experiments/ReleasesDrawer");
 const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
 const { DesignField } = await import("../src/features/experiments/DesignField");
 const { Button } = await import("../src/ui/kit/Button");
@@ -220,6 +255,7 @@ const series: UnitDetail = {
   treatments: [treatment],
   observation: first.id,
   records: [{ record: "count", recordedBy: "Lin" }],
+  manualHistory: [],
   removable: false,
   observations: [
     { observation: first, image: photo, manual },
@@ -305,9 +341,105 @@ await press(button(m.manual_readings_save()));
 assert.deepEqual(calls.pop(), {
   experiment: source.experiment.id,
   observation: first.id,
-  readings: [{ unit: unit.id, tally: null }],
+  readings: [
+    { unit: unit.id, tally: null, expectedRevisionId: manual.revisionId },
+  ],
 });
 await waitFor(() => !byRole("dialog").length, "the manual editor closes");
+// A count someone else changed meanwhile is not overwritten: the form offers theirs to start from.
+const shownCounts = () =>
+  Array.from(byRole("dialog")[0]!.querySelectorAll("input[aria-label]")).map(
+    (input) => (input as unknown as HTMLInputElement).value,
+  );
+const latest = {
+  ...manual,
+  revisionId: "9e3bb3f6-3f5f-4d6c-9a0c-0f4f6a1d2b3c",
+  tally: { ungerminated: 1, germinated: 8 },
+};
+await press(button(m.unit_manual_edit()));
+await press(button(m.unit_manual_clear()));
+refusal = {
+  kind: "business_failure",
+  code: "manual_reading_conflict",
+  category: "conflict",
+  details: {
+    overtaken: [{ id: "11111111-1111-4111-8111-111111111111", code: "A1" }],
+  },
+};
+entryRows = [
+  { unit: { id: "neighbour", code: "A0" }, manual: null, photographed: null },
+  { unit, manual: latest, photographed: null },
+];
+await press(button(m.manual_readings_save()));
+calls.pop();
+await waitFor(
+  () => button(m.manual_readings_load_latest()),
+  "the form offers the latest counts",
+);
+assert.ok(
+  body.textContent.includes(m.error_manual_reading_overtaken({ units: "A1" })),
+);
+await press(button(m.manual_readings_load_latest()));
+await waitFor(
+  () => !button(m.manual_readings_load_latest()),
+  "the latest counts are loaded",
+);
+assert.deepEqual(
+  shownCounts(),
+  ["8", "1"],
+  "still this unit's counts, though the whole treatment was read again",
+);
+await press(button(m.unit_manual_clear()));
+await press(button(m.manual_readings_save()));
+assert.deepEqual(calls.pop(), {
+  experiment: source.experiment.id,
+  observation: first.id,
+  readings: [
+    { unit: unit.id, tally: null, expectedRevisionId: latest.revisionId },
+  ],
+});
+await waitFor(() => !byRole("dialog").length, "the manual editor closes again");
+// Every count the unit has had that day stays readable, those withdrawn included.
+await show({
+  ...series,
+  manualHistory: [
+    {
+      id: "r3",
+      number: 3,
+      tally: { germinated: 9, ungerminated: 4 },
+      recordedAt: manual.recordedAt,
+      recordedBy: null,
+    },
+    {
+      id: "r2",
+      number: 2,
+      tally: null,
+      recordedAt: manual.recordedAt,
+      recordedBy: "Mei",
+    },
+    {
+      id: "r1",
+      number: 1,
+      tally: { germinated: 7 },
+      recordedAt: manual.recordedAt,
+      recordedBy: "Lin",
+    },
+  ],
+});
+assert.ok(!body.textContent.includes(m.manual_history_withdrawn()));
+await press(button(m.manual_history_label({ count: 3 })));
+const history = Array.from(body.querySelectorAll("section ol li")).map(
+  (item) => item.textContent,
+);
+assert.equal(history.length, 3);
+assert.ok(history[0]!.startsWith("#3Germinated 9 · Ungerminated 4"));
+assert.ok(history[0]!.includes(m.deleted_user()));
+assert.ok(history[1]!.startsWith(`#2${m.manual_history_withdrawn()}Mei`));
+await show(series);
+assert.ok(
+  !body.textContent.includes(m.manual_history_label({ count: 1 })),
+  "a day never counted by hand has no history to open",
+);
 await press(button("Sep 2, 2026"));
 assert.deepEqual((navigation as { search: unknown }).search, {
   observation: second.id,
@@ -432,6 +564,8 @@ await render(
     experiment={archived}
     observations={[]}
     hasRecords
+    releases={0}
+    onReleases={() => {}}
     models={[]}
     versions={[{ id: "old" }]}
     defaultVersionId="new"
@@ -440,7 +574,12 @@ await render(
 await press(body.querySelector('button[aria-haspopup="menu"]'));
 assert.deepEqual(
   byRole("menuitem").map((item) => item.textContent),
-  [m.experiment_export(), m.experiment_export_long(), m.exp_reopen()],
+  [
+    m.experiment_export(),
+    m.experiment_export_long(),
+    m.release_menu(),
+    m.exp_reopen(),
+  ],
 );
 await press(
   byRole("menuitem").find((item) => item.textContent === m.exp_reopen()),
@@ -456,6 +595,8 @@ await render(
     experiment={archived}
     observations={[]}
     hasRecords
+    releases={0}
+    onReleases={() => {}}
     models={[]}
     versions={[{ id: "old" }]}
     defaultVersionId={null}
@@ -479,6 +620,8 @@ const requestArchive = async () => {
         experiment={source.experiment}
         observations={[]}
         hasRecords
+        releases={0}
+        onReleases={() => {}}
         models={[]}
         versions={[]}
         defaultVersionId={null}
@@ -530,12 +673,14 @@ await render(
           observation: second.id,
           count: counts,
           rate: null,
+          compositionChange: { count: null, rate: null },
         },
         {
           treatment: other.id,
           observation: second.id,
           count: counts,
           rate: { ...counts, mean: 0.5 },
+          compositionChange: { count: null, rate: null },
         },
       ],
     }}
@@ -566,6 +711,7 @@ const summaryOf = (
         observation: observation(day).id,
         count: counts,
         rate,
+        compositionChange: { count: null, rate: null },
       })),
     }}
     empty={null}
@@ -598,6 +744,241 @@ assert.ok(
     m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
   ),
 );
+// An experiment whose records are gone but whose result is published still cannot be deleted.
+for (const [count, disabled] of [
+  [0, false],
+  [1, true],
+] as const) {
+  await render(
+    <ExperimentMenu
+      key={count}
+      experiment={source.experiment}
+      observations={[]}
+      hasRecords={false}
+      releases={count}
+      onReleases={() => {}}
+      models={[]}
+      versions={[]}
+      defaultVersionId={null}
+    />,
+  );
+  await press(body.querySelector('button[aria-haspopup="menu"]'));
+  const item = byRole("menuitem").find(
+    (item) => item.textContent === m.experiment_menu_delete(),
+  );
+  assert.equal(item?.getAttribute("aria-disabled") === "true", disabled);
+}
+
+// Any number in the summary opens the units behind it, counted or not.
+const dishes = ["a", "b", "c"].map((id, index) => ({
+  ...unit,
+  id,
+  code: `A${index + 1}`,
+}));
+const [kept, lost, late] = dishes.map(({ id }) => id) as [
+  string,
+  string,
+  string,
+];
+const currentRecords = {
+  ...source,
+  experiment: { ...source.experiment, measurement: fixedCount(50) },
+  treatments: [treatment],
+  observations: [first, second],
+  units: [
+    dishes[0]!,
+    { ...dishes[1]!, events: [event("contaminated", second)] },
+    dishes[2]!,
+  ],
+  images: [
+    photograph(lost, second, { detectionTally: { germinated: 5 } }),
+    photograph(late, second, {
+      detectionTally: { germinated: 45 },
+      uncertainty: { boxes: 45, lowConfidenceCount: 9, minScore: 0.31 },
+    }),
+  ],
+  manualReadings: [
+    counted(kept, first, { germinated: 40 }),
+    counted(lost, first, { germinated: 10 }),
+    counted(kept, second, { germinated: 40 }),
+  ],
+};
+const frozenRecords = {
+  ...currentRecords,
+  effectiveVersionId: "v1",
+  units: dishes,
+};
+const released: ResultRelease = {
+  id: "release-1",
+  experiment: source.experiment.id,
+  version: 1,
+  label: "Mid-term",
+  note: "For the group meeting",
+  createdAt: manual.recordedAt,
+  createdBy: "Lin",
+  effectiveVersionId: "v1",
+};
+const rows = sheetRows(currentRecords);
+const summary = recordsSummary(currentRecords, rows);
+const days = currentRecords.observations;
+evidence = {
+  summary: summary.cells[1]!,
+  units: rows.map((row) => ({
+    unit: { id: row.unit.id, code: row.unit.code },
+    cell: row.cells[1]!,
+    manual: row.cells[1]!.manual ? { number: 2, recordedBy: "Mei" } : null,
+  })),
+  composition: {
+    count: composition(rows, days, second, "count"),
+    rate: composition(rows, days, second, "rate"),
+  },
+};
+await render(
+  <TreatmentSummary
+    key="evidence"
+    experiment={currentRecords.experiment}
+    treatments={[treatment]}
+    observations={days}
+    summary={summary}
+    empty={null}
+  />,
+);
+const changedNote = m.composition_changed({
+  day: "Sep 1, 2026",
+  left: "1",
+  joined: "1",
+});
+assert.equal(
+  body.querySelectorAll(`table [aria-label="${changedNote}"]`).length,
+  1,
+  "only the day whose units differ is marked",
+);
+await press(
+  Array.from(body.querySelectorAll("td button")).find((node) =>
+    node.textContent.includes(
+      m.evidence_open({ treatment: treatment.name, day: "Sep 2, 2026" }),
+    ),
+  ),
+);
+const drawer = () => byRole("dialog")[0]?.textContent ?? "";
+await waitFor(() => drawer(), "the evidence opens");
+assert.deepEqual(calls.pop(), {
+  experiment: source.experiment.id,
+  treatment: treatment.id,
+  observation: second.id,
+});
+// 40/50 and 45/50 count; the contaminated unit is listed with its reason and its numbers.
+for (const text of [
+  "85.0% ± 7.1%",
+  m.summary_n({ count: 2 }),
+  m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
+  "40 / 50",
+  "Manual count #2 · Mei",
+  m.measurement_mode_fixed_count(),
+  "Contaminated · Sep 2, 2026",
+  m.unit_low_confidence({
+    low: 9,
+    boxes: 45,
+    threshold: "50%",
+    lowest: "31.0%",
+  }),
+  // The mean rose by 35 points, and not at all for the one unit counted on both days.
+  "+35.0 pts",
+  "0.0 pts",
+  m.composition_note(),
+  "A2 (Contaminated · Sep 2, 2026)",
+  `A3 (Sep 1, 2026: ${m.evidence_absent_unrecorded()})`,
+])
+  assert.ok(drawer().includes(text), `the evidence says ${text}`);
+assert.deepEqual(
+  Array.from(byRole("dialog")[0]!.querySelectorAll("td a")).map(
+    (link) => link.textContent,
+  ),
+  ["A1", "A3", "A2"],
+  "units that count come first, and each opens its workbench",
+);
+await press(byRole("dialog")[0]!.querySelector(".ui-drawer-close"));
+await waitFor(() => !byRole("dialog").length, "the evidence closes");
+
+// Results are published, exported again and compared from one drawer.
+gaps = { waiting: 0, failed: 0, unread: 0 };
+const showReleases = (initial: ResultRelease[]) =>
+  render(
+    <ReleasesDrawer
+      experiment={currentRecords.experiment}
+      hasRecords
+      initial={initial}
+      open
+      onClose={() => {}}
+    />,
+  );
+await showReleases([]);
+assert.ok(drawer().includes(m.releases_empty()));
+await showReleases([released]);
+assert.ok(drawer().includes("v1 · Mid-term"));
+assert.ok(drawer().includes("For the group meeting"));
+assert.deepEqual(
+  Array.from(byRole("dialog")[0]!.querySelectorAll("a")).map((link) =>
+    link.getAttribute("href"),
+  ),
+  ["workbook", "records.csv"].map(
+    (file) => `/experiments/${source.experiment.id}/releases/release-1/${file}`,
+  ),
+);
+gaps = { waiting: 0, failed: 1, unread: 0 };
+await press(button(m.release_publish()));
+await waitFor(
+  () => button(m.release_publish_anyway()),
+  "publishing says what is unfinished first",
+);
+assert.ok(body.textContent.includes(m.exp_archive_gaps_failed({ count: 1 })));
+await press(button(m.release_publish_anyway()));
+assert.ok(body.textContent.includes(m.release_field_label_required()));
+assert.equal(calls.length, 0, "a version without a label is not published");
+await act(async () => {
+  const input = body.querySelector(
+    `input[placeholder="${m.release_field_label_placeholder()}"]`,
+  )!;
+  Object.getOwnPropertyDescriptor(
+    browser.HTMLInputElement.prototype,
+    "value",
+  )!.set!.call(input, "Submitted");
+  input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+});
+await press(button(m.release_publish_anyway()));
+await waitFor(() => calls.length, "the version is published");
+assert.deepEqual(calls.splice(0), [
+  { experiment: source.experiment.id, label: "Submitted", note: "" },
+]);
+await waitFor(
+  () => drawer().includes("v2 · Submitted"),
+  "the new version is listed",
+);
+await press(
+  Array.from(body.querySelectorAll("button")).find(
+    (node) =>
+      node.textContent === `${m.release_compare_current()} v1 · Mid-term`,
+  ),
+);
+await waitFor(
+  () => drawer().includes(m.release_compare_title()),
+  "the comparison opens",
+);
+assert.deepEqual(calls.splice(0), [
+  { experiment: source.experiment.id, before: "release-1", after: null },
+]);
+for (const text of [
+  m.change_from_to({ before: "v1", after: m.exp_no_version() }),
+  m.result_changed_statistics({ count: 1 }),
+  m.result_changed_cells({ count: 1 }),
+  m.result_change_excluded(),
+  "60.0% ± 43.6%",
+  "85.0% ± 7.1%",
+])
+  assert.ok(drawer().includes(text), `the comparison says ${text}`);
+await press(button(m.releases_label()));
+assert.ok(drawer().includes("v2 · Submitted"));
+
 await render(
   <RecordCultureEventDialog
     experiment={series.experiment.id}
@@ -785,6 +1166,7 @@ const unitFrame = (id: string): ExperimentFrame => ({
     },
   ],
   hasRecords: false,
+  releases: 0,
   progress: { photographs: 0, waiting: 0, waitingDigest: "" },
   defaultVersionId: null,
   effectiveVersionId: null,

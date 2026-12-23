@@ -7,6 +7,7 @@ import {
   ExperimentModelConflictError,
   ExperimentNameTakenError,
   ExperimentRecordsConflictError,
+  ExperimentReleasedError,
   ObservationConflictError,
   TreatmentConflictError,
   TreatmentNameTakenError,
@@ -73,6 +74,7 @@ import {
   toUnit,
   unitRowsIn,
 } from "./records";
+import { countReleases } from "./releases";
 
 export async function createExperiment(
   value: ExperimentRequest,
@@ -140,6 +142,10 @@ export async function updateExperiment(
         throw new ExperimentModelConflictError(
           "An experiment with observations must retain its model",
         );
+      if ((await countReleases(experimentId, db)) > 0)
+        throw new ExperimentModelConflictError(
+          "An experiment with a released result must retain its model",
+        );
     }
     const boundModel = await requireModel(newModel ?? current.modelId, db);
     if (page.inoculatedOn !== current.inoculatedOn) {
@@ -190,6 +196,11 @@ export async function deleteExperiment(
     if (await hasRecords(experiment, { units: "all" }, db)) {
       throw new ExperimentRecordsConflictError(
         "An experiment with images, counts or culture events cannot be deleted",
+      );
+    }
+    if ((await countReleases(experiment, db)) > 0) {
+      throw new ExperimentReleasedError(
+        "An experiment with a released result cannot be deleted",
       );
     }
     await db.delete(experiments).where(eq(experiments.id, experiment));

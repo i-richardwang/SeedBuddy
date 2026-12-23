@@ -6,6 +6,7 @@ import type {
   SheetCell,
   SheetRow,
 } from "../../domain/experiments/read-model";
+import type { ReleaseStamp } from "../../domain/experiments/releases";
 import type {
   Experiment,
   ExperimentObservation,
@@ -16,13 +17,24 @@ import { classCount } from "../../domain/models/classes";
 import type { CsvValue } from "../../lib/spreadsheet/csv";
 import { spreadsheetFilename } from "../../lib/spreadsheet/workbook";
 import { m } from "../../paraglide/messages";
+import { releaseFileSuffix } from "./labels";
 
-export function experimentLongTableFilename(experiment: Experiment): string {
-  return spreadsheetFilename(experiment.name, m.experiments_label(), "csv");
+export function experimentLongTableFilename(
+  experiment: Experiment,
+  release: ReleaseStamp | null = null,
+): string {
+  return spreadsheetFilename(
+    experiment.name,
+    m.experiments_label(),
+    "csv",
+    releaseFileSuffix(release),
+  );
 }
 
 interface LongRow {
   source: ExperimentRecords;
+  /** Null for an experiment exported as it reads now. */
+  release: ReleaseStamp | null;
   treatment: Treatment;
   row: SheetRow;
   /** The day the row's denominator was counted on. */
@@ -40,6 +52,9 @@ const COLUMNS: readonly Column[] = [
   ["archived", ({ source }) => source.experiment.archivedAt !== null],
   ["model_id", ({ source }) => source.model.id],
   ["effective_version_id", ({ source }) => source.effectiveVersionId],
+  ["release_version", ({ release }) => release?.version ?? null],
+  ["release_label", ({ release }) => release?.label ?? null],
+  ["released_at", ({ release }) => release?.createdAt ?? null],
   ["treatment", ({ treatment }) => treatment.name],
   ["factor_name", ({ treatment }) => treatment.factor?.name ?? null],
   ["factor_level", ({ treatment }) => treatment.factor?.level ?? null],
@@ -93,7 +108,10 @@ const COLUMNS: readonly Column[] = [
  * excluded row keeps its counts beside the exclusion, and a class nobody looked for is missing
  * rather than zero.
  */
-export function experimentLongTable(source: ExperimentRecords): CsvValue[][] {
+export function experimentLongTable(
+  source: ExperimentRecords,
+  release: ReleaseStamp | null = null,
+): CsvValue[][] {
   const treatments = new Map(source.treatments.map((item) => [item.id, item]));
   const days = new Map(source.observations.map((day) => [day.id, day]));
   const columns = [
@@ -110,6 +128,7 @@ export function experimentLongTable(source: ExperimentRecords): CsvValue[][] {
         const baselineDay = cell.denominator?.observation;
         const long: LongRow = {
           source,
+          release,
           treatment: treatments.get(row.unit.treatment)!,
           row,
           baselineDay: baselineDay ? days.get(baselineDay)! : null,

@@ -521,20 +521,17 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
               `create temp view ${table} as select r.*, 'full'::text as framing_digest from public.${table} r`,
             ),
           );
-        for (const table of [
-          "experiment_culture_events",
-          "experiment_manual_readings",
-        ])
-          await tx.execute(
-            sql.raw(
-              `create temp view ${table} as select r.*, null::text as recorded_by from public.${table} r`,
-            ),
-          );
+        await tx.execute(
+          sql`create temp view experiment_culture_events as select e.*, null::text as recorded_by from public.experiment_culture_events e`,
+        );
+        await tx.execute(
+          sql`create temp view manual_reading_heads as select experiment_id, unit_id, observation_id, gen_random_uuid() as revision_id, tally, recorded_at, null::text as recorded_by from public.experiment_manual_readings`,
+        );
         const reading = await historicalReading(exp, tx);
         await tx.execute(
           sql`drop view pg_temp.experiments, pg_temp.models, pg_temp.experiment_units, pg_temp.images, pg_temp.model_versions,
             pg_temp.annotation_heads, pg_temp.inference_outcomes, pg_temp.inference_attempts,
-            pg_temp.experiment_culture_events, pg_temp.experiment_manual_readings`,
+            pg_temp.experiment_culture_events, pg_temp.manual_reading_heads`,
         );
         expect(reading.reading).toMatchObject({
           source: "detection",

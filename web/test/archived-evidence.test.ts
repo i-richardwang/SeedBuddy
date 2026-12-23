@@ -27,7 +27,7 @@ import { database } from "../src/server/infra/db/client";
 import {
   experimentArchivedImagePins,
   experimentCultureEvents,
-  experimentManualReadings,
+  manualReadingHeads,
   users,
 } from "../src/server/infra/db/schema";
 import { createModel, setCurrentVersion } from "../src/server/models/registry";
@@ -237,12 +237,12 @@ test("manual readings and culture events name whoever recorded them", async () =
   const recordedBy = async () => ({
     reading: (
       await db
-        .select({ by: experimentManualReadings.recordedBy })
-        .from(experimentManualReadings)
+        .select({ by: manualReadingHeads.recordedBy })
+        .from(manualReadingHeads)
         .where(
           and(
-            eq(experimentManualReadings.experimentId, experiment.id),
-            eq(experimentManualReadings.unitId, units.get("A-1")!),
+            eq(manualReadingHeads.experimentId, experiment.id),
+            eq(manualReadingHeads.unitId, units.get("A-1")!),
           ),
         )
     )[0]?.by,
@@ -267,8 +267,15 @@ test("manual readings and culture events name whoever recorded them", async () =
   );
   expect(await recordedBy()).toEqual({ reading: web, events: [web] });
 
+  // Entering the same count again is no new count, so it stays with whoever made it.
+  await recordManualReadings(reading, undefined, agent);
+  expect((await recordedBy()).reading).toBe(web);
+  const recounted = {
+    ...reading,
+    readings: [{ unit: units.get("A-1")!, tally: { ...tally, germinated: 9 } }],
+  };
   expect(
-    await executeAgentOperation("enter-manual-readings", reading, agent),
+    await executeAgentOperation("enter-manual-readings", recounted, agent),
   ).toMatchObject({ ok: true });
   expect((await recordedBy()).reading).toBe(agent);
 

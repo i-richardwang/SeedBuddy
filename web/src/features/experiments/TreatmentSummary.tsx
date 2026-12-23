@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { Divide } from "lucide-react";
+import { ArrowRightLeft, Divide } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { firstObservation } from "../../domain/experiments/analysis";
 import type {
+  CompositionChange,
   ExperimentSummary,
   Statistic,
   TreatmentDaySummary,
@@ -13,19 +14,18 @@ import type {
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
-import {
-  type SummaryMeasure,
-  summaryCell,
-  summaryMeasure,
-} from "../../domain/experiments/summary";
+import type { SummaryMeasure } from "../../domain/experiments/statistic";
+import { summaryCell, summaryMeasure } from "../../domain/experiments/summary";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
+import { useLoadedDialog } from "../../ui/hooks/useLoadedDialog";
 import { Alert } from "../../ui/kit/Alert";
 import { BarChart, type BarChartItem } from "../../ui/kit/BarChart";
 import { Button } from "../../ui/kit/Button";
 import { Card } from "../../ui/kit/Card";
 import { Empty } from "../../ui/kit/Empty";
 import { HelpTip } from "../../ui/kit/HelpTip";
+import { Icon } from "../../ui/kit/Icon";
 import { chartColor } from "../../ui/kit/Legend";
 import { LineChart } from "../../ui/kit/LineChart";
 import { Select } from "../../ui/kit/Select";
@@ -40,15 +40,18 @@ import {
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
+import { Tooltip } from "../../ui/kit/Tooltip";
 import { countedClassesLabel } from "../../ui/model-names";
+import { formatCount, formatDecimal, formatPercent } from "../../ui/numbers";
 import {
-  formatCount,
-  formatDecimal,
-  formatPercent,
-  formatRate,
-} from "../../ui/numbers";
+  EvidenceDrawer,
+  readEvidence,
+  type ShownEvidence,
+} from "./EvidenceDrawer";
 import {
   baselineGapLabel,
+  formatMeasure,
+  formatStatistic,
   measurementFormula,
   observationLabel,
   rateNote,
@@ -60,18 +63,23 @@ import { TreatmentName } from "./TreatmentName";
 const INLINE_UNRATED_LIMIT = 4;
 
 export function TreatmentSummary({
-  experiment: { id: experiment, modelId, measurement },
+  experiment: subject,
   treatments,
   observations,
   summary,
+  extra,
   empty,
 }: {
   experiment: Experiment;
   treatments: readonly Treatment[];
   observations: readonly ExperimentObservation[];
   summary: ExperimentSummary;
+  /** Shown beside the measurement. */
+  extra?: ReactNode;
   empty: ReactNode;
 }) {
+  const { id: experiment, modelId, measurement } = subject;
+  const evidence = useLoadedDialog<{ evidence: ShownEvidence }>();
   const last = observations.at(-1);
   const [measure, setMeasure] = useState<SummaryMeasure>(() =>
     last ? summaryMeasure(summary, last.id) : "count",
@@ -131,16 +139,19 @@ export function TreatmentSummary({
             }
           />
         </div>
-        <Text as="span" size="xs" type="secondary">
-          {measure === "rate"
-            ? measurementFormula(measurement, modelId)
-            : m.measurement_counted_classes({
-                classes: countedClassesLabel(
-                  measurement.numeratorClasses,
-                  modelId,
-                ),
-              })}
-        </Text>
+        <div className="flex flex-wrap items-center gap-3">
+          <Text as="span" size="xs" type="secondary">
+            {measure === "rate"
+              ? measurementFormula(measurement, modelId)
+              : m.measurement_counted_classes({
+                  classes: countedClassesLabel(
+                    measurement.numeratorClasses,
+                    modelId,
+                  ),
+                })}
+          </Text>
+          {extra}
+        </div>
       </div>
 
       {measure === "rate" && summary.unrated.length > 0 ? (
@@ -239,20 +250,43 @@ export function TreatmentSummary({
               <TableCell fixed="start" cellSlot="title">
                 <TreatmentName treatment={treatment} />
               </TableCell>
-              {observations.map((observation) => (
-                <SummaryCells
-                  key={observation.id}
-                  statistic={statisticOf(
-                    cellOf(treatment, observation),
-                    measure,
-                  )}
-                  measure={measure}
-                />
-              ))}
+              {observations.map((observation) => {
+                const cell = cellOf(treatment, observation);
+                return (
+                  <SummaryCells
+                    key={observation.id}
+                    statistic={statisticOf(cell, measure)}
+                    change={cell?.compositionChange[measure] ?? null}
+                    observations={observations}
+                    measure={measure}
+                    subject={m.evidence_open({
+                      treatment: treatment.name,
+                      day: observationLabel(observation),
+                    })}
+                    onOpen={() =>
+                      evidence.show(
+                        "evidence",
+                        () => readEvidence(experiment, treatment, observation),
+                        m.evidence_not_loaded(),
+                      )
+                    }
+                  />
+                );
+              })}
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      {evidence.last ? (
+        <EvidenceDrawer
+          experiment={subject}
+          observations={observations}
+          measure={measure}
+          shown={evidence.last.value}
+          open={evidence.open}
+          onClose={evidence.close}
+        />
+      ) : null}
     </div>
   );
 }
@@ -278,32 +312,40 @@ function statisticOf(
   return measure === "rate" ? cell.rate : cell.count;
 }
 
-function formatMeasure(value: number, measure: SummaryMeasure): string {
-  return measure === "rate" ? formatRate(value) : formatDecimal(value, 1);
-}
-
-function formatStatistic(statistic: Statistic, measure: SummaryMeasure) {
-  const mean = formatMeasure(statistic.mean, measure);
-  return statistic.sd === null
-    ? mean
-    : m.summary_mean_sd({ mean, sd: formatMeasure(statistic.sd, measure) });
-}
-
 function SummaryCells({
   statistic,
+  change,
+  observations,
   measure,
+  subject,
+  onOpen,
 }: {
   statistic: Statistic | null;
+  change: CompositionChange | null;
+  observations: readonly ExperimentObservation[];
   measure: SummaryMeasure;
+  /** What pressing the number shows. */
+  subject: string;
+  onOpen: () => void;
 }) {
   return (
     <>
       <TableCell numeric className="border-s whitespace-nowrap">
-        {statistic ? formatStatistic(statistic, measure) : <Absent />}
+        <TextLink render={<button type="button" onClick={onOpen} />}>
+          {statistic ? formatStatistic(statistic, measure) : <Absent />}
+          <span className="sr-only"> {subject}</span>
+        </TextLink>
       </TableCell>
       <TableCell numeric className="whitespace-nowrap">
         {statistic ? (
-          <Text as="span" type="tertiary">
+          <Text
+            as="span"
+            type="tertiary"
+            className="inline-flex items-center justify-end gap-1"
+          >
+            {change ? (
+              <CompositionMark change={change} observations={observations} />
+            ) : null}
             {formatCount(statistic.n)}
           </Text>
         ) : (
@@ -311,6 +353,29 @@ function SummaryCells({
         )}
       </TableCell>
     </>
+  );
+}
+
+/** Says that the mean rests on other units than it did before, which can move it by itself. */
+function CompositionMark({
+  change: { previousObservation, left, joined },
+  observations,
+}: {
+  change: CompositionChange;
+  observations: readonly ExperimentObservation[];
+}) {
+  const before = observations.find((day) => day.id === previousObservation)!;
+  const note = m.composition_changed({
+    day: observationLabel(before),
+    left: formatCount(left),
+    joined: formatCount(joined),
+  });
+  return (
+    <Tooltip title={note}>
+      <span className="inline-flex items-center">
+        <Icon icon={ArrowRightLeft} size={12} aria-label={note} />
+      </span>
+    </Tooltip>
   );
 }
 

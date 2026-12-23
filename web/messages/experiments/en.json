@@ -1,5 +1,53 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "change_from_to": "{before} → {after}",
+  "class_count": "{class} {count}",
+  "composition_absent_unit": "{unit} ({reason})",
+  "composition_changed": "Units counted since {day}: {left} out, {joined} in",
+  "composition_everyone": "All units counted each day",
+  "composition_joined": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Newly counted ({formattedCount})"
+      }
+    }
+  ],
+  "composition_label": "Compared with {day}",
+  "composition_left": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "No longer counted ({formattedCount})"
+      }
+    }
+  ],
+  "composition_matched": "Only units counted on both days",
+  "composition_none_matched": "No unit counts on both days, so the two means share nothing to compare.",
+  "composition_note": "The second row follows the same units on both days. Where the two changes differ, the difference comes from units leaving or joining.",
+  "composition_points": "{value} pts",
+  "composition_same": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "The same single unit counts on both days.",
+        "countPlural=other": "The same {formattedCount} units count on both days."
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "composition_stayed": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Counted on both days ({formattedCount})"
+      }
+    }
+  ],
   "corpus_add_menu": "Add to model corpus",
   "corpus_add_menu_item": "Add to model corpus…",
   "culture_desc_contaminated": "Exclude this and later observations. The unit stays on the bench.",
@@ -55,6 +103,34 @@
   "culture_event_remove": "Remove culture status",
   "culture_event_removed": "{event} removed",
   "culture_event_units_changed": "The units changed after they were chosen. The table now shows them as they are; choose them again.",
+  "evidence_absent_before_baseline": "No rate up to the baseline day",
+  "evidence_absent_no_baseline": "No usable baseline: {gap}",
+  "evidence_absent_unread": "No reading",
+  "evidence_absent_unrecorded": "Neither photo nor manual count",
+  "evidence_baseline_from": "Baseline: {source}",
+  "evidence_column_fraction": "Numerator / denominator",
+  "evidence_column_source": "Source",
+  "evidence_mean_label": "Treatment mean",
+  "evidence_mean_note": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} unit; a standard deviation needs at least two",
+        "countPlural=other": "Arithmetic mean of {formattedCount} units ± sample standard deviation"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "evidence_not_loaded": "Evidence not loaded",
+  "evidence_nothing_counts": "No unit counts on this day",
+  "evidence_open": "Show the units behind {treatment} on {day}",
+  "evidence_per_unit": "Each unit",
+  "evidence_source_manual": "Manual count #{number}",
+  "evidence_units": "Units of this treatment",
   "exp_active": "Ongoing",
   "exp_all_models": "All models",
   "exp_archive": "Archive experiment",
@@ -256,6 +332,16 @@
   "experiments_search": "Search experiments",
   "factor_incomplete": "Enter both a factor and a level, or clear the factor fields.",
   "history_review_action": "Review photos",
+  "manual_history_label": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Manual count history ({formattedCount})"
+      }
+    }
+  ],
+  "manual_history_number": "#{number}",
+  "manual_history_withdrawn": "Cleared",
   "manual_readings_column_photograph": "From photo ({classes})",
   "manual_readings_description": "Manual counts override photo readings for this day. Leave a unit blank to clear it.",
   "manual_readings_enter": "Enter counts",
@@ -263,6 +349,7 @@
   "manual_readings_from_photo": "From photo ({classes}): {count}",
   "manual_readings_incomplete": "Fill in every class of {units}, or leave them empty",
   "manual_readings_label": "Manual counts",
+  "manual_readings_load_latest": "Load latest counts",
   "manual_readings_not_saved": "Counts not saved",
   "manual_readings_save": "Save counts",
   "manual_readings_title": "Enter counts for {observation}",
@@ -371,6 +458,56 @@
   ],
   "place_photos_new_day": "New observation day",
   "rate_anomaly": "Above 100%",
+  "release_compare_after": "Result to compare",
+  "release_compare_before": "Starting result",
+  "release_compare_current": "Compare with current",
+  "release_compare_title": "Compare results",
+  "release_comparison_not_loaded": "Comparison not loaded",
+  "release_current": "Current result",
+  "release_description": "A result version keeps the measurement, readings and statistics exactly as they are when you publish it. Nothing done later changes it.",
+  "release_field_label": "Version label",
+  "release_field_label_placeholder": "Submission",
+  "release_field_label_required": "Say what this version is for",
+  "release_gaps_description": "This version will keep them unfinished. You can publish another once they are read.",
+  "release_gaps_title": "Some photos have no finished reading",
+  "release_label": "Result version",
+  "release_menu": "Result versions…",
+  "release_not_published": "Result version not published",
+  "release_number": "v{number}",
+  "release_publish": "Publish result version",
+  "release_publish_anyway": "Publish anyway",
+  "release_published_label": "Published at",
+  "release_same": "The two results are the same",
+  "release_same_description": "Every setting, reading, exclusion and statistic matches.",
+  "releases_empty": "No result versions yet",
+  "releases_label": "Result versions",
+  "releases_not_loaded": "Result versions not loaded",
+  "result_change_count": "Count changed",
+  "result_change_denominator": "Baseline changed",
+  "result_change_evidence": "Counted again, same number",
+  "result_change_excluded": "Newly excluded",
+  "result_change_exclusion": "Exclusion reason changed",
+  "result_change_included": "Included again",
+  "result_change_photograph": "Photo changed",
+  "result_change_source": "Source changed",
+  "result_change_treatment": "Moved from {before} to {after}",
+  "result_changed_cells": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Changed readings ({formattedCount})"
+      }
+    }
+  ],
+  "result_changed_column": "What changed",
+  "result_changed_statistics": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Changed statistics ({formattedCount})"
+      }
+    }
+  ],
   "summary_chart_day": "Observation day",
   "summary_chart_title": "{measure} by treatment (mean ± SD)",
   "summary_column_mean": "Mean",

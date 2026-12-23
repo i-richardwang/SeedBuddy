@@ -6,7 +6,14 @@ import {
   redirect,
   stripSearchParams,
 } from "@tanstack/react-router";
-import { Beaker, ChevronDown, ChevronUp, Pin, Plus } from "lucide-react";
+import {
+  Beaker,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  Pin,
+  Plus,
+} from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -15,6 +22,7 @@ import {
   type ExperimentFrame,
   type ExperimentView,
 } from "../../domain/experiments/read-model";
+import type { ResultRelease } from "../../domain/experiments/releases";
 import {
   DEFAULT_UNIT_PAGE_SIZE,
   type Experiment,
@@ -30,6 +38,10 @@ import {
   readPhotoPlacing,
 } from "../../features/experiments/observation-photos";
 import { RecordObservationDialog } from "../../features/experiments/RecordObservationDialog";
+import {
+  ReleasesDrawer,
+  readReleases,
+} from "../../features/experiments/ReleasesDrawer";
 import { useReadingProgress } from "../../features/experiments/reading-progress";
 import { TreatmentSummary } from "../../features/experiments/TreatmentSummary";
 import { TreatmentsTable } from "../../features/experiments/TreatmentsTable";
@@ -157,6 +169,13 @@ function ExperimentPage() {
       "record",
       () => readPhotoPlacing({ experiment: experiment.id }),
       m.experiment_units_not_loaded(),
+    );
+  const releases = useLoadedDialog<{ releases: ResultRelease[] }>();
+  const showReleases = () =>
+    releases.show(
+      "releases",
+      () => readReleases(experiment.id),
+      m.releases_not_loaded(),
     );
   useReadingProgress(frame);
   const active = experiment.archivedAt === null;
@@ -290,6 +309,8 @@ function ExperimentPage() {
             versions={versions}
             defaultVersionId={frame.defaultVersionId}
             hasRecords={frame.hasRecords}
+            releases={frame.releases}
+            onReleases={showReleases}
           />
         </>
       }
@@ -354,6 +375,19 @@ function ExperimentPage() {
           treatments={treatments}
           observations={observations}
           summary={view.summary}
+          extra={
+            <Button
+              size="small"
+              icon={Bookmark}
+              loading={releases.loading}
+              onClick={showReleases}
+            >
+              {m.releases_label()}
+              {frame.releases > 0 ? (
+                <Tag size="small">{formatCount(frame.releases)}</Tag>
+              ) : null}
+            </Button>
+          }
           empty={
             <EmptyPlace variant="outlined">
               <Empty
@@ -394,6 +428,15 @@ function ExperimentPage() {
           placing={recording.last.value}
           open={recording.open}
           onClose={recording.close}
+        />
+      ) : null}
+      {releases.last ? (
+        <ReleasesDrawer
+          experiment={experiment}
+          hasRecords={frame.hasRecords}
+          initial={releases.last.value}
+          open={releases.open}
+          onClose={releases.close}
         />
       ) : null}
     </Page>

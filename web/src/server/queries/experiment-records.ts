@@ -136,16 +136,16 @@ const cellFields = {
 
 /**
  * An active experiment follows live evidence; an archived one reads what it pinned. A read that
- * names its units also summarizes their box scores. Larger reads leave them out, because the
- * scores are only in the stored detections.
+ * names its units also summarizes their box scores. Larger reads leave them out unless asked,
+ * because the scores are only in the stored detections.
  */
 export function listImageCells(
   experiment: Pick<Experiment, "id" | "archivedAt">,
   db: Executor,
   scope: RecordScope,
+  scored = typeof scope.units === "object" && "units" in scope.units,
 ): Promise<ObservationImageCell[]> {
   const inScope = recordsIn(experimentObservationImages, experiment.id, scope);
-  const scored = typeof scope.units === "object" && "units" in scope.units;
   return experiment.archivedAt === null
     ? followedCells(db, inScope, scored)
     : pinnedCells(db, inScope, scored);
@@ -171,6 +171,7 @@ async function pinnedCells(
         ? sql<DetectionUncertainty | null>`case when ${pin.revisionId} is null then ${detectionUncertainty(pin.detection)} end`
         : unscored,
       annotationTally: annotationRevisions.tally,
+      annotationRevisionId: pin.revisionId,
       hasPendingAi: sql<boolean>`false`,
       error: sql<string | null>`null`,
       unclear: pin.unclear,
@@ -204,6 +205,9 @@ async function followedCells(
             : unscored,
           hasPendingAi: readings.model.hasPendingAi,
           annotationTally: readings.model.annotationTally,
+          annotationRevisionId: sql<
+            string | null
+          >`case when ${readings.model.complete} then ${readings.model.revisionId} end`,
           error: sql<
             string | null
           >`case when ${taskFailed} then ${inferenceTasks.error} else null end`,

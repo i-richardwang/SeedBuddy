@@ -103,6 +103,7 @@ import {
   rateLabel,
   uncertaintyNote,
 } from "./labels";
+import { ManualHistory } from "./ManualHistory";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
 import { UnitDayCount } from "./UnitDayCount";
@@ -424,6 +425,9 @@ export function UnitWorkbench({
           </DescriptionsItem>
         )}
       </Descriptions>
+      {series.manualHistory.length > 0 ? (
+        <ManualHistory history={series.manualHistory} experiment={experiment} />
+      ) : null}
       {inspectorNotices.length > 0 ? (
         <div className="flex flex-col items-start gap-2 border-t pt-2">
           {inspectorNotices.map((item) => (

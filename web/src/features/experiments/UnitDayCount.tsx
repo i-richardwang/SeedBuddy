@@ -27,6 +27,7 @@ import {
   countDropNote,
   exclusionLabel,
   exclusionNote,
+  readingNotes,
   uncertaintyNote,
 } from "./labels";
 
@@ -82,17 +83,9 @@ export function UnitDayCount({
   );
   const drop = cell.countDrop && countDropNote(cell.countDrop, observations);
   const uncertainty = countUncertainty(cell, image);
-  // Flag manual counts that no longer match the observation's counted classes.
   const notes: string[] = [
     ...(exclusion ? [exclusionNote(exclusion)] : []),
-    ...(cell.unfoundClasses.length && warning ? [warning] : []),
-    ...(image?.hasPendingAi ? [m.ai_pending_tooltip()] : []),
-    ...(drop ? [drop] : []),
-    ...(uncertainty ? [uncertaintyNote(uncertainty)] : []),
-    ...(image?.unclear ? [m.unclear_photo()] : []),
-    ...(manual && reading?.source !== "manual"
-      ? [m.experiment_cell_manual_unanswered()]
-      : []),
+    ...readingNotes(cell, observations, modelId),
   ];
   if (reading) {
     const included = exclusion === null;

@@ -20,8 +20,8 @@ import {
   imageAnalysisStateSchema,
   MAX_UNIT_PAGE_SIZE,
   MAX_UNIT_QUERY_LENGTH,
-  type ManualReading,
   manualReadingSchema,
+  manualRevisionSchema,
   observationIdSchema,
   observationImageIdSchema,
   observationImageRefSchema,
@@ -58,6 +58,8 @@ const observationImageCellSchema = z.strictObject({
   uncertainty: detectionUncertaintySchema.nullable(),
   hasPendingAi: z.boolean(),
   annotationTally: tallySchema.nullable(),
+  // The confirmed annotation that `annotationTally` counts.
+  annotationRevisionId: z.uuid().nullable(),
   error: z.string().nullable(),
   unclear: z.boolean(),
 });
@@ -79,11 +81,14 @@ const experimentDesignSchema = z.strictObject({
 
 export type ExperimentDesign = z.infer<typeof experimentDesignSchema>;
 
-export interface ExperimentRecords extends ExperimentDesign {
-  units: Unit[];
-  images: ObservationImageCell[];
-  manualReadings: ManualReading[];
-}
+/** Everything an experiment's results are worked out from. */
+export const experimentRecordsSchema = experimentDesignSchema.extend({
+  units: z.array(unitSchema),
+  images: z.array(observationImageCellSchema),
+  manualReadings: z.array(manualReadingSchema),
+});
+
+export type ExperimentRecords = z.infer<typeof experimentRecordsSchema>;
 
 const unitObservationSchema = z.strictObject({
   observation: experimentObservationSchema,
@@ -156,6 +161,8 @@ const unitDetailSchema = z.strictObject({
   observation: observationIdSchema.nullable(),
   // Who made the manual count and culture events of that day, where that is known.
   records: z.array(dayRecordSchema),
+  // Every manual count of that day, newest first, including those withdrawn.
+  manualHistory: z.array(manualRevisionSchema),
   shown: experimentObservationImageSchema.nullable(),
 });
 
@@ -198,11 +205,28 @@ const statisticSchema = z.strictObject({
 
 export type Statistic = z.infer<typeof statisticSchema>;
 
+/**
+ * How many units stopped or started counting since the treatment's last observation with a value.
+ * They can move the mean by themselves.
+ */
+const compositionChangeSchema = z.strictObject({
+  previousObservation: observationIdSchema,
+  left: z.int().min(0),
+  joined: z.int().min(0),
+});
+
+export type CompositionChange = z.infer<typeof compositionChangeSchema>;
+
 const treatmentDaySummarySchema = z.strictObject({
   treatment: treatmentIdSchema,
   observation: observationIdSchema,
   count: statisticSchema.nullable(),
   rate: statisticSchema.nullable(),
+  // For each measure; null when the same units count as before, or nothing came before.
+  compositionChange: z.strictObject({
+    count: compositionChangeSchema.nullable(),
+    rate: compositionChangeSchema.nullable(),
+  }),
 });
 
 export type TreatmentDaySummary = z.infer<typeof treatmentDaySummarySchema>;
@@ -392,6 +416,8 @@ const experimentFrameSchema = z.strictObject({
   treatments: z.array(treatmentFrameSchema),
   observations: z.array(observationFrameSchema),
   hasRecords: z.boolean(),
+  // Published results. An experiment with one can no longer be deleted.
+  releases: z.int().min(0),
   progress: experimentProgressSchema,
 });
 

@@ -2,8 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { experimentCommands } from "../domain/experiments/commands";
+import { treatmentEvidenceRequestSchema } from "../domain/experiments/evidence";
 import { placedPhotosRequestSchema } from "../domain/experiments/photos";
 import { experimentPageRequestSchema } from "../domain/experiments/read-model";
+import { releaseComparisonRequestSchema } from "../domain/experiments/releases";
 import {
   experimentRefSchema,
   manualEntryRequestSchema,
@@ -24,6 +26,7 @@ import {
   deleteTreatment,
   deleteUnit,
   moveUnits,
+  publishRelease,
   recordCultureEvents,
   recordManualReadings,
   recordObservation,
@@ -42,12 +45,16 @@ import {
   experimentArchiveGaps,
   experimentPage,
   experimentProgressDetail,
+  experimentReleases,
   findExperimentNames,
   findPlacedPhotos,
   listExperimentOverviews,
   manualEntryDetail,
   observationImageStamp,
   photoSlotsDetail,
+  releaseComparison,
+  releaseRecords,
+  treatmentEvidence,
   unitWorkbench,
 } from "../server/queries/public";
 import { signedIn } from "./access";
@@ -74,6 +81,28 @@ export const getExperimentArchiveGaps = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .validator(experimentRefSchema)
   .handler(({ data }) => experimentArchiveGaps(data.experiment));
+
+export const getTreatmentEvidence = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(treatmentEvidenceRequestSchema)
+  .handler(({ data }) => treatmentEvidence(data));
+
+export const getExperimentReleases = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(experimentRefSchema)
+  .handler(({ data }) => experimentReleases(data.experiment));
+
+export const getReleaseComparison = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(releaseComparisonRequestSchema)
+  .handler(({ data }) => releaseComparison(data));
+
+export const createExperimentRelease = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(experimentCommands.createRelease.input)
+  .handler(({ data, context }) =>
+    publishRelease(data, releaseRecords, undefined, context.user.id),
+  );
 
 export const getObservationImageStamp = createServerFn({ method: "GET" })
   .middleware([signedIn])

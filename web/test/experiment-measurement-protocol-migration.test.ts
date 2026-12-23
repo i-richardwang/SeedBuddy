@@ -228,7 +228,8 @@ test("0028 leaves days, counts and chosen baselines as they were, and the applic
     baseline: "2026-01-07",
     archived: true,
   });
-  const facts = async () => ({
+  // Since 0029 a count is read through the view over its revisions.
+  const facts = async (counts: string) => ({
     days: await db.rows(
       `select experiment_id, id, observed_on::text, note, created_at
        from experiment_observations order by experiment_id, observed_on`,
@@ -239,14 +240,14 @@ test("0028 leaves days, counts and chosen baselines as they were, and the applic
     ),
     counts: await db.rows(
       `select experiment_id, unit_id, observation_id, tally, recorded_at
-       from experiment_manual_readings order by experiment_id, observation_id`,
+       from ${counts} order by experiment_id, observation_id`,
     ),
   });
-  const before = await facts();
+  const before = await facts("experiment_manual_readings");
 
   await applyFrom(db, MIGRATION);
 
-  expect(await facts()).toEqual(before);
+  expect(await facts("manual_reading_heads")).toEqual(before);
   const app = await db.application();
   expect((await listModels(app)).find(({ id }) => id === SEEDS)).toMatchObject({
     numeratorClasses: ["germinated"],

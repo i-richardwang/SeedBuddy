@@ -38,6 +38,7 @@ import type { RegionProposal } from "../../../domain/annotation-runs/tasks";
 import type { DetectionResult } from "../../../domain/detection/schema";
 import { CULTURE_EVENT_TYPES } from "../../../domain/experiments/culture-events";
 import { BASELINE_MODES } from "../../../domain/experiments/measurement";
+import type { ReleaseSnapshot } from "../../../domain/experiments/releases";
 import type { TreatmentFactor } from "../../../domain/experiments/schema";
 import type {
   DishAnalysis,
@@ -888,17 +889,97 @@ export const experimentArchivedImagePins = pgTable(
   ],
 );
 
+/**
+ * Every count someone entered by hand for a unit on a day, and every time one was withdrawn (a null
+ * tally). Immutable: a correction adds a revision whose parent is the one it replaces. The history
+ * belongs to the unit and the day, and goes with either.
+ */
+export const experimentManualReadingRevisions = pgTable(
+  "experiment_manual_reading_revisions",
+  {
+    id: uuid("id").primaryKey(),
+    sequence: serial("sequence").notNull(),
+    parentRevisionId: uuid("parent_revision_id"),
+    experimentId: uuid("experiment_id").notNull(),
+    unitId: uuid("unit_id").notNull(),
+    observationId: uuid("observation_id").notNull(),
+    tally: jsonb("tally").$type<Tally>(),
+    recordedAt: instant("recorded_at"),
+    recordedBy: text("recorded_by"),
+  },
+  (table) => [
+    unique("manual_revision_one_child").on(table.parentRevisionId),
+    unique("manual_revision_subject").on(
+      table.id,
+      table.experimentId,
+      table.unitId,
+      table.observationId,
+    ),
+    // With one root and at most one child each, a cell's revisions form a single line.
+    uniqueIndex("manual_revision_one_root")
+      .on(table.experimentId, table.unitId, table.observationId)
+      .where(sql`${table.parentRevisionId} is null`),
+    index("manual_revision_history").on(
+      table.experimentId,
+      table.unitId,
+      table.observationId,
+      table.sequence,
+    ),
+    index("manual_revision_observation_idx").on(
+      table.experimentId,
+      table.observationId,
+    ),
+    foreignKey({
+      name: "manual_revision_parent_subject_fk",
+      columns: [
+        table.parentRevisionId,
+        table.experimentId,
+        table.unitId,
+        table.observationId,
+      ],
+      foreignColumns: [
+        table.id,
+        table.experimentId,
+        table.unitId,
+        table.observationId,
+      ],
+    }),
+    foreignKey({
+      name: "manual_revision_unit_fk",
+      columns: [table.experimentId, table.unitId],
+      foreignColumns: [experimentUnits.experimentId, experimentUnits.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "manual_revision_observation_fk",
+      columns: [table.experimentId, table.observationId],
+      foreignColumns: [
+        experimentObservations.experimentId,
+        experimentObservations.id,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "manual_revision_author_fk",
+      columns: [table.recordedBy],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+    check(
+      "manual_revision_tally_check",
+      sql`${table.tally} is null or jsonb_typeof(${table.tally}) = 'object'`,
+    ),
+  ],
+);
+
+/**
+ * Which revision counts for a unit on a day. A withdrawn count has no row here, so the unit and the
+ * day can be deleted again.
+ */
 export const experimentManualReadings = pgTable(
   "experiment_manual_readings",
   {
     experimentId: uuid("experiment_id").notNull(),
     unitId: uuid("unit_id").notNull(),
     observationId: uuid("observation_id").notNull(),
-    tally: jsonb("tally").$type<Tally>().notNull(),
-    recordedAt: instant("recorded_at"),
-    recordedBy: text("recorded_by").references(() => users.id, {
-      onDelete: "set null",
-    }),
+    revisionId: uuid("revision_id").notNull(),
   },
   (table) => [
     primaryKey({
@@ -915,14 +996,135 @@ export const experimentManualReadings = pgTable(
         experimentObservations.id,
       ],
     }),
+    foreignKey({
+      name: "manual_reading_revision_fk",
+      columns: [
+        table.revisionId,
+        table.experimentId,
+        table.unitId,
+        table.observationId,
+      ],
+      foreignColumns: [
+        experimentManualReadingRevisions.id,
+        experimentManualReadingRevisions.experimentId,
+        experimentManualReadingRevisions.unitId,
+        experimentManualReadingRevisions.observationId,
+      ],
+    }),
     index("experiment_manual_readings_observation_idx").on(
       table.experimentId,
       table.observationId,
     ),
-    check(
-      "experiment_manual_readings_tally_check",
-      sql`jsonb_typeof(${table.tally}) = 'object'`,
+  ],
+);
+
+/** The count that stands for each unit on each day it was counted by hand. */
+export const manualReadingHeads = pgView("manual_reading_heads").as((db) =>
+  db
+    .select({
+      experimentId: experimentManualReadings.experimentId,
+      unitId: experimentManualReadings.unitId,
+      observationId: experimentManualReadings.observationId,
+      revisionId: experimentManualReadings.revisionId,
+      tally: experimentManualReadingRevisions.tally,
+      recordedAt: experimentManualReadingRevisions.recordedAt,
+      recordedBy: experimentManualReadingRevisions.recordedBy,
+    })
+    .from(experimentManualReadings)
+    .innerJoin(
+      experimentManualReadingRevisions,
+      eq(
+        experimentManualReadingRevisions.id,
+        experimentManualReadings.revisionId,
+      ),
     ),
+);
+
+/**
+ * One published result: what every reading of the experiment said when it was released. Rows are only
+ * ever added, and an experiment with a release cannot be deleted.
+ */
+export const experimentResultReleases = pgTable(
+  "experiment_result_releases",
+  {
+    id: uuid("id").primaryKey(),
+    experimentId: uuid("experiment_id").notNull(),
+    version: integer("version").notNull(),
+    label: text("label").notNull(),
+    note: text("note").notNull().default(""),
+    createdAt: instant("created_at"),
+    createdBy: text("created_by"),
+    effectiveVersionId: text("effective_version_id"),
+    snapshot: jsonb("snapshot").$type<ReleaseSnapshot>().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "result_release_experiment_fk",
+      columns: [table.experimentId],
+      foreignColumns: [experiments.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "result_release_author_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "result_release_model_version_fk",
+      columns: [table.effectiveVersionId],
+      foreignColumns: [modelVersions.id],
+    }),
+    unique("experiment_result_releases_version").on(
+      table.experimentId,
+      table.version,
+    ),
+    check(
+      "experiment_result_releases_version_check",
+      sql`${table.version} >= 1`,
+    ),
+    check(
+      "experiment_result_releases_label_check",
+      sql`${table.label} = btrim(${table.label}) and length(${table.label}) between 1 and 120`,
+    ),
+    check(
+      "experiment_result_releases_note_check",
+      sql`${table.note} = btrim(${table.note}) and length(${table.note}) <= 2000`,
+    ),
+    check(
+      "experiment_result_releases_snapshot_check",
+      sql`coalesce(${table.snapshot}->'records'->'experiment'->>'id' = ${table.experimentId}::text, false)`,
+    ),
+  ],
+);
+
+/** The photographs a release was read from, with the confirmed annotation of each. Keeps both for good. */
+export const experimentResultReleaseImages = pgTable(
+  "experiment_result_release_images",
+  {
+    releaseId: uuid("release_id").notNull(),
+    imageId: text("image_id").notNull(),
+    annotationRevisionId: uuid("annotation_revision_id"),
+  },
+  (table) => [
+    primaryKey({
+      name: "result_release_images_pk",
+      columns: [table.releaseId, table.imageId],
+    }),
+    foreignKey({
+      name: "result_release_images_release_fk",
+      columns: [table.releaseId],
+      foreignColumns: [experimentResultReleases.id],
+    }),
+    foreignKey({
+      name: "result_release_images_image_fk",
+      columns: [table.imageId],
+      foreignColumns: [images.id],
+    }),
+    foreignKey({
+      name: "result_release_images_revision_fk",
+      columns: [table.annotationRevisionId],
+      foreignColumns: [annotationRevisions.id],
+    }),
+    index("experiment_result_release_images_image_idx").on(table.imageId),
   ],
 );
 

@@ -59,6 +59,7 @@ export function photograph(
     uncertainty: null,
     hasPendingAi: false,
     annotationTally: null,
+    annotationRevisionId: null,
     error: null,
     unclear: false,
     ...overrides,
@@ -74,6 +75,7 @@ export function counted(
     observation: typeof day === "string" ? day : day.id,
     tally,
     recordedAt: "2026-09-08T00:00:00.000Z",
+    revisionId: "5f0c7a52-9a3e-4c1e-8f0b-0a7d3c0e9b11",
   };
 }
 export function event(

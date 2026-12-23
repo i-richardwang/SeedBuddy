@@ -34,7 +34,10 @@ const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
     "experimentCultureEvents",
     "experimentObservationImages",
     "experimentArchivedImagePins",
+    "experimentManualReadingRevisions",
     "experimentManualReadings",
+    "experimentResultReleases",
+    "experimentResultReleaseImages",
   ],
   inference: ["inferenceTasks", "inferenceAttempts", "inferenceOutcomes"],
   training: [

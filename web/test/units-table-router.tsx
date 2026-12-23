@@ -53,6 +53,7 @@ const frame: ExperimentFrame = {
   defaultVersionId: "v1",
   effectiveVersionId: "v1",
   hasRecords: false,
+  releases: 0,
   treatments: [firstTreatment, secondTreatment],
   observations: [
     {

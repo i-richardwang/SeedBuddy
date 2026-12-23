@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { ExperimentRecords } from "./read-model";
 import type { Experiment } from "./schema";
-import { recordsSummary, statistic, summaryCell } from "./summary";
+import { statistic } from "./statistic";
+import { recordsSummary, summaryCell } from "./summary";
 import {
   counted,
   event,
@@ -151,6 +152,7 @@ describe("the summary by treatment", () => {
       observation: grown.id,
       count: null,
       rate: null,
+      compositionChange: { count: null, rate: null },
     });
   });
 
@@ -379,6 +381,32 @@ describe("the summary by treatment", () => {
     );
     expect(summaryCell(summary, "c", grown.id)!.count?.mean).toBe(2);
     expect(summaryCell(summary, "c", grown.id)!.rate).toBeNull();
+  });
+
+  test("a mean over other units than before is marked, for each measure on its own", () => {
+    // T-2 has no baseline once its first photograph is gone, so it never enters the rate.
+    const summary = recordsSummary(
+      scenario({
+        images: DISHES.filter(
+          (image) =>
+            !(image.unit === "b" && image.observation === sown.id) &&
+            !(image.unit === "c" && image.observation === grown.id),
+        ),
+      }),
+    );
+    expect(summaryCell(summary, "t", sown.id)!.compositionChange).toEqual({
+      count: null,
+      rate: null,
+    });
+    expect(summaryCell(summary, "t", grown.id)!.compositionChange).toEqual({
+      count: { previousObservation: sown.id, left: 1, joined: 1 },
+      // The first day has no rate to compare with.
+      rate: null,
+    });
+    const same = recordsSummary(scenario({ images: DISHES }));
+    expect(
+      summaryCell(same, "t", grown.id)!.compositionChange.count,
+    ).toBeNull();
   });
 
   test("an experiment without observations has no cells", () => {

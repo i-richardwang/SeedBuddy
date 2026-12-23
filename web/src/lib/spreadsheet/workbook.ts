@@ -86,7 +86,8 @@ export function spreadsheetFilename(
   name: string,
   fallback: string,
   extension: "xlsx" | "csv",
+  suffix = "",
 ): string {
   const written = tidy(name.replace(UNWRITABLE, " "));
-  return `${written.length > 0 ? written : fallback}.${extension}`;
+  return `${written.length > 0 ? written : fallback}${suffix}.${extension}`;
 }

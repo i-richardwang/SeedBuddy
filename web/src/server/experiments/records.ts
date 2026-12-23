@@ -48,6 +48,7 @@ import {
   experiments,
   experimentTreatments,
   experimentUnits,
+  manualReadingHeads,
 } from "../infra/db/schema";
 
 /** The columns of one baseline mode; the others stay null. */
@@ -237,8 +238,15 @@ type UnitDayTable =
   | typeof experimentManualReadings
   | typeof experimentCultureEvents;
 
+/** Any relation with one row per unit and observation. */
+interface UnitDayColumns {
+  experimentId: AnyPgColumn;
+  unitId: AnyPgColumn;
+  observationId: AnyPgColumn;
+}
+
 export function recordsIn(
-  table: UnitDayTable,
+  table: UnitDayColumns,
   experimentId: string,
   scope: RecordScope,
 ): SQL | undefined {
@@ -415,16 +423,18 @@ export function benchExits(experimentId: string, db: Executor) {
 }
 
 function toManualReading(
-  row: typeof experimentManualReadings.$inferSelect,
+  row: typeof manualReadingHeads.$inferSelect,
 ): ManualReading {
   return manualReadingSchema.parse({
     unit: row.unitId,
     observation: row.observationId,
     tally: row.tally,
     recordedAt: row.recordedAt.toISOString(),
+    revisionId: row.revisionId,
   });
 }
 
+/** The counts that stand; a withdrawn one is only in the history. */
 export async function listManualReadings(
   experimentId: string,
   db: Executor,
@@ -432,11 +442,11 @@ export async function listManualReadings(
 ): Promise<ManualReading[]> {
   const rows = await db
     .select()
-    .from(experimentManualReadings)
-    .where(recordsIn(experimentManualReadings, experimentId, scope))
+    .from(manualReadingHeads)
+    .where(recordsIn(manualReadingHeads, experimentId, scope))
     .orderBy(
-      asc(experimentManualReadings.observationId),
-      asc(experimentManualReadings.unitId),
+      asc(manualReadingHeads.observationId),
+      asc(manualReadingHeads.unitId),
     );
   return rows.map(toManualReading);
 }

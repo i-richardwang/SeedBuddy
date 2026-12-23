@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ConflictError, NotFoundError } from "../errors";
 import { type PlacedPhoto, placedPhotoSchema } from "./photos";
+import { unitCodeSchema, unitIdSchema } from "./schema";
 
 export class ExperimentNotFoundError extends NotFoundError {
   readonly code = "experiment_not_found";
@@ -22,11 +23,23 @@ export class CultureEventNotFoundError extends NotFoundError {
   readonly code = "culture_event_not_found";
 }
 
+export class ResultReleaseNotFoundError extends NotFoundError {
+  readonly code = "result_release_not_found";
+}
+
 export class ExperimentNameTakenError extends ConflictError {
   readonly code = "experiment_name_taken";
 }
 export class ExperimentRecordsConflictError extends ConflictError {
   readonly code = "experiment_records_conflict";
+}
+/** A release is kept for good, and the experiment with it. */
+export class ExperimentReleasedError extends ConflictError {
+  readonly code = "experiment_released";
+}
+/** Nothing was recorded yet, so there is no result to release. */
+export class ReleaseWithoutRecordsError extends ConflictError {
+  readonly code = "release_without_records";
 }
 export class ImageStorageConflictError extends ConflictError {
   readonly code = "image_storage_conflict";
@@ -64,8 +77,27 @@ export class UnitSelectionConflictError extends ConflictError {
 export class ObservationImageConflictError extends ConflictError {
   readonly code = "observation_image_conflict";
 }
+
+/** The units whose manual count changed after the caller last saw it. */
+export const overtakenReadingsDetailsSchema = z.strictObject({
+  overtaken: z
+    .array(z.strictObject({ id: unitIdSchema, code: unitCodeSchema }))
+    .min(1),
+});
+
 export class ManualReadingConflictError extends ConflictError {
   readonly code = "manual_reading_conflict";
+  override get details() {
+    return this.overtaken.length
+      ? overtakenReadingsDetailsSchema.parse({ overtaken: this.overtaken })
+      : {};
+  }
+  constructor(
+    message: string,
+    private readonly overtaken: readonly { id: string; code: string }[] = [],
+  ) {
+    super(message);
+  }
 }
 
 export const imageAlreadyUsedDetailsSchema = z.strictObject({

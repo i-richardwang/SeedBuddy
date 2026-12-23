@@ -5,7 +5,11 @@ import { DEFAULT_UNIT_PAGE_SIZE } from "../../src/domain/experiments/schema";
 import { Route as UnitRoute } from "../../src/routes/_workbench/experiments.$experiment.$unit";
 import { Route as ExperimentRoute } from "../../src/routes/_workbench/experiments.$experiment.index";
 import { Route as LongTableRoute } from "../../src/routes/experiments.$experiment.records[.]csv";
+import { Route as ReleaseLongTableRoute } from "../../src/routes/experiments.$experiment.releases.$release.records[.]csv";
+import { Route as ReleaseWorkbookRoute } from "../../src/routes/experiments.$experiment.releases.$release.workbook";
 import { Route as WorkbookRoute } from "../../src/routes/experiments.$experiment.workbook";
+import { publishRelease } from "../../src/server/experiments/public";
+import { releaseRecords } from "../../src/server/queries/public";
 import { observedTwice } from "../../src/server/testing/experiments";
 import { expectIsolatedRun } from "../isolated";
 import { expectNotFound, type RouteLoader } from "./loader";
@@ -51,6 +55,47 @@ test.each(EXPORTS)(
     expect(file.headers.get("Content-Disposition")).toContain(
       `filename="Export ${extension}${extension}"`,
     );
+  },
+);
+
+const RELEASE_EXPORTS = [
+  ["workbook", ReleaseWorkbookRoute.options.server?.handlers, ".xlsx"],
+  ["long table", ReleaseLongTableRoute.options.server?.handlers, ".csv"],
+] as const;
+
+test.each(RELEASE_EXPORTS)(
+  "the %s of a release is a download named for its version, found only under its own experiment",
+  async (_, handlers, extension) => {
+    const { GET } = handlers as unknown as {
+      GET: (context: {
+        params: { experiment: string; release: string };
+      }) => Promise<Response>;
+    };
+    const get = (experiment: string, release: string) =>
+      GET({ params: { experiment, release } });
+    const { experiment } = await observedTwice(`Release ${extension}`);
+    const other = await observedTwice(`Other release ${extension}`);
+    const release = await publishRelease(
+      { experiment: experiment.id, label: "Submission", note: "" },
+      releaseRecords,
+    );
+    for (const [of, id] of [
+      ["not-a-uuid", release.id],
+      [experiment.id, "1"],
+      [experiment.id, EXPERIMENT_ID],
+      [other.experiment.id, release.id],
+    ] as const)
+      expect((await get(of, id)).status).toBe(404);
+    const file = await get(experiment.id, release.id);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("Cache-Control")).toBe("no-store");
+    expect(file.headers.get("Content-Disposition")).toContain(
+      `filename="Release ${extension} v1${extension}"`,
+    );
+    if (extension === ".csv")
+      expect(await file.text()).toContain(
+        `,1,Submission,${release.createdAt},`,
+      );
   },
 );
 

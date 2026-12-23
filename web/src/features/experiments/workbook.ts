@@ -16,16 +16,15 @@ import type {
   SheetRow,
   Statistic,
 } from "../../domain/experiments/read-model";
+import type { ReleaseStamp } from "../../domain/experiments/releases";
 import {
   type CalendarDay,
   type Experiment,
   formatFactor,
 } from "../../domain/experiments/schema";
 import { sheetRows } from "../../domain/experiments/sheet";
-import {
-  recordsSummary,
-  type SummaryMeasure,
-} from "../../domain/experiments/summary";
+import type { SummaryMeasure } from "../../domain/experiments/statistic";
+import { recordsSummary } from "../../domain/experiments/summary";
 import {
   blankCell,
   type CellStyle,
@@ -42,28 +41,41 @@ import {
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import { countedClassesLabel, modelName } from "../../ui/model-names";
+import { formatUtcTimestamp } from "../../ui/Timestamp";
 import {
   baselineGapLabel,
   cultureEventLabel,
   exclusionNote,
   measurementFormula,
   rateNote,
+  releaseFileSuffix,
+  releaseLabel,
   summaryMeasureLabel,
 } from "./labels";
 
-export function experimentWorkbookFilename(experiment: Experiment): string {
-  return spreadsheetFilename(experiment.name, m.experiments_label(), "xlsx");
+export function experimentWorkbookFilename(
+  experiment: Experiment,
+  release: ReleaseStamp | null = null,
+): string {
+  return spreadsheetFilename(
+    experiment.name,
+    m.experiments_label(),
+    "xlsx",
+    releaseFileSuffix(release),
+  );
 }
 
+/** The records of an experiment as it reads now, or as one of its releases froze them. */
 export function experimentWorkbook(
   source: ExperimentRecords,
   exportedOn: CalendarDay,
+  release: ReleaseStamp | null = null,
 ): Workbook {
   const units = sheetRows(source);
   const summary = recordsSummary(source, units);
   const preamble = [
     [textCell(source.experiment.name, { strong: true })],
-    ...provenance(source, exportedOn),
+    ...provenance(source, exportedOn, release),
     [],
   ];
   const unitSheet = (measure: SummaryMeasure) =>
@@ -347,8 +359,19 @@ function fieldCell(value: string): WorkbookCell {
 function provenance(
   { experiment, model, effectiveVersionId }: ExperimentRecords,
   exportedOn: CalendarDay,
+  release: ReleaseStamp | null,
 ): WorkbookCell[][] {
+  const released: [label: string, value: WorkbookCell][] = release
+    ? [
+        [m.release_label(), textCell(releaseLabel(release))],
+        [
+          m.release_published_label(),
+          textCell(formatUtcTimestamp(release.createdAt)),
+        ],
+      ]
+    : [];
   const fields: [label: string, value: WorkbookCell][] = [
+    ...released,
     [m.model_label(), textCell(modelName(model))],
     [
       m.measurement_label(),

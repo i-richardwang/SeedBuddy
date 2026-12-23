@@ -33,6 +33,7 @@ import {
   atUnitTreatment,
   listManualReadings,
   listUnits,
+  manualReadingHistory,
   UNIT_ORDER,
   unitDeletionRefusal,
 } from "../experiments/public";
@@ -40,11 +41,11 @@ import type { Executor } from "../infra/db/client";
 import {
   annotationHeads,
   experimentCultureEvents,
-  experimentManualReadings,
   experimentObservationImages,
   experimentObservations,
   experimentTreatments,
   experimentUnits,
+  manualReadingHeads,
   images as storedImages,
   users,
 } from "../infra/db/schema";
@@ -99,23 +100,31 @@ export async function unitDetail(
       : series.find((item) => item.observation.id === view.observation);
   if (view.observation !== undefined && !viewing) return null;
   const treatment = view.treatment ?? null;
-  const [navigation, deletionRefusal, records, shown] = await Promise.all([
-    readNavigation(
-      ref,
-      design.experiment,
-      treatment,
-      viewing?.observation ?? null,
-      db,
-    ),
-    unitDeletionRefusal(ref.experiment, unit, db),
-    viewing ? readDayRecords(ref, viewing.observation.id, db) : [],
-    viewing?.image
-      ? experimentObservationImageDetail(
-          { experiment: ref.experiment, observationImage: viewing.image.id },
-          db,
-        )
-      : null,
-  ]);
+  const [navigation, deletionRefusal, records, history, shown] =
+    await Promise.all([
+      readNavigation(
+        ref,
+        design.experiment,
+        treatment,
+        viewing?.observation ?? null,
+        db,
+      ),
+      unitDeletionRefusal(ref.experiment, unit, db),
+      viewing ? readDayRecords(ref, viewing.observation.id, db) : [],
+      viewing
+        ? manualReadingHistory(
+            ref.experiment,
+            { ...own, observation: viewing.observation.id },
+            db,
+          )
+        : null,
+      viewing?.image
+        ? experimentObservationImageDetail(
+            { experiment: ref.experiment, observationImage: viewing.image.id },
+            db,
+          )
+        : null,
+    ]);
   return {
     experiment: design.experiment,
     unit,
@@ -125,6 +134,7 @@ export async function unitDetail(
     observations: series,
     observation: viewing?.observation.id ?? null,
     records,
+    manualHistory: history?.get(unit.id) ?? [],
     shown,
   };
 }
@@ -136,7 +146,7 @@ async function readDayRecords(
   db: Executor,
 ): Promise<DayRecord[]> {
   const onDay = (
-    table: typeof experimentManualReadings | typeof experimentCultureEvents,
+    table: typeof manualReadingHeads | typeof experimentCultureEvents,
   ) =>
     and(
       eq(table.experimentId, experiment),
@@ -146,9 +156,9 @@ async function readDayRecords(
   const [counts, events] = await Promise.all([
     db
       .select({ recordedBy: users.name })
-      .from(experimentManualReadings)
-      .innerJoin(users, eq(users.id, experimentManualReadings.recordedBy))
-      .where(onDay(experimentManualReadings)),
+      .from(manualReadingHeads)
+      .innerJoin(users, eq(users.id, manualReadingHeads.recordedBy))
+      .where(onDay(manualReadingHeads)),
     db
       .select({ record: experimentCultureEvents.type, recordedBy: users.name })
       .from(experimentCultureEvents)
@@ -235,7 +245,7 @@ async function readReviewQueue(
 ): Promise<Pick<UnitNavigation, "toReview" | "nextToReview">> {
   const { id: experimentId, modelId, countsUnclear, measurement } = experiment;
   const events = experimentCultureEvents;
-  const manual = experimentManualReadings;
+  const manual = manualReadingHeads;
   const photo = experimentObservationImages;
   const requiredClasses = sql.join(
     requiredManualClasses(measurement, observation).map((name) => sql`${name}`),

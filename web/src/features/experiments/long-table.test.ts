@@ -73,6 +73,9 @@ describe("the long table", () => {
         "archived",
         "model_id",
         "effective_version_id",
+        "release_version",
+        "release_label",
+        "released_at",
         "treatment",
         "factor_name",
         "factor_level",
@@ -115,6 +118,9 @@ describe("the long table", () => {
         archived: false,
         model_id: "seed-detector",
         effective_version_id: "seeds.v3",
+        release_version: null,
+        release_label: null,
+        released_at: null,
         treatment: "CK, dark",
         factor_name: "BA",
         factor_level: "0.5",
@@ -282,6 +288,27 @@ describe("the long table", () => {
       ratio: column("rate")[1] as number,
     });
   });
+});
+
+test("a release's table names the release on every row, over the same columns", () => {
+  const release = {
+    version: 2,
+    label: "Submission",
+    createdAt: "2026-09-20T08:30:00.000Z",
+  };
+  const [header, ...rows] = experimentLongTable(source(), release);
+  expect(header).toEqual(experimentLongTable(source())[0]!);
+  const at = header!.indexOf("release_version");
+  expect(rows).toHaveLength(2);
+  for (const row of rows)
+    expect(row.slice(at, at + 3)).toEqual([
+      release.version,
+      release.label,
+      release.createdAt,
+    ]);
+  expect(experimentLongTableFilename(source().experiment, release)).toBe(
+    "Experiment v2.csv",
+  );
 });
 
 test("the file is named for the experiment", () => {

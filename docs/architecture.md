@@ -33,9 +33,9 @@ Each experiment uses its pinned version when present. An active experiment witho
 
 Three rules govern stored evidence:
 
-- **Facts are immutable, pointers move.** An annotation revision holds its complete document and never changes. `annotations` holds only which revision is the head for an image and model. Training snapshots point at the revisions they took.
+- **Facts are immutable, pointers move.** An annotation revision holds its complete document and never changes. `annotations` holds only which revision is the head for an image and model. Training snapshots point at the revisions they took. A manual count works the same way: `experiment_manual_reading_revisions` holds every count and clearing of a cell, and `experiment_manual_readings` only which one stands.
 - **A derived result carries the key of its input.** A detection records the framing it read in `framing_digest`. It is fresh while that key equals the image’s current one. Changing the framing changes the key and touches no detection.
-- **Freezing replaces following with pinning.** An active experiment follows annotation heads, fresh detections and the unclear mark. Archiving stores the confirmed revision ID, detection document and unclear flag in `experiment_archived_image_pins`. Reopening deletes the pins.
+- **Freezing replaces following with pinning.** An active experiment follows annotation heads, fresh detections and the unclear mark. Archiving stores the confirmed revision ID, detection document and unclear flag in `experiment_archived_image_pins`. Reopening deletes the pins. A published result version copies the experiment’s records into `experiment_result_releases` and is never deleted, so it survives reopening.
 
 ## Compute and storage
 

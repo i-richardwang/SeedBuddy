@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { businessFailureSchema } from "../../domain/errors";
+import { overtakenReadingsDetailsSchema } from "../../domain/experiments/errors";
 import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type { ManualEntryRow } from "../../domain/experiments/read-model";
 import type {
@@ -42,7 +44,9 @@ import { observationLabel } from "./labels";
 import {
   type ManualReadingDraft,
   manualReadingDraft,
+  manualReadingDrafts,
   manualReadingEntries,
+  reloadedDrafts,
 } from "./manual-readings";
 import { TreatmentName } from "./TreatmentName";
 
@@ -152,9 +156,10 @@ function ManualReadingsForm({
     () => new Map([[entry.treatment, entry.rows]]),
   );
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ManualReadingDraft>>(
-    () => draftsOf(classes, entry.rows),
+    () => manualReadingDrafts(classes, entry.rows),
   );
   const [incomplete, setIncomplete] = useState<readonly string[]>([]);
+  const [overtaken, setOvertaken] = useState(false);
   const rows = read.get(shown) ?? [];
   const everyRow = [...read.values()].flat();
   const existing = new Map(
@@ -178,13 +183,51 @@ function ManualReadingsForm({
         onSuccess: ({ rows }) => {
           setRead((previous) => new Map(previous).set(treatment, rows));
           setDrafts(
-            (previous) => new Map([...draftsOf(classes, rows), ...previous]),
+            (previous) =>
+              new Map([...manualReadingDrafts(classes, rows), ...previous]),
           );
           setShown(treatment);
         },
       },
     );
   };
+  /** Reads the same units again, keeping the drafts nobody else has touched. */
+  const reload = () =>
+    loading.run(
+      () =>
+        Promise.all(
+          [...read].map(async ([treatment, before]) => {
+            const { rows } = await readManualEntry(
+              { experiment, observation: observation.id },
+              treatment,
+            );
+            const units = new Set(before.map(({ unit }) => unit.id));
+            return {
+              treatment,
+              before,
+              after: rows.filter(({ unit }) => units.has(unit.id)),
+            };
+          }),
+        ),
+      m.experiment_units_not_loaded(),
+      {
+        invalidate: false,
+        onSuccess: (latest) => {
+          setRead(
+            new Map(latest.map(({ treatment, after }) => [treatment, after])),
+          );
+          setDrafts((previous) =>
+            latest.reduce(
+              (drafts, { before, after }) =>
+                reloadedDrafts(classes, drafts, before, after),
+              new Map(previous),
+            ),
+          );
+          setOvertaken(false);
+          action.clearError();
+        },
+      },
+    );
   const setValue = (unit: string, name: string, value: number | null) => {
     setDrafts((previous) => {
       const next = new Map(previous);
@@ -212,26 +255,46 @@ function ManualReadingsForm({
           onDone();
           return;
         }
-        void action.run(
-          () =>
-            updateManualReadings({
-              data: {
-                experiment,
-                observation: observation.id,
-                readings: checked.entries,
-              },
-            }),
-          m.manual_readings_not_saved(),
-          {
-            onSuccess: onDone,
-          },
-        );
+        void action
+          .run(
+            () =>
+              updateManualReadings({
+                data: {
+                  experiment,
+                  observation: observation.id,
+                  readings: checked.entries,
+                },
+              }),
+            m.manual_readings_not_saved(),
+            {
+              onSuccess: onDone,
+            },
+          )
+          .then((result) =>
+            setOvertaken(!result.ok && wasOvertaken(result.error)),
+          );
       }}
     >
       <Text as="p" size="xs" type="secondary">
         {m.manual_readings_description()}
       </Text>
-      {action.error ? <Alert type="error" {...action.error} /> : null}
+      {action.error ? (
+        <Alert
+          type="error"
+          {...action.error}
+          action={
+            overtaken ? (
+              <Button
+                size="small"
+                loading={loading.busy}
+                onClick={() => void reload()}
+              >
+                {m.manual_readings_load_latest()}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
       {incomplete.length > 0 ? (
         <Alert
           type="error"
@@ -408,11 +471,11 @@ function ManualReadingsForm({
   );
 }
 
-function draftsOf(
-  classes: readonly string[],
-  rows: readonly ManualEntryRow[],
-): Map<string, ManualReadingDraft> {
-  return new Map(
-    rows.map((row) => [row.unit.id, manualReadingDraft(classes, row.manual)]),
+/** Whether someone else changed one of the counts while they were being entered. */
+function wasOvertaken(error: unknown): boolean {
+  const failure = businessFailureSchema.safeParse(error);
+  return (
+    failure.success &&
+    overtakenReadingsDetailsSchema.safeParse(failure.data.details).success
   );
 }

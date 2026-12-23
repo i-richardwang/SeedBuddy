@@ -13,6 +13,11 @@ import {
   unitRowOverviewSchema,
 } from "../../domain/experiments/read-model";
 import {
+  releaseSheetRequestSchema,
+  releaseSheetSchema,
+  resultReleaseSchema,
+} from "../../domain/experiments/releases";
+import {
   experimentRefSchema,
   unitRefSchema,
 } from "../../domain/experiments/schema";
@@ -29,6 +34,7 @@ import {
   deleteTreatment,
   deleteUnit,
   moveUnits,
+  publishRelease,
   recordCultureEvents,
   recordManualReadings,
   recordObservation,
@@ -45,9 +51,12 @@ import {
 } from "../experiments/public";
 import { clearImageUnclear, markImageUnclear } from "../images/public";
 import {
+  experimentReleases,
   experimentSheetDetail,
   experimentSummaryDetail,
   listExperimentOverviews,
+  releaseRecords,
+  releaseSheetDetail,
   unitRowOverview,
 } from "../queries/public";
 import { command, query } from "./definition";
@@ -130,6 +139,32 @@ export const experimentOperations = [
       return row;
     },
   }),
+  query({
+    scopes: ["experiments"],
+    name: "list-experiment-releases",
+    description:
+      "List an experiment's released results, newest first, with version, label, note, author and model version.",
+    input: experimentRefSchema,
+    output: z.array(resultReleaseSchema),
+    handler: ({ experiment }) => experimentReleases(experiment),
+  }),
+  query({
+    scopes: ["experiments"],
+    name: "get-experiment-release",
+    description:
+      "Read a released result exactly as it was frozen: `release`, the design and `measurement` of that moment, the whole `summary`, and a paginated sheet of unit rows shaped like `get-experiment`. Later edits, reviews, model versions and photo changes never alter it.",
+    input: releaseSheetRequestSchema,
+    output: releaseSheetSchema,
+    handler: (request) => releaseSheetDetail(request),
+  }),
+  command({
+    ...experimentCommands.createRelease,
+    transaction: "operation",
+    description:
+      "Freeze what an experiment reads now, active or archived, as its next numbered result (`version`). A release is permanent: it cannot be changed or deleted, its photos and annotations are kept, and the experiment can no longer be deleted. Photos without a reading are frozen as they are, so check the sheet first. Rejected when the experiment has no recorded data.",
+    handler: (input, db, user) =>
+      publishRelease(input, releaseRecords, db, user),
+  }),
   command({
     ...experimentCommands.create,
     transaction: "operation",
@@ -147,7 +182,8 @@ export const experimentOperations = [
   command({
     ...experimentCommands.delete,
     transaction: "operation",
-    description: "Delete an experiment that has no recorded data.",
+    description:
+      "Delete an experiment that has no recorded data and no released result.",
     handler: (input, db) => deleteExperiment(input, db),
   }),
   command({
@@ -267,7 +303,7 @@ export const experimentOperations = [
     ...experimentCommands.enterManualReadings,
     transaction: "operation",
     description:
-      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover the experiment's `numeratorClasses`, and its `denominatorClasses` too under `same_day` or on an observation that serves any unit as its baseline. They take precedence over photo readings; rejected for units that already exited the bench.",
+      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover the experiment's `numeratorClasses`, and its `denominatorClasses` too under `same_day` or on an observation that serves any unit as its baseline. They take precedence over photo readings; rejected for units that already exited the bench. Every count and withdrawal stays in the unit's history. Pass the `revisionId` you last read as `expectedRevisionId` (null when there was no count) to be refused, with the units named, if someone changed it since; an unchanged tally adds nothing.",
     handler: (input, db, user) => recordManualReadings(input, db, user),
   }),
   command({

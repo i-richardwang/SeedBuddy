@@ -317,18 +317,38 @@ export const unitsTreatmentUpdateSchema = z.strictObject({
 
 export type UnitsTreatmentUpdate = z.infer<typeof unitsTreatmentUpdateSchema>;
 
+const manualRevisionIdSchema = z.uuid();
+
 export const manualReadingSchema = z.strictObject({
   unit: unitIdSchema,
   observation: observationIdSchema,
   tally: tallySchema,
   recordedAt: timestampSchema,
+  revisionId: manualRevisionIdSchema,
 });
 
 export type ManualReading = z.infer<typeof manualReadingSchema>;
 
+/** One entry in the history of a unit's manual count on a day. Entries are never edited or removed. */
+export const manualRevisionSchema = z.strictObject({
+  id: manualRevisionIdSchema,
+  // Counts up from 1 within the unit and the day.
+  number: z.int().min(1),
+  // Null when the count was withdrawn.
+  tally: tallySchema.nullable(),
+  recordedAt: timestampSchema,
+  // Null for a count from before counts named their author, or whose account was deleted.
+  recordedBy: z.string().nullable(),
+});
+
+export type ManualRevision = z.infer<typeof manualRevisionSchema>;
+
 const manualReadingEntrySchema = z.strictObject({
   unit: unitIdSchema,
   tally: tallySchema.nullable(),
+  // The `revisionId` this entry replaces, or null when no count stood. Given, the entry is refused
+  // once another count has taken its place; omitted, it replaces whatever stands.
+  expectedRevisionId: manualRevisionIdSchema.nullable().optional(),
 });
 
 export type ManualReadingEntry = z.infer<typeof manualReadingEntrySchema>;

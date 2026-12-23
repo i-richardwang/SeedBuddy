@@ -19,6 +19,13 @@ export { modelDetail } from "./model-detail";
 export { modelOptions } from "./model-options";
 export { pendingAnnotationsDetail } from "./pending-annotations-detail";
 export { photoSlotsDetail } from "./photo-slots-detail";
+export {
+  experimentReleases,
+  frozenResult,
+  releaseComparison,
+  releaseSheetDetail,
+} from "./release-detail";
+export { releaseRecords } from "./release-records";
 export { annotationHistory, annotationRevision } from "./review";
 export {
   annotationImageStamp,
@@ -28,6 +35,7 @@ export {
 } from "./stamps";
 export { listModelTrainingRuns, readTrainingHistory } from "./training-history";
 export { trainingRecordDetail } from "./training-record-detail";
+export { treatmentEvidence } from "./treatment-evidence";
 export { unitRowOverview } from "./unit-row-overview";
 export { unitWorkbench } from "./unit-workbench";
 export { versionComparisonDetail } from "./version-comparison-detail";

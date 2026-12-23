@@ -1,12 +1,16 @@
 import { denominatorGap } from "./analysis";
+import { cellValue, composition } from "./composition";
 import { rateKind } from "./measurement";
 import type {
+  CompositionChange,
   ExperimentRecords,
   ExperimentSummary,
-  Statistic,
+  SheetRow,
   TreatmentDaySummary,
 } from "./read-model";
+import type { ExperimentObservation } from "./schema";
 import { sheetRows } from "./sheet";
+import { type SummaryMeasure, statistic } from "./statistic";
 
 export function summaryCell(
   summary: ExperimentSummary,
@@ -17,8 +21,6 @@ export function summaryCell(
     (cell) => cell.treatment === treatment && cell.observation === observation,
   );
 }
-
-export type SummaryMeasure = "count" | "rate";
 
 export function summaryMeasure(
   summary: ExperimentSummary,
@@ -31,54 +33,68 @@ export function summaryMeasure(
     : "count";
 }
 
-export function statistic(values: readonly number[]): Statistic | null {
-  const n = values.length;
-  if (n === 0) return null;
-  const mean = values.reduce((sum, value) => sum + value, 0) / n;
-  if (n === 1) return { n, mean, sd: null, se: null };
-  const squares = values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-  const sd = Math.sqrt(squares / (n - 1));
-  return { n, mean, sd, se: sd / Math.sqrt(n) };
+/** Null when the same units count as on the day compared with, or there is no such day. */
+function compositionChange(
+  rows: readonly SheetRow[],
+  observations: readonly ExperimentObservation[],
+  observation: ExperimentObservation,
+  measure: SummaryMeasure,
+): CompositionChange | null {
+  const found = composition(rows, observations, observation, measure);
+  return found && found.left.length + found.joined.length > 0
+    ? {
+        previousObservation: found.previousObservation,
+        left: found.left.length,
+        joined: found.joined.length,
+      }
+    : null;
 }
 
-function summaryKey(treatment: string, observation: string): string {
-  return `${treatment}:${observation}`;
+/** One treatment on one day. `rows` are the treatment's own. */
+export function treatmentDaySummary(
+  treatment: string,
+  rows: readonly SheetRow[],
+  observations: readonly ExperimentObservation[],
+  observation: ExperimentObservation,
+): TreatmentDaySummary {
+  const at = observations.indexOf(observation);
+  const values = (measure: SummaryMeasure) =>
+    rows.flatMap(({ cells }) => cellValue(cells[at]!, measure) ?? []);
+  return {
+    treatment,
+    observation: observation.id,
+    count: statistic(values("count")),
+    rate: statistic(values("rate")),
+    compositionChange: {
+      count: compositionChange(rows, observations, observation, "count"),
+      rate: compositionChange(rows, observations, observation, "rate"),
+    },
+  };
 }
 
 export function recordsSummary(
   records: ExperimentRecords,
   rows = sheetRows(records),
 ): ExperimentSummary {
-  const numbers = new Map<string, { count: number; rate: number | null }[]>();
-  const unrated: ExperimentSummary["unrated"] = [];
-  for (const { unit, cells } of rows) {
-    const gap = cells.map(denominatorGap).find((gap) => gap !== null);
-    if (gap) unrated.push({ id: unit.id, code: unit.code, gap });
-    for (const cell of cells) {
-      if (cell.exclusion || !cell.reading) continue;
-      const key = summaryKey(unit.treatment, cell.observation);
-      const entry = numbers.get(key) ?? [];
-      entry.push({ count: cell.reading.count, rate: cell.rate });
-      numbers.set(key, entry);
-    }
-  }
-
+  const byTreatment = new Map<string, SheetRow[]>(
+    records.treatments.map(({ id }) => [id, []]),
+  );
+  for (const row of rows) byTreatment.get(row.unit.treatment)?.push(row);
   return {
     rateKind: rateKind(records.experiment.measurement),
-    unrated,
-    cells: records.treatments.flatMap((treatment) =>
-      records.observations.map((observation): TreatmentDaySummary => {
-        const units =
-          numbers.get(summaryKey(treatment.id, observation.id)) ?? [];
-        return {
-          treatment: treatment.id,
-          observation: observation.id,
-          count: statistic(units.map((unit) => unit.count)),
-          rate: statistic(
-            units.flatMap((unit) => (unit.rate === null ? [] : [unit.rate])),
-          ),
-        };
-      }),
+    unrated: rows.flatMap(({ unit, cells }) => {
+      const gap = cells.map(denominatorGap).find((gap) => gap !== null);
+      return gap ? [{ id: unit.id, code: unit.code, gap }] : [];
+    }),
+    cells: records.treatments.flatMap(({ id }) =>
+      records.observations.map((observation) =>
+        treatmentDaySummary(
+          id,
+          byTreatment.get(id)!,
+          records.observations,
+          observation,
+        ),
+      ),
     ),
   };
 }

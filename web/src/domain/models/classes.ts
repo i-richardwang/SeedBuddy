@@ -48,6 +48,17 @@ export function tally(instances: readonly { class: string }[]): Tally {
   return counts;
 }
 
+/** A class one tally leaves out is unanswered, which is not the same as zero in the other. */
+export function sameTally(left: Tally, right: Tally): boolean {
+  const names = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...names].every(
+    (name) =>
+      Object.hasOwn(left, name) &&
+      Object.hasOwn(right, name) &&
+      left[name] === right[name],
+  );
+}
+
 export function countClasses(counts: Tally, names: readonly string[]): number {
   return names.reduce((sum, name) => sum + classCount(counts, name), 0);
 }

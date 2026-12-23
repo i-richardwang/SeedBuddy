@@ -2,6 +2,8 @@ import {
   type DetectionUncertainty,
   LOW_CONFIDENCE_SCORE,
 } from "../../domain/detection/uncertainty";
+import { countUncertainty } from "../../domain/experiments/analysis";
+import type { Absence } from "../../domain/experiments/composition";
 import type {
   CultureEventRefusal,
   CultureEventType,
@@ -14,19 +16,44 @@ import type {
 import type {
   BaselineGap,
   CountDrop,
+  Denominator,
   Exclusion,
   ReviewState,
+  SheetCell,
+  Statistic,
 } from "../../domain/experiments/read-model";
+import type { ReleaseStamp } from "../../domain/experiments/releases";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
-import type { SummaryMeasure } from "../../domain/experiments/summary";
+import type { SummaryMeasure } from "../../domain/experiments/statistic";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import type { StatusTone } from "../../ui/kit/Status";
-import { classLabel } from "../../ui/model-names";
-import { formatCount, formatPercent, formatRate } from "../../ui/numbers";
+import { classLabel, countedClassesLabel } from "../../ui/model-names";
+import {
+  formatCount,
+  formatDecimal,
+  formatPercent,
+  formatRate,
+} from "../../ui/numbers";
 
 export function observationLabel(observation: ExperimentObservation): string {
   return formatDay(observation.observedOn);
+}
+
+/** Such as "v2 · Submission". */
+export function releaseLabel({
+  version,
+  label,
+}: Pick<ReleaseStamp, "version" | "label">): string {
+  return m.experiment_facts_joined({
+    first: m.release_number({ number: version }),
+    second: label,
+  });
+}
+
+/** Tells the files of two releases apart from each other and from today's. */
+export function releaseFileSuffix(release: ReleaseStamp | null): string {
+  return release ? ` v${release.version}` : "";
 }
 
 const CULTURE_EVENT_LABELS = {
@@ -83,6 +110,21 @@ export function summaryMeasureLabel(
   kind: RateKind,
 ): string {
   return measure === "rate" ? rateLabel(kind) : m.summary_measure_count();
+}
+
+export function formatMeasure(value: number, measure: SummaryMeasure): string {
+  return measure === "rate" ? formatRate(value) : formatDecimal(value, 1);
+}
+
+/** Such as "82.0% ± 4.2%", or the mean alone for a single unit. */
+export function formatStatistic(
+  statistic: Statistic,
+  measure: SummaryMeasure,
+): string {
+  const mean = formatMeasure(statistic.mean, measure);
+  return statistic.sd === null
+    ? mean
+    : m.summary_mean_sd({ mean, sd: formatMeasure(statistic.sd, measure) });
 }
 
 const BASELINE_MODE_LABELS = {
@@ -176,6 +218,85 @@ const BASELINE_GAP_LABELS = {
 
 export function baselineGapLabel(gap: BaselineGap): string {
   return BASELINE_GAP_LABELS[gap]();
+}
+
+const READING_SOURCE_LABELS = {
+  manual: m.experiment_cell_manual,
+  review: m.reviewed_label,
+  detection: m.workbook_detection,
+  fixed: m.measurement_mode_fixed_count,
+} as const satisfies Record<NonNullable<Denominator["source"]>, () => string>;
+
+/** What a count or a baseline was read from. */
+export function readingSourceLabel(
+  source: NonNullable<Denominator["source"]>,
+): string {
+  return READING_SOURCE_LABELS[source]();
+}
+
+/** Why a unit is not in a statistic. */
+export function absenceNote(
+  absence: Absence,
+  observations: readonly ExperimentObservation[],
+): string {
+  switch (absence.reason) {
+    case "excluded": {
+      const { exclusion } = absence;
+      if (exclusion.reason === "unclear") return m.unclear_photo();
+      // An event keeps a unit out from its own day on, which may be an earlier one.
+      const day = observations.find(
+        (item) => item.id === exclusion.event.observation,
+      )!;
+      return m.culture_event_at({
+        event: cultureEventLabel(exclusion.event.type),
+        observation: observationLabel(day),
+      });
+    }
+    case "unrecorded":
+      return m.evidence_absent_unrecorded();
+    case "unread":
+      return m.evidence_absent_unread();
+    case "before_baseline":
+      return m.evidence_absent_before_baseline();
+    case "no_denominator":
+      return m.evidence_absent_no_baseline({
+        gap: baselineGapLabel(absence.gap),
+      });
+  }
+}
+
+/** What to keep in mind about a day's count, besides whether it is excluded. */
+export function readingNotes(
+  cell: Pick<
+    SheetCell,
+    | "reading"
+    | "unfoundClasses"
+    | "exclusion"
+    | "countDrop"
+    | "image"
+    | "manual"
+  >,
+  observations: readonly ExperimentObservation[],
+  modelId: string,
+): string[] {
+  const { image, manual, reading, countDrop, unfoundClasses } = cell;
+  const uncertainty = countUncertainty(cell, image);
+  return [
+    ...(unfoundClasses.length
+      ? [
+          m.experiment_cell_unfound({
+            classes: countedClassesLabel(unfoundClasses, modelId),
+          }),
+        ]
+      : []),
+    ...(image?.hasPendingAi ? [m.ai_pending_tooltip()] : []),
+    ...(countDrop ? [countDropNote(countDrop, observations)] : []),
+    ...(uncertainty ? [uncertaintyNote(uncertainty)] : []),
+    ...(image?.unclear ? [m.unclear_photo()] : []),
+    ...(manual && reading?.source !== "manual"
+      ? [m.experiment_cell_manual_unanswered()]
+      : []),
+  ];
 }
 
 export function countDropNote(

@@ -66,6 +66,18 @@ See [Corpus transfer](domain.md#corpus-transfer) for scope names, limits and arc
 
 `set-unit-baselines` chooses the baseline observation of units under `measured_day`, and `set-unit-initial-counts` the initial count of units under `fixed_count`. Each returns HTTP 409 with code `conflict` under another mode. Sheets, unit rows and summaries carry `rateKind`. When it is `visible_proportion`, do not report `rate` as a germination rate.
 
+`enter-manual-readings` appends to each unit’s [manual count history](readings.md#manual-count-history). Sheets return the standing count’s `revisionId`. Pass it back as `expectedRevisionId`, or null for a unit that had no count, and the whole request is refused with HTTP 409 and code `conflict` if anyone changed one of those counts since. The message names the units: read them again before retrying. Without the field an entry replaces whatever stands. An identical tally adds no revision, so retries are safe.
+
+[Result versions](readings.md#result-versions) are called releases here:
+
+| Operation | Input | Result |
+| --- | --- | --- |
+| `create-experiment-release` | `{experiment, label, note?}` | Freezes the current result, active or archived, and returns `{id, experiment, version, label, note, createdAt, createdBy, effectiveVersionId}`. Permanent: afterwards the experiment cannot be deleted or change its model. |
+| `list-experiment-releases` | `{experiment}` | The releases, newest first. |
+| `get-experiment-release` | `{experiment, release, treatment?, page?, pageSize?}` | The frozen design, `measurement` and `summary`, with a page of unit rows shaped like `get-experiment`. |
+
+Publishing does not wait for unfinished detections, so read the sheet for null readings first. An experiment without photos, counts or culture events returns 409.
+
 ## Model corpus operations
 
 With the models scope, `retire-model-version` and `restore-model-version` accept a model and version ID. Retire a non-current version to stop inference and benchmarking. Restore requires retained weights. `use-model-version` selects an available version as current. The weights upload PUT accepts a workbench session or a `models` API key or OAuth bearer. A valid OAuth token with insufficient scope receives HTTP 403.

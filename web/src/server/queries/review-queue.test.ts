@@ -32,6 +32,7 @@ import {
   changesetImages,
   changesetOps,
   experimentCultureEvents,
+  experimentManualReadingRevisions,
   experimentManualReadings,
   experimentObservationImages,
   experimentUnits,
@@ -177,20 +178,28 @@ async function store(
       })),
     ),
   );
+  const counts = units.flatMap(({ id, manual }) =>
+    manual
+      ? [
+          {
+            ...own,
+            id: randomUUID(),
+            unitId: id,
+            observationId: days.asked.id,
+            tally: manual,
+            recordedAt: at,
+          },
+        ]
+      : [],
+  );
+  await db.insert(experimentManualReadingRevisions).values(counts);
   await db.insert(experimentManualReadings).values(
-    units.flatMap(({ id, manual }) =>
-      manual
-        ? [
-            {
-              ...own,
-              unitId: id,
-              observationId: days.asked.id,
-              tally: manual,
-              recordedAt: at,
-            },
-          ]
-        : [],
-    ),
+    counts.map(({ id, unitId, observationId }) => ({
+      ...own,
+      unitId,
+      observationId,
+      revisionId: id,
+    })),
   );
   const revisions = units.flatMap(({ digest, annotation }) =>
     annotation === "none"

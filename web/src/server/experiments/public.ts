@@ -19,7 +19,7 @@ export {
   setExperimentVersionPin,
   unarchiveExperiment,
 } from "./lifecycle";
-export { recordManualReadings } from "./manual-readings";
+export { manualReadingHistory, recordManualReadings } from "./manual-readings";
 export {
   assignObservationImages,
   recordObservation,
@@ -51,3 +51,10 @@ export {
   type UnitScope,
   type UnitWindow,
 } from "./records";
+export {
+  countReleases,
+  type FrozenResult,
+  listReleases,
+  publishRelease,
+  readFrozenResult,
+} from "./releases";
