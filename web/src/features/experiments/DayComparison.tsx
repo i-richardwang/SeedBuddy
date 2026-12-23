@@ -1,4 +1,4 @@
-import { ImageOff } from "lucide-react";
+import { CircleDot, ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { RatedDay } from "../../domain/experiments/analysis";
@@ -9,9 +9,11 @@ import type {
   ExperimentObservation,
 } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Select } from "../../ui/kit/Select";
 import { Skeleton } from "../../ui/kit/Skeleton";
+import { ToolbarButton } from "../../ui/kit/Toolbar";
 import { formatCountChange } from "../../ui/numbers";
 import { WorkbenchEmpty, WorkbenchSection } from "../../ui/shell/Workbench";
 import {
@@ -53,6 +55,10 @@ export function DayComparison({
   onInViewChange: (observation: string) => void;
 }) {
   const [view, setView] = useState<RelativeView>(FILL);
+  const [aligning, setAligning] = useState(true);
+  // The dish sits elsewhere in each photo, so both have to know theirs.
+  const alignable = Boolean(reference.image?.dish && inView?.image?.dish);
+  const aligned = alignable && aligning;
   const link: ViewportLink = { view, onChange: setView };
   const options = (
     days: readonly UnitObservation[],
@@ -69,6 +75,7 @@ export function DayComparison({
         <ComparedDay
           day={reference}
           link={link}
+          aligned={aligned}
           pending={pending}
           showZoom={!inView?.image}
         >
@@ -89,7 +96,32 @@ export function DayComparison({
       }
       end={
         inView ? (
-          <ComparedDay day={inView} link={link} pending={pending} alert={alert}>
+          <ComparedDay
+            day={inView}
+            link={link}
+            aligned={aligned}
+            pending={pending}
+            alert={alert}
+            controls={
+              alignable ? (
+                <ToolbarButton
+                  render={
+                    <ActionIcon
+                      icon={CircleDot}
+                      size="small"
+                      title={m.unit_compare_align_dish()}
+                      pressed={aligned}
+                      onClick={() => {
+                        setAligning(!aligning);
+                        // A place in the dish and one in the image are not the same coordinates.
+                        setView(FILL);
+                      }}
+                    />
+                  }
+                />
+              ) : undefined
+            }
+          >
             <Select
               aria-label={m.observation_list_label()}
               block={false}
@@ -201,15 +233,19 @@ function ComparisonAlert({ children }: { children: ReactNode }) {
 function ComparedDay({
   day,
   link,
+  aligned,
   pending,
   alert,
+  controls,
   showZoom = true,
   children,
 }: {
   day: UnitObservation;
   link: ViewportLink;
+  aligned: boolean;
   pending: boolean;
   alert?: ReactNode;
+  controls?: ReactNode;
   showZoom?: boolean;
   children: ReactNode;
 }) {
@@ -226,7 +262,9 @@ function ComparedDay({
             image={day.image}
             filename={day.image.filename}
             link={link}
+            circle={aligned ? day.image.dish : null}
             pending={pending}
+            controls={controls}
             showZoom={showZoom}
           />
         ) : (

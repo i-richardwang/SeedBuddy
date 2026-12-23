@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
-import type { CalendarDay, Experiment } from "../../domain/experiments/schema";
+import type {
+  CalendarDay,
+  ExperimentSetup,
+} from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Form } from "../../ui/kit/Form";
 import { Input, TextArea } from "../../ui/kit/Input";
@@ -11,7 +14,7 @@ import { ModelField, type ModelOption } from "./ModelField";
 import { draftForModel, type MeasurementDraft } from "./measurement-draft";
 
 export type ExperimentDraft = Pick<
-  Experiment,
+  ExperimentSetup,
   | "name"
   | "plantMaterial"
   | "explantType"
@@ -19,6 +22,7 @@ export type ExperimentDraft = Pick<
   | "notes"
   | "inoculatedOn"
   | "countsUnclear"
+  | "syncSamples"
 > & { measurement: MeasurementDraft };
 
 export function ExperimentFields({
@@ -165,6 +169,18 @@ export function ExperimentFields({
             onChange={(countsUnclear) => onChange({ countsUnclear })}
           />
         </Form.Field>
+        <Form.Field
+          layout="horizontal"
+          label={m.experiment_field_sync_samples()}
+          desc={m.experiment_field_sync_samples_description()}
+        >
+          <Switch
+            size="small"
+            checked={draft.syncSamples}
+            disabled={disabled}
+            onChange={(syncSamples) => onChange({ syncSamples })}
+          />
+        </Form.Field>
       </Form.Group>
     </>
   );
@@ -182,6 +198,7 @@ export function initialExperimentDraft(
     notes: "",
     inoculatedOn,
     countsUnclear: false,
+    syncSamples: false,
     measurement,
   };
 }

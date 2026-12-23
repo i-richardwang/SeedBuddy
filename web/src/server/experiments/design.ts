@@ -26,6 +26,7 @@ import type {
   Experiment,
   ExperimentRef,
   ExperimentRequest,
+  ExperimentSetup,
   ExperimentUpdate,
   ReplicateRequest,
   Treatment,
@@ -40,6 +41,7 @@ import type {
   UnitsTreatmentUpdate,
   UnitUpdate,
 } from "../../domain/experiments/schema";
+import { syncSubscribedSamples } from "../corpus/public";
 import {
   type Executor,
   inTransaction,
@@ -69,7 +71,7 @@ import {
   requireUnit,
   requireUnits,
   selectedUnits,
-  toExperiment,
+  toExperimentSetup,
   toTreatment,
   toUnit,
   unitRowsIn,
@@ -79,7 +81,7 @@ import { countReleases } from "./releases";
 export async function createExperiment(
   value: ExperimentRequest,
   db?: Executor,
-): Promise<Experiment> {
+): Promise<ExperimentSetup> {
   const { treatments, model: modelId, measurement, ...page } = value;
   return inTransaction(db, async (db) => {
     const model = await requireModel(modelId, db);
@@ -106,7 +108,7 @@ export async function createExperiment(
     for (const [index, treatment] of treatments.entries()) {
       await insertTreatment(row.id, treatment, index + 1, db);
     }
-    return toExperiment(row);
+    return toExperimentSetup(row);
   });
 }
 
@@ -127,7 +129,7 @@ async function refuseTakenName<T>(
 export async function updateExperiment(
   value: ExperimentUpdate,
   db?: Executor,
-): Promise<Experiment> {
+): Promise<ExperimentSetup> {
   const { experiment: experimentId, model, measurement, ...page } = value;
   return inTransaction(db, async (db) => {
     const current = await assertExperimentActive(experimentId, db);
@@ -182,7 +184,9 @@ export async function updateExperiment(
       ),
       "experiments",
     );
-    return toExperiment(row);
+    if (row.syncSamples && !current.syncSamples)
+      await syncSubscribedSamples(row.modelId, db);
+    return toExperimentSetup(row);
   });
 }
 

@@ -89,6 +89,7 @@ function AddPhotosSession({
         <ObservationPhotosField
           allowPartial
           photos={photos}
+          day={observation.observedOn}
           disabled={action.busy}
         />
       </Form>

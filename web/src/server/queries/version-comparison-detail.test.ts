@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { experimentRequestSchema } from "../../domain/experiments/schema";
 import { storeAnnotation } from "../annotations/public";
 import { createObservation } from "../experiments/observations";
 import {
   archiveExperiment,
   setExperimentVersionPin,
   unarchiveExperiment,
+  updateExperiment,
 } from "../experiments/public";
 import { maintainInferenceTasks, readInferenceTask } from "../inference/public";
 import { database } from "../infra/db/client";
@@ -22,7 +24,7 @@ import {
   observeImagesForModel,
   unitsOf,
 } from "../testing/experiments";
-import { countedResult } from "../testing/images";
+import { countedInstances, countedResult } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { registerTrainedVersion, singleClassVersion } from "../testing/models";
 import { ULTRALYTICS_RUNTIME } from "../testing/workers";
@@ -177,6 +179,8 @@ test("following and archived experiments resolve and report independent versions
         id: following.experiment.id,
         name: following.experiment.name,
         unconfirmedPhotos: 1,
+        readPhotos: 0,
+        preview: null,
       },
     ],
     unaffectedExperimentsCount: 1,
@@ -227,6 +231,76 @@ test("following and archived experiments resolve and report independent versions
       firstPendingUnit: expect.any(String),
     },
   });
+});
+
+test("switching is previewed from the photographs the candidate has already read", async () => {
+  const model = "impact-preview";
+  const first = await singleClassVersion(model, "first");
+  const candidate = await registerTrainedVersion(model, "next");
+  const names = ["changes", "steady", "waits", "confirmed"].map(
+    (name) => `${model}-${name}`,
+  );
+  const { experiment, digests } = await observeImages(
+    "Preview impact",
+    names,
+    first,
+  );
+  await updateExperiment({
+    ...experimentRequestSchema
+      .omit({ treatments: true, model: true })
+      .parse({ name: experiment.name, inoculatedOn: experiment.inoculatedOn }),
+    experiment: experiment.id,
+    measurement: {
+      baselineMode: "fixed_count",
+      numeratorClasses: ["ungerminated"],
+      defaultInitialCount: 10,
+    },
+  });
+  const read = async (
+    version: typeof first,
+    counts: (number | undefined)[],
+  ) => {
+    for (const [index, ungerminated] of counts.entries())
+      if (ungerminated !== undefined)
+        await seedDetectionResult(
+          { versionId: version.id, digest: digests[index]! },
+          await countedResult(
+            version,
+            names[index]!,
+            { ungerminated },
+            ULTRALYTICS_RUNTIME,
+          ),
+          { runtime: ULTRALYTICS_RUNTIME },
+        );
+  };
+  await read(first, [4, 6, 6, 1]);
+  await storeAnnotation(
+    { digest: digests[3]!, modelId: model },
+    countedInstances({ ungerminated: 4 }),
+    null,
+    "reviewer",
+    { kind: "save", complete: true },
+  );
+  // A confirmed photograph keeps its annotation, whatever the candidate reads on it.
+  await read(candidate, [8, 6, undefined, 9]);
+
+  const impact = async () =>
+    (await versionComparisonDetail(model, candidate.id))!.impact
+      .followingExperiments;
+  expect(await impact()).toEqual([
+    {
+      id: experiment.id,
+      name: experiment.name,
+      unconfirmedPhotos: 3,
+      readPhotos: 2,
+      preview: {
+        rateKind: "rate",
+        cells: { changed: 1, lost: 0, gained: 0 },
+        // The mean of 4, 6, 6 and 4 becomes that of 8, 6, 6 and 4.
+        meanShift: { count: 1, rate: expect.closeTo(0.1, 6) },
+      },
+    },
+  ]);
 });
 
 test("archiving before the first version freezes a null binding until reopening", async () => {

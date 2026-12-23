@@ -134,7 +134,7 @@ export async function modelDetail(
     ]);
     if (tab === "samples") {
       const eligible = eligibleExperimentPhotos(db).as("eligible");
-      const [samples, linked, newlyConfirmed] = await Promise.all([
+      const [samples, linked, newlyConfirmed, syncing] = await Promise.all([
         listSampleOverviews(modelId, db),
         db
           .select({ id: experiments.id, name: experiments.name })
@@ -150,6 +150,7 @@ export async function modelDetail(
           )
           .orderBy(experiments.name),
         reviewedSinceLastRun(modelId, db),
+        db.$count(experiments, and(experimentScope, experiments.syncSamples)),
       ]);
       return {
         ...header,
@@ -160,6 +161,7 @@ export async function modelDetail(
         samples,
         experiments: linked,
         reviewedSinceLastRun: newlyConfirmed,
+        syncingExperiments: syncing,
       };
     }
     const [

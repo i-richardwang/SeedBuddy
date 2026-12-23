@@ -42,6 +42,54 @@
   "inbox_select_photo": "Select {name}",
   "inbox_selection": "Selected photos",
   "inbox_selection_count": "Selected photos ({count})",
+  "photo_batch_droplets": "Droplets",
+  "photo_batch_missing": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} chosen photo is not here yet.",
+        "countPlural=other": "{formattedCount} chosen photos are not here yet."
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "photo_batch_out_of_focus": "Out of focus",
+  "photo_batch_repeats": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} other shot of the same dish left out.",
+        "countPlural=other": "{formattedCount} other shots of the same dishes left out."
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "photo_batch_skipped": "No dish found, left out: {files}",
+  "photo_batch_unclear": "Will be marked unclear",
+  "photo_batch_unreadable": "{file} is not a record of sorted photos",
+  "photo_batch_unreadable_description": "No files were added. Choose the file written by seedbuddy photos sort, or add the photos without it.",
+  "photo_batch_used": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "One photo chosen for {formattedCount} dish",
+        "countPlural=other": "One photo each chosen for {formattedCount} dishes"
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "photo_source": "Photo source",
   "photo_source_upload": "Upload",
   "photos_description": "Upload photos here to use in an observation or a model corpus. Only your account can see your photo inbox.",

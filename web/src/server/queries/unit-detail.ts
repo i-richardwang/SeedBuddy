@@ -28,6 +28,7 @@ import type {
   ExperimentObservation,
   UnitRef,
 } from "../../domain/experiments/schema";
+import type { DishCircle } from "../../domain/images/coverage";
 import { pendingImageStats } from "../annotations/public";
 import {
   atUnitTreatment,
@@ -37,6 +38,7 @@ import {
   UNIT_ORDER,
   unitDeletionRefusal,
 } from "../experiments/public";
+import { imageDishState } from "../images/public";
 import type { Executor } from "../infra/db/client";
 import {
   annotationHeads,
@@ -75,8 +77,10 @@ export async function unitDetail(
     listImageCells(design.experiment, db, own),
     listManualReadings(ref.experiment, db, own),
   ]);
-  const sizes = await readImageSizes(
+  const frames = await readImageFrames(
     images.map((image) => image.digest),
+    // An archive reads frozen evidence, and where the dish is can still be corrected.
+    design.model.area === "dish" && design.experiment.archivedAt === null,
     db,
   );
   const imageByDay = new Map(images.map((image) => [image.observation, image]));
@@ -87,7 +91,7 @@ export async function unitDetail(
     const image = imageByDay.get(observation.id);
     return {
       observation,
-      image: image ? { ...image, ...sizes.get(image.digest)! } : null,
+      image: image ? { ...image, ...frames.get(image.digest)! } : null,
       manual: manualByDay.get(observation.id) ?? null,
     };
   });
@@ -342,20 +346,32 @@ async function readReviewQueue(
     : { toReview: 0, nextToReview: null };
 }
 
-async function readImageSizes(
+async function readImageFrames(
   digests: readonly string[],
+  withDish: boolean,
   db: Executor,
-): Promise<Map<string, { width: number; height: number }>> {
+): Promise<
+  Map<string, { width: number; height: number; dish: DishCircle | null }>
+> {
   if (digests.length === 0) return new Map();
   const rows = await db
     .select({
       digest: storedImages.id,
       width: storedImages.width,
       height: storedImages.height,
+      dishAnalysis: storedImages.dishAnalysis,
+      dishOverride: storedImages.dishOverride,
     })
     .from(storedImages)
     .where(inArray(storedImages.id, [...digests]));
   return new Map(
-    rows.map(({ digest, width, height }) => [digest, { width, height }]),
+    rows.map(({ digest, ...image }) => [
+      digest,
+      {
+        width: image.width,
+        height: image.height,
+        dish: withDish ? imageDishState(image).circle : null,
+      },
+    ]),
   );
 }

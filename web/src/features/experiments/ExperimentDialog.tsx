@@ -5,7 +5,7 @@ import {
   requiredManualClasses,
 } from "../../domain/experiments/measurement";
 import type { ObservationFrame } from "../../domain/experiments/read-model";
-import type { Experiment } from "../../domain/experiments/schema";
+import type { ExperimentSetup } from "../../domain/experiments/schema";
 import { updateExperiment } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
@@ -22,7 +22,7 @@ import { draftedMeasurement, draftOf } from "./measurement-draft";
 const FORM_ID = "edit-experiment";
 
 export function ExperimentDialog(props: {
-  experiment: Experiment;
+  experiment: ExperimentSetup;
   observations: readonly ObservationFrame[];
   models: ModelOption[];
   open: boolean;
@@ -45,7 +45,7 @@ function ExperimentDialogSession({
   onClose,
   afterClose,
 }: {
-  experiment: Experiment;
+  experiment: ExperimentSetup;
   observations: readonly ObservationFrame[];
   models: ModelOption[];
   open: boolean;
@@ -81,7 +81,7 @@ function EditExperimentForm({
   action,
   onDone,
 }: {
-  experiment: Experiment;
+  experiment: ExperimentSetup;
   observations: readonly ObservationFrame[];
   models: ModelOption[];
   action: AsyncAction;
@@ -96,6 +96,7 @@ function EditExperimentForm({
     notes: experiment.notes,
     inoculatedOn: experiment.inoculatedOn,
     countsUnclear: experiment.countsUnclear,
+    syncSamples: experiment.syncSamples,
     measurement: draftOf(
       experiment.measurement,
       models.find((model) => model.id === experiment.modelId)!,
@@ -146,7 +147,7 @@ function EditExperimentForm({
         onModelChange={setModelId}
         modelFixed={modelFixed}
         defaultCultureOpen={hasCultureOrNotes}
-        defaultAnalysisOpen={experiment.countsUnclear}
+        defaultAnalysisOpen={experiment.countsUnclear || experiment.syncSamples}
         measurementNote={
           measurement &&
           leavesManualUnanswered(

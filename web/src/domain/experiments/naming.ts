@@ -1,3 +1,5 @@
+import { imageFilenameSchema } from "../images/schema";
+
 export function replicateCodes(
   treatment: string,
   replicates: number,
@@ -47,18 +49,30 @@ export function suggestUnit(
   return prefixed.length === 1 ? prefixed[0]! : null;
 }
 
+/** Names a photograph after the unit it was taken for, so that it finds the unit again from anywhere. */
+export function unitPhotoFilename(code: string, filename: string): string {
+  if (suggestUnit(filename, [code])) return filename;
+  const named = imageFilenameSchema.safeParse(`${code} ${filename}`);
+  return named.success ? named.data : filename;
+}
+
 function compareFilenames(left: string, right: string): number {
   return filenameStem(left).localeCompare(filenameStem(right), "en", {
     numeric: true,
   });
 }
 
+/** Pairs photographs with units in shooting order. Those a sorted batch placed come first, in the order of its dishes. */
 export function pairInOrder<Id>(
-  images: readonly { id: Id; filename: string }[],
+  images: readonly { id: Id; filename: string; order?: number }[],
   units: readonly string[],
 ): Map<Id, string> {
-  const shot = [...images].sort((left, right) =>
-    compareFilenames(left.filename, right.filename),
+  const placed = ({ order = Number.MAX_SAFE_INTEGER }: { order?: number }) =>
+    order;
+  const shot = [...images].sort(
+    (left, right) =>
+      placed(left) - placed(right) ||
+      compareFilenames(left.filename, right.filename),
   );
   const pairs = new Map<Id, string>();
   shot.forEach((image, index) => {

@@ -226,6 +226,8 @@ const { TreatmentSummary } =
 const { ReleasesDrawer } =
   await import("../src/features/experiments/ReleasesDrawer");
 const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
+const { DayComparison } =
+  await import("../src/features/experiments/DayComparison");
 const { DesignField } = await import("../src/features/experiments/DesignField");
 const { Button } = await import("../src/ui/kit/Button");
 const { ModalHost } = await import("../src/ui/kit/Modal");
@@ -247,7 +249,12 @@ const treatment = {
   factor: null,
   position: 1,
 };
-const photo = { ...photograph(unit.id, first), width: 100, height: 100 };
+const photo = {
+  ...photograph(unit.id, first),
+  width: 100,
+  height: 100,
+  dish: null,
+};
 const manual = counted(unit.id, first, { germinated: 7 });
 const series: UnitDetail = {
   experiment: source.experiment,
@@ -554,8 +561,9 @@ assert.equal(button(m.unit_add_photo()), undefined);
 assert.equal(button(m.manual_readings_enter()), undefined);
 assert.ok(body.textContent.includes(treatment.name));
 
+const setup = { ...source.experiment, syncSamples: false };
 const archived = {
-  ...source.experiment,
+  ...setup,
   archivedAt: manual.recordedAt,
   pinnedVersionId: "old",
 };
@@ -617,7 +625,7 @@ const requestArchive = async () => {
   await render(
     <>
       <ExperimentMenu
-        experiment={source.experiment}
+        experiment={setup}
         observations={[]}
         hasRecords
         releases={0}
@@ -752,7 +760,7 @@ for (const [count, disabled] of [
   await render(
     <ExperimentMenu
       key={count}
-      experiment={source.experiment}
+      experiment={setup}
       observations={[]}
       hasRecords={false}
       releases={count}
@@ -1003,7 +1011,7 @@ const editMeasurement = (
   render(
     <ExperimentDialog
       key={measurement.baselineMode}
-      experiment={{ ...source.experiment, measurement }}
+      experiment={{ ...source.experiment, measurement, syncSamples: true }}
       observations={[
         {
           ...first,
@@ -1049,14 +1057,20 @@ await press(button(m.experiment_save_changes()));
 assert.equal(calls.length, 0, "a fixed count is not saved without its number");
 await chooseMode(m.measurement_mode_measured_day());
 await press(button(m.experiment_save_changes()));
-assert.deepEqual(
-  (calls.pop() as unknown as { measurement: unknown }).measurement,
-  measuredDay(),
-);
+const edited = calls.pop() as unknown as {
+  measurement: unknown;
+  syncSamples: boolean;
+};
+assert.deepEqual(edited.measurement, measuredDay());
+assert.equal(edited.syncSamples, true, "editing keeps the samples syncing");
 
 const overview = {
   model: source.model,
-  experiment: { ...source.experiment, notes: "Sucrose series" },
+  experiment: {
+    ...source.experiment,
+    notes: "Sucrose series",
+    syncSamples: false,
+  },
   pendingAiImages: 3,
   lastObservedOn: second.observedOn,
   treatments: 1,
@@ -1070,7 +1084,8 @@ const newer = {
   lastObservedOn: null,
   model: { ...source.model, id: "other", name: "Root model" },
   experiment: {
-    ...source.experiment,
+    ...overview.experiment,
+    notes: "",
     id: "other",
     name: "Trial B",
     createdAt: "2027-01-01T12:00:00.000Z",
@@ -1150,7 +1165,7 @@ const secondTreatment = {
   position: 2,
 };
 const unitFrame = (id: string): ExperimentFrame => ({
-  experiment: { ...source.experiment, id },
+  experiment: { ...source.experiment, id, syncSamples: false },
   model: source.model,
   treatments: [
     { ...treatment, units: 2, hasRecords: false },
@@ -1716,6 +1731,73 @@ assert.ok(
   body.querySelector("button.ui-button-icon-only.ui-button-icon-only-small"),
   "icon-only Button includes base .ui-button-icon-only class",
 );
+
+// Two photos of a dish line up on it, however each was taken.
+for (const [side, extent] of [
+  ["clientWidth", 600],
+  ["clientHeight", 400],
+] as const) {
+  Object.defineProperty(browser.HTMLElement.prototype, side, {
+    configurable: true,
+    get: () => extent,
+  });
+}
+const near = { x: 2300, y: 1400, radius: 1250 };
+const far = { x: 420, y: 700, radius: 330 };
+const compared = (dishes: [typeof near, typeof far | null]) =>
+  render(
+    <DayComparison
+      reference={{
+        observation: first,
+        manual: null,
+        image: { ...photo, width: 4000, height: 3000, dish: dishes[0] },
+      }}
+      inView={{
+        observation: second,
+        manual: null,
+        image: { ...photo, width: 1600, height: 1200, dish: dishes[1] },
+      }}
+      observations={[]}
+      pending={false}
+      onReferenceChange={() => {}}
+      onInViewChange={() => {}}
+    />,
+  );
+/** Center and size on screen of the dish in both photos. */
+const dishesShown = () =>
+  Array.from(body.querySelectorAll('[style*="scale("]')).map(
+    (element, index) => {
+      const [x, y, scale] = element
+        .getAttribute("style")!
+        .match(/transform:[^;]*/)![0]
+        .match(/-?[\d.]+/g)!
+        .map(Number) as [number, number, number];
+      const dish = index === 0 ? near : far;
+      return [x + dish.x * scale, y + dish.y * scale, dish.radius * scale].map(
+        (value) => Math.round(value),
+      );
+    },
+  );
+const align = () =>
+  body.querySelector(`[aria-label="${m.unit_compare_align_dish()}"]`);
+await compared([near, far]);
+assert.equal(align()?.getAttribute("aria-pressed"), "true");
+assert.deepEqual(dishesShown(), [
+  [300, 200, 200],
+  [300, 200, 200],
+]);
+await press(body.querySelector(`[aria-label="${m.viewport_zoom_in()}"]`));
+assert.deepEqual(dishesShown(), [
+  [300, 200, 250],
+  [300, 200, 250],
+]);
+await press(align());
+assert.equal(align()?.getAttribute("aria-pressed"), "false");
+const [nearShown, farShown] = dishesShown();
+assert.notDeepEqual(nearShown, farShown);
+// Without a dish in both, the whole photos are compared.
+await compared([near, null]);
+assert.equal(align(), null);
 
 await unmount();
 console.log("Experiment workflow controls passed");

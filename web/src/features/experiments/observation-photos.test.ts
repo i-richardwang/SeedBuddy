@@ -15,3 +15,10 @@ test("a unit submits only the selected inbox photo when the choice changes", () 
     ["single"],
     "single photo assignment uses the selected radio",
   ));
+
+test("a sorted batch pairs with units in order, leaving units without a photo blank", () =>
+  expectIsolatedRun(
+    "test/observation-photos.tsx",
+    ["batch"],
+    "a sorted batch pairs in the order of its dishes",
+  ));

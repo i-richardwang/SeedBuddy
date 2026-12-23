@@ -1,5 +1,37 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "capture_choose_day": "Choose a day",
+  "capture_day_new": "A new observation will be recorded for this day.",
+  "capture_day_recorded": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "This day is already recorded, with {formattedCount} photo.",
+        "countPlural=other": "This day is already recorded, with {formattedCount} photos."
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
+  "capture_description": "Photograph units one after another. Each photo goes straight to its unit.",
+  "capture_done": "Every unit is photographed",
+  "capture_finish": "Back to the experiment",
+  "capture_left": "Left that day",
+  "capture_menu": "Guided photos…",
+  "capture_no_day": "Choose the day to photograph",
+  "capture_no_units": "No units to photograph",
+  "capture_not_saved": "Photo of {unit} not saved",
+  "capture_previous": "Last photo, {day}",
+  "capture_retake": "Retake or replace",
+  "capture_skip": "Skip",
+  "capture_start": "Start",
+  "capture_take": "Take or choose a photo",
+  "capture_taken": "Photographed",
+  "capture_title": "Guided photos",
+  "capture_unit_taken": "{unit} · photographed",
   "change_from_to": "{before} → {after}",
   "class_count": "{class} {count}",
   "composition_absent_unit": "{unit} ({reason})",
@@ -254,7 +286,9 @@
   "experiment_field_notes": "Notes",
   "experiment_field_plant_material": "Material or cultivar",
   "experiment_field_plant_material_placeholder": "Arabidopsis Col-0",
-  "experiment_group_analysis": "Analysis",
+  "experiment_field_sync_samples": "Sync confirmed photos to the model's samples",
+  "experiment_field_sync_samples_description": "Once confirmed, photos join the model's samples automatically, unless they are unclear or excluded by a culture event. Photos you remove from the samples stay out.",
+  "experiment_group_analysis": "Analysis and samples",
   "experiment_group_culture": "Culture & notes",
   "experiment_menu_delete": "Delete experiment…",
   "experiment_menu_edit": "Edit details…",
@@ -410,6 +444,8 @@
   "observation_photos_duplicate_short": "Duplicate",
   "observation_photos_fill_in_order": "Match in order",
   "observation_photos_heading": "Photos for {observation}",
+  "observation_photos_leave_blank": "Leave {unit} blank and move the rest down",
+  "observation_photos_left_blank": "Left blank: {units}",
   "observation_photos_match_count": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -420,11 +456,14 @@
   ],
   "observation_photos_not_matched": "Photos not matched",
   "observation_photos_placed": "Already {unit}, {day}",
+  "observation_photos_previous": "{unit} on {day}",
   "observation_photos_remaining": "Unmatched photos will be skipped ({count}). Place the matched photos ({matched}) or fill the remaining units in order.",
   "observation_photos_repeated": "Same as {file}",
+  "observation_photos_this_photo": "This photo",
   "observation_photos_unit_label": "Unit shown by {file}",
   "observation_photos_unmatched": "Unmatched",
   "observation_photos_uploading": "Uploading…",
+  "observation_photos_use_blank": "Fill them again",
   "observation_record": "Record observation",
   "observation_record_count": [
     {
@@ -627,6 +666,7 @@
   "unit_code_label": "Code",
   "unit_code_required": "Enter a unit code",
   "unit_compare": "Compare with another day",
+  "unit_compare_align_dish": "Align on the dish",
   "unit_compare_reference": "Day to compare with",
   "unit_confidence_label": "Detection confidence",
   "unit_count_drop": [

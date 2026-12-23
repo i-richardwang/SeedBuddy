@@ -4,7 +4,12 @@ import { mock } from "bun:test";
 import type { ReactNode } from "react";
 
 import { SEED_DETECTOR } from "../src/domain/models/builtins";
-import type { VersionOverview } from "../src/domain/models/read-model";
+import { compareVersions } from "../src/domain/models/comparison";
+import type {
+  FollowingExperiment,
+  VersionOverview,
+} from "../src/domain/models/read-model";
+import type { ModelVersion } from "../src/domain/models/schema";
 import { STANDARD_RECIPE } from "../src/domain/training/recipes";
 import { m } from "../src/paraglide/messages";
 import { ModalHost } from "../src/ui/kit/Modal";
@@ -171,5 +176,96 @@ const dialog = byRole("dialog")[0]!;
 assert.ok(dialog.textContent.includes(m.version_source_retired()));
 assert.equal(dialog.querySelector("form"), null);
 assert.ok(!dialog.textContent.includes(m.version_dialog_confirm()));
+
+// Before a switch, the experiments it reaches say what their results would do.
+const candidate: ModelVersion = {
+  id: "candidate",
+  modelId: SEED_DETECTOR.id,
+  retiredAt: null,
+  createdAt,
+  classes: SEED_DETECTOR.classes,
+  source: {
+    kind: "training_run",
+    trainingRunId: "run",
+    trainingAttempt: 1,
+    snapshotId: "snapshot",
+  },
+  artifact: {
+    kind: "ultralytics",
+    digest: "c".repeat(64),
+    weights: { digest: "d".repeat(64), bytes: 10 },
+    inference: {
+      confidence: 0.4,
+      imageSize: 768,
+      maxDetections: 500,
+      endToEnd: false,
+      area: "image",
+    },
+    validation: {
+      precision: 0.6,
+      recall: 0.5,
+      map50: 0.8,
+      map50To95: 0.4,
+      fitness: 0.44,
+    },
+    training: STANDARD_RECIPE,
+  },
+};
+const impactOf = (followingExperiments: FollowingExperiment[]) =>
+  render(
+    <VersionDialog
+      model={SEED_DETECTOR}
+      version={candidate}
+      comparison={{
+        ...compareVersions(SEED_DETECTOR.classes, "current", []),
+        unknownTrainingOverlap: false,
+        sharedUnitLeakageCount: 0,
+        impact: { followingExperiments, unaffectedExperimentsCount: 0 },
+      }}
+      trainingRunId={null}
+      onClose={() => {}}
+    />,
+  );
+const following: FollowingExperiment = {
+  id: "spring",
+  name: "Spring trial",
+  unconfirmedPhotos: 8,
+  readPhotos: 5,
+  preview: {
+    rateKind: "rate",
+    cells: { changed: 3, lost: 1, gained: 0 },
+    meanShift: { count: 1.44, rate: 0.0321 },
+  },
+};
+const shown = () => byRole("dialog")[0]!.textContent;
+await impactOf([following]);
+for (const text of [
+  m.version_impact_photos({ name: "Spring trial", count: 8 }),
+  m.version_impact_read({ read: "5", waiting: "3" }),
+  m.version_impact_changed({ count: 3 }),
+  m.version_impact_lost({ count: 1 }),
+  "±1.4",
+  "±3.2 pts",
+])
+  assert.ok(shown().includes(text), text);
+assert.ok(!shown().includes(m.version_impact_gained({ count: 0 })));
+
+await impactOf([
+  {
+    ...following,
+    preview: {
+      ...following.preview!,
+      cells: { changed: 0, lost: 0, gained: 0 },
+      meanShift: { count: 0, rate: 0.0001 },
+    },
+  },
+]);
+assert.ok(shown().includes(m.version_impact_unchanged()));
+assert.ok(!shown().includes("±"), "a shift too small to show is not shown");
+
+// With nothing read yet, the dialog says only how much would be read again.
+await impactOf([{ ...following, readPhotos: 0, preview: null }]);
+assert.ok(shown().includes("Spring trial"));
+assert.ok(!shown().includes(m.version_impact_unchanged()));
 await unmount();
 console.log("Model workflows passed");

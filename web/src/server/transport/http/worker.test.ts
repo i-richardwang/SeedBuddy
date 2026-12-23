@@ -134,6 +134,7 @@ test("inference HTTP routes carry an image from upload to detection", async () =
     notes: "",
     inoculatedOn: "2026-08-01",
     countsUnclear: false,
+    syncSamples: false,
     treatments: [{ name: "Test", factor: null, note: "", replicates: 1 }],
   });
   const [unit] = await listUnits(experiment.id, await database());

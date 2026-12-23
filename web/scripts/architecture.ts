@@ -26,6 +26,7 @@ const dependencies: Record<string, readonly string[]> = {
   ],
   readings: ["annotations", "inference", "infra"],
   experiments: [
+    "corpus",
     "readings",
     "annotations",
     "images",

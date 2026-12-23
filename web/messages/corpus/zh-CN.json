@@ -130,6 +130,7 @@
   "corpus_state_all": "全部状态",
   "corpus_state_filter": "按状态筛选",
   "corpus_state_pending_ai": "有 AI 建议",
+  "corpus_syncing_experiments": "自动同步的实验 · {count}",
   "corpus_tag_deleted": "已删除标签，样本已保留",
   "corpus_tag_empty": "还没有样本标签",
   "corpus_tag_placeholder": "输入标签名称",

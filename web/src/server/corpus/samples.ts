@@ -8,6 +8,7 @@ import {
   not,
   notExists,
   or,
+  type SQL,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
@@ -45,6 +46,7 @@ import {
   experimentObservations,
   experiments,
   images,
+  modelSampleRemovals,
   modelSamples,
   modelSampleTagItems,
   trainingRecordTrainImages,
@@ -101,8 +103,8 @@ const excludingTypes = CULTURE_EVENT_TYPES.filter(
   cultureEventExcludesFromAnalysis,
 );
 
-// Whole-experiment imports omit unclear images and observations excluded by culture events.
-export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
+/** The photographs `within` that count: neither unclear nor on a day a culture event excludes. */
+export function eligibleExperimentPhotos(db: Executor, within?: SQL) {
   const cell = experimentObservationImages;
   const photoObs = alias(experimentObservations, "photo_obs");
   const eventObs = alias(experimentObservations, "event_obs");
@@ -117,7 +119,7 @@ export function eligibleExperimentPhotos(db: Executor, experiment?: string) {
     )
     .where(
       and(
-        experiment ? eq(cell.experimentId, experiment) : undefined,
+        within,
         eq(images.unclear, false),
         notExists(
           db
@@ -384,6 +386,15 @@ export async function insertLockedSamples(
       .insert(modelSampleTagItems)
       .values(digests.map((imageId) => ({ modelId: model, imageId, tagId })))
       .onConflictDoNothing();
+  // Adding a photograph takes back its removal.
+  await db
+    .delete(modelSampleRemovals)
+    .where(
+      and(
+        eq(modelSampleRemovals.modelId, model),
+        inArray(modelSampleRemovals.imageId, digests),
+      ),
+    );
   if (created.length) inferenceDemandChanged(db);
   return { added: created.length, existing: digests.length - created.length };
 }
@@ -414,7 +425,10 @@ export function addModelSamples(
     else {
       const observed =
         !Array.isArray(source) && !("observation" in source)
-          ? await eligibleExperimentPhotos(db, source.experiment)
+          ? await eligibleExperimentPhotos(
+              db,
+              eq(experimentObservationImages.experimentId, source.experiment),
+            )
           : await resolveObservedImages(source, db);
       if (!observed.length)
         throw new ExperimentObservationImageNotFoundError(
@@ -448,6 +462,8 @@ export function addModelSamples(
     return result;
   });
 }
+
+/** What is removed here stays out until somebody adds it again: `syncSubscribedSamples` leaves it be. */
 export function removeModelSamples(
   { model, digests }: { model: string; digests: string[] },
   db?: Executor,
@@ -463,6 +479,10 @@ export function removeModelSamples(
         ),
       )
       .returning({ id: modelSamples.imageId });
+    if (removed.length)
+      await db
+        .insert(modelSampleRemovals)
+        .values(removed.map(({ id }) => ({ modelId: model, imageId: id })));
     return {
       removed: removed.length,
       absent: new Set(digests).size - removed.length,

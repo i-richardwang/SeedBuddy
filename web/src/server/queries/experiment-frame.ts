@@ -20,6 +20,7 @@ import {
   experimentManualReadings,
   experimentObservationImages,
   experimentObservations,
+  experiments,
   experimentTreatments,
   experimentUnits,
   manualReadingHeads,
@@ -39,6 +40,7 @@ export async function experimentFrame(
     recorded,
     manualCoverage,
     releases,
+    [setup],
   ] = await Promise.all([
     countUnitsByTreatment(experiment.id, db),
     countPhotographs(experiment.id, db),
@@ -47,10 +49,14 @@ export async function experimentFrame(
     recordedTreatments(experiment.id, db),
     manualClassCoverage(experiment.id, db),
     countReleases(experiment.id, db),
+    db
+      .select({ syncSamples: experiments.syncSamples })
+      .from(experiments)
+      .where(eq(experiments.id, experiment.id)),
   ]);
   const units = [...sizes.values()].reduce((sum, size) => sum + size, 0);
   return {
-    experiment,
+    experiment: { ...experiment, ...setup! },
     model: design.model,
     defaultVersionId: design.defaultVersionId,
     effectiveVersionId: design.effectiveVersionId,

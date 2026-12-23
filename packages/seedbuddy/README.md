@@ -71,6 +71,16 @@ Starts a local web UI to inspect aligned shots per dish and confirm or override 
 
 `decision.suitable` is `true`, `false`, or `null` (unsure). Re-running `photos sort` into a file that already contains decisions is refused.
 
+### Into the workbench
+
+Record an observation or add photos to one, then drop `plates.json` together with the folder’s photos, or select them all in the file chooser. The workbench reads the file in the browser and matches photos by filename:
+
+- Each dish contributes one photo: `decision.chosen`, or `shots[0]` where nobody reviewed the dish. Other shots of the dish and `skipped` files are left out.
+- A photo is marked unclear when `decision.suitable` is `false` or, without a decision, when the chosen shot’s `suitable` is `false`. Its row shows the reviewer’s `note` or the `reason`. A decision of `null` marks nothing.
+- Photos keep the order of `dishes`, so *Fill in order* pairs them with units in shooting order. A unit that was not photographed can be left blank, which moves the later photos down.
+
+Files not named in `plates.json` are added as usual. If the file cannot be read as a record of sorted photographs, nothing is added.
+
 ## Publishing
 
 Version is in `packages/seedbuddy/pyproject.toml`. From the repository root (with an empty `dist/` and `UV_PUBLISH_TOKEN` set):

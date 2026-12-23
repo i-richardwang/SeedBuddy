@@ -17,6 +17,11 @@ export {
   withTags,
 } from "./samples";
 export {
+  clearUnclearMark,
+  syncReviewedSamples,
+  syncSubscribedSamples,
+} from "./subscriptions";
+export {
   createModelTag,
   deleteModelTag,
   listModelTags,

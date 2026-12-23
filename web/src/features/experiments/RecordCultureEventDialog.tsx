@@ -43,12 +43,12 @@ const FORM_ID = "record-culture-event";
 
 export function RecordCultureEventDialog(props: {
   experiment: string;
-  choice: UnitChoice;
+  choice: UnitChoice<{ id: string }>;
   defaultObservationId?: string;
   observations: ExperimentObservation[];
   open: boolean;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (type: CultureEventType) => void;
 }) {
   return (
     <DialogSession open={props.open}>
@@ -70,12 +70,12 @@ function RecordCultureEventSession({
   afterClose,
 }: {
   experiment: string;
-  choice: UnitChoice;
+  choice: UnitChoice<{ id: string }>;
   defaultObservationId?: string;
   observations: ExperimentObservation[];
   open: boolean;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (type: CultureEventType) => void;
   afterClose: () => void;
 }) {
   const action = useAsyncAction({ report: "inline" });
@@ -116,11 +116,11 @@ function CultureEventForm({
   onDone,
 }: {
   experiment: string;
-  choice: UnitChoice;
+  choice: UnitChoice<{ id: string }>;
   defaultObservationId?: string;
   observations: ExperimentObservation[];
   action: AsyncAction;
-  onDone: () => void;
+  onDone: (type: CultureEventType) => void;
 }) {
   const [type, setType] = useState<CultureEventType>("contaminated");
   const [observation, setObservation] = useState(
@@ -155,7 +155,7 @@ function CultureEventForm({
               } else if (!("units" in choice) || choice.units.length > 1) {
                 reportRecorded(result);
               }
-              onDone();
+              onDone(type);
             },
           },
         );

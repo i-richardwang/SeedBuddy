@@ -2,14 +2,16 @@ import { businessFailureSchema } from "../../domain/errors";
 import type { Unit } from "../../domain/experiments/read-model";
 import type { UnitSelection } from "../../domain/experiments/schema";
 
-export type UnitChoice =
-  { units: Unit[] } | { treatment: string | null; count: number };
+export type UnitChoice<Chosen = Unit> =
+  { units: Chosen[] } | { treatment: string | null; count: number };
 
-export function choiceSize(choice: UnitChoice): number {
+export function choiceSize(choice: UnitChoice<{ id: string }>): number {
   return "units" in choice ? choice.units.length : choice.count;
 }
 
-export function choiceSelection(choice: UnitChoice): UnitSelection {
+export function choiceSelection(
+  choice: UnitChoice<{ id: string }>,
+): UnitSelection {
   return "units" in choice
     ? choice.units.map((unit) => unit.id)
     : { treatment: choice.treatment, expected: choice.count };

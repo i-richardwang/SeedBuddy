@@ -312,6 +312,23 @@ export const modelSampleTagItems = pgTable(
   ],
 );
 
+/** Photographs taken out of a model's samples by hand. Syncing experiments never puts one back. */
+export const modelSampleRemovals = pgTable(
+  "model_sample_removals",
+  {
+    modelId: text("model_id")
+      .notNull()
+      .references(() => models.id, { onDelete: "cascade" }),
+    imageId: text("image_id")
+      .notNull()
+      .references(() => images.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.modelId, table.imageId] }),
+    index("model_sample_removals_image_idx").on(table.imageId),
+  ],
+);
+
 export const inferenceOutcomes = pgTable(
   "inference_outcomes",
   {
@@ -557,6 +574,7 @@ export const experiments = pgTable(
       .notNull()
       .generatedAlwaysAs(sql`archived_at is not null`),
     countsUnclear: boolean("counts_unclear").notNull().default(false),
+    syncSamples: boolean("sync_samples").notNull().default(false),
     numeratorClasses: jsonb("numerator_classes").$type<string[]>().notNull(),
     baselineMode: text("baseline_mode", { enum: BASELINE_MODES }).notNull(),
     denominatorClasses: jsonb("denominator_classes").$type<string[]>(),

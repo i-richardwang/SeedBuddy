@@ -369,6 +369,11 @@ function ModelPage() {
               detail.reviewedSinceLastRun > 0
                 ? m.corpus_new_count({ count: detail.reviewedSinceLastRun })
                 : null,
+              detail.syncingExperiments > 0
+                ? m.corpus_syncing_experiments({
+                    count: detail.syncingExperiments,
+                  })
+                : null,
             ]}
             aside={
               <SummaryCardStats

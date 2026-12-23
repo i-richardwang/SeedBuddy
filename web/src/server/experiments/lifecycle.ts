@@ -28,7 +28,7 @@ import { readModelVersion } from "../models/public";
 import {
   assertExperimentActive,
   lockExperiment,
-  toExperiment,
+  toExperimentSetup,
 } from "./records";
 
 async function writeLifecycle(
@@ -48,7 +48,7 @@ async function writeLifecycle(
     "experiments",
   );
   inferenceDemandChanged(db);
-  return toExperiment(row);
+  return toExperimentSetup(row);
 }
 
 export function archiveExperiment(

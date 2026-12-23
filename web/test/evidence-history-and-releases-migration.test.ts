@@ -14,7 +14,7 @@ import { experimentRecords } from "../src/server/queries/experiment-records";
 import { releaseRecords } from "../src/server/queries/release-records";
 import {
   applyBefore,
-  applyMigration,
+  applyFrom,
   type MigrationDatabase,
   openMigrationDatabase,
 } from "./migration-database";
@@ -150,7 +150,7 @@ test("0029 makes each count that stands the first revision of its cell", async (
   ];
   expect(before).toHaveLength(4);
 
-  await applyMigration(db, MIGRATION);
+  await applyFrom(db, MIGRATION);
 
   expect(await counts("manual_reading_heads")).toEqual(before);
   expect(await counts("experiment_manual_reading_revisions")).toEqual(before);
@@ -208,7 +208,7 @@ test("0029 makes each count that stands the first revision of its cell", async (
 
 test("0029 lets the application correct, withdraw and release what it migrated", async () => {
   const { active, archived } = await before0029();
-  await applyMigration(db, MIGRATION);
+  await applyFrom(db, MIGRATION);
   const app = await db.application();
   const day = { experiment: active.id, observation: active.days[0] };
   const enter = (tally: Record<string, number> | null) =>
@@ -277,7 +277,7 @@ test("0029 lets the application correct, withdraw and release what it migrated",
 
 test("0029 holds a cell's history to one unbroken line that nobody edits", async () => {
   const { active, archived } = await before0029();
-  await applyMigration(db, MIGRATION);
+  await applyFrom(db, MIGRATION);
   const [root] = await db.rows<{ id: string }>(
     `select id from experiment_manual_reading_revisions
      where experiment_id=$1 and unit_id=$2 and observation_id=$3`,
@@ -355,7 +355,7 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
 
 test("0029 numbers releases once each and keeps them, their experiment and their photographs", async () => {
   const { active, archived } = await before0029();
-  await applyMigration(db, MIGRATION);
+  await applyFrom(db, MIGRATION);
   const release = (
     version: number,
     label = "Release",

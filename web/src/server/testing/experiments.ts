@@ -5,6 +5,7 @@ import type { UnitDetail } from "../../domain/experiments/read-model";
 import type {
   Experiment,
   ExperimentObservation,
+  ExperimentSetup,
   ObservationImageRef,
   UnitRef,
 } from "../../domain/experiments/schema";
@@ -56,6 +57,7 @@ export async function observeImagesForModel(
     notes: "",
     inoculatedOn: "2026-08-01",
     countsUnclear: false,
+    syncSamples: false,
     treatments: [
       { name: "Test", factor: null, note: "", replicates: contents.length },
     ],
@@ -139,7 +141,7 @@ export const INOCULATED = "2026-08-01";
 export async function createExperiment(
   value: Omit<ExperimentRequestInput, "treatments" | "model"> &
     Partial<Pick<ExperimentRequestInput, "treatments" | "model">>,
-): Promise<Experiment> {
+): Promise<ExperimentSetup> {
   return createExperimentRecord(
     experimentRequestSchema.parse({
       model: "seed-detector",

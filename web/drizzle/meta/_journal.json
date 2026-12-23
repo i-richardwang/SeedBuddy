@@ -211,6 +211,13 @@
       "when": 1798044077262,
       "tag": "0029_experiment_evidence_history_and_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798046429428,
+      "tag": "0030_experiment_sample_sync",
+      "breakpoints": true
     }
   ]
 }

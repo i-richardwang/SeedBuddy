@@ -133,6 +133,7 @@
   "corpus_state_all": "All statuses",
   "corpus_state_filter": "Filter by status",
   "corpus_state_pending_ai": "Has AI suggestions",
+  "corpus_syncing_experiments": "Syncing experiments · {count}",
   "corpus_tag_deleted": "Tag deleted; samples were kept",
   "corpus_tag_empty": "No sample tags yet",
   "corpus_tag_placeholder": "Enter tag name",

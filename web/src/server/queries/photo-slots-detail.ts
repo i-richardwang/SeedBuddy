@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 
-import type { PhotoSlots } from "../../domain/experiments/read-model";
+import type { PhotoSlot } from "../../domain/experiments/read-model";
 import type { ExperimentRef } from "../../domain/experiments/schema";
 import {
+  atImageObservation,
   atObservation,
   atUnitTreatment,
   benchExits,
@@ -18,64 +19,86 @@ import {
   experimentUnits,
 } from "../infra/db/schema";
 
+/** Without an observation, the slots of one still to be recorded: empty, after every photograph taken. */
 export function photoSlotsDetail(
   ref: ExperimentRef & { observation?: string },
-): Promise<PhotoSlots | null> {
+): Promise<PhotoSlot[] | null> {
   const { experiment, observation } = ref;
   return snapshot(async (db) => {
     if (!(await readExperimentRecord(experiment, db))) return null;
-    if (observation === undefined) {
-      return { units: await listSlots(experiment, db), taken: [] };
-    }
-    if (!(await observationExists(experiment, observation, db))) return null;
-    const [units, taken] = await Promise.all([
-      listSlots(experiment, db),
-      listTaken(experiment, observation, db),
-    ]);
-    return { units, taken };
+    if (observation === undefined) return listSlots(experiment, null, db);
+    const [day] = await db
+      .select({
+        id: experimentObservations.id,
+        observedOn: experimentObservations.observedOn,
+      })
+      .from(experimentObservations)
+      .where(atObservation(experiment, observation));
+    return day ? listSlots(experiment, day, db) : null;
   });
 }
 
-async function observationExists(
+async function listSlots(
   experimentId: string,
-  observationId: string,
+  day: { id: string; observedOn: string } | null,
   db: Executor,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: experimentObservations.id })
-    .from(experimentObservations)
-    .where(atObservation(experimentId, observationId));
-  return row !== undefined;
-}
-
-function listSlots(experimentId: string, db: Executor) {
+): Promise<PhotoSlot[]> {
   const exits = benchExits(experimentId, db);
-  return db
-    .select({
-      id: experimentUnits.id,
-      code: experimentUnits.code,
-      leftOn: exits.leftOn,
-    })
-    .from(experimentUnits)
-    .innerJoin(experimentTreatments, atUnitTreatment())
-    .leftJoin(exits, eq(exits.unit, experimentUnits.id))
-    .where(eq(experimentUnits.experimentId, experimentId))
-    .orderBy(...UNIT_ORDER);
-}
-
-async function listTaken(
-  experimentId: string,
-  observationId: string,
-  db: Executor,
-): Promise<string[]> {
-  const rows = await db
-    .select({ unit: experimentObservationImages.unitId })
-    .from(experimentObservationImages)
-    .where(
-      recordsIn(experimentObservationImages, experimentId, {
-        units: "all",
-        observation: observationId,
-      }),
-    );
-  return rows.map((row) => row.unit);
+  const [units, photos, earlier] = await Promise.all([
+    db
+      .select({
+        id: experimentUnits.id,
+        code: experimentUnits.code,
+        treatment: experimentUnits.treatmentId,
+        leftOn: exits.leftOn,
+      })
+      .from(experimentUnits)
+      .innerJoin(experimentTreatments, atUnitTreatment())
+      .leftJoin(exits, eq(exits.unit, experimentUnits.id))
+      .where(eq(experimentUnits.experimentId, experimentId))
+      .orderBy(...UNIT_ORDER),
+    day
+      ? db
+          .select({
+            unit: experimentObservationImages.unitId,
+            digest: experimentObservationImages.imageId,
+          })
+          .from(experimentObservationImages)
+          .where(
+            recordsIn(experimentObservationImages, experimentId, {
+              units: "all",
+              observation: day.id,
+            }),
+          )
+      : [],
+    db
+      .selectDistinctOn([experimentObservationImages.unitId], {
+        unit: experimentObservationImages.unitId,
+        digest: experimentObservationImages.imageId,
+        observedOn: experimentObservations.observedOn,
+      })
+      .from(experimentObservationImages)
+      .innerJoin(experimentObservations, atImageObservation())
+      .where(
+        and(
+          eq(experimentObservationImages.experimentId, experimentId),
+          day
+            ? lt(experimentObservations.observedOn, day.observedOn)
+            : undefined,
+        ),
+      )
+      .orderBy(
+        experimentObservationImages.unitId,
+        desc(experimentObservations.observedOn),
+      ),
+  ]);
+  const taken = new Map(photos.map(({ unit, digest }) => [unit, digest]));
+  const previous = new Map(
+    earlier.map(({ unit, ...photograph }) => [unit, photograph]),
+  );
+  return units.map((unit) => ({
+    ...unit,
+    photo: taken.get(unit.id) ?? null,
+    previous: previous.get(unit.id) ?? null,
+  }));
 }

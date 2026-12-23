@@ -139,7 +139,11 @@ function RecordObservationSession({
                   title={m.observation_no_available_date()}
                 />
               )}
-              <ObservationPhotosField photos={photos} disabled={action.busy} />
+              <ObservationPhotosField
+                photos={photos}
+                day={value.observedOn}
+                disabled={action.busy}
+              />
             </>
           }
         />

@@ -30,6 +30,36 @@
   "inbox_select_photo": "选择 {name}",
   "inbox_selection": "已选照片",
   "inbox_selection_count": "已选照片（{count}）",
+  "photo_batch_droplets": "水珠覆盖",
+  "photo_batch_missing": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "还缺 {formattedCount} 张选定的照片。"
+      }
+    }
+  ],
+  "photo_batch_out_of_focus": "失焦",
+  "photo_batch_repeats": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "同一培养皿的其他 {formattedCount} 张照片未添加。"
+      }
+    }
+  ],
+  "photo_batch_skipped": "未识别到培养皿，未添加：{files}",
+  "photo_batch_unclear": "将标记为不清晰",
+  "photo_batch_unreadable": "{file} 不是照片初筛清单",
+  "photo_batch_unreadable_description": "所选文件均未添加。请选择 seedbuddy photos sort 生成的文件，或只添加照片。",
+  "photo_batch_used": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "已按初筛清单为 {formattedCount} 个培养皿各选定一张照片"
+      }
+    }
+  ],
   "photo_source": "照片来源",
   "photo_source_upload": "上传",
   "photos_description": "在此上传照片，供观测记录或模型样本库使用。只有你能看到自己的照片收件箱。",

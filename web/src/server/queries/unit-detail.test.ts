@@ -13,7 +13,9 @@ import {
   unarchiveExperiment,
   updateExperiment,
 } from "../experiments/public";
-import { markImageUnclear } from "../images/public";
+import { markImageUnclear, setImageDishOverride } from "../images/public";
+import { database } from "../infra/db/client";
+import { registerModel } from "../models/registry";
 import { signInAs } from "../testing/auth";
 import {
   assignImages,
@@ -23,7 +25,12 @@ import {
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
-import { countedResult, imageDigest } from "../testing/images";
+import {
+  analyzedWithDish,
+  countedResult,
+  FIXTURE_DISH,
+  imageDigest,
+} from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { trainedVersion } from "../testing/models";
 import { TEST_RUNTIME } from "../testing/workers";
@@ -116,6 +123,61 @@ test("a unit page shows its newest image or the day asked, its place among the u
       unit: randomUUID(),
     }),
   ).toBeNull();
+});
+
+test("each day's photo tells where its dish is, to a model that reads dishes", async () => {
+  const dishes = async (name: string, model: string) => {
+    const experiment = await createExperiment({
+      model,
+      name,
+      inoculatedOn: INOCULATED,
+      treatments: [{ name: "S", replicates: 1 }],
+    });
+    const units = await unitsOf(experiment.id);
+    for (const [observedOn, content] of [
+      ["2026-08-08", "framed-found"],
+      ["2026-08-15", "framed-drawn"],
+      ["2026-08-22", "framed-whole"],
+      ["2026-08-29", "framed-waiting"],
+    ] as const) {
+      const day = await createObservation({
+        experiment: experiment.id,
+        observedOn,
+        note: "",
+      });
+      await assignImages(experiment.id, day.id, units, { "S-1": content });
+    }
+    await analyzedWithDish(await imageDigest("framed-found"));
+    await setImageDishOverride({
+      digest: await imageDigest("framed-drawn"),
+      override: { kind: "dish", circle: { x: 30, y: 31, radius: 20 } },
+    });
+    await setImageDishOverride({
+      digest: await imageDigest("framed-whole"),
+      override: { kind: "full" },
+    });
+    const detail = await unitSeries({
+      experiment: experiment.id,
+      unit: units.get("S-1")!,
+    });
+    return detail?.observations.map((day) => day.image?.dish);
+  };
+  expect(await dishes("Dishes", SEED_DETECTOR.id)).toEqual([
+    FIXTURE_DISH,
+    { x: 30, y: 31, radius: 20 },
+    null,
+    null,
+  ]);
+  await registerModel(
+    { ...SEED_DETECTOR, id: "whole-photos", area: "image" },
+    await database(),
+  );
+  expect(await dishes("Whole photos", "whole-photos")).toEqual([
+    null,
+    null,
+    null,
+    null,
+  ]);
 });
 
 test("the next unit to review is the first after this one, then around again", async () => {

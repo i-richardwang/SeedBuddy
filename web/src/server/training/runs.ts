@@ -20,7 +20,7 @@ import {
   trainingRunId,
 } from "../../domain/training/schema";
 import type { AttemptOwner, WorkerIdentity } from "../../domain/workers/schema";
-import { resolveTags } from "../corpus/public";
+import { resolveTags, syncSubscribedSamples } from "../corpus/public";
 import {
   type Executor,
   operationTime,
@@ -226,6 +226,8 @@ export async function createTrainingRun(
 ): Promise<TrainingRun> {
   const { tagIds, targetWorkerId, overrides = {} } = request;
   const preset = request.preset ?? DEFAULT_TRAINING_PRESET_ID;
+  // First, so the photographs that join now also have their dish found before the snapshot.
+  await syncSubscribedSamples(modelId);
   await settleTrainingSnapshotDishAnalysis(modelId, tagIds);
   return transaction(async (db) => {
     await validateTrainingTarget(targetWorkerId, user, db);

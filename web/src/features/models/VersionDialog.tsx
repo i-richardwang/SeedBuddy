@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { VersionPreview } from "../../domain/experiments/version-preview";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
   classCount,
@@ -16,6 +17,7 @@ import type {
   ComparedImage,
   ComparedReading,
   CountAccuracy,
+  FollowingExperiment,
   VersionComparisonDetail,
 } from "../../domain/models/read-model";
 import type { Model, ModelVersion } from "../../domain/models/schema";
@@ -43,7 +45,12 @@ import { TextLink } from "../../ui/kit/TextLink";
 import { OverflowTooltip, Tooltip } from "../../ui/kit/Tooltip";
 import { formatList } from "../../ui/lists";
 import { classLabel } from "../../ui/model-names";
-import { formatCount, formatCountChange } from "../../ui/numbers";
+import {
+  formatCount,
+  formatCountChange,
+  formatDecimal,
+} from "../../ui/numbers";
+import { summaryMeasureLabel } from "../experiments/labels";
 import {
   formatError,
   formatErrorChange,
@@ -206,14 +213,12 @@ function VersionSession({
               })}
             </Text>
             {comparison.impact.followingExperiments.length > 0 ? (
-              <Flexbox gap={4}>
+              <Flexbox gap={8}>
                 {comparison.impact.followingExperiments.map((experiment) => (
-                  <Text key={experiment.id} size="xs" type="secondary">
-                    {m.version_impact_photos({
-                      name: experiment.name,
-                      count: experiment.unconfirmedPhotos,
-                    })}
-                  </Text>
+                  <ExperimentImpact
+                    key={experiment.id}
+                    experiment={experiment}
+                  />
                 ))}
               </Flexbox>
             ) : null}
@@ -265,6 +270,64 @@ function VersionSession({
         </Text>
       </Form>
     </Drawer>
+  );
+}
+
+/** One experiment that would move to the new version, and what its results would do. */
+function ExperimentImpact({ experiment }: { experiment: FollowingExperiment }) {
+  const { name, unconfirmedPhotos, readPhotos, preview } = experiment;
+  return (
+    <Flexbox gap={4}>
+      <Text size="xs" type="secondary">
+        {m.version_impact_photos({ name, count: unconfirmedPhotos })}
+      </Text>
+      {preview ? (
+        <>
+          <Text size="xs" type="tertiary">
+            {m.version_impact_read({
+              read: formatCount(readPhotos),
+              waiting: formatCount(unconfirmedPhotos - readPhotos),
+            })}
+          </Text>
+          <ResultChanges preview={preview} />
+        </>
+      ) : null}
+    </Flexbox>
+  );
+}
+
+function ResultChanges({
+  preview: { cells, meanShift, rateKind },
+}: {
+  preview: VersionPreview;
+}) {
+  const changes = [
+    cells.changed && m.version_impact_changed({ count: cells.changed }),
+    cells.lost && m.version_impact_lost({ count: cells.lost }),
+    cells.gained && m.version_impact_gained({ count: cells.gained }),
+  ].filter((change) => change !== 0);
+  const shifts = (["count", "rate"] as const).flatMap((measure) => {
+    const scale = measure === "rate" ? 100 : 1;
+    const value = formatDecimal((meanShift[measure] ?? 0) * scale, 1);
+    // A shift too small to show reads as none.
+    return value === formatDecimal(0, 1)
+      ? []
+      : m.version_impact_shift_value({
+          measure: summaryMeasureLabel(measure, rateKind),
+          value: measure === "rate" ? m.composition_points({ value }) : value,
+        });
+  });
+  return (
+    <>
+      <Text size="xs" type={cells.lost ? "warning" : "secondary"}>
+        {changes.length ? changes.join(" · ") : m.version_impact_unchanged()}
+      </Text>
+      {shifts.length ? (
+        <Text size="xs" type="secondary">
+          {m.version_impact_shift({ shifts: shifts.join(" · ") })}
+        </Text>
+      ) : null}
+    </>
   );
 }
 

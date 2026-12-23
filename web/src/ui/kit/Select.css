@@ -29,7 +29,8 @@
 
   &:not(.ui-select-borderless):focus-visible {
     border-color: var(--color-focus);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 18%, transparent);
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--color-focus) 18%, transparent);
   }
 
   &:not(.ui-select-borderless)[data-invalid] {
@@ -144,7 +145,12 @@
   border: 1px solid var(--color-border);
   background: var(--color-container);
 
-  &:hover:not([data-disabled], :focus-visible, [data-invalid], [data-popup-open]) {
+  &:hover:not(
+      [data-disabled],
+      :focus-visible,
+      [data-invalid],
+      [data-popup-open]
+    ) {
     border-color: var(--color-primary-border);
     background: var(--color-container);
   }

@@ -14,11 +14,14 @@ mock.module("../src/functions/experiments", () => ({
   ...functions,
   getExperimentPage: async () => answer,
   getUnitDetail: async () => answer,
+  getPhotoSlots: async () => [],
 }));
 
 const { routeTree } = await import("../src/routeTree.gen");
 const { Route: UnitRoute } =
   await import("../src/routes/_workbench/experiments.$experiment.$unit");
+const { Route: CaptureRoute } =
+  await import("../src/routes/_workbench/experiments.$experiment.capture");
 const { Route: ExperimentRoute } =
   await import("../src/routes/_workbench/experiments.$experiment.index");
 
@@ -79,6 +82,24 @@ assert.equal(
     unit: UNIT_ID,
   }),
   null,
+);
+
+// "capture" is a page of its own, not a unit, and only of an active experiment.
+const capture = `${experiment}/capture`;
+answer = { frame: { experiment: { archivedAt: null } } };
+assert.equal(
+  await redirected(capture, CaptureRoute, { experiment: EXPERIMENT_ID }),
+  null,
+);
+const matched = createRouter({
+  routeTree,
+  history: createMemoryHistory({ initialEntries: [capture] }),
+}).matchRoutes(capture);
+assert.equal(matched.at(-1)?.routeId, CaptureRoute.id);
+answer = { frame: { experiment: { archivedAt: "2026-09-01T00:00:00Z" } } };
+assert.equal(
+  await redirected(capture, CaptureRoute, { experiment: EXPERIMENT_ID }),
+  experiment,
 );
 
 console.log("experiment route loaders redirect");

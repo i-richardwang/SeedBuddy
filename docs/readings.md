@@ -49,6 +49,16 @@ Archiving freezes the records, version binding and each photo’s confirmed revi
 
 Drafts and pending AI suggestions are available for review in active experiments. A confirmed annotation can supply experiment counts and, for a model sample, enter future training snapshots.
 
+## Previewing a version
+
+Making another version the default changes the detections that following experiments read. `web/src/domain/experiments/version-preview.ts` works out the effect from detections the candidate already has, and stores nothing. For each active experiment without a pin it reads the records twice, once as they stand and once with the candidate’s fresh detections in place of the current ones, through the same `unitAnalysis` and summary functions:
+
+- **Unconfirmed photos**: how many there are, and how many the candidate has read. Confirmed photos and complete manual counts read the same under any version.
+- **Cells**: how many included cells change their number, lose their reading because the candidate cannot find a class, or gain one because it can.
+- **Treatment means**: the largest change of a mean count and of a mean rate, in percentage points.
+
+Photos the candidate has not read keep their present reading in the preview, so it covers only what is known. A candidate normally reads validation samples and no other photos until it becomes the default or an experiment pins it. An experiment none of whose photos it has read shows the photo counts alone.
+
 ## Baselines and rates
 
 - **Rate**: `reading.count / denominator.count` requires an included reading and a positive denominator. Rates above 100% retain their measured value and carry a warning in the workbench and export. A visible proportion cannot exceed 100%.

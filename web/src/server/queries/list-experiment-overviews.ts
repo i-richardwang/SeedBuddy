@@ -2,7 +2,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 
 import type { ExperimentOverview } from "../../domain/experiments/read-model";
 import { pendingImageStats } from "../annotations/public";
-import { toExperiment } from "../experiments/public";
+import { toExperimentSetup } from "../experiments/public";
 import { effectiveExperimentVersion } from "../inference/public";
 import { type Executor, snapshot } from "../infra/db/client";
 import {
@@ -62,6 +62,6 @@ async function queryExperimentOverviews(
   return rows.map((row) => ({
     ...row,
     model: toModel(row.model),
-    experiment: toExperiment(row.experiment),
+    experiment: toExperimentSetup(row.experiment),
   }));
 }

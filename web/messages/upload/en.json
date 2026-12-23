@@ -1,5 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "dropzone_batch_hint": "Add plates.json from seedbuddy together with its photos to keep the best shot of each dish",
   "dropzone_retry": "Retry {file}",
   "image_file_empty": "The file is empty",
   "image_file_too_large": [

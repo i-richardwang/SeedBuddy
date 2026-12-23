@@ -30,6 +30,7 @@ import type { Unit } from "../../domain/experiments/read-model";
 import {
   type Experiment,
   type ExperimentObservation,
+  type ExperimentSetup,
   experimentObservationSchema,
   experimentSchema,
   type ManualReading,
@@ -93,6 +94,12 @@ export function toExperiment(row: typeof experiments.$inferSelect): Experiment {
   });
 }
 
+export function toExperimentSetup(
+  row: typeof experiments.$inferSelect,
+): ExperimentSetup {
+  return { ...toExperiment(row), syncSamples: row.syncSamples };
+}
+
 export function toTreatment(
   row: typeof experimentTreatments.$inferSelect,
 ): Treatment {
@@ -147,18 +154,18 @@ function toObservation(
 export async function readExperimentRecord(
   experimentId: string,
   db: Executor,
-): Promise<Experiment | null> {
+): Promise<ExperimentSetup | null> {
   const [row] = await db
     .select()
     .from(experiments)
     .where(eq(experiments.id, experimentId));
-  return row ? toExperiment(row) : null;
+  return row ? toExperimentSetup(row) : null;
 }
 
 export async function lockExperiment(
   experimentId: string,
   db: Executor,
-): Promise<Experiment> {
+): Promise<ExperimentSetup> {
   const [locked] = await db
     .select()
     .from(experiments)
@@ -167,7 +174,7 @@ export async function lockExperiment(
   if (!locked) {
     throw new ExperimentNotFoundError(`Unknown experiment: ${experimentId}`);
   }
-  return toExperiment(locked);
+  return toExperimentSetup(locked);
 }
 
 export async function assertExperimentActive(

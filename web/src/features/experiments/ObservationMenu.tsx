@@ -1,4 +1,12 @@
-import { FolderPlus, Images, Pencil, PencilLine, Trash2 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  Camera,
+  FolderPlus,
+  Images,
+  Pencil,
+  PencilLine,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 
 import type { ModelTag } from "../../domain/corpus/schema";
@@ -51,6 +59,7 @@ export function ObservationMenu({
   treatment: string | null;
 }) {
   const confirmDestructive = useConfirmDestructive();
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const day = useLoadedDialog<DayReads>();
   const ref = { experiment: experiment.id, observation: observation.id };
@@ -93,6 +102,20 @@ export function ObservationMenu({
   }
   const items: DropdownItem[] = [];
   if (observation.available > 0) {
+    items.push({
+      key: "capture",
+      icon: Camera,
+      label: m.capture_title(),
+      onClick: () =>
+        void navigate({
+          to: "/experiments/$experiment/capture",
+          params: { experiment: experiment.id },
+          search: {
+            observation: observation.id,
+            treatment: treatment ?? undefined,
+          },
+        }),
+    });
     items.push({
       key: "images",
       icon: Images,

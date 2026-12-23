@@ -36,7 +36,12 @@ interface SelectBaseProps<Value> {
 
 type SelectProps<Value = string> = SelectBaseProps<Value> &
   (
-    | { allowClear?: false; onChange: (value: Value) => void; value: Value }
+    | {
+        allowClear?: false;
+        onChange: (value: Value) => void;
+        /** Null until something is chosen; the placeholder shows meanwhile. */
+        value: Value | null;
+      }
     | {
         allowClear: true;
         onChange: (value: Value | null) => void;

@@ -7,13 +7,14 @@ SeedBuddy is a workbench for seed germination experiments. It counts seeds in cu
 ## Features
 
 - **Experiment records**: Treatments, replicate units (dishes), and observation days with photos and counts tracked per unit and day.
+- **Guided photos**: Photograph dishes one after another on a phone at the bench. Each photo goes straight to its unit, with the dish’s last photo beside it for checking.
 - **Automatic counting**: Built-in seed model classifies seeds as `germinated`, `ungerminated`, `empty`, or `dead`.
 - **Image annotation**: Review and edit boxes starting from detector outputs or AI agent proposals; confirmed reviews supply experiment counts and training data.
-- **Model training**: Train new YOLO26 versions from reviewed samples from the model corpus and compare validation accuracy before switching.
+- **Model training**: Train new YOLO26 versions from reviewed samples from the model corpus, compare validation accuracy, and preview how a switch would change running experiments. Experiments can add their confirmed photos to the corpus on their own.
 - **Manual counts & exclusions**: Record bench counts and exclude unclear photos or contaminated/discarded units from statistics.
 - **Statistics & export**: Per-treatment, per-day germination rate, mean, SD, and SE exported to `.xlsx`, plus a long-format `.csv` for R and Prism.
 - **Desktop app**: macOS (Apple Silicon) and Windows x64 Electron app that automatically hosts a personal Worker while running. [Releases](https://github.com/i-richardwang/SeedBuddy/releases).
-- **Photo preparation**: [`seedbuddy`](packages/seedbuddy/README.md) CLI groups shots by dish and picks the sharpest countable photo before upload.
+- **Photo preparation**: [`seedbuddy`](packages/seedbuddy/README.md) CLI groups shots by dish and picks the sharpest countable photo before upload. The workbench takes its `plates.json` with the photos.
 - **AI agents**: Manage experiments, train models, and annotate images via HTTP and MCP.
 
 ## Architecture

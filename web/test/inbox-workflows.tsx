@@ -60,10 +60,14 @@ mock.module("../src/functions/experiments", () => ({
   getExperimentPage: async () => ({ frame }),
   getPhotoSlots: async ({ data }: { data: { observation?: string } }) => {
     calls.push({ kind: "slots", data });
-    return {
-      units: ["A1", "A2"].map((code) => ({ id: code, code, leftOn: null })),
-      taken: [],
-    };
+    return ["A1", "A2"].map((code) => ({
+      id: code,
+      code,
+      treatment: "treatment",
+      leftOn: null,
+      photo: null,
+      previous: null,
+    }));
   },
   getPlacedPhotos: async () => [],
   createObservation: remember("record", undefined),

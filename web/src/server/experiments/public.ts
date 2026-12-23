@@ -47,6 +47,7 @@ export {
   requireObservation,
   scopeOfRead,
   toExperiment,
+  toExperimentSetup,
   UNIT_ORDER,
   type UnitScope,
   type UnitWindow,

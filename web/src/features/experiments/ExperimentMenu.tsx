@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   Bookmark,
+  Camera,
   Download,
   Pencil,
   Pin,
@@ -11,7 +12,10 @@ import {
 import { useState } from "react";
 
 import type { ObservationFrame } from "../../domain/experiments/read-model";
-import type { Experiment } from "../../domain/experiments/schema";
+import type {
+  Experiment,
+  ExperimentSetup,
+} from "../../domain/experiments/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
   archiveExperiment,
@@ -33,6 +37,7 @@ import { confirmModal } from "../../ui/kit/Modal";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
 import { ArchiveGapsNote, hasGaps } from "./ArchiveGapsNote";
+import { CaptureDayDialog } from "./CaptureDayDialog";
 import { ExperimentDialog } from "./ExperimentDialog";
 import type { ModelOption } from "./ModelField";
 
@@ -65,7 +70,7 @@ export function ExperimentMenu({
   defaultVersionId,
   onReleases,
 }: {
-  experiment: Experiment;
+  experiment: ExperimentSetup;
   observations: readonly ObservationFrame[];
   hasRecords: boolean;
   /** How many results are published. An experiment with one stays. */
@@ -77,9 +82,9 @@ export function ExperimentMenu({
 }) {
   const confirmDestructive = useConfirmDestructive();
   const navigateAfterWrite = useNavigateAfterWrite();
-  const [dialog, setDialog] = useState<"edit" | "version" | "reopen" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "capture" | "edit" | "version" | "reopen" | null
+  >(null);
   const closeDialog = () => setDialog(null);
   const action = useAsyncAction();
   const archived = experiment.archivedAt !== null;
@@ -173,6 +178,12 @@ export function ExperimentMenu({
     },
   ];
   if (!archived) {
+    items.unshift({
+      key: "capture",
+      icon: Camera,
+      label: m.capture_menu(),
+      onClick: () => setDialog("capture"),
+    });
     items.push(
       {
         key: "version",
@@ -229,6 +240,12 @@ export function ExperimentMenu({
         versions={versions}
         defaultVersionId={defaultVersionId}
         open={dialog === "version" && !archived}
+        onClose={closeDialog}
+      />
+      <CaptureDayDialog
+        experiment={experiment}
+        observations={observations}
+        open={dialog === "capture" && !archived}
         onClose={closeDialog}
       />
       <ExperimentDialog

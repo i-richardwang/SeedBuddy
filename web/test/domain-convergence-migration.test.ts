@@ -499,7 +499,8 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
         await tx.execute(sql`create temp view experiments as select e.*,
         o.model_id, null::text as pinned_version_id, null::timestamptz as archived_at, false as archived,
         o.counted_classes as numerator_classes, 'measured_day'::text as baseline_mode,
-        o.counted_classes as denominator_classes, null::integer as default_initial_count
+        o.counted_classes as denominator_classes, null::integer as default_initial_count,
+        false as sync_samples
         from public.experiments e join public.experiment_observations o on o.experiment_id=e.id`);
         await tx.execute(sql`create temp view models as select m.*, m.counted_classes as numerator_classes,
         m.counted_classes as denominator_classes from public.models m`);

@@ -126,6 +126,14 @@ export const experimentSchema = z.strictObject({
 
 export type Experiment = z.infer<typeof experimentSchema>;
 
+/** An experiment with the settings its results do not rest on, which no release freezes. */
+export const experimentSetupSchema = experimentSchema.extend({
+  // Confirmed photographs the experiment counts join its model's samples by themselves.
+  syncSamples: z.boolean(),
+});
+
+export type ExperimentSetup = z.infer<typeof experimentSetupSchema>;
+
 const replicateCountSchema = z
   .int()
   .min(1, "A treatment needs at least one replicate")
@@ -158,6 +166,7 @@ export const experimentRequestSchema = z.strictObject({
   notes: experimentNotesSchema.default(""),
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean().default(false),
+  syncSamples: z.boolean().default(false),
   // Omitted, the model's default classes over each unit's first observation.
   measurement: measurementSchema.optional(),
   treatments: z
@@ -180,6 +189,8 @@ export const experimentUpdateSchema = z.strictObject({
   notes: experimentNotesSchema,
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean(),
+  // Omitted, the setting stays as it is.
+  syncSamples: z.boolean().optional(),
   measurement: measurementSchema,
   model: resourceIdSchema.optional(),
 });

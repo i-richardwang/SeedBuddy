@@ -11,7 +11,12 @@ const AUTH_SCHEMA = "src/server/infra/db/auth-schema.ts";
 /** The one server module that may insert into, update or delete from each table. Any module may read. */
 const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
   models: ["models", "modelVersions", "modelUploads"],
-  corpus: ["modelSamples", "modelSampleTags", "modelSampleTagItems"],
+  corpus: [
+    "modelSamples",
+    "modelSampleRemovals",
+    "modelSampleTags",
+    "modelSampleTagItems",
+  ],
   images: ["images"],
   photos: ["photoInbox"],
   annotations: [

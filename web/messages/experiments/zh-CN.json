@@ -1,5 +1,31 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "capture_choose_day": "选择观测日",
+  "capture_day_new": "将为这一天新建观测日。",
+  "capture_day_recorded": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "这一天已有观测日，已放入 {formattedCount} 张照片。"
+      }
+    }
+  ],
+  "capture_description": "逐个试验单元拍照，照片直接归入对应的试验单元。",
+  "capture_done": "试验单元已全部拍完",
+  "capture_finish": "返回实验",
+  "capture_left": "当日结束培养",
+  "capture_menu": "引导拍照…",
+  "capture_no_day": "先选择要拍照的观测日",
+  "capture_no_units": "没有需要拍照的试验单元",
+  "capture_not_saved": "无法保存 {unit} 的照片",
+  "capture_previous": "上次照片 · {day}",
+  "capture_retake": "重拍或替换",
+  "capture_skip": "跳过",
+  "capture_start": "开始拍照",
+  "capture_take": "拍照或选择照片",
+  "capture_taken": "已拍照",
+  "capture_title": "引导拍照",
+  "capture_unit_taken": "{unit} · 已拍照",
   "change_from_to": "{before} → {after}",
   "class_count": "{class} {count}",
   "composition_absent_unit": "{unit}（{reason}）",
@@ -199,7 +225,9 @@
   "experiment_field_notes": "备注",
   "experiment_field_plant_material": "材料或品种",
   "experiment_field_plant_material_placeholder": "拟南芥 Col-0",
-  "experiment_group_analysis": "统计",
+  "experiment_field_sync_samples": "已确认的照片自动同步到模型样本库",
+  "experiment_field_sync_samples_description": "标注确认后，照片自动加入所用模型的样本库；不清晰的照片和因培养情况不计入统计的照片除外。从样本库移除的照片不会再自动加入。",
+  "experiment_group_analysis": "统计与样本库",
   "experiment_group_culture": "培养与备注",
   "experiment_menu_delete": "删除实验…",
   "experiment_menu_edit": "编辑详情…",
@@ -337,6 +365,8 @@
   "observation_photos_duplicate_short": "重复",
   "observation_photos_fill_in_order": "按顺序对应",
   "observation_photos_heading": "{observation} 的照片",
+  "observation_photos_leave_blank": "{unit} 没有照片，后面的照片依次顺延",
+  "observation_photos_left_blank": "已留空：{units}",
   "observation_photos_match_count": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -347,11 +377,14 @@
   ],
   "observation_photos_not_matched": "无法对应照片",
   "observation_photos_placed": "已用作 {unit} · {day}",
+  "observation_photos_previous": "{unit} · {day}",
   "observation_photos_remaining": "将跳过 {count} 张未匹配照片。可提交已匹配的 {matched} 张，或按顺序填入空余试验单元。",
   "observation_photos_repeated": "与 {file} 相同",
+  "observation_photos_this_photo": "本张照片",
   "observation_photos_unit_label": "{file} 对应的试验单元",
   "observation_photos_unmatched": "未对应",
   "observation_photos_uploading": "上传中…",
+  "observation_photos_use_blank": "恢复填入",
   "observation_record": "记录观测日",
   "observation_record_count": [
     {
@@ -535,6 +568,7 @@
   "unit_code_label": "编号",
   "unit_code_required": "请填写试验单元编号",
   "unit_compare": "与另一天并排对比",
+  "unit_compare_align_dish": "按培养皿对齐",
   "unit_compare_reference": "对照的观测日",
   "unit_confidence_label": "检测置信度",
   "unit_count_drop": [

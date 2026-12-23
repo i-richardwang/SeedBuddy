@@ -3,7 +3,7 @@ import { z } from "zod";
 import { reviewSchema } from "../annotation/readings";
 import { REVIEW_SOURCES } from "../annotation/schema";
 import { detectionUncertaintySchema } from "../detection/uncertainty";
-import { dishStateSchema } from "../images/coverage";
+import { dishCircleSchema, dishStateSchema } from "../images/coverage";
 import { imageDigestSchema } from "../images/schema";
 import { inferenceTaskFailureSchema } from "../inference/tasks";
 import { classNameSchema, tallySchema } from "../models/classes";
@@ -17,6 +17,7 @@ import {
   experimentNameSchema,
   experimentObservationSchema,
   experimentSchema,
+  experimentSetupSchema,
   imageAnalysisStateSchema,
   MAX_UNIT_PAGE_SIZE,
   MAX_UNIT_QUERY_LENGTH,
@@ -96,6 +97,8 @@ const unitObservationSchema = z.strictObject({
     .extend({
       width: z.int().positive(),
       height: z.int().positive(),
+      // Where the dish is, to compare two days by. Null for a model that reads whole photos, and once archived.
+      dish: dishCircleSchema.nullable(),
     })
     .nullable(),
   manual: manualReadingSchema.nullable(),
@@ -175,7 +178,7 @@ export type UnitDetailRead =
 export const experimentOverviewSchema = z.strictObject({
   ...experimentBinding,
   pendingAiImages: z.int().nonnegative(),
-  experiment: experimentSchema,
+  experiment: experimentSetupSchema,
   treatments: z.int().min(0),
   units: z.int().min(0),
   observations: z.int().min(0),
@@ -412,7 +415,7 @@ const experimentFrameSchema = z.strictObject({
   pendingAiImages: z.int().nonnegative(),
   firstPendingUnit: unitIdSchema.nullable(),
   firstPendingObservation: observationIdSchema.nullable(),
-  experiment: experimentSchema,
+  experiment: experimentSetupSchema,
   treatments: z.array(treatmentFrameSchema),
   observations: z.array(observationFrameSchema),
   hasRecords: z.boolean(),
@@ -423,20 +426,21 @@ const experimentFrameSchema = z.strictObject({
 
 export type ExperimentFrame = z.infer<typeof experimentFrameSchema>;
 
+/** A unit's place for a photograph on one observation, or on one not recorded yet. */
 const photoSlotSchema = z.strictObject({
   id: unitIdSchema,
   code: unitCodeSchema,
+  treatment: treatmentIdSchema,
   leftOn: calendarDaySchema.nullable(),
+  /** The photograph it already holds. */
+  photo: imageDigestSchema.nullable(),
+  /** The unit's last photograph before the observation, to recognize the dish by. */
+  previous: z
+    .strictObject({ digest: imageDigestSchema, observedOn: calendarDaySchema })
+    .nullable(),
 });
 
 export type PhotoSlot = z.infer<typeof photoSlotSchema>;
-
-const photoSlotsSchema = z.strictObject({
-  units: z.array(photoSlotSchema),
-  taken: z.array(unitIdSchema),
-});
-
-export type PhotoSlots = z.infer<typeof photoSlotsSchema>;
 
 const manualEntryRowSchema = z.strictObject({
   unit: z.strictObject({ id: unitIdSchema, code: unitCodeSchema }),

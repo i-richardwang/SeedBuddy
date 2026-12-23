@@ -14,6 +14,7 @@ import {
   restoreAnnotationRevision,
   storeAnnotation,
 } from "../server/annotations/public";
+import { syncReviewedSamples } from "../server/corpus/public";
 import { retryInferenceTask } from "../server/inference/public";
 import {
   annotationHistory,
@@ -26,15 +27,17 @@ import { signedIn } from "./access";
 export const saveAnnotation = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(annotationSaveSchema)
-  .handler(({ data, context }) =>
-    storeAnnotation(
+  .handler(async ({ data, context }) => {
+    const saved = await storeAnnotation(
       data.ref,
       data.instances,
       data.expectedRevisionId,
       context.user.id,
       data.decision,
-    ),
-  );
+    );
+    await syncReviewedSamples(data.ref.modelId);
+    return saved;
+  });
 
 export const getAnnotationImage = createServerFn({ method: "GET" })
   .middleware([signedIn])
@@ -74,14 +77,16 @@ export const getAnnotationRevision = createServerFn({ method: "GET" })
 export const restoreAnnotation = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(annotationRestoreSchema)
-  .handler(async ({ data, context }) => ({
-    revisionId: await restoreAnnotationRevision(
+  .handler(async ({ data, context }) => {
+    const revisionId = await restoreAnnotationRevision(
       data,
       data.revisionId,
       data.expectedRevisionId,
       context.user.id,
-    ),
-  }));
+    );
+    await syncReviewedSamples(data.modelId);
+    return { revisionId };
+  });
 
 export const retrySampleInference = createServerFn({ method: "POST" })
   .middleware([signedIn])
