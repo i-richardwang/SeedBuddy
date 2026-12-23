@@ -94,6 +94,7 @@ const infrastructureEntries = new Set([
   "src/server/infra/db/errors.ts",
   "src/server/infra/blobs/rooted.ts",
   "src/server/infra/blobs/store.ts",
+  "src/server/infra/demand.ts",
   "src/server/infra/deployment.ts",
   "src/server/infra/digest.ts",
 ]);

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { reviewSchema } from "../annotation/readings";
 import { REVIEW_SOURCES } from "../annotation/schema";
+import { detectionUncertaintySchema } from "../detection/uncertainty";
 import { dishStateSchema } from "../images/coverage";
 import { imageDigestSchema } from "../images/schema";
 import { inferenceTaskFailureSchema } from "../inference/tasks";
@@ -50,6 +51,8 @@ const observationImageCellSchema = z.strictObject({
   detectionTally: tallySchema.nullable(),
   // Version vocabulary also supports evaluating custom baselines using the first day’s classes.
   detectionClasses: z.array(classNameSchema),
+  // Null unless an unreviewed detection found boxes. Reads of a whole experiment leave it out.
+  uncertainty: detectionUncertaintySchema.nullable(),
   hasPendingAi: z.boolean(),
   annotationTally: tallySchema.nullable(),
   error: z.string().nullable(),
@@ -247,12 +250,21 @@ const cellManualSchema = manualReadingSchema.omit({
   observation: true,
 });
 
+/** The last valid observation before this one, when it counted more of the same classes. */
+const countDropSchema = z.strictObject({
+  previousCount: z.int().min(1),
+  previousObservation: observationIdSchema,
+});
+
+export type CountDrop = z.infer<typeof countDropSchema>;
+
 const sheetCellSchema = z.strictObject({
   observation: observationIdSchema,
   reading: cellReadingSchema.nullable(),
   unfoundClasses: z.array(classNameSchema),
   exclusion: exclusionSchema.nullable(),
   rate: z.number().nullable(),
+  countDrop: countDropSchema.nullable(),
   image: cellImageSchema.nullable(),
   manual: cellManualSchema.nullable(),
 });

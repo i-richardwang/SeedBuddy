@@ -1,9 +1,10 @@
 import { ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import type { DayAnalysis } from "../../domain/experiments/analysis";
+import type { RatedDay } from "../../domain/experiments/analysis";
 import { countChange } from "../../domain/experiments/cell-reading";
 import type { UnitDetail } from "../../domain/experiments/read-model";
+import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Select } from "../../ui/kit/Select";
@@ -113,14 +114,16 @@ export function DayComparison({
 
 export function DayCountsSection({
   modelId,
+  observations,
   reference,
   inView,
   analysis,
 }: {
   modelId: string;
+  observations: readonly ExperimentObservation[];
   reference: UnitObservation;
   inView: UnitObservation | undefined;
-  analysis: (day: UnitObservation) => DayAnalysis;
+  analysis: (day: UnitObservation) => RatedDay;
 }) {
   const change =
     inView &&
@@ -138,6 +141,7 @@ export function DayCountsSection({
           >
             <UnitDayCount
               modelId={modelId}
+              observations={observations}
               cell={{
                 image: day.image,
                 manual: day.manual,

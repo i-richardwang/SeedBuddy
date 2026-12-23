@@ -18,7 +18,12 @@ import { createImageAnalysisRefresher } from "../images/analysis-maintenance";
 import { DISH_RECIPE_ID } from "../images/dish-recipe";
 import { setImageDishOverride } from "../images/framing";
 import { database, transaction } from "../infra/db/client";
-import { images, inferenceTasks, workerSessions } from "../infra/db/schema";
+import {
+  images,
+  inferenceTasks,
+  modelSamples,
+  workerSessions,
+} from "../infra/db/schema";
 import {
   createModel,
   retireModelVersion,
@@ -918,4 +923,82 @@ test("retrying a failed task on a retired version fails explicitly instead of si
     InferenceAttemptConflictError,
   );
   expect((await readInferenceTask(t))?.status).toBe("failed");
+});
+
+test("a queued retry claimed after the framing changed starts a new attempt budget", async () => {
+  const { w, digest, claim, selectFullImage } =
+    await claimDishPhoto("reframed-retry");
+  await failInferenceTask(
+    target(claim),
+    { code: "execution", message: "GPU failed" },
+    owner(claim, w),
+    later(1),
+  );
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    status: "queued",
+    attemptsInCycle: 1,
+  });
+  await selectFullImage();
+  const next = await claimImage(
+    await worker("reframed-retry-other"),
+    digest,
+    later(62),
+  );
+  expect(next.coverage).toBeNull();
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    attempt: claim.attempt + 1,
+    attemptsInCycle: 1,
+  });
+});
+
+test("an idle worker finds committed demand at once but does not scan for it on every claim", async () => {
+  const w = await worker("idle-claims", later(90_000));
+  const at = (seconds: number) => later(100_000 + seconds);
+  const drain = async (when: Date) => {
+    await recordTestHeartbeat({ ...w, hardware: TEST_HARDWARE }, when);
+    let a = await claimInferenceTask(w, when);
+    while (a) {
+      await completeInferenceTask(target(a), result(a, w), owner(a, w), when);
+      a = await claimInferenceTask(w, when);
+    }
+  };
+  // The first pass requeues what earlier tests left running, for a retry within a minute.
+  await drain(at(-100));
+  await drain(at(0));
+
+  const version = await singleClassVersion("idle-claims", "idle-v1");
+  const [unnoticed, noticed] = await storeTexts(["idle-1", "idle-2"]);
+  await drain(at(0));
+  // Written behind the services' back, as another process would.
+  await (await database()).insert(modelSamples).values({
+    modelId: version.modelId,
+    imageId: unnoticed!,
+    filename: "idle-1.jpg",
+    addedAt: start,
+    split: "train",
+  });
+  for (const seconds of [0, 5, 10, 29])
+    expect(await claimInferenceTask(w, at(seconds))).toBeNull();
+  const late = await claimInferenceTask(w, at(30));
+  expect(late?.image).toBe(unnoticed!);
+  await completeInferenceTask(
+    target(late!),
+    result(late!, w),
+    owner(late!, w),
+    at(30),
+  );
+  expect(await claimInferenceTask(w, at(31))).toBeNull();
+
+  await addModelSamples({
+    model: version.modelId,
+    images: [{ digest: noticed!, filename: "idle-2.jpg" }],
+  });
+  const next = await claimInferenceTask(w, at(32));
+  expect(next?.image).toBe(noticed!);
+  await completeInferenceTask(
+    target(next!),
+    result(next!, w),
+    owner(next!, w),
+    at(32),
+  );
 });

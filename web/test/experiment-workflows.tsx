@@ -318,6 +318,54 @@ await show({
 assert.equal(polling, false);
 assert.ok(body.textContent.includes(m.model_counting_inactive()));
 assert.equal(button(m.unit_retry()), undefined);
+// A doubtful day is marked before it is opened, and the inspector says why.
+const doubtful = {
+  uncertainty: { boxes: 18, lowConfidenceCount: 6, minScore: 0.31 },
+  detectionTally: { germinated: 18 },
+};
+const doubted = (state: "analyzed" | "reviewed"): UnitDetail => ({
+  ...series,
+  observation: second.id,
+  shown: { ...series.shown!, observation: second },
+  observations: [
+    {
+      observation: first,
+      image: null,
+      manual: { ...manual, tally: { germinated: 22 } },
+    },
+    {
+      observation: second,
+      image: {
+        ...photo,
+        ...doubtful,
+        observation: second.id,
+        state,
+        annotationTally: state === "reviewed" ? { germinated: 18 } : null,
+      },
+      manual: null,
+    },
+  ],
+});
+const fallen = m.unit_count_drop({ count: 22, day: "Sep 1, 2026" });
+const unsure = m.unit_low_confidence({
+  low: 6,
+  boxes: 18,
+  threshold: "50%",
+  lowest: "31.0%",
+});
+const dayMark = () =>
+  body
+    .querySelector('[role="img"][aria-label*="·"]')
+    ?.getAttribute("aria-label");
+await show(doubted("analyzed"));
+assert.equal(dayMark(), [m.to_review_label(), fallen, unsure].join(" · "));
+const facts = () => body.querySelector("dl")?.textContent ?? "";
+assert.ok(facts().includes(fallen));
+assert.ok(facts().includes(m.unit_confidence_label()));
+await show(doubted("reviewed"));
+assert.equal(dayMark(), undefined);
+assert.ok(facts().includes(fallen));
+assert.ok(!facts().includes(m.unit_confidence_label()));
 // Stale manual count and unclear exclusion both offer direct manual count actions.
 const staleDay = observation(1, ["ungerminated", "germinated"]);
 await show({
@@ -382,7 +430,7 @@ await render(
 await press(body.querySelector('button[aria-haspopup="menu"]'));
 assert.deepEqual(
   byRole("menuitem").map((item) => item.textContent),
-  [m.experiment_export(), m.exp_reopen()],
+  [m.experiment_export(), m.experiment_export_long(), m.exp_reopen()],
 );
 await press(
   byRole("menuitem").find((item) => item.textContent === m.exp_reopen()),
@@ -491,6 +539,49 @@ assert.ok(
 );
 await press(button(m.summary_measure_count()));
 assert.ok(body.querySelector("table")?.textContent.includes("19.0"));
+/** The longitudinal chart's strokes, as the points each one joins. */
+const strokesOver = async (days: ReturnType<typeof observation>[]) => {
+  await render(
+    <TreatmentSummary
+      key={days.map((day) => day.countedClasses.join()).join("/")}
+      experiment={source.experiment.id}
+      modelId={source.model.id}
+      treatments={[treatment]}
+      observations={days}
+      summary={{
+        first: days[0]!.id,
+        unrated: [],
+        cells: days.map((day) => ({
+          treatment: treatment.id,
+          observation: day.id,
+          count: counts,
+          rate: null,
+        })),
+      }}
+      empty={null}
+    />,
+  );
+  assert.equal(
+    body.querySelectorAll("figure .ui-legend-item").length,
+    1,
+    "a broken line stays one treatment in the legend",
+  );
+  return [...body.querySelectorAll("path.recharts-line-curve")].map(
+    (path) => (path.getAttribute("d")?.match(/[ML]/g) ?? []).length,
+  );
+};
+const germinated = [1, 2, 3, 4].map((day) => observation(day, ["germinated"]));
+assert.deepEqual(await strokesOver(germinated), [4]);
+assert.equal(body.textContent.includes(m.summary_note_series()), false);
+assert.deepEqual(
+  await strokesOver([
+    observation(1, ["ungerminated", "germinated"]),
+    observation(2, ["ungerminated", "germinated"]),
+    ...germinated.slice(2),
+  ]),
+  [2, 2],
+  "no stroke joins counts of different classes",
+);
 await render(
   <RecordCultureEventDialog
     experiment={series.experiment.id}
@@ -664,6 +755,7 @@ const unitPage = (overrides: Partial<UnitPage> = {}): UnitPage => ({
           unfoundClasses: [],
           exclusion: null,
           rate: null,
+          countDrop: null,
         },
       ],
     },

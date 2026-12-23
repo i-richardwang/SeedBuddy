@@ -33,6 +33,7 @@ import {
 } from "../infra/db/client";
 import { refusingUnique } from "../infra/db/errors";
 import { models, modelVersions } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { heldBy, modelRecords } from "./records";
 
 export function toModel(row: typeof models.$inferSelect): Model {
@@ -245,7 +246,10 @@ export async function registerModelVersion(
     })
     .onConflictDoNothing()
     .returning();
-  if (inserted) return toModelVersion(inserted);
+  if (inserted) {
+    inferenceDemandChanged(db);
+    return toModelVersion(inserted);
+  }
   const existing = await readModelVersion(version.id, db);
   if (!existing || !sameModelVersion(existing, version)) {
     throw new Error(
@@ -286,6 +290,7 @@ export async function setCurrentVersion(
       .update(models)
       .set({ currentVersionId: version.id })
       .where(eq(models.id, ref.model));
+    inferenceDemandChanged(db);
     return version;
   });
 }
@@ -329,6 +334,7 @@ async function changeRetirement(
         .returning(),
       "model_versions",
     );
+    inferenceDemandChanged(db);
     return toModelVersion(updated);
   });
 }

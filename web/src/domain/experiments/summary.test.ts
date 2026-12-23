@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import type { ExperimentRecords } from "./read-model";
 import type { Experiment } from "./schema";
-import { recordsSummary, statistic, summaryCell } from "./summary";
+import {
+  countingChanges,
+  recordsSummary,
+  statistic,
+  summaryCell,
+} from "./summary";
 import { counted, event, observation, photograph, records } from "./testing";
 
 const experiment: Experiment = {
@@ -75,6 +80,18 @@ describe("a statistic", () => {
     expect(stat?.sd).toBeCloseTo(2.138, 3);
     expect(stat?.se).toBeCloseTo(0.756, 3);
   });
+});
+
+test("a series starts anew only on the observations that change the counted classes", () => {
+  const again = observation(4, ["germinated"]);
+  const more = observation(5, ["germinated"]);
+  expect(countingChanges([sown, grown, dead, again, more])).toEqual([
+    grown,
+    dead,
+    again,
+  ]);
+  expect(countingChanges([again, more])).toEqual([]);
+  expect(countingChanges([])).toEqual([]);
 });
 
 describe("the summary by treatment", () => {

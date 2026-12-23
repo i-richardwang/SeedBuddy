@@ -31,6 +31,7 @@ import {
   images,
   models,
 } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { addInboxPhoto, releasePlacedPhotos } from "../photos/public";
 import { createObservation } from "./observations";
 import {
@@ -161,6 +162,7 @@ export async function assignObservationImages(
         filename: assignment.filename,
       })),
     );
+    inferenceDemandChanged(db);
     if (owner) await releasePlacedPhotos(owner, digests, db);
     // Unclear status is keyed by image digest, so it persists if the image is moved.
     await markImagesUnclear(

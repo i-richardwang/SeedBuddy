@@ -168,6 +168,7 @@
   "experiment_design_required": "Add at least one named treatment",
   "experiment_edit_heading": "Edit experiment",
   "experiment_export": "Export spreadsheet",
+  "experiment_export_long": "Export long CSV (R / Prism)",
   "experiment_facts_joined": "{first} · {second}",
   "experiment_field_base_medium_placeholder": "MS + 3% sucrose, pH 5.8",
   "experiment_field_counts_unclear": "Count unclear photos",
@@ -342,6 +343,22 @@
     }
   ],
   "observation_replace_unit": "{code} (assigned · replace)",
+  "place_photos_choose_units": "Choose units",
+  "place_photos_heading": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Place {formattedCount} photo in an experiment",
+        "countPlural=other": "Place {formattedCount} photos in an experiment"
+      }
+    }
+  ],
+  "place_photos_new_day": "New observation day",
   "rate_anomaly": "Above 100%",
   "summary_chart_day": "Observation day",
   "summary_chart_title": "{measure} by treatment (mean ± SD)",
@@ -364,6 +381,7 @@
     }
   ],
   "summary_note_rate": "Divide the day’s count by the unit’s baseline count, using the classes from the first observation ({day}) for the denominator. Rates begin after the selected baseline.",
+  "summary_note_series": "Lines break where an observation counts other classes than the one before it.",
   "summary_note_statistics": "Mean is the arithmetic mean of the n contributing units. SD is the sample standard deviation and is blank for a single unit.",
   "summary_notes_label": "Statistics notes",
   "summary_rate_baseline_day": "Rates are not computed on the baseline day",
@@ -461,6 +479,19 @@
   "unit_code_required": "Enter a unit code",
   "unit_compare": "Compare with another day",
   "unit_compare_reference": "Day to compare with",
+  "unit_confidence_label": "Detection confidence",
+  "unit_count_drop": [
+    {
+      "declarations": [
+        "input count",
+        "input day",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "count=*": "Below the {formattedCount} counted on {day}"
+      }
+    }
+  ],
   "unit_counted_on_day": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -475,6 +506,24 @@
   "unit_edit": "Edit unit",
   "unit_go_to_experiment": "Go to experiment",
   "unit_image_not_replaced": "Photo not replaced",
+  "unit_low_confidence": [
+    {
+      "declarations": [
+        "input low",
+        "input boxes",
+        "input threshold",
+        "input lowest",
+        "local boxesPlural = boxes: plural",
+        "local formattedLow = low: number",
+        "local formattedBoxes = boxes: number"
+      ],
+      "selectors": ["boxesPlural"],
+      "match": {
+        "boxesPlural=one": "The only box scored below {threshold} ({lowest})",
+        "boxesPlural=other": "{formattedLow} of {formattedBoxes} boxes scored below {threshold}, lowest {lowest}"
+      }
+    }
+  ],
   "unit_manual_clear": "Clear manual count",
   "unit_manual_edit": "Edit manual count",
   "unit_manual_edit_menu": "Edit manual count…",

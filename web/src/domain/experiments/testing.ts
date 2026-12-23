@@ -39,6 +39,7 @@ export function photograph(
     state: "analyzed",
     detectionTally: null,
     detectionClasses: SEED_DETECTOR.classes,
+    uncertainty: null,
     hasPendingAi: false,
     annotationTally: null,
     error: null,

@@ -1,6 +1,6 @@
 # Readings
 
-Rules for per-unit counts, exclusions, germination rates, treatment summaries, and Excel exports. `web/src/domain/experiments/analysis.ts:unitAnalysis` is the single source of truth shared by the UI, summaries, Agent API, and workbook export.
+Rules for per-unit counts, exclusions, germination rates, treatment summaries, and Excel and CSV exports. `web/src/domain/experiments/analysis.ts:unitAnalysis` is the single source of truth shared by the UI, summaries, Agent API, and both exports.
 
 ## Classes and observations
 
@@ -17,7 +17,7 @@ Each `(unit, observation)` cell holds at most one photo and one manual tally:
 
 In an active experiment, a detection must match the version’s [current framing](images.md#dish-analysis). A full-image version always uses the full frame. An archived experiment reads its frozen evidence even if the dish framing changes.
 
-Archiving freezes the records, version binding and each photo’s confirmed revision, detection and unclear mark. The workbench asks for confirmation when detections are pending or failed, or when an unread photo lacks a complete manual tally. Archived observations create no inference demand. A missing detection stays missing and an experiment archived without a version stays versionless. Reopen to edit records, follow live evidence and request missing detections.
+Archiving freezes the records, version binding and each photo’s confirmed revision, detection and unclear mark. The workbench asks for confirmation when detections are pending or failed, or when any other photo gives no reading and lacks a complete manual tally. That includes a detection whose version does not find a counted class. Archived observations create no inference demand. A missing detection stays missing and an experiment archived without a version stays versionless. Reopen to edit records, follow live evidence and request missing detections.
 
 Drafts and pending AI suggestions are available for review in active experiments. A confirmed annotation can supply experiment counts and, for a model sample, enter future training snapshots.
 
@@ -27,6 +27,15 @@ Drafts and pending AI suggestions are available for review in active experiments
 - **Custom baseline**: A user may assign a later observation as a unit's baseline (evaluated over the **first observation's** `countedClasses`; never inferred automatically). Deleting that observation reverts the unit to the first observation.
 - **Nullability**: A baseline is missing (`gap`: `unread` | `unclear` | `event`) if that observation has no valid count over those classes or is excluded. A valid count of zero retains its source and count and has gap `zero`.
 - **Rate**: `cellCount / baselineCount` requires an included reading strictly after the effective baseline and a positive denominator. Rates above 100% retain their measured value and carry a warning in the workbench and export.
+
+## Doubts worth checking
+
+Two warnings point reviewers at counts that deserve a look. Neither changes a count, a rate or an exclusion.
+
+- **Count drop** (`countDrop`): an included reading is lower than the unit’s previous included reading over the same `countedClasses`. Empty and excluded observations are skipped. Counts that include `ungerminated` without `germinated` are exempt, since seeds leave that class as they germinate.
+- **Detection confidence** (`image.uncertainty`): the number of boxes, how many scored below 0.5 and the lowest score, whatever their class. It is given only while an unreviewed detection has boxes. The scores are read from stored detections, so only reads that name their units (a unit page, one unit) include them; reads of a whole experiment return null. The inspector and the count’s tooltip report any low score. The table icon and the day marker appear once low scores reach a tenth of the boxes.
+
+A day marker turns to the warning tone while its photo is unreviewed and carries either doubt.
 
 ## Attribution
 
@@ -44,5 +53,6 @@ Excluded cells are omitted from summaries and day comparisons without deleting d
 
 ## Summaries and export
 
-- **Treatment summary (`domain/experiments/summary.ts`)**: Always aggregates across **all units** (never paginated subsets), treating each **unit** as one replicate (`n = included units`, never seed count). Treatment rate is the mean of per-unit rates (not pooled totals). `sd` and `se` are `null` when `n < 2`. Reports `unrated` units missing a usable baseline. Hypothesis testing is left to downstream tools.
-- **Excel export (`.xlsx`)**: **Records** and **Rates** have a numeric value and a status column for each observation. The status identifies the reading source, class coverage, unclear photos and exclusions; on **Rates**, baseline-gap explanations are appended only when an included reading lacks a rate, citing the baseline date for non-zero gaps. Missing or excluded values are blank. Both sheets give the unit’s latest culture status, its baseline count and any custom baseline date. **Summary** reports count and rate separately for every treatment and day, with n, mean, sample SD, SE and the reasons units lack rates. The workbook includes the effective version, archive status, unclear-photo policy, counted classes and experiment, treatment and observation notes.
+- **Treatment summary (`domain/experiments/summary.ts`)**: Always aggregates across **all units** (never paginated subsets), treating each **unit** as one replicate (`n = included units`, never seed count). Treatment rate is the mean of per-unit rates (not pooled totals). `sd` and `se` are `null` when `n < 2`. Reports `unrated` units missing a usable baseline. Hypothesis testing is left to downstream tools. The chart breaks a treatment’s line wherever an observation counts other classes than the one before it.
+- **Excel export (`.xlsx`)**: **Records** and **Rates** have a numeric value and a status column for each observation. The status identifies the reading source, class coverage, unclear photos and exclusions; on **Rates**, baseline-gap explanations are appended only when an included reading lacks a rate, citing the baseline date for non-zero gaps. Missing or excluded values are blank. Both sheets give the unit’s latest culture status, its baseline count and any custom baseline date. **Summary** reports count and rate separately for every treatment and day, with n, mean, sample SD, SE and the reasons units lack rates. The workbook includes the effective version, archive status, unclear-photo policy, counted classes and experiment, treatment and observation notes. An archived experiment leaves out the model’s default counted classes, which can change later; each observation names its own.
+- **Long CSV (`/experiments/$experiment/records.csv`)**: One row per unit and observation over the same cells as the workbook, for R, Prism or SPSS. Column names are fixed English identifiers in every language. `count` and `rate` follow the rules above, and each model class has a raw `class_<name>` count from the manual tally when that supplies the reading, otherwise from the confirmed annotation or the detection. An empty field means nobody counted that class; zero means none were found. Excluded rows keep their counts, so filter on `excluded` before analysis. `counted_classes` joins names with `;`. The file is UTF-8 with a byte order mark: `readr::read_csv` handles it, and base R needs `fileEncoding = "UTF-8-BOM"`.

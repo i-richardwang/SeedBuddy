@@ -5,6 +5,7 @@ import { createSingleFlight } from "../../lib/async/work";
 import { readBlob } from "../infra/blobs/store";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import {
   analyzeImage,
   dishFramingDigest,
@@ -75,9 +76,8 @@ async function analyzeClaim(
     return "failed";
   }
   if (!analysis) return "failed";
-  const updated = await (
-    await database()
-  )
+  const db = await database();
+  const updated = await db
     .update(images)
     .set({
       dishAnalysis: analysis,
@@ -94,7 +94,9 @@ async function analyzeClaim(
       ),
     )
     .returning({ id: images.id });
-  return updated.length ? "completed" : "skipped";
+  if (!updated.length) return "skipped";
+  inferenceDemandChanged(db);
+  return "completed";
 }
 
 // Preserve attempt timestamps on failure so retries stay fair across restarts.

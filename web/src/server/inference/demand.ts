@@ -1,9 +1,11 @@
 import { sql } from "drizzle-orm";
 
 import { expectedFraming } from "../images/public";
-import type { Executor } from "../infra/db/client";
+import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { inferenceTasks, modelVersions } from "../infra/db/schema";
+import { inferenceDemandRevision } from "../infra/demand";
 import { validationBenchmark } from "./benchmark";
+import { INFERENCE_DEMAND_MAX_AGE_SECONDS } from "./policy";
 import {
   effectiveExperimentVersion,
   hasFreshOutcome,
@@ -68,4 +70,34 @@ export async function materializeInferenceDemand(
     from settled
     where inference_tasks.image_id=settled.image_id and inference_tasks.model_version_id=settled.model_version_id
   `);
+}
+
+// Dated by this process's clock, so a database clock that runs ahead cannot make every scan look stale.
+const instant = (suppliedAt = new Date()) => suppliedAt.getTime();
+
+let lastScan: { revision: number; at: number } | undefined;
+
+/** Scans every active experiment and corpus, whether or not anything changed. */
+export async function scanInferenceDemand(suppliedAt?: Date): Promise<void> {
+  // Read before the scan, so a write committed meanwhile still calls for another one.
+  const scan = { revision: inferenceDemandRevision(), at: instant(suppliedAt) };
+  await transaction(async (db) =>
+    materializeInferenceDemand(await operationTime(db, suppliedAt), db),
+  );
+  lastScan = scan;
+}
+
+/**
+ * Scans only when this process changed demand since its last scan, or when that scan is old
+ * enough to have missed what another process wrote. Returns whether it scanned.
+ */
+export async function refreshInferenceDemand(
+  suppliedAt?: Date,
+): Promise<boolean> {
+  if (lastScan?.revision === inferenceDemandRevision()) {
+    const age = instant(suppliedAt) - lastScan.at;
+    if (age >= 0 && age < INFERENCE_DEMAND_MAX_AGE_SECONDS * 1000) return false;
+  }
+  await scanInferenceDemand(suppliedAt);
+  return true;
 }

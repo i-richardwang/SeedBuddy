@@ -125,6 +125,7 @@
   "experiment_design_required": "请至少填写一个处理名称",
   "experiment_edit_heading": "编辑实验",
   "experiment_export": "导出表格",
+  "experiment_export_long": "导出长表 CSV（R / Prism）",
   "experiment_facts_joined": "{first} · {second}",
   "experiment_field_base_medium_placeholder": "MS + 3% 蔗糖，pH 5.8",
   "experiment_field_counts_unclear": "不清晰照片计入统计",
@@ -280,6 +281,16 @@
     }
   ],
   "observation_replace_unit": "{code}（已分配，可替换）",
+  "place_photos_choose_units": "选择试验单元",
+  "place_photos_heading": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "将 {formattedCount} 张照片放入实验观测"
+      }
+    }
+  ],
+  "place_photos_new_day": "新的观测日",
   "rate_anomaly": "超过 100%",
   "summary_chart_day": "观测日",
   "summary_chart_title": "各处理 {measure}（均值 ± 标准差）",
@@ -302,6 +313,7 @@
     }
   ],
   "summary_note_rate": "比率 = 当日计数 ÷ 该试验单元的基数。分母按首次观测（{day}）的计数类别计算，仅对基数之后的观测日计算比率。",
+  "summary_note_series": "相邻观测日的计数类别不同时，折线在此断开。",
   "summary_note_statistics": "均值为参与统计的 n 个试验单元读数的算术平均值。SD 为样本标准差，仅有一个试验单元时留空。",
   "summary_notes_label": "统计说明",
   "summary_rate_baseline_day": "基线日不计算相对比率",
@@ -387,6 +399,19 @@
   "unit_code_required": "请填写试验单元编号",
   "unit_compare": "与另一天并排对比",
   "unit_compare_reference": "对照的观测日",
+  "unit_confidence_label": "检测置信度",
+  "unit_count_drop": [
+    {
+      "declarations": [
+        "input count",
+        "input day",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "count=*": "低于 {day}的计数 {formattedCount}"
+      }
+    }
+  ],
   "unit_counted_on_day": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -401,6 +426,21 @@
   "unit_edit": "编辑试验单元",
   "unit_go_to_experiment": "前往实验",
   "unit_image_not_replaced": "无法更换照片",
+  "unit_low_confidence": [
+    {
+      "declarations": [
+        "input low",
+        "input boxes",
+        "input threshold",
+        "input lowest",
+        "local formattedLow = low: number",
+        "local formattedBoxes = boxes: number"
+      ],
+      "match": {
+        "boxes=*": "{formattedBoxes} 个检测框中有 {formattedLow} 个置信度低于 {threshold}，最低 {lowest}"
+      }
+    }
+  ],
   "unit_manual_clear": "清除手工计数",
   "unit_manual_edit": "编辑手工计数",
   "unit_manual_edit_menu": "编辑手工计数…",

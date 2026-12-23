@@ -1,6 +1,6 @@
 import { errorMessage } from "../../ui/errors";
 
-interface StoredPhoto {
+export interface StoredPhoto {
   digest: string;
   filename: string;
   bytes: number;

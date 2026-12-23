@@ -12,6 +12,7 @@ import type {
   Treatment,
 } from "../../domain/experiments/schema";
 import {
+  countingChanges,
   type SummaryMeasure,
   summaryCell,
   summaryMeasure,
@@ -99,6 +100,7 @@ export function TreatmentSummary({
     classLabels.every((label) => label === classLabels[0])
       ? classLabels[0]
       : null;
+  const changes = countingChanges(observations);
   const shownUnrated = unratedExpanded
     ? summary.unrated
     : summary.unrated.slice(0, INLINE_UNRATED_LIMIT);
@@ -137,6 +139,9 @@ export function TreatmentSummary({
                   </span>
                 ) : null}
                 <span>{m.summary_note_statistics()}</span>
+                {showLongitudinal && changes.length > 0 ? (
+                  <span>{m.summary_note_series()}</span>
+                ) : null}
               </span>
             }
           />
@@ -196,6 +201,8 @@ export function TreatmentSummary({
               treatments={treatments}
               observations={observations}
               summary={summary}
+              changes={changes}
+              modelId={modelId}
               measure={measure}
               rateScale={rateScale}
             />
@@ -437,12 +444,18 @@ function LongitudinalChart({
   treatments,
   observations,
   summary,
+  changes,
+  modelId,
   measure,
   rateScale,
 }: Pick<
   Parameters<typeof TreatmentSummary>[0],
-  "treatments" | "observations" | "summary"
-> & { measure: SummaryMeasure; rateScale: RateScale }) {
+  "treatments" | "observations" | "summary" | "modelId"
+> & {
+  changes: readonly ExperimentObservation[];
+  measure: SummaryMeasure;
+  rateScale: RateScale;
+}) {
   const labels = new Map(
     observations.map((day) => [
       Date.parse(day.observedOn),
@@ -479,8 +492,19 @@ function LongitudinalChart({
     });
   };
   const dayLabel = (time: number) => labels.get(time) ?? "";
+  // Values of different classes share the plot, so each day then names what it counted.
+  const tooltipTitle = (time: number) => {
+    const day = byDay.get(time);
+    return day && changes.length > 0
+      ? m.observation_heading({
+          day: dayLabel(time),
+          question: countedClassesLabel(day.countedClasses, modelId),
+        })
+      : dayLabel(time);
+  };
   return (
     <LineChart
+      breaks={changes.map((day) => Date.parse(day.observedOn))}
       categories={treatments.map((t) => t.id)}
       labels={Object.fromEntries(treatments.map((t) => [t.id, t.name]))}
       errorKey={(key) => `${key}-sd`}
@@ -493,7 +517,7 @@ function LongitudinalChart({
       xAxisDomain={["dataMin", "dataMax"]}
       yAxisDomain={[0, measure === "rate" ? rateScale.top : "auto"]}
       valueTicks={measure === "rate" ? rateScale.ticks : undefined}
-      tooltipLabelFormatter={dayLabel}
+      tooltipLabelFormatter={tooltipTitle}
       tooltipValueFormatter={formatTooltip}
       valueFormatter={formatAxis}
     />

@@ -1,9 +1,14 @@
+import {
+  type DetectionUncertainty,
+  LOW_CONFIDENCE_SCORE,
+} from "../../domain/detection/uncertainty";
 import type {
   CultureEventRefusal,
   CultureEventType,
 } from "../../domain/experiments/culture-events";
 import type {
   BaselineGap,
+  CountDrop,
   Exclusion,
   ReviewState,
 } from "../../domain/experiments/read-model";
@@ -12,6 +17,7 @@ import type { SummaryMeasure } from "../../domain/experiments/summary";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import type { StatusTone } from "../../ui/kit/Status";
+import { formatPercent, formatRate } from "../../ui/numbers";
 
 export function observationLabel(observation: ExperimentObservation): string {
   return formatDay(observation.observedOn);
@@ -88,4 +94,28 @@ const BASELINE_GAP_LABELS = {
 
 export function baselineGapLabel(gap: BaselineGap): string {
   return BASELINE_GAP_LABELS[gap]();
+}
+
+export function countDropNote(
+  { previousCount, previousObservation }: CountDrop,
+  observations: readonly ExperimentObservation[],
+): string {
+  const previous = observations.find((day) => day.id === previousObservation)!;
+  return m.unit_count_drop({
+    count: previousCount,
+    day: observationLabel(previous),
+  });
+}
+
+export function uncertaintyNote({
+  boxes,
+  lowConfidenceCount,
+  minScore,
+}: DetectionUncertainty): string {
+  return m.unit_low_confidence({
+    low: lowConfidenceCount,
+    boxes,
+    threshold: formatPercent(LOW_CONFIDENCE_SCORE),
+    lowest: formatRate(minScore),
+  });
 }

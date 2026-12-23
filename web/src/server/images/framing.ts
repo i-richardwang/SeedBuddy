@@ -5,6 +5,7 @@ import { ImageSourceInvalidError } from "../../domain/images/errors";
 import type { ImageRef } from "../../domain/images/schema";
 import { type Executor, inTransaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { dishFramingDigest } from "./analysis";
 import { kickImageAnalysis } from "./analysis-maintenance";
 import { lockImage } from "./lock";
@@ -46,6 +47,7 @@ async function writeFraming(
             },
       )
       .where(eq(images.id, digest));
+    inferenceDemandChanged(db);
   });
 }
 export function setImageDishOverride(

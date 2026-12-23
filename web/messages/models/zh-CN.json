@@ -107,6 +107,14 @@
       }
     }
   ],
+  "version_dialog_shared_unit_warning": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 张验证图片所属的试验单元，有其他照片参与过其中一个版本的训练。在新的试验单元上，误差可能更高。"
+      }
+    }
+  ],
   "version_dialog_title": "版本 {version}",
   "version_dialog_total_error": "合计误差（每张）",
   "version_dialog_unfound_classes": "此版本不识别 {classes}，其检测计数中这些类别为 0。",

@@ -108,6 +108,20 @@
       }
     }
   ],
+  "version_dialog_shared_unit_warning": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} validation image shows a dish that one of these versions trained on in another photo. Errors on new dishes may be higher.",
+        "countPlural=other": "{formattedCount} validation images show dishes that one of these versions trained on in other photos. Errors on new dishes may be higher."
+      }
+    }
+  ],
   "version_dialog_title": "Version {version}",
   "version_dialog_total_error": "Total error per image",
   "version_dialog_unfound_classes": "This version does not find {classes}; they count zero in what it reads.",

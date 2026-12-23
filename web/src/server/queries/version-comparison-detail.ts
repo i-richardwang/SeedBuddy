@@ -15,7 +15,10 @@ import {
   modelVersions,
 } from "../infra/db/schema";
 import { hasConfirmedAnnotation } from "../readings/public";
-import { findVersionComparisons } from "./find-version-comparisons";
+import {
+  countSharedUnitLeakage,
+  findVersionComparisons,
+} from "./find-version-comparisons";
 
 export async function versionComparisonDetail(
   modelId: string,
@@ -40,50 +43,56 @@ export async function versionComparisonDetail(
         ),
       );
     if (!version || version.current === versionId) return null;
-    const [comparisons, followingExperiments, unaffectedExperimentsCount] =
-      await Promise.all([
-        findVersionComparisons(modelId, versionId, db),
-        db
-          .select({
-            id: experiments.id,
-            name: experiments.name,
-            unconfirmedPhotos: db.$count(
-              experimentObservationImages,
-              and(
-                eq(experimentObservationImages.experimentId, experiments.id),
-                not(
-                  hasConfirmedAnnotation(
-                    experimentObservationImages.imageId,
-                    experiments.modelId,
-                  ),
+    const [
+      comparisons,
+      sharedUnitLeakageCount,
+      followingExperiments,
+      unaffectedExperimentsCount,
+    ] = await Promise.all([
+      findVersionComparisons(modelId, versionId, db),
+      countSharedUnitLeakage(modelId, versionId, db),
+      db
+        .select({
+          id: experiments.id,
+          name: experiments.name,
+          unconfirmedPhotos: db.$count(
+            experimentObservationImages,
+            and(
+              eq(experimentObservationImages.experimentId, experiments.id),
+              not(
+                hasConfirmedAnnotation(
+                  experimentObservationImages.imageId,
+                  experiments.modelId,
                 ),
               ),
             ),
-          })
-          .from(experiments)
-          .where(
-            and(
-              eq(experiments.modelId, modelId),
-              isNull(experiments.pinnedVersionId),
-              isNull(experiments.archivedAt),
-            ),
-          )
-          .orderBy(experiments.name),
-        db.$count(
-          experiments,
+          ),
+        })
+        .from(experiments)
+        .where(
           and(
             eq(experiments.modelId, modelId),
-            or(
-              isNotNull(experiments.pinnedVersionId),
-              isNotNull(experiments.archivedAt),
-            ),
+            isNull(experiments.pinnedVersionId),
+            isNull(experiments.archivedAt),
+          ),
+        )
+        .orderBy(experiments.name),
+      db.$count(
+        experiments,
+        and(
+          eq(experiments.modelId, modelId),
+          or(
+            isNotNull(experiments.pinnedVersionId),
+            isNotNull(experiments.archivedAt),
           ),
         ),
-      ]);
+      ),
+    ]);
     return {
       ...(comparisons.get(versionId) ??
         compareVersions(version.classes, version.current, [])),
       unknownTrainingOverlap: version.unknownTrainingOverlap,
+      sharedUnitLeakageCount,
       impact: { followingExperiments, unaffectedExperimentsCount },
     };
   });

@@ -544,6 +544,7 @@ export function UnitsTable({
                   <TableCell key={cell.observation} numeric>
                     <UnitDayCount
                       modelId={frame.model.id}
+                      observations={observations}
                       cell={cell}
                       link={(content) => (
                         <TextLink

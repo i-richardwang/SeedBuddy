@@ -24,8 +24,8 @@ export function experimentArchiveGaps(
     for (const image of cells) {
       if (image.state === "pending") gaps.waiting++;
       else if (image.state === "failed") gaps.failed++;
+      // A detection that misses a counted class gives no reading either.
       else if (
-        image.state === "unread" &&
         !cellReading(
           {
             image,

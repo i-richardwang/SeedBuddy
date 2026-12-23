@@ -23,6 +23,7 @@ import {
   inferenceOutcomes,
   models,
 } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { readModelVersion } from "../models/public";
 import {
   assertExperimentActive,
@@ -38,16 +39,16 @@ async function writeLifecycle(
   >,
   db: Executor,
 ) {
-  return toExperiment(
-    single(
-      await db
-        .update(experiments)
-        .set(changes)
-        .where(eq(experiments.id, experiment))
-        .returning(),
-      "experiments",
-    ),
+  const row = single(
+    await db
+      .update(experiments)
+      .set(changes)
+      .where(eq(experiments.id, experiment))
+      .returning(),
+    "experiments",
   );
+  inferenceDemandChanged(db);
+  return toExperiment(row);
 }
 
 export function archiveExperiment(

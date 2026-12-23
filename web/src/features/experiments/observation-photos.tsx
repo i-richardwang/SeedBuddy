@@ -42,6 +42,8 @@ import {
 export interface PhotoPlacing {
   slots: PhotoSlots;
   inbox: InboxPhoto[];
+  /** Inbox photos the dialog opens with. */
+  picked?: InboxPhoto[];
 }
 
 export async function readPhotoPlacing(
@@ -75,7 +77,7 @@ interface ObservationPhotos {
 
 export function useObservationPhotos({
   experiment,
-  placing: { slots, inbox },
+  placing: { slots, inbox, picked },
   day,
 }: {
   experiment: string;
@@ -85,7 +87,7 @@ export function useObservationPhotos({
   const units = slots.units.filter((unit) => onBenchOn(unit.leftOn, day));
   const assigned = new Set(slots.taken);
   const placed = usePlacedPhotos(experiment);
-  const onHand = usePhotosOnHand({ onStored: placed.check });
+  const onHand = usePhotosOnHand({ initial: picked, onStored: placed.check });
   const [choices, setChoices] = useState<Record<number, string | null>>({});
   const vacantUnits = units.filter((unit) => !assigned.has(unit.id));
   const stored = storedOnHand(onHand.photos);

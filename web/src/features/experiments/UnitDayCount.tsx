@@ -1,8 +1,18 @@
-import { EyeOff, PencilLine, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  EyeOff,
+  PencilLine,
+  ScanSearch,
+  Sparkles,
+  TrendingDown,
+  TriangleAlert,
+} from "lucide-react";
 import type { ReactElement } from "react";
 
+import { isDoubtful } from "../../domain/detection/uncertainty";
+import { countUncertainty } from "../../domain/experiments/analysis";
 import { cultureEventExcludesFromAnalysis } from "../../domain/experiments/culture-events";
 import type { SheetCell } from "../../domain/experiments/read-model";
+import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
 import { cn } from "../../ui/kit/cn";
@@ -13,17 +23,29 @@ import { Tooltip } from "../../ui/kit/Tooltip";
 import { countedClassesLabel } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { sampleStateLabel } from "../corpus/labels";
-import { exclusionLabel, exclusionNote } from "./labels";
+import {
+  countDropNote,
+  exclusionLabel,
+  exclusionNote,
+  uncertaintyNote,
+} from "./labels";
 
 export function UnitDayCount({
   modelId,
+  observations,
   cell,
   link = (content) => content,
 }: {
   modelId: string;
+  observations: readonly ExperimentObservation[];
   cell: Pick<
     SheetCell,
-    "reading" | "unfoundClasses" | "exclusion" | "image" | "manual"
+    | "reading"
+    | "unfoundClasses"
+    | "exclusion"
+    | "countDrop"
+    | "image"
+    | "manual"
   >;
   link?: (content: ReactElement) => ReactElement;
 }) {
@@ -58,11 +80,15 @@ export function UnitDayCount({
       <Icon icon={TriangleAlert} size={12} aria-label={warning} />
     </Text>
   );
+  const drop = cell.countDrop && countDropNote(cell.countDrop, observations);
+  const uncertainty = countUncertainty(cell, image);
   // Flag manual counts that no longer match the observation's counted classes.
   const notes: string[] = [
     ...(exclusion ? [exclusionNote(exclusion)] : []),
     ...(cell.unfoundClasses.length && warning ? [warning] : []),
     ...(image?.hasPendingAi ? [m.ai_pending_tooltip()] : []),
+    ...(drop ? [drop] : []),
+    ...(uncertainty ? [uncertaintyNote(uncertainty)] : []),
     ...(image?.unclear ? [m.unclear_photo()] : []),
     ...(manual && reading?.source !== "manual"
       ? [m.experiment_cell_manual_unanswered()]
@@ -80,6 +106,18 @@ export function UnitDayCount({
       warningIcon
     ) : image?.hasPendingAi ? (
       <PendingIndicator />
+    ) : drop ? (
+      <Text as="span" type="warning" className="inline-flex items-center">
+        <Icon icon={TrendingDown} size={12} aria-label={drop} />
+      </Text>
+    ) : uncertainty && isDoubtful(uncertainty) ? (
+      <Text as="span" type="warning" className="inline-flex items-center">
+        <Icon
+          icon={ScanSearch}
+          size={12}
+          aria-label={uncertaintyNote(uncertainty)}
+        />
+      </Text>
     ) : reading.source === "manual" ? (
       <Text as="span" type="tertiary" className="inline-flex items-center">
         <Icon

@@ -4,6 +4,9 @@ import type { z } from "zod";
 import { DEFAULT_UNIT_PAGE_SIZE } from "../../src/domain/experiments/schema";
 import { Route as UnitRoute } from "../../src/routes/_workbench/experiments.$experiment.$unit";
 import { Route as ExperimentRoute } from "../../src/routes/_workbench/experiments.$experiment.index";
+import { Route as LongTableRoute } from "../../src/routes/experiments.$experiment.records[.]csv";
+import { Route as WorkbookRoute } from "../../src/routes/experiments.$experiment.workbook";
+import { observedTwice } from "../../src/server/testing/experiments";
 import { expectIsolatedRun } from "../isolated";
 import { expectNotFound, type RouteLoader } from "./loader";
 
@@ -24,6 +27,48 @@ test("experiment routes reject malformed resource identities as not found", asyn
     experiment: EXPERIMENT_ID,
     unit: "A1",
   });
+});
+
+const EXPORTS = [
+  ["workbook", WorkbookRoute.options.server?.handlers, ".xlsx"],
+  ["long table", LongTableRoute.options.server?.handlers, ".csv"],
+] as const;
+
+test.each(EXPORTS)(
+  "the %s is a download named for its experiment, or nothing at an address that names none",
+  async (_, handlers, extension) => {
+    const { GET } = handlers as unknown as {
+      GET: (context: { params: { experiment: string } }) => Promise<Response>;
+    };
+    const get = (experiment: string) => GET({ params: { experiment } });
+    expect((await get("not-a-uuid")).status).toBe(404);
+    expect((await get(EXPERIMENT_ID)).status).toBe(404);
+
+    const { experiment } = await observedTwice(`Export ${extension}`);
+    const file = await get(experiment.id);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("Cache-Control")).toBe("no-store");
+    expect(file.headers.get("Content-Disposition")).toContain(
+      `filename="Export ${extension}${extension}"`,
+    );
+  },
+);
+
+test("the long table is UTF-8 text with a record for every unit on every observation", async () => {
+  const { experiment, units } = await observedTwice("Long table");
+  const { GET } = LongTableRoute.options.server!.handlers as unknown as {
+    GET: (context: { params: { experiment: string } }) => Promise<Response>;
+  };
+  const file = await GET({ params: { experiment: experiment.id } });
+  expect(file.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const lines = new TextDecoder().decode(bytes).trimEnd().split("\r\n");
+  expect(lines[0]).toStartWith("experiment_id,experiment_name,archived,");
+  expect(lines).toHaveLength(1 + units.size * 2);
+  expect(
+    lines.slice(1).every((line) => line.startsWith(`${experiment.id},`)),
+  ).toBe(true);
 });
 
 test("an observation the link cannot name falls back to the newest", () => {

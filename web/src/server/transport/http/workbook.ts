@@ -5,6 +5,7 @@ import type {
   WorkbookCell,
   WorkbookSheet,
 } from "../../../lib/spreadsheet/workbook";
+import { attachmentResponse } from "./attachment";
 
 const CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -68,15 +69,6 @@ function writeSheet(file: ExcelJS.Workbook, item: WorkbookSheet) {
   }
 }
 
-function attachment(filename: string): string {
-  const plain = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  const encoded = encodeURIComponent(filename).replace(
-    /['()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
-}
-
 export async function workbookResponse(
   workbook: Workbook,
   filename: string,
@@ -84,12 +76,5 @@ export async function workbookResponse(
   const document = new ExcelJS.Workbook();
   for (const sheet of workbook.sheets) writeSheet(document, sheet);
   const file = await document.xlsx.writeBuffer();
-  const bytes = new Uint8Array(file);
-  return new Response(bytes, {
-    headers: {
-      "Content-Type": CONTENT_TYPE,
-      "Content-Disposition": attachment(filename),
-      "Cache-Control": "no-store",
-    },
-  });
+  return attachmentResponse(new Uint8Array(file), CONTENT_TYPE, filename);
 }

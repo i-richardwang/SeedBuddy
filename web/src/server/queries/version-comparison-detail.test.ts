@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import { storeAnnotation } from "../annotations/public";
+import { createObservation } from "../experiments/observations";
 import {
   archiveExperiment,
   setExperimentVersionPin,
@@ -13,7 +14,14 @@ import { modelSamples } from "../infra/db/schema";
 import { createModel, setCurrentVersion } from "../models/public";
 import { agentProposal } from "../testing/annotation";
 import { snapshotImages } from "../testing/corpus";
-import { observeImages, observeImagesForModel } from "../testing/experiments";
+import {
+  assignImages,
+  createExperiment,
+  INOCULATED,
+  observeImages,
+  observeImagesForModel,
+  unitsOf,
+} from "../testing/experiments";
 import { countedResult } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { registerTrainedVersion, singleClassVersion } from "../testing/models";
@@ -263,4 +271,66 @@ test("archiving before the first version freezes a null binding until reopening"
   await setExperimentVersionPin({ ...ref, versionId: null });
   await maintainInferenceTasks();
   expect(await readInferenceTask(target)).toMatchObject({ status: "queued" });
+});
+
+test("held-out photographs of a dish either version trained on are counted, not dropped", async () => {
+  const baseline = await singleClassVersion("leak-detector", "leak-v1");
+  const model = baseline.modelId;
+  const candidate = await registerTrainedVersion(model, "leak-v2");
+  const reviewed = { ungerminated: 1 };
+  await snapshotImages(baseline, [
+    { content: "leak-current-day1", split: "train", reviewed },
+  ]);
+  const [, , ...heldOut] = await snapshotImages(candidate, [
+    { content: "leak-candidate-day1", split: "train", reviewed },
+    { content: "leak-candidate-day1-b", split: "train", reviewed },
+    { content: "leak-candidate-day2", split: "val", reviewed },
+    { content: "leak-current-day2", split: "val", reviewed },
+    { content: "leak-fresh-day1", split: "val", reviewed },
+    { content: "leak-fresh-day2", split: "val", reviewed },
+    { content: "leak-unplaced", split: "val", reviewed },
+  ]);
+  const leakage = async () => {
+    const detail = await versionComparisonDetail(model, candidate.id);
+    return [detail?.heldOut, detail?.sharedUnitLeakageCount];
+  };
+  expect(await leakage()).toEqual([heldOut.length, 0]);
+
+  const place = async (name: string, days: Record<string, string>[]) => {
+    const experiment = await createExperiment({
+      model,
+      name,
+      inoculatedOn: INOCULATED,
+      treatments: [{ name: "A", replicates: 3 }],
+    });
+    const units = await unitsOf(experiment.id);
+    for (const [index, contents] of days.entries()) {
+      const observation = await createObservation({
+        experiment: experiment.id,
+        observedOn: `2026-08-0${index + 2}`,
+        note: "",
+      });
+      await assignImages(experiment.id, observation.id, units, contents);
+    }
+  };
+  await place("Leaking dishes", [
+    {
+      "A-1": "leak-candidate-day1",
+      "A-2": "leak-current-day1",
+      "A-3": "leak-fresh-day1",
+    },
+    {
+      "A-1": "leak-candidate-day2",
+      "A-2": "leak-current-day2",
+      "A-3": "leak-fresh-day2",
+    },
+  ]);
+  expect(await leakage()).toEqual([heldOut.length, 2]);
+  // A second experiment with the same photographs counts no image twice.
+  await place("Leaking dishes again", [
+    { "A-1": "leak-candidate-day1" },
+    { "A-1": "leak-candidate-day2" },
+    { "A-1": "leak-candidate-day1-b" },
+  ]);
+  expect(await leakage()).toEqual([heldOut.length, 2]);
 });

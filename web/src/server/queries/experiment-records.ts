@@ -1,6 +1,7 @@
 import { and, count, eq, isNull, not, type SQL, sql } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 
+import type { DetectionUncertainty } from "../../domain/detection/uncertainty";
 import type {
   ExperimentDesign,
   ExperimentProgress,
@@ -40,6 +41,7 @@ import {
   modelVersions,
 } from "../infra/db/schema";
 import {
+  detectionUncertainty,
   hasConfirmedAnnotation,
   imageDetection,
   imageReadings,
@@ -132,19 +134,30 @@ const cellFields = {
   >`coalesce(${modelVersions.classes}, '[]'::jsonb)`,
 };
 
-/** An active experiment follows live evidence; an archived one reads what it pinned. */
+/**
+ * An active experiment follows live evidence; an archived one reads what it pinned. A read that
+ * names its units also summarizes their box scores. Larger reads leave them out, because the
+ * scores are only in the stored detections.
+ */
 export function listImageCells(
   experiment: Pick<Experiment, "id" | "archivedAt">,
   db: Executor,
   scope: RecordScope,
 ): Promise<ObservationImageCell[]> {
   const inScope = recordsIn(experimentObservationImages, experiment.id, scope);
+  const scored = typeof scope.units === "object" && "units" in scope.units;
   return experiment.archivedAt === null
-    ? followedCells(db, inScope)
-    : pinnedCells(db, inScope);
+    ? followedCells(db, inScope, scored)
+    : pinnedCells(db, inScope, scored);
 }
 
-async function pinnedCells(db: Executor, inScope: SQL | undefined) {
+const unscored = sql<DetectionUncertainty | null>`null`;
+
+async function pinnedCells(
+  db: Executor,
+  inScope: SQL | undefined,
+  scored: boolean,
+) {
   const pin = experimentArchivedImagePins;
   return db
     .select({
@@ -154,6 +167,9 @@ async function pinnedCells(db: Executor, inScope: SQL | undefined) {
         when ${pin.detection} is not null then 'analyzed'
         else 'unread' end`,
       detectionTally: pin.detectionTally,
+      uncertainty: scored
+        ? sql<DetectionUncertainty | null>`case when ${pin.revisionId} is null then ${detectionUncertainty(pin.detection)} end`
+        : unscored,
       annotationTally: annotationRevisions.tally,
       hasPendingAi: sql<boolean>`false`,
       error: sql<string | null>`null`,
@@ -170,7 +186,11 @@ async function pinnedCells(db: Executor, inScope: SQL | undefined) {
     .where(inScope);
 }
 
-async function followedCells(db: Executor, inScope: SQL | undefined) {
+async function followedCells(
+  db: Executor,
+  inScope: SQL | undefined,
+  scored: boolean,
+) {
   const readings = dayReadings();
   return withReadings(
     onTheirDays(
@@ -179,6 +199,9 @@ async function followedCells(db: Executor, inScope: SQL | undefined) {
           ...cellFields,
           state: imageState(factsOf(readings)),
           detectionTally: sql<Tally | null>`case when ${taskFailed} then null else ${readings.detection.detectionTally} end`,
+          uncertainty: scored
+            ? sql<DetectionUncertainty | null>`case when not ${readings.model.complete} and not (${taskFailed}) then ${readings.detection.uncertainty} end`
+            : unscored,
           hasPendingAi: readings.model.hasPendingAi,
           annotationTally: readings.model.annotationTally,
           error: sql<

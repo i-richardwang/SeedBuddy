@@ -5,10 +5,13 @@ import {
   createPhotosOnHand,
   type PhotoOnHand,
   type PhotosOnHand,
+  type StoredPhoto,
   type StorePhoto,
 } from "./photos-on-hand";
 
 interface Options {
+  /** Stored photos to start with. */
+  initial?: readonly StoredPhoto[];
   store?: StorePhoto;
   onStored?: (digests: readonly string[]) => void;
 }
@@ -33,7 +36,10 @@ export function usePhotosOnHand(options: Options = {}): PhotosOnHandView {
       onStored: (digests) => latest.current.onStored?.(digests),
     }),
   );
-  useEffect(() => onHand.stop, [onHand]);
+  useEffect(() => {
+    onHand.take(latest.current.initial ?? []);
+    return onHand.stop;
+  }, [onHand]);
   const photos = useSyncExternalStore(
     onHand.subscribe,
     onHand.photos,

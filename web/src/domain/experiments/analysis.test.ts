@@ -4,6 +4,7 @@ import {
   type AnalysisFrame,
   analysisFrame,
   baselineDays,
+  countUncertainty,
   dayAnalysis,
   unitAnalysis,
 } from "./analysis";
@@ -266,6 +267,111 @@ describe("a unit's rate on a day", () => {
     expect(second).toEqual({
       ...dayAnalysis([], photographed([day2])[1]!, frame),
       rate: null,
+      countDrop: null,
     });
+  });
+});
+
+describe("a count below the one before it", () => {
+  function counts(
+    values: readonly (number | null)[],
+    classes: readonly string[][] = values.map(() => ["germinated"]),
+    unclearOn: readonly number[] = [],
+  ) {
+    const observed = values.map((_, index) =>
+      observation(index + 1, classes[index]),
+    );
+    const unit = values.map((value, index) => ({
+      observation: observed[index]!,
+      image:
+        value === null
+          ? null
+          : photograph("dish", observed[index]!, {
+              detectionTally: Object.fromEntries([
+                [classes[index]![0]!, value],
+              ]),
+              unclear: unclearOn.includes(index),
+            }),
+      manual: null,
+    }));
+    return unitAnalysis(
+      { events: [], baseline: null },
+      unit,
+      analysisFrame({ countsUnclear: false }, observed),
+    ).days;
+  }
+  const drops = (...args: Parameters<typeof counts>) =>
+    counts(...args).map(({ countDrop }) => countDrop);
+
+  test("names the day it fell from and leaves the count and the rate alone", () => {
+    const [, , fallen] = counts([10, 22, 18]);
+    expect(fallen).toMatchObject({
+      reading: { count: 18 },
+      rate: 1.8,
+      countDrop: { previousCount: 22, previousObservation: "day-2" },
+    });
+    expect(drops([10, 10, 12])).toEqual([null, null, null]);
+  });
+
+  test("is measured from the last valid day, past empty and excluded ones", () => {
+    expect(drops([22, null, 18])).toEqual([
+      null,
+      null,
+      { previousCount: 22, previousObservation: "day-1" },
+    ]);
+    expect(drops([20, 30, 25], undefined, [1])).toEqual([null, null, null]);
+    expect(drops([20, 10, 25], undefined, [1])).toEqual([null, null, null]);
+  });
+
+  test("is measured between neighbours, so a recovery is not flagged again", () => {
+    expect(drops([22, 18, 20])).toEqual([
+      null,
+      { previousCount: 22, previousObservation: "day-1" },
+      null,
+    ]);
+  });
+
+  test("means nothing between different classes, or where seeds leave the class as they germinate", () => {
+    expect(drops([22, 18], [["germinated", "dead"], ["germinated"]])).toEqual([
+      null,
+      null,
+    ]);
+    expect(drops([22, 18], [["ungerminated"], ["ungerminated"]])).toEqual([
+      null,
+      null,
+    ]);
+    const sown = ["ungerminated", "germinated"];
+    expect(drops([22, 18], [sown, sown])[1]).not.toBeNull();
+  });
+});
+
+describe("how sure the counted detection was", () => {
+  const uncertainty = { boxes: 20, lowConfidenceCount: 3, minScore: 0.31 };
+  const read = (
+    overrides: Parameters<typeof photograph>[2],
+    manual: UnitDay["manual"] = null,
+  ) => {
+    const image = photograph("dish", day2, {
+      detectionTally: { germinated: 8 },
+      uncertainty,
+      ...overrides,
+    });
+    return countUncertainty(
+      dayAnalysis([], { observation: day2, image, manual }, frame),
+      image,
+    );
+  };
+
+  test("matters only while an analyzed photo supplies a count that stands", () => {
+    expect(read({})).toEqual(uncertainty);
+    expect(read({}, counted("dish", day2, { germinated: 9 }))).toBeNull();
+    expect(
+      read({ state: "reviewed", annotationTally: { germinated: 8 } }),
+    ).toBeNull();
+    expect(read({ unclear: true })).toBeNull();
+    expect(read({ uncertainty: null })).toBeNull();
+    expect(
+      read({ uncertainty: { ...uncertainty, lowConfidenceCount: 0 } }),
+    ).toBeNull();
   });
 });

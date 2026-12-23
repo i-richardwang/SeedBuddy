@@ -234,6 +234,14 @@ function VersionSession({
             title={m.version_dialog_import_overlap_warning()}
           />
         ) : null}
+        {comparison && comparison.sharedUnitLeakageCount > 0 ? (
+          <Alert
+            type="warning"
+            title={m.version_dialog_shared_unit_warning({
+              count: comparison.sharedUnitLeakageCount,
+            })}
+          />
+        ) : null}
         {comparison && comparison.heldOut > 0 ? (
           <Comparison
             version={version.id}

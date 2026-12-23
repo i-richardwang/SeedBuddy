@@ -4,12 +4,13 @@ import { storeAnnotation } from "../annotations/public";
 import { archiveExperiment } from "../experiments/lifecycle";
 import { createObservation } from "../experiments/observations";
 import { recordManualReadings } from "../experiments/public";
-import { createModel } from "../models/registry";
+import { createModel, setCurrentVersion } from "../models/registry";
 import {
   assignImages,
   createExperiment,
   INOCULATED,
   observedTwice,
+  observeImages,
   unitsOf,
 } from "../testing/experiments";
 import { countedImageResult, imageDigest } from "../testing/images";
@@ -17,6 +18,7 @@ import {
   seedDetectionResult,
   seedInferenceTaskFailure,
 } from "../testing/inference";
+import { registerTrainedVersion } from "../testing/models";
 import { ultralyticsWorker } from "../testing/workers";
 import { experimentArchiveGaps } from "./experiment-archive-gaps";
 
@@ -83,6 +85,52 @@ test("without a trained version a photograph is unread until someone counts or c
   expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 1 });
   await storeAnnotation(
     { modelId: model.id, digest: await imageDigest("gaps-confirmed") },
+    [],
+    null,
+    "reviewer",
+    { kind: "save", complete: true },
+  );
+  expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 0 });
+});
+
+test("a detection whose version cannot find a counted class leaves its photograph unread", async () => {
+  const { id: model } = await createModel({
+    id: "archive-gaps-classes",
+    name: "Partial classes",
+    classes: ["ungerminated", "germinated"],
+  });
+  const version = await registerTrainedVersion(
+    model,
+    "partial",
+    "image",
+    undefined,
+    ["ungerminated"],
+  );
+  await setCurrentVersion({ model, version: version.id });
+  const { experiment, observation, digests } = await observeImages(
+    "Partial gaps",
+    ["gaps-partial-1", "gaps-partial-2"],
+    version,
+  );
+  for (const digest of digests)
+    await seedDetectionResult(
+      { versionId: version.id, digest },
+      countedImageResult(version, digest, 3),
+      ultralyticsWorker,
+    );
+  const gaps = () => experimentArchiveGaps(experiment.id);
+  expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 2 });
+  const units = await unitsOf(experiment.id);
+  const record = (tally: Record<string, number>) =>
+    recordManualReadings({
+      experiment: experiment.id,
+      observation: observation.id,
+      readings: [{ unit: units.get("Test-1")!, tally }],
+    });
+  await record({ germinated: 2, ungerminated: 1 });
+  expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 1 });
+  await storeAnnotation(
+    { modelId: model, digest: digests[1]! },
     [],
     null,
     "reviewer",

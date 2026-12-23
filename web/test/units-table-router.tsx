@@ -84,6 +84,7 @@ const unitPage = (search: Record<string, unknown>): UnitPage => ({
           unfoundClasses: [],
           exclusion: null,
           rate: null,
+          countDrop: null,
         },
       ],
     },

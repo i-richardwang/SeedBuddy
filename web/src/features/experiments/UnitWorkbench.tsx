@@ -4,15 +4,19 @@ import {
   ImageOff,
   ImageUp,
   PencilLine,
+  TrendingDown,
   TriangleAlert,
 } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { sourceInstances } from "../../domain/annotation/readings";
 import type { ModelTag } from "../../domain/corpus/schema";
+import { isDoubtful } from "../../domain/detection/uncertainty";
 import {
   analysisFrame,
   baselineDays,
+  countUncertainty,
+  type RatedDay,
   unitAnalysis,
 } from "../../domain/experiments/analysis";
 import {
@@ -21,12 +25,15 @@ import {
 } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
 import type {
-  ReviewState,
+  ObservationImageCell,
   UnitDetail,
   UnitNavigationEntry,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
-import type { ObservationImageRef } from "../../domain/experiments/schema";
+import type {
+  ExperimentObservation,
+  ObservationImageRef,
+} from "../../domain/experiments/schema";
 import {
   createImageAnalysisRetry,
   getObservationImageStamp,
@@ -51,7 +58,7 @@ import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { countedClassesLabel } from "../../ui/model-names";
-import { formatRate } from "../../ui/numbers";
+import { formatCountChange, formatRate } from "../../ui/numbers";
 import { Stepper } from "../../ui/Stepper";
 import { ShellActions } from "../../ui/shell/Shell";
 import {
@@ -82,11 +89,13 @@ import {
 } from "./DayComparison";
 import { EnterManualReadingsDialog } from "./EnterManualReadingsDialog";
 import {
+  countDropNote,
   cultureEventLabel,
   exclusionNote,
   imageReviewLabel,
   imageReviewTone,
   observationLabel,
+  uncertaintyNote,
 } from "./labels";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
@@ -169,6 +178,7 @@ export function UnitWorkbench({
       {inView.manual ? m.unit_manual_edit() : m.manual_readings_enter()}
     </Button>
   );
+  const uncertainty = day && countUncertainty(day, inView?.image ?? null);
   const manualUnanswered = Boolean(
     inView?.manual && day?.reading?.source !== "manual",
   );
@@ -329,10 +339,38 @@ export function UnitWorkbench({
             <DescriptionsItem label={m.summary_measure_count()}>
               <UnitDayCount
                 modelId={experiment.modelId}
+                observations={observations}
                 cell={{ ...day, image: inView.image, manual: inView.manual }}
               />
             </DescriptionsItem>
           )}
+        {day?.reading && day.countDrop && (
+          <DescriptionsItem label={m.change_label()}>
+            <Text
+              as="span"
+              type="warning"
+              className="inline-flex items-center gap-1 tabular-nums"
+            >
+              <span>
+                {formatCountChange(
+                  day.reading.count - day.countDrop.previousCount,
+                )}
+              </span>
+              <Icon icon={TrendingDown} size={12} />
+              <span>{countDropNote(day.countDrop, observations)}</span>
+            </Text>
+          </DescriptionsItem>
+        )}
+        {uncertainty && (
+          <DescriptionsItem label={m.unit_confidence_label()}>
+            <Text
+              as="span"
+              type={isDoubtful(uncertainty) ? "warning" : undefined}
+            >
+              {uncertaintyNote(uncertainty)}
+            </Text>
+          </DescriptionsItem>
+        )}
         {series.records.length > 0 && (
           <DescriptionsItem label={m.unit_recorded_by()}>
             <span className="flex flex-col">
@@ -563,12 +601,17 @@ export function UnitWorkbench({
             <ToggleGroup
               aria-label={m.observation_list_label()}
               value={series.observation ?? undefined}
-              options={days.map(({ observation, image }) => ({
-                value: observation.id,
-                label: observationLabel(observation),
+              options={days.map((item) => ({
+                value: item.observation.id,
+                label: observationLabel(item.observation),
                 // Status transitions animate within a single unit.
-                mark: image ? (
-                  <ReviewDot key={unit.id} review={imageReview(image)} />
+                mark: item.image ? (
+                  <ReviewDot
+                    key={unit.id}
+                    image={item.image}
+                    day={analysis.days[series.observations.indexOf(item)]!}
+                    observations={observations}
+                  />
                 ) : undefined,
               }))}
               onChange={(observation) => void toDay(observation)?.()}
@@ -599,6 +642,7 @@ export function UnitWorkbench({
         <WorkbenchInspector>
           <DayCountsSection
             modelId={experiment.modelId}
+            observations={observations}
             reference={reference}
             inView={inView}
             analysis={(day) => analysis.days[series.observations.indexOf(day)]!}
@@ -780,11 +824,33 @@ function framedPictures(
   );
 }
 
-function ReviewDot({ review }: { review: ReviewState }) {
+/** Marks each day's review, and among the unreviewed ones those worth checking first. */
+function ReviewDot({
+  image,
+  day,
+  observations,
+}: {
+  image: ObservationImageCell;
+  day: RatedDay;
+  observations: readonly ExperimentObservation[];
+}) {
+  const review = imageReview(image);
+  const uncertainty = countUncertainty(day, image);
+  const doubts =
+    review === "reviewed"
+      ? []
+      : [
+          ...(day.countDrop
+            ? [countDropNote(day.countDrop, observations)]
+            : []),
+          ...(uncertainty && isDoubtful(uncertainty)
+            ? [uncertaintyNote(uncertainty)]
+            : []),
+        ];
   return (
     <StatusDot
-      tone={imageReviewTone(review)}
-      label={imageReviewLabel(review)}
+      tone={doubts.length ? "warning" : imageReviewTone(review)}
+      label={[imageReviewLabel(review), ...doubts].join(" · ")}
     />
   );
 }

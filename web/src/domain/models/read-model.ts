@@ -117,6 +117,8 @@ export interface VersionComparisonImages extends VersionComparison {
 
 export interface VersionComparisonDetail extends VersionComparisonImages {
   unknownTrainingOverlap: boolean;
+  /** Held-out images showing a dish that either version trained on in another photograph. */
+  sharedUnitLeakageCount: number;
   impact: {
     followingExperiments: {
       id: string;

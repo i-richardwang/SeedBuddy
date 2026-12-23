@@ -14,7 +14,7 @@ import {
 } from "../infra/db/client";
 import { inferenceAttempts, inferenceTasks } from "../infra/db/schema";
 import { lockWorker, releaseSlot, slotIsHeld } from "../workers/public";
-import { materializeInferenceDemand } from "./demand";
+import { scanInferenceDemand } from "./demand";
 import { INFERENCE_MAX_ATTEMPTS, retryDelaySeconds } from "./policy";
 import { runnableVersion } from "./reading-sql";
 
@@ -135,12 +135,10 @@ async function expireInferenceAttempt(
   });
 }
 
-export async function maintainInferenceTasks(
+/** Takes tasks back from attempts that no longer run, so they can be claimed again. */
+export async function expireLapsedInferenceAttempts(
   suppliedAt?: Date,
 ): Promise<number> {
-  await transaction(async (db) =>
-    materializeInferenceDemand(await operationTime(db, suppliedAt), db),
-  );
   const db = await database();
   const at = await operationTime(db, suppliedAt);
   const lapsed = await db
@@ -154,6 +152,13 @@ export async function maintainInferenceTasks(
   for (const attempt of lapsed)
     if (await expireInferenceAttempt(attempt, suppliedAt)) expired += 1;
   return expired;
+}
+
+export async function maintainInferenceTasks(
+  suppliedAt?: Date,
+): Promise<number> {
+  await scanInferenceDemand(suppliedAt);
+  return expireLapsedInferenceAttempts(suppliedAt);
 }
 
 export async function readInferenceTask(target: InferenceTarget) {

@@ -1,3 +1,4 @@
+import { sameClasses } from "../models/classes";
 import { firstObservation } from "./analysis";
 import type {
   ExperimentRecords,
@@ -5,6 +6,7 @@ import type {
   Statistic,
   TreatmentDaySummary,
 } from "./read-model";
+import type { ExperimentObservation } from "./schema";
 import { sheetRows } from "./sheet";
 
 export function summaryCell(
@@ -28,6 +30,19 @@ export function summaryMeasure(
   )
     ? "rate"
     : "count";
+}
+
+/** The observations that count other classes than the one before them, so their numbers start a new series. */
+export function countingChanges(
+  observations: readonly ExperimentObservation[],
+): ExperimentObservation[] {
+  return observations.filter((observation, index) => {
+    const previous = observations[index - 1];
+    return (
+      previous !== undefined &&
+      !sameClasses(previous.countedClasses, observation.countedClasses)
+    );
+  });
 }
 
 export function statistic(values: readonly number[]): Statistic | null {

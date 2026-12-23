@@ -33,9 +33,11 @@ import {
   inferenceTasks,
   modelVersions,
 } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { documentDigest } from "../infra/digest";
 import { toModelVersion } from "../models/public";
 import { claimSlot, lockWorkerSession, releaseSlot } from "../workers/public";
+import { refreshInferenceDemand } from "./demand";
 import {
   readExpectedFraming,
   storeInferenceOutcome,
@@ -45,14 +47,14 @@ import {
   INFERENCE_WORKER_COOLDOWN_SECONDS,
   inferenceBudgetSeconds,
 } from "./policy";
-import { hasFreshOutcome, versionCanInfer } from "./reading-sql";
+import { hasFreshOutcome, taskIsCurrent, versionCanInfer } from "./reading-sql";
 import {
   type Attempt,
   attemptIsActive,
   attemptKey,
+  expireLapsedInferenceAttempts,
   finishFailedAttempt,
   lockInferenceTask,
-  maintainInferenceTasks,
   type Task,
   taskKey,
 } from "./tasks";
@@ -125,7 +127,16 @@ export async function claimInferenceTask(
   suppliedAt?: Date,
 ) {
   // Each expiry locks the worker it takes the task from, so this runs before the claim's own lock.
-  await maintainInferenceTasks(suppliedAt);
+  await expireLapsedInferenceAttempts(suppliedAt);
+  let claimed = await claimQueuedTask(owner, suppliedAt);
+  // Idle workers ask every few seconds, so the scan for new demand waits until the queue is empty.
+  if (claimed === undefined && (await refreshInferenceDemand(suppliedAt)))
+    claimed = await claimQueuedTask(owner, suppliedAt);
+  return claimed ?? null;
+}
+
+/** Undefined when nothing is queued; null when the worker may not take a task now. */
+async function claimQueuedTask(owner: WorkerIdentity, suppliedAt?: Date) {
   return transaction(async (db) => {
     const { slot } = await lockWorkerSession(owner, db);
     const at = await operationTime(db, suppliedAt);
@@ -134,6 +145,8 @@ export async function claimInferenceTask(
       const held = await heldAssignment(slot, at, db);
       if (held !== undefined) return held;
       await releaseSlot(owner, slot, db);
+      // Whatever asked for the deleted task may ask again.
+      inferenceDemandChanged(db);
     }
     const [cooling] = await db
       .select({ attempt: inferenceAttempts.attempt })
@@ -151,7 +164,11 @@ export async function claimInferenceTask(
       .limit(1);
     if (cooling) return null;
     const [candidate] = await db
-      .select({ task: inferenceTasks, version: modelVersions })
+      .select({
+        task: inferenceTasks,
+        version: modelVersions,
+        current: taskIsCurrent(),
+      })
       .from(inferenceTasks)
       .innerJoin(
         modelVersions,
@@ -183,7 +200,7 @@ export async function claimInferenceTask(
       )
       .limit(1)
       .for("update", { of: inferenceTasks, skipLocked: true });
-    if (!candidate) return null;
+    if (!candidate) return undefined;
 
     const { task } = candidate;
     const deadlineAt = new Date(
@@ -214,7 +231,8 @@ export async function claimInferenceTask(
         .set({
           status: "running",
           attempt: attempt.attempt,
-          attemptsInCycle: task.attemptsInCycle + 1,
+          // Attempts under an older framing leave the new one its full budget.
+          attemptsInCycle: (candidate.current ? task.attemptsInCycle : 0) + 1,
           error: null,
         })
         .where(

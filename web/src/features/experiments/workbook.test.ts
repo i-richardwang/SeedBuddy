@@ -92,6 +92,7 @@ function image(
     state: "analyzed",
     detectionTally: tally,
     detectionClasses: SEEDS.classes,
+    uncertainty: null,
     hasPendingAi: false,
     annotationTally: null,
     error: null,
@@ -295,4 +296,22 @@ test("rates status cites the baseline day for non-zero gaps and omits gap notes 
     kind: "text",
     text: "Contaminated: excluded from analysis at this observation · Unreviewed detection",
   });
+});
+
+test("an archived experiment names each day's classes, not the model's changeable default", () => {
+  const archived = { ...EXPERIMENT, archivedAt: "2026-10-01T12:00:00.000Z" };
+  const labels = (overrides: Partial<ExperimentRecords>) =>
+    book(overrides).map(({ rows }) =>
+      rows.some((row) =>
+        row.some((cell) => cell.kind === "text" && cell.text === DEFAULTS),
+      ),
+    );
+  const DEFAULTS = "Counted by default";
+  expect(labels({})).toEqual([true, true, true]);
+  expect(labels({ experiment: archived })).toEqual([false, false, false]);
+
+  const later = { ...SEEDS, countedClasses: ["germinated"] };
+  expect(book({ experiment: archived, model: later })).toEqual(
+    book({ experiment: archived }),
+  );
 });

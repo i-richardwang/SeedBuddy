@@ -76,6 +76,7 @@ describe("the sheet an agent reads", () => {
       reading: null,
       exclusion: null,
       rate: null,
+      countDrop: null,
       image: null,
       manual: null,
     });

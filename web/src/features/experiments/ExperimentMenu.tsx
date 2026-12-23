@@ -4,6 +4,7 @@ import {
   Download,
   Pencil,
   Pin,
+  Rows3,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -119,6 +120,12 @@ export function ExperimentMenu({
       icon: Download,
       label: m.experiment_export(),
       href: `/experiments/${experiment.id}/workbook`,
+    },
+    {
+      key: "export-long",
+      icon: Rows3,
+      label: m.experiment_export_long(),
+      href: `/experiments/${experiment.id}/records.csv`,
     },
     {
       key: "archive",

@@ -10,7 +10,7 @@ interface MembershipSource {
 export function unknownTrainingMembership(version: MembershipSource) {
   return sql`exists(select 1 from training_records r where r.id=${version.trainingRecordId} and not r.train_membership_known)`;
 }
-function trainedOn(version: MembershipSource, digest: SQLWrapper) {
+export function trainedOn(version: MembershipSource, digest: SQLWrapper) {
   return sql`(exists(select 1 from training_record_train_images i where i.record_id=${version.trainingRecordId} and i.image_id=${digest})
     or exists(select 1 from training_records r join training_snapshot_images i on i.snapshot_id=r.snapshot_id
       where r.id=${version.trainingRecordId} and i.image_id=${digest} and i.split='train'))`;

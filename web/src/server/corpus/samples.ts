@@ -50,6 +50,8 @@ import {
   trainingRecordTrainImages,
   trainingSnapshotImages,
 } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
+import { documentDigest } from "../infra/digest";
 import { lockCorpus } from "../models/public";
 import { releasePlacedPhotos } from "../photos/public";
 import { insertModelTag, resolveTags } from "./tags";
@@ -222,6 +224,73 @@ function isPhotoList(
   return Array.isArray(source) && source.every((photo) => "digest" in photo);
 }
 
+interface SplitGroup {
+  /** Hex digest that picks the side a new group takes. */
+  key: string;
+  digests: string[];
+  /** Sides that earlier photographs of the same units are on or were trained on. */
+  sides: Set<ImageSplit>;
+}
+
+/**
+ * Photographs of one unit show the same dish on different days, so splitting them would validate
+ * a model on dishes it trained on. Each unit of this model's experiments is one group, and a
+ * photograph used in two experiments joins its units. Any other photograph is a group of its own.
+ */
+async function splitGroups(
+  model: string,
+  digests: string[],
+  db: Executor,
+): Promise<SplitGroup[]> {
+  const photo = experimentObservationImages;
+  const sibling = alias(experimentObservationImages, "sibling");
+  const rows = await db
+    .selectDistinct({
+      digest: photo.imageId,
+      experimentId: photo.experimentId,
+      unitId: photo.unitId,
+      side: sql<ImageSplit | null>`case when ${trainedWith(model, sibling.imageId)} then 'train' else ${modelSamples.split} end`,
+    })
+    .from(photo)
+    .innerJoin(experiments, eq(experiments.id, photo.experimentId))
+    .innerJoin(
+      sibling,
+      and(
+        eq(sibling.experimentId, photo.experimentId),
+        eq(sibling.unitId, photo.unitId),
+      ),
+    )
+    .leftJoin(
+      modelSamples,
+      and(
+        eq(modelSamples.modelId, model),
+        eq(modelSamples.imageId, sibling.imageId),
+      ),
+    )
+    .where(and(eq(experiments.modelId, model), inArray(photo.imageId, digests)))
+    .orderBy(photo.experimentId, photo.unitId, photo.imageId);
+  const parents = new Map<string, string>();
+  const root = (key: string): string => {
+    const parent = parents.get(key);
+    return parent === undefined ? key : root(parent);
+  };
+  for (const { digest, experimentId, unitId } of rows) {
+    const joined = root(digest);
+    const unit = root(documentDigest([experimentId, unitId]));
+    if (joined !== unit) parents.set(joined, unit);
+  }
+  const groups = new Map<string, SplitGroup>();
+  for (const digest of digests) {
+    const key = root(digest);
+    const group = groups.get(key);
+    if (group) group.digests.push(digest);
+    else groups.set(key, { key, digests: [digest], sides: new Set() });
+  }
+  for (const { digest, side } of rows)
+    if (side) groups.get(root(digest))!.sides.add(side);
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
 // Callers hold the model lock and have validated the tags and locked image digests.
 export async function insertLockedSamples(
   model: string,
@@ -237,8 +306,8 @@ export async function insertLockedSamples(
     .from(images)
     .where(and(inArray(images.id, digests), trainedWith(model, images.id)));
   const locked = new Set(trained.map((row) => row.digest));
-  // The model lock serializes allocation. Count explicit imports and previous
-  // assignments first, then fill a missing side using only new automatic members.
+  // The model lock serializes allocation. Count explicit imports, previous assignments and
+  // dishes that already have a side first, then fill a missing side using only new groups.
   const [existing, sides] = await Promise.all([
     db
       .select({ digest: modelSamples.imageId, split: modelSamples.split })
@@ -255,31 +324,48 @@ export async function insertLockedSamples(
       .where(eq(modelSamples.modelId, model)),
   ]);
   const splits = new Map(existing.map((row) => [row.digest, row.split]));
-  const automatic: string[] = [];
   for (const { digest, split } of photos) {
     if (splits.has(digest)) continue;
     if (locked.has(digest)) splits.set(digest, "train");
     else if (split) splits.set(digest, split);
-    else automatic.push(digest);
   }
-  automatic.sort();
+  const assign = (group: string[], split: ImageSplit) => {
+    for (const digest of group) splits.set(digest, split);
+  };
+  const automatic: Pick<SplitGroup, "key" | "digests">[] = [];
+  for (const { key, digests: group, sides } of await splitGroups(
+    model,
+    digests,
+    db,
+  )) {
+    const open = group.filter((digest) => !splits.has(digest));
+    if (!open.length) continue;
+    for (const digest of group) {
+      const split = splits.get(digest);
+      if (split) sides.add(split);
+    }
+    // New photographs join their dish. A dish found on both sides counts as training.
+    if (sides.has("train")) assign(open, "train");
+    else if (sides.has("val")) assign(open, "val");
+    else automatic.push({ key, digests: open });
+  }
   const assigned = new Set([
     ...sides.map((row) => row.split),
     ...splits.values(),
   ]);
   const singleNew = assigned.size === 0 && automatic.length === 1;
-  for (const digest of automatic) {
-    const bucket = Number.parseInt(digest.slice(0, 8), 16) % 5;
+  for (const { key, digests } of automatic) {
+    const bucket = Number.parseInt(key.slice(0, 8), 16) % 5;
     const split = bucket === 0 ? "val" : "train";
-    splits.set(digest, split);
+    assign(digests, split);
     assigned.add(split);
   }
   const first = automatic.at(0),
     last = automatic.at(-1);
-  if (last && !assigned.has("val")) splits.set(last, "val");
-  // A new one-image corpus starts on the training side.
+  if (last && !assigned.has("val")) assign(last.digests, "val");
+  // A new corpus of one image or one dish starts on the training side.
   if (first && (singleNew || !assigned.has("train")))
-    splits.set(first, "train");
+    assign(first.digests, "train");
   const created = await db
     .insert(modelSamples)
     .values(
@@ -298,6 +384,7 @@ export async function insertLockedSamples(
       .insert(modelSampleTagItems)
       .values(digests.map((imageId) => ({ modelId: model, imageId, tagId })))
       .onConflictDoNothing();
+  if (created.length) inferenceDemandChanged(db);
   return { added: created.length, existing: digests.length - created.length };
 }
 
@@ -436,6 +523,7 @@ export function setSamplesSplit(
         ),
       )
       .returning({ digest: modelSamples.imageId });
+    if (updated.length) inferenceDemandChanged(db);
     return {
       updated: updated.length,
       skipped: new Set(digests).size - updated.length,

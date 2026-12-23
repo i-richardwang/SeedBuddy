@@ -18,6 +18,8 @@ import { useValueAxisWidth } from "./chartText";
 import { chartColor, Legend } from "./Legend";
 
 interface LineChartProps {
+  /** Index values that start a new line, so no stroke joins values that measure different things. */
+  breaks?: readonly number[];
   categories: string[];
   errorKey?: (category: string) => string;
   /** Recharts elements rendered inside the plot after the lines (e.g. ReferenceLine). */
@@ -44,7 +46,11 @@ interface LineChartProps {
 // Also used as top plot margin so active dots at the top edge are not clipped.
 const DOT_RADIUS = 5;
 
+const segmentKey = (category: string, segment: number) =>
+  `${category}/${segment}`;
+
 export function LineChart({
+  breaks = [],
   categories,
   errorKey,
   children,
@@ -77,6 +83,20 @@ export function LineChart({
     valueFormatter,
   );
   const floor = axisFloor(yAxisDomain);
+  // Each stretch between breaks draws its own line, over the rows it holds a value in.
+  const segments = Array.from({ length: breaks.length + 1 }, (_, i) => i);
+  const plotted = data.map((row) => {
+    const segment = breaks.filter((start) => (row[index] ?? 0) >= start).length;
+    return {
+      ...row,
+      ...Object.fromEntries(
+        categories.map((category) => [
+          segmentKey(category, segment),
+          row[category],
+        ]),
+      ),
+    };
+  });
 
   return (
     <figure className="ui-chart" style={{ height }}>
@@ -86,7 +106,7 @@ export function LineChart({
       </figcaption>
       <div className="ui-chart-plot">
         <ResponsiveContainer>
-          <RechartsLineChart data={data} margin={{ top: DOT_RADIUS }}>
+          <RechartsLineChart data={plotted} margin={{ top: DOT_RADIUS }}>
             <CartesianGrid className="ui-chart-grid-lines" vertical={false} />
             <XAxis
               axisLine={false}
@@ -135,7 +155,7 @@ export function LineChart({
                 active && payload && payload.length > 0 ? (
                   <ChartTooltip
                     rows={payload.map((item) => {
-                      const category = String(item.dataKey);
+                      const category = String(item.name);
                       return {
                         color: chartColor(categories.indexOf(category)),
                         label: labels[category]!,
@@ -154,71 +174,71 @@ export function LineChart({
               position={{ y: 0 }}
               wrapperStyle={{ outline: "none" }}
             />
-            {categories.map((category, position) => {
+            {categories.flatMap((category, position) => {
               const color = chartColor(position);
-              // Render dots only for isolated points (missing both neighbors); contiguous segments draw as lines.
-              const isolated = new Set(
-                data.flatMap((row, i) =>
-                  row[category] !== undefined &&
-                  data[i - 1]?.[category] === undefined &&
-                  data[i + 1]?.[category] === undefined
-                    ? [i]
-                    : [],
-                ),
-              );
+              return segments.map((segment) => {
+                const key = segmentKey(category, segment);
+                // Render dots only for isolated points (missing both neighbors); contiguous segments draw as lines.
+                const isolated = new Set(
+                  plotted.flatMap((row, i) =>
+                    row[key] !== undefined &&
+                    plotted[i - 1]?.[key] === undefined &&
+                    plotted[i + 1]?.[key] === undefined
+                      ? [i]
+                      : [],
+                  ),
+                );
 
-              return (
-                <Line
-                  activeDot={(props) => (
-                    <Dot
-                      cx={props.cx}
-                      cy={props.cy}
-                      r={DOT_RADIUS}
-                      stroke={props.stroke}
-                      strokeWidth={props.strokeWidth}
-                      style={{ fill: color }}
-                    />
-                  )}
-                  dataKey={category}
-                  dot={
-                    isolated.size
-                      ? (props) => {
-                          if (!isolated.has(props.index)) return null;
-                          return (
-                            <Dot
-                              cx={props.cx}
-                              cy={props.cy}
-                              r={DOT_RADIUS}
-                              style={{ fill: color }}
-                            />
-                          );
+                return (
+                  <Line
+                    activeDot={(props) => (
+                      <Dot
+                        cx={props.cx}
+                        cy={props.cy}
+                        r={DOT_RADIUS}
+                        stroke={props.stroke}
+                        strokeWidth={props.strokeWidth}
+                        style={{ fill: color }}
+                      />
+                    )}
+                    dataKey={key}
+                    dot={
+                      isolated.size
+                        ? (props) => {
+                            if (!isolated.has(props.index)) return null;
+                            return (
+                              <Dot
+                                cx={props.cx}
+                                cy={props.cy}
+                                r={DOT_RADIUS}
+                                style={{ fill: color }}
+                              />
+                            );
+                          }
+                        : false
+                    }
+                    isAnimationActive={false}
+                    key={key}
+                    name={category}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    style={{ stroke: color }}
+                  >
+                    {errorKey && (
+                      <ErrorBar
+                        dataKey={(row: Partial<Record<string, number>>) =>
+                          errorWhisker(row[key], row[errorKey(category)], floor)
                         }
-                      : false
-                  }
-                  isAnimationActive={false}
-                  key={category}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  style={{ stroke: color }}
-                >
-                  {errorKey && (
-                    <ErrorBar
-                      dataKey={(row: Partial<Record<string, number>>) =>
-                        errorWhisker(
-                          row[category],
-                          row[errorKey(category)],
-                          floor,
-                        )
-                      }
-                      direction="y"
-                      isAnimationActive={false}
-                      stroke={color}
-                      strokeWidth={1}
-                    />
-                  )}
-                </Line>
-              );
+                        direction="y"
+                        isAnimationActive={false}
+                        stroke={color}
+                        strokeWidth={1}
+                      />
+                    )}
+                  </Line>
+                );
+              });
             })}
             {children}
           </RechartsLineChart>

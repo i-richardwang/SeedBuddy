@@ -28,11 +28,11 @@ import {
   dateCell,
   decimalCell,
   ratioCell,
+  spreadsheetFilename,
   textCell,
   type Workbook,
   type WorkbookCell,
   type WorkbookSheet,
-  workbookFilename,
 } from "../../lib/spreadsheet/workbook";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
@@ -45,7 +45,7 @@ import {
 } from "./labels";
 
 export function experimentWorkbookFilename(experiment: Experiment): string {
-  return workbookFilename(experiment.name, m.experiments_label());
+  return spreadsheetFilename(experiment.name, m.experiments_label(), "xlsx");
 }
 
 export function experimentWorkbook(
@@ -305,9 +305,12 @@ function provenance(
 ): WorkbookCell[][] {
   const fields: [label: string, value: WorkbookCell][] = [
     [m.model_label(), textCell(modelName(model))],
+    // The model's default can change after archiving; each observation names what it counted.
     [
       m.model_counted_classes_label(),
-      textCell(countedClassesLabel(model.countedClasses, model.id)),
+      experiment.archivedAt === null
+        ? textCell(countedClassesLabel(model.countedClasses, model.id))
+        : blankCell,
     ],
     [m.version_label(), textCell(effectiveVersionId ?? m.exp_no_version())],
     [m.experiment_field_plant_material(), fieldCell(experiment.plantMaterial)],

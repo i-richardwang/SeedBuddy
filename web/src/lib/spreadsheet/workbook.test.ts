@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { dateCell, workbookFilename } from "./workbook";
+import { dateCell, spreadsheetFilename } from "./workbook";
 
 describe("a day in a cell", () => {
   test("is the day itself, at the hour no timezone can move it from", () => {
@@ -25,18 +25,20 @@ describe("a day in a cell", () => {
 
 describe("naming a file", () => {
   test("keeps a name a file system will take", () => {
-    expect(workbookFilename("Germination trial", "Experiments")).toBe(
-      "Germination trial.xlsx",
-    );
+    expect(
+      spreadsheetFilename("Germination trial", "Experiments", "xlsx"),
+    ).toBe("Germination trial.xlsx");
   });
 
   test("will not be read as a path", () => {
-    expect(workbookFilename('MS/B5 "2026" <1>', "Experiments")).toBe(
-      "MS B5 2026 1.xlsx",
+    expect(spreadsheetFilename('MS/B5 "2026" <1>', "Experiments", "csv")).toBe(
+      "MS B5 2026 1.csv",
     );
   });
 
   test("falls back when nothing writable is left", () => {
-    expect(workbookFilename("//", "Experiments")).toBe("Experiments.xlsx");
+    expect(spreadsheetFilename("//", "Experiments", "xlsx")).toBe(
+      "Experiments.xlsx",
+    );
   });
 });

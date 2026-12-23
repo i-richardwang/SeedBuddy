@@ -460,6 +460,16 @@ test("bulk adoption leaves a move into an occupied site pending", async () => {
 
 test("training includes a new human draft only after whole-image confirmation", async () => {
   const { ref, tag, digests, db } = await fixture("training-coverage");
+  // The two confirmed images need both sides between them.
+  for (const [index, split] of [
+    [1, "train"],
+    [2, "val"],
+  ] as const)
+    await setSampleSplit({
+      model: ref.modelId,
+      digest: digests[index]!,
+      split,
+    });
   for (const digest of digests.slice(1))
     await storeAnnotation({ ...ref, digest }, [], null, "reviewer", {
       kind: "save",

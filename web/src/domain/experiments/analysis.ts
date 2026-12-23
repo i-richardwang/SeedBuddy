@@ -1,3 +1,5 @@
+import type { DetectionUncertainty } from "../detection/uncertainty";
+import { sameClasses } from "../models/classes";
 import { cellReading, type EvidenceDay, unfoundClasses } from "./cell-reading";
 import {
   type CultureEvent,
@@ -9,7 +11,9 @@ import type {
   BaselineDay,
   BaselineGap,
   CellReading,
+  CountDrop,
   Exclusion,
+  ObservationImageCell,
   UnitBaseline,
 } from "./read-model";
 import type { Experiment, ExperimentObservation } from "./schema";
@@ -34,6 +38,8 @@ export interface DayAnalysis {
 
 export interface RatedDay extends DayAnalysis {
   rate: number | null;
+  /** A warning only: the day's count and rate stand. */
+  countDrop: CountDrop | null;
 }
 
 export interface UnitAnalysis {
@@ -109,6 +115,53 @@ export function baselineDays(
   );
 }
 
+// Seeds leave this class as they germinate, so its count falls without anything being wrong.
+const fallsNaturally = (classes: readonly string[]) =>
+  classes.includes("ungerminated") && !classes.includes("germinated");
+
+/** The valid days that count fewer of the same classes than the valid day before them. */
+function countDrops(
+  days: readonly {
+    observation: ExperimentObservation;
+    analysis: DayAnalysis;
+  }[],
+): Map<string, CountDrop> {
+  const drops = new Map<string, CountDrop>();
+  let previous: { observation: ExperimentObservation; count: number } | null =
+    null;
+  for (const { observation, analysis } of [...days].sort(
+    (a, b) => a.observation.ordinal - b.observation.ordinal,
+  )) {
+    if (!analysis.reading || analysis.exclusion) continue;
+    const { count } = analysis.reading;
+    const { countedClasses } = observation;
+    if (
+      previous &&
+      count < previous.count &&
+      sameClasses(previous.observation.countedClasses, countedClasses) &&
+      !fallsNaturally(countedClasses)
+    )
+      drops.set(observation.id, {
+        previousCount: previous.count,
+        previousObservation: previous.observation.id,
+      });
+    previous = { observation, count };
+  }
+  return drops;
+}
+
+/** How sure the detection behind an analyzed count was, when some of its boxes scored low. */
+export function countUncertainty(
+  { reading, exclusion }: Pick<DayAnalysis, "reading" | "exclusion">,
+  image: Pick<ObservationImageCell, "uncertainty"> | null,
+): DetectionUncertainty | null {
+  return reading?.source === "detection" &&
+    exclusion === null &&
+    image?.uncertainty?.lowConfidenceCount
+    ? image.uncertainty
+    : null;
+}
+
 // Only later observations can use this denominator.
 export function unitAnalysis(
   unit: { events: readonly CultureEvent[]; baseline: string | null },
@@ -128,12 +181,14 @@ export function unitAnalysis(
       analysis.reading !== null &&
       analysis.exclusion === null &&
       day.observation.ordinal > named.observation.ordinal;
-    return { analysis, rated };
+    return { observation: day.observation, analysis, rated };
   });
+  const drops = countDrops(analysed);
   return {
-    days: analysed.map(({ analysis, rated }) => ({
+    days: analysed.map(({ observation, analysis, rated }) => ({
       ...analysis,
       rate: rated && over.count ? analysis.reading!.count / over.count : null,
+      countDrop: drops.get(observation.id) ?? null,
     })),
     baseline: {
       ...over,

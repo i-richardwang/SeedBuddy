@@ -11,7 +11,7 @@ SeedBuddy is a workbench for seed germination experiments. It counts seeds in cu
 - **Image annotation**: Review and edit boxes starting from detector outputs or AI agent proposals; confirmed reviews supply experiment counts and training data.
 - **Model training**: Train new YOLO26 versions from reviewed samples from the model corpus and compare validation accuracy before switching.
 - **Manual counts & exclusions**: Record bench counts and exclude unclear photos or contaminated/discarded units from statistics.
-- **Statistics & export**: Per-treatment, per-day germination rate, mean, SD, and SE exported to `.xlsx`.
+- **Statistics & export**: Per-treatment, per-day germination rate, mean, SD, and SE exported to `.xlsx`, plus a long-format `.csv` for R and Prism.
 - **Desktop app**: macOS (Apple Silicon) and Windows x64 Electron app that automatically hosts a personal Worker while running. [Releases](https://github.com/i-richardwang/SeedBuddy/releases).
 - **Photo preparation**: [`seedbuddy`](packages/seedbuddy/README.md) CLI groups shots by dish and picks the sharpest countable photo before upload.
 - **AI agents**: Manage experiments, train models, and annotate images via HTTP and MCP.
@@ -74,7 +74,7 @@ See [Development](docs/development.md) for setup, deployment, and verification (
 ## Documentation
 
 - [Records, models and sample corpora](docs/domain.md) — experimental design, model lifecycle, and corpus transfer.
-- [Readings](docs/readings.md) — count precedence, exclusions, germination rates, summaries, and Excel export.
+- [Readings](docs/readings.md) — count precedence, exclusions, germination rates, summaries, and Excel and CSV export.
 - [Images](docs/images.md) — canonicalization, dish analysis, and maintenance loops.
 - [seedctl](docs/seedctl.md) — Workers, local training, tiling, and model delivery.
 - [Desktop app](docs/desktop.md) — macOS/Windows installation, hosted Worker lifecycle, and releases.

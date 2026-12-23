@@ -14,6 +14,7 @@ import { canonicalize } from "../images/ingest";
 import { storeImage } from "../images/store";
 import { database } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { TEST_RUNTIME, ULTRALYTICS_RUNTIME } from "./workers";
 
 export const FIXTURE_DISH: DishCircle = { x: 32, y: 32, radius: 24 };
@@ -28,15 +29,15 @@ export async function analyzedWithDish(
   digest: string,
   circle: DishCircle = FIXTURE_DISH,
 ): Promise<void> {
-  await (
-    await database()
-  )
+  const db = await database();
+  await db
     .update(images)
     .set({
       dishAnalysis: { recipe: DISH_RECIPE_ID, circle },
       dishFramingDigest: framingDigest({ ...FIXTURE_COVERAGE, circle }),
     })
     .where(eq(images.id, digest));
+  inferenceDemandChanged(db);
 }
 
 // Use flat color blocks so lossy AVIF encoding preserves distinct fixture digests.

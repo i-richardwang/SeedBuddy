@@ -44,11 +44,26 @@ export async function closeDatabase(): Promise<void> {
   }
 }
 
+const commitCallbacks = new WeakMap<Executor, (() => void)[]>();
+
 export async function transaction<T>(
   work: (db: Executor) => Promise<T>,
 ): Promise<T> {
   const db = await database();
-  return db.transaction((db) => work(db));
+  const callbacks: (() => void)[] = [];
+  const result = await db.transaction((db) => {
+    commitCallbacks.set(db, callbacks);
+    return work(db);
+  });
+  for (const run of callbacks) run();
+  return result;
+}
+
+/** Runs once the transaction behind `db` commits, never if it rolls back; at once outside a transaction. */
+export function afterCommit(db: Executor, run: () => void): void {
+  const callbacks = commitCallbacks.get(db);
+  if (callbacks) callbacks.push(run);
+  else run();
 }
 
 export function inTransaction<T>(
