@@ -33,13 +33,12 @@ import {
   changesetOps,
   experimentCultureEvents,
   experimentManualReadingRevisions,
-  experimentObservationImages,
   experimentUnits,
   images,
 } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
 import { createModel } from "../models/registry";
-import { createExperiment } from "../testing/experiments";
+import { createExperiment, placePhotos } from "../testing/experiments";
 import { readNavigation } from "./unit-detail";
 
 const RECORDED = "2026-08-20T00:00:00.000Z";
@@ -147,25 +146,28 @@ async function store(
     })),
   );
   await db.insert(images).values(
-    units.map(({ digest, unclear }) => ({
+    units.map(({ digest }) => ({
       id: digest,
       width: EDGE,
       height: EDGE,
       bytes: 1,
-      unclear,
+      // These fixtures have no pixels for another test's analysis worker to read.
+      dishOverride: { kind: "full" as const },
+      dishFramingDigest: "full",
       receivedAt: at,
     })),
   );
-  await db.insert(experimentObservationImages).values(
-    units.map(({ id, digest, code }) => ({
-      ...own,
-      id: randomUUID(),
-      unitId: id,
-      observationId: days.asked.id,
-      imageId: digest,
+  // Place photos before recording the events that take some units off the bench.
+  await placePhotos({
+    experiment: experiment.id,
+    observation: days.asked.id,
+    images: units.map(({ id, digest, code, unclear }) => ({
+      unit: id,
+      digest,
+      unclear,
       filename: `${code}.jpg`,
     })),
-  );
+  });
   await db.insert(experimentCultureEvents).values(
     units.flatMap(({ id: unitId, events }) =>
       events.map(({ id, type, observation }) => ({

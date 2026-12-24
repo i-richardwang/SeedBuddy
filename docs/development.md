@@ -67,6 +67,8 @@ This runs:
 - `make check-web` — production build, architecture/composition/contracts/Prettier checks, Biome lint, TypeScript, `bun test` (note: run web tests directly via `cd web && bun test`; there is no `test` script in `package.json`).
 - `make check-desktop` — desktop build, Prettier, Biome, TypeScript, tests.
 
+The Web and PostgreSQL suites check that each placed photo agrees with its unit’s dish when the suite finishes. `make check-web` also reruns the review queue and corpus split tests in random order on a fresh in-memory database. To reproduce a failure, use the seed printed by Bun, for example `make check-web-order SEED=3`.
+
 For `make check-postgres`, use a dedicated test database and a role with permission to create databases. Migration tests create and drop isolated databases for each upgrade path.
 
 Additional checks:

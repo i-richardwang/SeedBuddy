@@ -23,9 +23,17 @@ import { recordManualReadings } from "../experiments/manual-readings";
 import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
 import { experimentDesign } from "../experiments/read-design";
-import { listManualReadings, listUnits } from "../experiments/records";
+import {
+  atImageUnit,
+  listManualReadings,
+  listUnits,
+} from "../experiments/records";
 import { database, type Executor, snapshot } from "../infra/db/client";
-import { experimentObservationImages } from "../infra/db/schema";
+import {
+  experimentObservationImages,
+  experimentUnits,
+  imageDishes,
+} from "../infra/db/schema";
 import { readModel } from "../models/registry";
 import { experimentRecords } from "../queries/experiment-records";
 import { type UnitView, unitDetail } from "../queries/unit-detail";
@@ -209,6 +217,23 @@ export async function recordsOf(experiment: string) {
     if (!design) throw new Error(`missing experiment ${experiment}`);
     return experimentRecords(design, db);
   });
+}
+
+/** Keep missing digest mappings visible alongside the dish of the unit holding each photo. */
+export function placedDishes(db: Executor) {
+  return db
+    .select({
+      experiment: experimentObservationImages.experimentId,
+      digest: experimentObservationImages.imageId,
+      shown: imageDishes.dishId,
+      unit: experimentUnits.dishId,
+    })
+    .from(experimentObservationImages)
+    .innerJoin(experimentUnits, atImageUnit())
+    .leftJoin(
+      imageDishes,
+      eq(imageDishes.imageId, experimentObservationImages.imageId),
+    );
 }
 
 export async function listObservationImageRefs(experiment: string) {

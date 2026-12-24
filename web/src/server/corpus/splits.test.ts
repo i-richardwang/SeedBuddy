@@ -12,7 +12,6 @@ import { validationBenchmark } from "../inference/benchmark";
 import { database, queryBatches, transaction } from "../infra/db/client";
 import {
   experimentObservationImages,
-  experimentUnits,
   imageDishes,
   images,
   modelSamples,
@@ -24,6 +23,7 @@ import {
   assignImages,
   createExperiment,
   INOCULATED,
+  placedDishes,
   recordsOf,
   unitsOf,
 } from "../testing/experiments";
@@ -596,25 +596,32 @@ test("a photograph taken off its unit brings its dish along to the next one", as
   const [a, p] = before.digests as [string, string];
   await before.remove(p);
   expect(await dishCount([a, p])).toBe(1);
-  const [q] = await photographDish("Moved Y", model, ["mv-q"]);
+  const other = await dishOfDays("Moved Y", model, ["mv-q"]);
+  const [q] = other.digests;
   expect(await dishCount([a, q!])).toBe(2);
-  const [, held] = await photographDish("Moved Z", model, ["mv-p", "mv-r"]);
+  const after = await dishOfDays("Moved Z", model, ["mv-p", "mv-r"]);
+  const [, held] = after.digests;
   expect(await dishCount([a, p, held!])).toBe(1);
-  // Each photograph on a unit shows the dish that unit is.
-  const rows = await (
-    await database()
-  )
-    .select({ shown: imageDishes.dishId, unit: experimentUnits.dishId })
-    .from(experimentObservationImages)
-    .leftJoin(
-      imageDishes,
-      eq(imageDishes.imageId, experimentObservationImages.imageId),
-    )
-    .innerJoin(
-      experimentUnits,
-      eq(experimentUnits.id, experimentObservationImages.unitId),
-    );
-  expect(rows.length).toBeGreaterThan(0);
+  expect(await dishCount([a, q!])).toBe(2);
+
+  const rows = await placedDishes(await database()).where(
+    inArray(experimentObservationImages.experimentId, [
+      before.experiment,
+      other.experiment,
+      after.experiment,
+    ]),
+  );
+  expect(rows).toHaveLength(4);
+  expect(
+    new Map(rows.map(({ digest, experiment }) => [digest, experiment])),
+  ).toEqual(
+    new Map([
+      [a, before.experiment],
+      [q, other.experiment],
+      [p, after.experiment],
+      [held, after.experiment],
+    ]),
+  );
   expect(rows.filter(({ shown, unit }) => shown !== unit)).toEqual([]);
 });
 
