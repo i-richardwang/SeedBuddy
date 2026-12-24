@@ -33,7 +33,6 @@ import {
   changesetOps,
   experimentCultureEvents,
   experimentManualReadingRevisions,
-  experimentManualReadings,
   experimentObservationImages,
   experimentUnits,
   images,
@@ -194,14 +193,6 @@ async function store(
       : [],
   );
   await db.insert(experimentManualReadingRevisions).values(counts);
-  await db.insert(experimentManualReadings).values(
-    counts.map(({ id, unitId, observationId }) => ({
-      ...own,
-      unitId,
-      observationId,
-      revisionId: id,
-    })),
-  );
   const revisions = units.flatMap(({ digest, annotation }) =>
     annotation === "none"
       ? []

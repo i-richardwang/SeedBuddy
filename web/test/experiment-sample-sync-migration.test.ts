@@ -143,7 +143,7 @@ test("units that hold the same photograph become one dish, and so do all their p
     ["f1", "a1"],
   ]);
   const photographs = await db.rows<{ id: string; dish_id: string | null }>(
-    "select id, dish_id from images",
+    "select image.id, shown.dish_id from images image left join image_dishes shown on shown.image_id=image.id",
   );
   expect(
     Object.fromEntries(
@@ -266,16 +266,42 @@ test("no experiment is a source until somebody adds it, and what a person remove
   expect(await reconcile()).toBe(0);
   expect(await samples()).toEqual(["kept"]);
 
-  // A removal keeps no image alive, and leaves with it.
+  // Neither a removal nor a dish keeps an image stored, and both outlast it.
+  const forgotten = digestOf("forgotten");
+  const dish = unitId("d1");
   await addImage("forgotten");
   await db.rows(
     "insert into model_sample_removals(model_id,image_id) values($1,$2)",
-    [MODEL, digestOf("forgotten")],
+    [MODEL, forgotten],
   );
-  await db.rows("delete from images where id=$1", [digestOf("forgotten")]);
-  expect(await db.rows("select image_id from model_sample_removals")).toEqual([
-    { image_id: digestOf("taken") },
+  await db.rows("insert into image_dishes(image_id,dish_id) values($1,$2)", [
+    forgotten,
+    dish,
   ]);
+  await db.rows("delete from images where id=$1", [forgotten]);
+  expect(
+    await db.rows(
+      "select image_id from model_sample_removals order by image_id",
+    ),
+  ).toEqual(
+    [forgotten, digestOf("taken")].sort().map((image_id) => ({ image_id })),
+  );
+  expect(
+    await db.rows("select dish_id from image_dishes where image_id=$1", [
+      forgotten,
+    ]),
+  ).toEqual([{ dish_id: dish }]);
+  await expect(
+    db.rows(
+      "insert into model_sample_removals(model_id,image_id) values($1,'a.jpg')",
+      [MODEL],
+    ),
+  ).rejects.toThrow("model_sample_removals_image_id_check");
+  await expect(
+    db.rows("insert into image_dishes(image_id,dish_id) values('a.jpg',$1)", [
+      dish,
+    ]),
+  ).rejects.toThrow("image_dishes_image_id_check");
 });
 
 test("a source belongs to the model of its experiment, which keeps that model while it is one", async () => {
@@ -310,6 +336,12 @@ test("a source belongs to the model of its experiment, which keeps that model wh
   expect(await sources()).toEqual([
     { model_id: MODEL, experiment_id: deleted },
   ]);
-  await db.rows("delete from experiments where id=$1", [deleted]);
-  expect(await sources()).toEqual([]);
+  // Nor does deleting the experiment take it from the model's sources.
+  const remove = () =>
+    db.rows("delete from experiments where id=$1", [deleted]);
+  await expect(remove()).rejects.toThrow("model_sample_sources_experiment_fk");
+  expect(await sources()).toHaveLength(1);
+  await db.rows("delete from model_sample_sources");
+  await remove();
+  expect(await db.rows("select id from experiments")).toEqual([{ id: moved }]);
 });

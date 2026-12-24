@@ -602,6 +602,7 @@
   ],
   "result_condition_empty": "(empty)",
   "result_condition_experiment_name": "Experiment name",
+  "result_condition_model_classes": "Classes of the model",
   "result_condition_observation_note": "Observation note",
   "result_condition_treatment_name": "Treatment name",
   "result_subjects": "{scope}: {names}",

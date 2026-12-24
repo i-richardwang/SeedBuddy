@@ -142,7 +142,11 @@ export function SummaryTable({
             {observations.map((observation) => (
               <TableHead key={observation.id} colSpan={2} className="border-s">
                 {observationLabel(observation)}
-                <DayClasses observation={observation} experiment={subject} />
+                <DayClasses
+                  observation={observation}
+                  observations={observations}
+                  experiment={subject}
+                />
               </TableHead>
             ))}
           </tr>

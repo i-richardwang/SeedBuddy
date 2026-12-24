@@ -235,9 +235,6 @@ export async function assignObservationImages(
       await releasePlacedPhotos(owner, digests, db);
       for (const photo of displaced) await addInboxPhoto(owner, photo, db);
     }
-    // Last, because it may reach into other experiments and lets in one writer at a time. Every
-    // write to the photographs' own rows waits for it, since another writer may be joining them.
-    await joinDishes(digests, db);
     // Unclear status is keyed by image digest, so it persists if the image is moved.
     await markImagesUnclear(
       assignments
@@ -245,6 +242,8 @@ export async function assignObservationImages(
         .map((assignment) => assignment.digest),
       db,
     );
+    // Last, because it may reach into other experiments and lets in one writer at a time.
+    await joinDishes(digests, db);
     return {
       observation: requireObservation(
         await listObservations(experimentId, db),

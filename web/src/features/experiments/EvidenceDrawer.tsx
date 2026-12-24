@@ -444,7 +444,11 @@ function CompositionSection({
             {[before, observation].map((day) => (
               <TableHead key={day.id} numeric>
                 {observationLabel(day)}
-                <DayClasses observation={day} experiment={experiment} />
+                <DayClasses
+                  observation={day}
+                  observations={observations}
+                  experiment={experiment}
+                />
               </TableHead>
             ))}
             <TableHead numeric>{m.change_label()}</TableHead>

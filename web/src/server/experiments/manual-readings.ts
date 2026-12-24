@@ -24,10 +24,7 @@ import {
   operationTime,
   queryBatches,
 } from "../infra/db/client";
-import {
-  experimentManualReadingRevisions,
-  experimentManualReadings,
-} from "../infra/db/schema";
+import { experimentManualReadingRevisions } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import {
   assertExperimentActive,
@@ -78,7 +75,10 @@ function refuseOvertaken(
   if (moved.length > 0) throw overtaken("counts", moved);
 }
 
-/** Adds to each unit's history and moves what stands with it. The caller holds the experiment's lock. */
+/**
+ * Adds to each unit's history, and the database moves what stands with it. The caller holds the
+ * experiment's lock.
+ */
 async function appendRevisions(
   day: { experimentId: string; observationId: string },
   entries: readonly ManualReadingEntry[],
@@ -86,7 +86,6 @@ async function appendRevisions(
   db: Executor,
 ): Promise<void> {
   const revisions = experimentManualReadingRevisions;
-  const heads = experimentManualReadings;
   const inDay = {
     units: { units: entries.map(({ unit }) => unit) },
     observation: day.observationId,
@@ -116,26 +115,6 @@ async function appendRevisions(
   }));
   for (const batch of queryBatches(added))
     await db.insert(revisions).values(batch);
-  const counted = added.filter(({ tally }) => tally !== null);
-  const withdrawn = added.filter(({ tally }) => tally === null);
-  for (const batch of queryBatches(counted))
-    await db
-      .insert(heads)
-      .values(
-        batch.map(({ id, unitId }) => ({ ...day, unitId, revisionId: id })),
-      )
-      .onConflictDoUpdate({
-        target: [heads.experimentId, heads.unitId, heads.observationId],
-        set: { revisionId: sql`excluded.revision_id` },
-      });
-  if (withdrawn.length > 0) {
-    await db.delete(heads).where(
-      recordsIn(heads, day.experimentId, {
-        units: { units: withdrawn.map(({ unitId }) => unitId) },
-        observation: day.observationId,
-      }),
-    );
-  }
 }
 
 /** Every manual count of the units on a day, newest first, by unit. */

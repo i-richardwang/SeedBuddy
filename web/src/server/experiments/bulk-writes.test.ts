@@ -8,6 +8,7 @@ import {
   experimentManualReadings,
   experimentObservationImages,
   experimentUnits,
+  imageDishes,
   images,
 } from "../infra/db/schema";
 import { createExperiment, INOCULATED } from "../testing/experiments";
@@ -126,11 +127,14 @@ test("one write reaches every unit of an experiment larger than a statement has 
   const dishes = async () => {
     const [row] = await db
       .select({
-        shown: sql<number>`count(distinct ${images.dishId})::int`,
-        apart: sql<number>`count(*) filter (where ${images.dishId} is distinct from ${experimentUnits.dishId})::int`,
+        shown: sql<number>`count(distinct ${imageDishes.dishId})::int`,
+        apart: sql<number>`count(*) filter (where ${imageDishes.dishId} is distinct from ${experimentUnits.dishId})::int`,
       })
       .from(experimentObservationImages)
-      .innerJoin(images, eq(images.id, experimentObservationImages.imageId))
+      .leftJoin(
+        imageDishes,
+        eq(imageDishes.imageId, experimentObservationImages.imageId),
+      )
       .innerJoin(
         experimentUnits,
         eq(experimentUnits.id, experimentObservationImages.unitId),

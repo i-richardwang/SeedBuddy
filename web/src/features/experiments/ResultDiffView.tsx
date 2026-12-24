@@ -255,6 +255,10 @@ const CONDITIONS: Record<ConditionField, ConditionText> = {
   experiment_note: { label: m.experiment_field_notes },
   inoculated_on: { label: m.inoculated_label, value: formatDay },
   model_id: { label: m.model_label },
+  model_classes: {
+    label: m.result_condition_model_classes,
+    value: classesText,
+  },
   effective_version_id: {
     label: m.exp_version_column,
     value: identifierLabel,

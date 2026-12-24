@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { classCount } from "../models/classes";
+import { classCount, sameClasses } from "../models/classes";
 import type { LegacyDayClasses } from "./analysis";
 import { rateKind, rateKindSchema } from "./measurement";
 import {
@@ -409,13 +409,18 @@ const RESULT_COLUMNS = [
 ] as const satisfies readonly ResultColumn[];
 
 /** The columns that hold a condition, by the names they are exported under. */
-export type ConditionField = Extract<
+type ConditionColumnName = Extract<
   (typeof RESULT_COLUMNS)[number],
   { says: ConditionScope }
 >["name"];
 
+/** Which `class_` columns the table has, and in what order. No row says so, least of all an empty one. */
+const CLASS_COLUMNS = "model_classes";
+
+export type ConditionField = ConditionColumnName | typeof CLASS_COLUMNS;
+
 interface ConditionColumn extends ResultColumn {
-  name: ConditionField;
+  name: ConditionColumnName;
   says: ConditionScope;
 }
 
@@ -536,11 +541,15 @@ export const resultDiffSchema = z.strictObject({
   // What the rates on each side mean, whether or not that changed.
   rateKind: changeOf(rateKindSchema),
   // How the experiment was set up, whether or not any number followed. A change made alike to several
-  // treatments, units or days is given once. `field` is the exported column.
+  // treatments, units or days is given once. `field` is the exported column, or `model_classes` for
+  // the classes that have columns of their own.
   conditions: z.array(
     z.strictObject({
       scope: conditionScopeSchema,
-      field: z.enum(CONDITION_COLUMNS.map(({ name }) => name)),
+      field: z.enum([
+        ...CONDITION_COLUMNS.map(({ name }) => name),
+        CLASS_COLUMNS,
+      ]),
       // Empty for the experiment itself.
       subjects: z.array(z.strictObject({ id: z.string(), label: z.string() })),
       ...changeOf(resultValueSchema).shape,
@@ -668,6 +677,24 @@ function subjectChanges(
       ),
     ];
   });
+}
+
+/** A class more or less, or another order, makes another table even where nobody counted the class. */
+function classColumnsChange({
+  before,
+  after,
+}: Change<ResultDesign>): ConditionChange[] {
+  return sameClasses(before.model.classes, after.model.classes)
+    ? []
+    : [
+        {
+          scope: "experiment",
+          field: CLASS_COLUMNS,
+          subjects: [],
+          before: before.model.classes.join(";"),
+          after: after.model.classes.join(";"),
+        },
+      ];
 }
 
 function conditionChanges(
@@ -831,6 +858,7 @@ export function diffResults(
   const afterLines = resultLines(after);
   const was = new Map(beforeLines.map((line) => [lineKey(line), line]));
   const is = new Map(afterLines.map((line) => [lineKey(line), line]));
+  const designs = { before: before.design, after: after.design };
   const changed = union(beforeLines, afterLines, lineKey).flatMap((line) => {
     const key = lineKey(line);
     return cellChange(was.get(key), is.get(key), cellColumns) ?? [];
@@ -840,11 +868,11 @@ export function diffResults(
       before: rateKind(before.design.experiment.measurement),
       after: rateKind(after.design.experiment.measurement),
     },
-    conditions: conditionChanges(beforeLines, afterLines),
-    subjects: subjectChanges(beforeLines, afterLines, {
-      before: before.design,
-      after: after.design,
-    }),
+    conditions: [
+      ...classColumnsChange(designs),
+      ...conditionChanges(beforeLines, afterLines),
+    ],
+    subjects: subjectChanges(beforeLines, afterLines, designs),
     statistics: statisticsChanges(before, after),
     cells: changed.filter(({ kinds }) => !kinds.every(isEvidence)),
     evidence: changed.filter(({ kinds }) => kinds.every(isEvidence)),

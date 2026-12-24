@@ -30,26 +30,33 @@ ALTER TABLE "experiment_units" ALTER COLUMN "dish_id" SET NOT NULL;
 --> statement-breakpoint
 CREATE INDEX "experiment_units_dish_idx" ON "experiment_units" USING btree ("dish_id");
 --> statement-breakpoint
--- A photograph keeps the dish it shows after it leaves its last unit. One no unit ever held shows none.
-ALTER TABLE "images" ADD COLUMN "dish_id" uuid;
+-- A photograph keeps the dish it shows after it leaves its last unit, and after its bytes are collected:
+-- uploaded again, it is the same photograph. So this names a digest and refers to no image. One that no
+-- unit ever held shows none.
+CREATE TABLE "image_dishes" (
+	"image_id" text PRIMARY KEY NOT NULL,
+	"dish_id" uuid NOT NULL,
+	CONSTRAINT "image_dishes_image_id_check" CHECK ("image_dishes"."image_id" ~ '^[0-9a-f]{64}$')
+);
 --> statement-breakpoint
-UPDATE images SET dish_id = unit.dish_id
+INSERT INTO image_dishes (image_id, dish_id)
+SELECT photo.image_id, unit.dish_id
 FROM experiment_observation_images photo
 JOIN experiment_units unit ON unit.experiment_id = photo.experiment_id AND unit.id = photo.unit_id
-WHERE photo.image_id = images.id;
+ON CONFLICT DO NOTHING;
 --> statement-breakpoint
-CREATE INDEX "images_dish_idx" ON "images" USING btree ("dish_id");
+CREATE INDEX "image_dishes_dish_idx" ON "image_dishes" USING btree ("dish_id");
 --> statement-breakpoint
 -- A dish is on one side of a model's split. One with a photograph the model trains on, or has
 -- trained on, belongs to training as a whole.
 UPDATE model_samples sample SET split = 'train'
 WHERE sample.split = 'val' AND EXISTS (
-  SELECT FROM images own
-  JOIN images photo ON photo.dish_id = own.dish_id
-  WHERE own.id = sample.image_id AND (
-    EXISTS (SELECT FROM model_samples other WHERE other.model_id = sample.model_id AND other.image_id = photo.id AND other.split = 'train')
-    OR EXISTS (SELECT FROM training_snapshot_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.id AND trained.split = 'train')
-    OR EXISTS (SELECT FROM training_record_train_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.id)
+  SELECT FROM image_dishes own
+  JOIN image_dishes photo ON photo.dish_id = own.dish_id
+  WHERE own.image_id = sample.image_id AND (
+    EXISTS (SELECT FROM model_samples other WHERE other.model_id = sample.model_id AND other.image_id = photo.image_id AND other.split = 'train')
+    OR EXISTS (SELECT FROM training_snapshot_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.image_id AND trained.split = 'train')
+    OR EXISTS (SELECT FROM training_record_train_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.image_id)
   )
 );
 --> statement-breakpoint
@@ -63,21 +70,19 @@ CREATE TABLE "model_sample_sources" (
 	CONSTRAINT "model_sample_sources_model_id_experiment_id_pk" PRIMARY KEY("model_id","experiment_id")
 );
 --> statement-breakpoint
--- The model is part of the key, so an experiment changes model only after somebody with a say over
--- the old one has taken it out of that model's sources.
-ALTER TABLE "model_sample_sources" ADD CONSTRAINT "model_sample_sources_experiment_fk" FOREIGN KEY ("experiment_id","model_id") REFERENCES "public"."experiments"("id","model_id") ON DELETE cascade ON UPDATE no action;
+-- The model is part of the key, so an experiment changes model, or is deleted, only after somebody with
+-- a say over the model has taken it out of that model's sources.
+ALTER TABLE "model_sample_sources" ADD CONSTRAINT "model_sample_sources_experiment_fk" FOREIGN KEY ("experiment_id","model_id") REFERENCES "public"."experiments"("id","model_id") ON DELETE restrict ON UPDATE no action;
 --> statement-breakpoint
 CREATE INDEX "model_sample_sources_experiment_idx" ON "model_sample_sources" USING btree ("experiment_id");
 --> statement-breakpoint
--- A photograph somebody took out of the samples stays out, whatever the sources hold.
+-- A photograph somebody took out of the samples stays out, whatever the sources hold, and also when it
+-- was collected in the meantime and uploaded again.
 CREATE TABLE "model_sample_removals" (
 	"model_id" text NOT NULL,
 	"image_id" text NOT NULL,
-	CONSTRAINT "model_sample_removals_model_id_image_id_pk" PRIMARY KEY("model_id","image_id")
+	CONSTRAINT "model_sample_removals_model_id_image_id_pk" PRIMARY KEY("model_id","image_id"),
+	CONSTRAINT "model_sample_removals_image_id_check" CHECK ("model_sample_removals"."image_id" ~ '^[0-9a-f]{64}$')
 );
 --> statement-breakpoint
 ALTER TABLE "model_sample_removals" ADD CONSTRAINT "model_sample_removals_model_id_models_id_fk" FOREIGN KEY ("model_id") REFERENCES "public"."models"("id") ON DELETE cascade ON UPDATE no action;
---> statement-breakpoint
-ALTER TABLE "model_sample_removals" ADD CONSTRAINT "model_sample_removals_image_id_images_id_fk" FOREIGN KEY ("image_id") REFERENCES "public"."images"("id") ON DELETE cascade ON UPDATE no action;
---> statement-breakpoint
-CREATE INDEX "model_sample_removals_image_idx" ON "model_sample_removals" USING btree ("image_id");

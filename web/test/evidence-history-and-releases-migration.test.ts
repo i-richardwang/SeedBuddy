@@ -339,39 +339,53 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
     "manual_revision_one_child",
   );
 
-  // What stands is the last count of that very cell, and never an earlier one again.
-  const stand = (revision: string, experiment = active.id) =>
-    db.rows(
-      `update experiment_manual_readings set revision_id=$1
-       where experiment_id=$2 and observation_id=$3`,
-      [
-        revision,
-        experiment,
-        (experiment === active.id ? active : archived).days[0],
-      ],
-    );
-  const again = (revision: string) =>
-    db.rows(
+  // What stands follows the revisions by itself: withdrawn, nothing does, and then the next count.
+  const stands = async () =>
+    (
+      await db.rows<{ revision_id: string }>(
+        `select revision_id from experiment_manual_readings
+         where experiment_id=$1 and unit_id=$2 and observation_id=$3`,
+        [active.id, active.counted, active.days[0]],
+      )
+    ).map(({ revision_id }) => revision_id);
+  expect(await stands()).toEqual([]);
+  const third = await revise(next, { sequence: 1001 });
+  expect(await stands()).toEqual([third]);
+  const fourth = await revise(third, { sequence: 1002 });
+  expect(await stands()).toEqual([fourth]);
+
+  // Nothing else moves it, not even to where it already stands, and not where there is nothing to move.
+  const [elsewhere] = await db.rows<{ id: string }>(
+    `select id from experiment_manual_reading_revisions
+     where experiment_id=$1 and observation_id=$2`,
+    [archived.id, archived.days[0]],
+  );
+  const heads = () =>
+    db.rows("select * from experiment_manual_readings order by revision_id");
+  const before = await heads();
+  for (const [edit, values] of [
+    [
       `insert into experiment_manual_readings(experiment_id,unit_id,observation_id,revision_id)
        values($1,$2,$3,$4)`,
-      [active.id, active.counted, active.days[0], revision],
+      [active.id, active.empty, active.days[0], fourth],
+    ],
+    [
+      `insert into experiment_manual_readings(experiment_id,unit_id,observation_id,revision_id)
+       values($1,$2,$3,$4) on conflict do nothing`,
+      [active.id, active.counted, active.days[0], fourth],
+    ],
+    ["update experiment_manual_readings set revision_id=$1", [root!.id]],
+    ["update experiment_manual_readings set revision_id=$1", [elsewhere!.id]],
+    ["update experiment_manual_readings set revision_id=revision_id", []],
+    ["delete from experiment_manual_readings", []],
+    ["delete from experiment_manual_readings where false", []],
+    ["truncate experiment_manual_readings", []],
+  ] as const)
+    await expect(db.rows(edit, [...values]), edit).rejects.toThrow(
+      "Manual reading heads follow revisions",
     );
-  const last = "stands at the last count of its cell";
-  await expect(stand(next, archived.id)).rejects.toThrow(last);
-  await expect(stand(next)).rejects.toThrow(last);
-  await db.rows(
-    "delete from experiment_manual_readings where experiment_id=$1 and observation_id=$2",
-    [active.id, active.days[0]],
-  );
-  for (const revision of [root!.id, next])
-    await expect(again(revision)).rejects.toThrow(last);
-  const third = await revise(next, { sequence: 1001 });
-  await again(third);
-  await expect(stand(root!.id)).rejects.toThrow(last);
-  const fourth = await revise(third, { sequence: 1002 });
-  await expect(stand(third)).rejects.toThrow(last);
-  await stand(fourth);
-  await expect(stand(third)).rejects.toThrow(last);
+  expect(await heads()).toEqual(before);
+
   // The author's account is still there, and even so their name does not come off.
   for (const edit of [
     `update experiment_manual_reading_revisions set tally='{"germinated":99}'`,
@@ -382,7 +396,7 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
   ])
     await expect(db.rows(edit), edit).rejects.toThrow("immutable");
 
-  // A unit or a day with a count that stands cannot go, and its history cannot go without it.
+  // A unit or a day with a count that stands cannot go.
   for (const [table, id] of [
     ["experiment_units", active.counted],
     ["experiment_observations", active.days[0]],
@@ -401,38 +415,70 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
   ).toEqual([{ recorded_by: "Alice" }]);
 });
 
-test("0029 lets a history go with the unit or the day it is about, once no count stands", async () => {
-  const { active } = await before0029();
+test("0029 keeps the history of a unit or a day that is gone, and takes no more of it", async () => {
+  const { active, archived } = await before0029();
   await applyFrom(db, MIGRATION);
   const app = await db.application();
-  const withdraw = (observation: string) =>
+  const withdraw = ({ id, counted }: Seeded, observation: string) =>
     app.transaction((tx) =>
       enterCounts(
         {
-          experiment: active.id,
+          experiment: id,
           observation,
-          readings: [{ unit: active.counted, tally: null }],
+          readings: [{ unit: counted, tally: null }],
         },
         tx,
       ),
     );
-  const revised = () =>
-    db.rows(
-      `select observation_id, count(*)::int as revisions from experiment_manual_reading_revisions
-       where experiment_id=$1 group by observation_id`,
-      [active.id],
+  const history = (experiment: string) =>
+    db.rows<{ observation_id: string; tally: unknown }>(
+      `select observation_id, tally from experiment_manual_reading_revisions
+       where experiment_id=$1 order by observation_id, sequence`,
+      [experiment],
     );
   const [first, second] = active.days;
-  await withdraw(second);
+  await withdraw(active, first);
+  await withdraw(active, second);
+  const whole = await history(active.id);
+  expect(whole).toHaveLength(4);
   await app.transaction((tx) =>
     deleteObservation({ experiment: active.id, observation: second }, tx),
   );
-  expect(await revised()).toEqual([{ observation_id: first, revisions: 1 }]);
-  await withdraw(first);
   await app.transaction((tx) =>
     deleteUnit({ experiment: active.id, unit: active.counted }, tx),
   );
-  expect(await revised()).toEqual([]);
+  expect(await history(active.id)).toEqual(whole);
+
+  // There is nothing left to count on that day or of that unit, and there never was of another one's.
+  const count = (unit: string, observation: string) =>
+    db.rows(
+      `insert into experiment_manual_reading_revisions(id,experiment_id,unit_id,observation_id,tally,recorded_at)
+       values(gen_random_uuid(),$1,$2,$3,'{"germinated":1}',now())`,
+      [active.id, unit, observation],
+    );
+  for (const unit of [active.counted, archived.counted])
+    await expect(count(unit, first)).rejects.toThrow(
+      "is about a unit of its experiment",
+    );
+  for (const day of [second, archived.days[0]])
+    await expect(count(active.empty, day)).rejects.toThrow(
+      "is about an observation of its experiment",
+    );
+  await count(active.empty, first);
+
+  // An experiment that was never released still goes whole.
+  await db.rows("update experiments set archived_at=null where id=$1", [
+    archived.id,
+  ]);
+  for (const day of archived.days) await withdraw(archived, day);
+  await db.rows(
+    "delete from experiment_observation_images where experiment_id=$1",
+    [archived.id],
+  );
+  await db.rows("delete from legacy_archived_image_pins");
+  await db.rows("delete from experiments where id=$1", [archived.id]);
+  expect(await history(archived.id)).toEqual([]);
+  expect(await history(active.id)).toHaveLength(5);
 });
 
 test("0029 numbers releases once each and keeps them, their experiment and their photographs", async () => {
@@ -529,7 +575,11 @@ test("0029 numbers releases once each and keeps them, their experiment and their
   await expect(
     db.rows("delete from images where id=$1", [IMAGE]),
   ).rejects.toThrow("result_release_images_image_fk");
-  await db.rows("delete from experiment_manual_readings");
+  // Every count that stands is withdrawn, or they would keep the experiments by themselves.
+  await db.rows(
+    `insert into experiment_manual_reading_revisions(id,parent_revision_id,experiment_id,unit_id,observation_id,recorded_at)
+     select gen_random_uuid(),revision_id,experiment_id,unit_id,observation_id,now() from experiment_manual_readings`,
+  );
   await expect(
     db.rows("delete from experiments where id=$1", [active.id]),
   ).rejects.toThrow("result_release_experiment_fk");

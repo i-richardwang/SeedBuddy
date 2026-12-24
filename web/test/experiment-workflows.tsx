@@ -2086,6 +2086,45 @@ const legacyDays = [
   { ...observation(2), numeratorClasses: ["germinated", "dead"] },
   { ...observation(3), numeratorClasses: ["germinated"] },
 ];
+// Each day says what it counted, the last one too, which counted what the measurement says.
+await render(
+  <TreatmentSummary
+    experiment={{
+      ...source.experiment,
+      measurement: measuredDay(["germinated"], ["ungerminated", "germinated"]),
+    }}
+    treatments={[treatment]}
+    observations={legacyDays}
+    fingerprint="legacy"
+    summary={{
+      rateKind: "rate",
+      unrated: [],
+      cells: legacyDays.map((day) => ({
+        treatment: treatment.id,
+        observation: day.id,
+        count: { n: 1, mean: 5, sd: null, se: null },
+        rate: null,
+        compositionChange: { count: null, rate: null },
+      })),
+    }}
+    empty={null}
+  />,
+);
+assert.deepEqual(
+  Array.from(
+    body.querySelectorAll("table thead tr:first-child th"),
+    (head) => head.textContent,
+  ).slice(1),
+  [
+    ["Sep 1, 2026", "Ungerminated, Germinated, and Dead"],
+    ["Sep 2, 2026", "Germinated and Dead"],
+    ["Sep 3, 2026", "Germinated"],
+  ].map(
+    ([day, classes]) =>
+      `${day}${m.measurement_counted_classes({ classes: classes! })}`,
+  ),
+);
+await render(null);
 const legacyCounts = [10, 5, 5];
 const legacyComparison = (from: number, to: number) =>
   render(
@@ -2129,9 +2168,23 @@ assert.ok(
   ),
   "the day that counted other classes says which",
 );
+assert.ok(
+  body.textContent?.includes(
+    m.measurement_counted_classes({ classes: "Germinated" }),
+  ),
+  "and so does the day that counted what the measurement says",
+);
 legacyDays[1] = { ...legacyDays[1]!, numeratorClasses: ["germinated"] };
 await legacyComparison(1, 2);
 assert.ok(body.textContent?.includes(m.change_label()));
+// Where every day counts what the measurement says, that is said once, and under no day.
+legacyDays[0] = { ...legacyDays[0]!, numeratorClasses: ["germinated"] };
+await legacyComparison(1, 2);
+assert.ok(
+  !body.textContent?.includes(
+    m.measurement_counted_classes({ classes: "Germinated" }),
+  ),
+);
 
 // Two photos of a dish line up on it, however each was taken.
 for (const [side, extent] of [

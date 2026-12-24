@@ -6,7 +6,7 @@ import { lockUnitRows } from "../infra/db/locks";
 import {
   experimentObservationImages,
   experimentUnits,
-  images,
+  imageDishes,
 } from "../infra/db/schema";
 import { atImageUnit } from "./records";
 
@@ -32,8 +32,8 @@ function sameDishes(pairs: readonly (readonly [string, string])[]) {
 /**
  * Makes one dish of the units and photographs that these placements show to be one, in whichever
  * experiments they are. A photograph shows the dish it was first placed on, whether or not a unit
- * still holds it, so its next unit is that dish too. This only ever joins. The caller holds the
- * photographs' locks, so nobody else is giving one of them to a unit.
+ * still holds it or it was uploaded again since, so its next unit is that dish too. This only ever
+ * joins. The caller holds the photographs' locks, so nobody else is giving one of them to a unit.
  */
 export async function joinDishes(
   digests: readonly string[],
@@ -42,13 +42,16 @@ export async function joinDishes(
   await lockUnitRows(db);
   const placed = await db
     .select({
-      digest: images.id,
-      shown: images.dishId,
+      digest: experimentObservationImages.imageId,
+      shown: imageDishes.dishId,
       dish: experimentUnits.dishId,
     })
     .from(experimentObservationImages)
     .innerJoin(experimentUnits, atImageUnit())
-    .innerJoin(images, eq(images.id, experimentObservationImages.imageId))
+    .leftJoin(
+      imageDishes,
+      eq(imageDishes.imageId, experimentObservationImages.imageId),
+    )
     .where(among(experimentObservationImages.imageId, digests));
   const joined = sameDishes(
     placed.flatMap(({ shown, dish }) =>

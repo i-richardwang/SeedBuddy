@@ -37,7 +37,7 @@
   "error_experiment_model_locked": "An experiment’s model is fixed once its first observation is recorded.",
   "error_experiment_released": "This experiment has published result versions, so it can’t be deleted or given another model.",
   "error_experiment_retired_pin": "Choose an active model version to pin this experiment.",
-  "error_experiment_sample_source": "This experiment supplies samples to its model. Ask someone who can edit models to turn that off in Manage sample sources, then change the model.",
+  "error_experiment_sample_source": "This experiment supplies samples to its model. Ask someone who can edit models to turn that off in Manage sample sources, then change the model or delete the experiment.",
   "error_forbidden": "You don’t have permission to do this.",
   "error_image_already_used": "Already in this experiment: {images}.",
   "error_image_already_used_item": "{file} ({unit}, {day})",

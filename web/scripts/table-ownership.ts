@@ -18,7 +18,7 @@ const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
     "modelSampleTags",
     "modelSampleTagItems",
   ],
-  images: ["images"],
+  images: ["images", "imageDishes"],
   photos: ["photoInbox"],
   annotations: [
     "annotations",

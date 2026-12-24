@@ -510,6 +510,7 @@
   ],
   "result_condition_empty": "（空）",
   "result_condition_experiment_name": "实验名称",
+  "result_condition_model_classes": "模型类别",
   "result_condition_observation_note": "观测备注",
   "result_condition_treatment_name": "处理名称",
   "result_subjects": "{scope}：{names}",

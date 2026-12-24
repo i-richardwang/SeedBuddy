@@ -150,15 +150,7 @@ export async function updateExperiment(
         throw new ExperimentModelConflictError(
           "An experiment with a released result must retain its model",
         );
-      if (
-        await db.$count(
-          modelSampleSources,
-          eq(modelSampleSources.experimentId, experimentId),
-        )
-      )
-        throw new ExperimentSampleSourceError(
-          "This experiment supplies the samples of its model; ask someone who can edit models to stop that before changing the model",
-        );
+      await refuseSampleSource(experimentId, "changing its model", db);
     }
     const boundModel = await requireModel(newModel ?? current.modelId, db);
     if (page.inoculatedOn !== current.inoculatedOn) {
@@ -199,6 +191,23 @@ export async function updateExperiment(
   });
 }
 
+/** What a model's samples come from is decided about the model, so a write here never ends it. */
+async function refuseSampleSource(
+  experimentId: string,
+  change: string,
+  db: Executor,
+): Promise<void> {
+  if (
+    await db.$count(
+      modelSampleSources,
+      eq(modelSampleSources.experimentId, experimentId),
+    )
+  )
+    throw new ExperimentSampleSourceError(
+      `This experiment supplies the samples of its model; ask someone who can edit models to stop that before ${change}`,
+    );
+}
+
 export async function deleteExperiment(
   value: ExperimentRef,
   db?: Executor,
@@ -216,6 +225,7 @@ export async function deleteExperiment(
         "An experiment with a released result cannot be deleted",
       );
     }
+    await refuseSampleSource(experiment, "deleting it", db);
     await lockUnitRows(db);
     await db.delete(experiments).where(eq(experiments.id, experiment));
   });

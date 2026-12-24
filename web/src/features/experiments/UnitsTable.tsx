@@ -466,7 +466,11 @@ export function UnitsTable({
                   treatments={treatments}
                   treatment={treatment}
                 />
-                <DayClasses observation={observation} experiment={experiment} />
+                <DayClasses
+                  observation={observation}
+                  observations={observations}
+                  experiment={experiment}
+                />
               </TableHead>
             ))}
           </tr>

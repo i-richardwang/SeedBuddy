@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { ExperimentSampleSourceError } from "../../domain/experiments/errors";
+import { discardCancelledRuns } from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/documents";
 import { updateExperiment } from "../experiments/design";
 import { createObservation } from "../experiments/observations";
@@ -9,11 +10,16 @@ import {
   deleteCultureEvent,
   deleteExperiment,
   recordCultureEvents,
+  unassignObservationImage,
 } from "../experiments/public";
-import { clearImageUnclear, markImageUnclear } from "../images/public";
+import {
+  clearImageUnclear,
+  collectImages,
+  markImageUnclear,
+} from "../images/public";
 import { followCorpusSync } from "../infra/corpus-sync";
 import { database, transaction } from "../infra/db/client";
-import { modelSampleSources } from "../infra/db/schema";
+import { images, modelSampleSources } from "../infra/db/schema";
 import { createModel, lockCorpus } from "../models/public";
 import { modelDetail } from "../queries/public";
 import {
@@ -25,6 +31,7 @@ import {
   assignImages,
   createExperiment,
   INOCULATED,
+  listObservationImageRefs,
   unitsOf,
 } from "../testing/experiments";
 import { storeTexts } from "../testing/images";
@@ -149,7 +156,7 @@ test("adding a source brings in the photographs it counts and somebody confirmed
   expect(await sampled(model)).toEqual([ready, unconfirmed].sort());
 });
 
-test("a model draws only on its own experiments, and one it draws on keeps its model", async () => {
+test("a model draws only on its own experiments, and one it draws on stays as its source", async () => {
   const { model, experiment, turn } = await dishes("source-model", 1);
   const { id: other } = await createModel({
     id: "source-other",
@@ -207,7 +214,15 @@ test("a model draws only on its own experiments, and one it draws on keeps its m
   expect(await sources()).toEqual([
     { modelId: other, experimentId: experiment.id },
   ]);
-  await deleteExperiment({ experiment: experiment.id });
+  const remove = () => deleteExperiment({ experiment: experiment.id });
+  await expect(remove()).rejects.toThrow(ExperimentSampleSourceError);
+  expect(await sources()).toHaveLength(1);
+  await setModelSampleSource({
+    model: other,
+    experiment: experiment.id,
+    enabled: false,
+  });
+  await remove();
   expect(await sources()).toEqual([]);
 });
 
@@ -254,6 +269,34 @@ test("a photograph removed by hand stays out until it is added by hand", async (
   expect(await reconcile(model)).toBe(0);
   expect(await add()).toEqual({ added: 1, existing: 0 });
   expect(await sampled(model)).toEqual([...digests].sort());
+});
+
+test("a photograph removed by hand stays out though it was collected and uploaded again", async () => {
+  const id = "sync-forgotten";
+  const { model, experiment, units, photograph } = await dishes(id, 1, true);
+  const { observation, digests } = await photograph("2026-08-08");
+  const [removed] = digests as [string];
+  // Nobody has annotated it, so once it is out nothing keeps it stored.
+  await addModelSamples({
+    model,
+    images: [{ digest: removed, filename: "A-1.jpg" }],
+  });
+  await removeModelSamples({ model, digests: [removed] });
+  for (const ref of (await listObservationImageRefs(experiment.id)).values())
+    await unassignObservationImage(ref);
+  const later = new Date(Date.now() + 25 * 60 * 60 * 1000);
+  expect(await collectImages(discardCancelledRuns, later)).toContain(removed);
+  const stored = async () =>
+    (await database()).$count(images, eq(images.id, removed));
+  expect(await stored()).toBe(0);
+
+  await assignImages(experiment.id, observation.id, units, {
+    "A-1": `${id}-A-1-2026-08-08`,
+  });
+  expect(await stored()).toBe(1);
+  await confirm(model, [removed]);
+  expect(await reconcile(model)).toBe(0);
+  expect(await sampled(model)).toEqual([]);
 });
 
 test("whatever lets a photograph count notes that the samples may be behind, once it is committed", async () => {

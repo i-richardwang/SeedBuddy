@@ -37,7 +37,7 @@
   "error_experiment_model_locked": "实验已有观测记录，无法更换识别模型。",
   "error_experiment_released": "此实验已发布结果版本，不能删除，也不能更换识别模型。",
   "error_experiment_retired_pin": "请选择可用的模型版本来固定此实验的识别版本。",
-  "error_experiment_sample_source": "该实验正作为模型样本来源。请先由具备模型权限的操作者在“管理样本来源”中移除，再更换识别模型。",
+  "error_experiment_sample_source": "该实验正作为模型样本来源。请先由具备模型权限的操作者在“管理样本来源”中移除，再更换识别模型或删除实验。",
   "error_forbidden": "无权限执行此操作。",
   "error_image_already_used": "已在本实验中使用：{images}。",
   "error_image_already_used_item": "{file}（{unit} · {day}）",

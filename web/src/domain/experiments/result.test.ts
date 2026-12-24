@@ -106,6 +106,43 @@ test("a result does not differ from itself, whatever order it is listed in", () 
   });
 });
 
+describe("the classes of the model, whose columns the table has", () => {
+  const classes = base.model.classes;
+  test.each([
+    ["one more, though nothing counts it", [...classes, "mouldy"], []],
+    // Every photograph has a count of it, on the side that has the column.
+    [
+      "one less",
+      classes.slice(0, -1),
+      base.images.map(() => ["classes" as const]),
+    ],
+    ["the same in another order", [...classes].reverse(), []],
+  ])("%s", (_, others, cells) => {
+    const other = records({
+      ...base,
+      model: { ...base.model, classes: others },
+    });
+    for (const [before, after] of [
+      [base, other],
+      [other, base],
+    ] as const) {
+      const diff = diffOf(before, after);
+      expect(isSameResult(diff)).toBe(false);
+      expect(diff).toMatchObject({ evidence: [], statistics: [] });
+      expect(diff.cells.map(({ kinds }) => kinds)).toEqual(cells);
+      expect(diff.conditions).toEqual([
+        {
+          scope: "experiment",
+          field: "model_classes",
+          subjects: [],
+          before: before.model.classes.join(";"),
+          after: after.model.classes.join(";"),
+        },
+      ]);
+    }
+  });
+});
+
 describe("a condition changed with every count left as it was", () => {
   const condition = (diff: ResultDiff) => {
     expect(isSameResult(diff)).toBe(false);
@@ -450,8 +487,19 @@ const group =
     })),
   });
 
+const classes =
+  (change: (classes: string[]) => string[]): Edit =>
+  (source) => ({
+    ...source,
+    model: { ...source.model, classes: change(source.model.classes) },
+  });
+
 /** Everything a result can be made to say otherwise, and some things it never says. */
 const EDITS: readonly Edit[] = [
+  classes((all) => [...new Set([...all, "mouldy"])]),
+  classes((all) => all.filter((name) => name !== "mouldy")),
+  classes((all) => all.filter((name) => name !== "empty")),
+  classes((all) => [...all].reverse()),
   setting({ name: "Renamed" }),
   setting({ plantMaterial: "Col-0" }),
   setting({ explantType: "Seeds" }),
@@ -574,12 +622,12 @@ const EDITS: readonly Edit[] = [
 /** The exported table, whatever order its rows come in. */
 function exported({ columns, rows }: ResultTable) {
   const at = (row: ResultValue[], name: string) => row[columns.indexOf(name)];
-  return rows
-    .map((row) => ({
-      key: `${at(row, "unit_id")}:${at(row, "observation_id")}`,
-      row: Object.fromEntries(columns.map((name, index) => [name, row[index]])),
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
+  const key = (row: ResultValue[]) =>
+    `${at(row, "unit_id")}:${at(row, "observation_id")}`;
+  return {
+    columns,
+    rows: [...rows].sort((a, b) => key(a).localeCompare(key(b))),
+  };
 }
 
 test("two results are the same exactly when their exported tables are", () => {

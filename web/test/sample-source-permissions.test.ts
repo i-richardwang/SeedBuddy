@@ -24,8 +24,8 @@ import { serveAgentOperationCall } from "../src/server/transport/http/agent";
 import { serveMcp } from "../src/server/transport/mcp/server";
 
 type Input = Record<string, unknown>;
-/** What an entry answered: the operation's result, or that it was refused. */
-type Answer = { result: unknown } | { refused: string };
+/** What an entry answered: the operation's result, or why it was refused and with which code. */
+type Answer = { result: unknown } | { refused: string; code: string };
 type Call = (secret: string, name: string, input: Input) => Promise<Answer>;
 
 const http: Call = async (secret, name, input) => {
@@ -38,7 +38,11 @@ const http: Call = async (secret, name, input) => {
     }),
   );
   const body = await response.json();
-  return response.ok ? body : { refused: body.error.message };
+  if (response.ok) return body;
+  const { code, message } = body.error;
+  // Over HTTP a conflict is a status too.
+  expect(response.status === 409).toBe(code === "conflict");
+  return { refused: message, code };
 };
 
 const mcp: Call = async (secret, name, input) => {
@@ -51,10 +55,13 @@ const mcp: Call = async (secret, name, input) => {
     ),
   );
   const { result, error } = await rpcMessage(response);
-  if (error) return { refused: error.message };
-  return result.isError
-    ? { refused: result.content[0].text }
-    : { result: result.structuredContent };
+  if (error) return { refused: error.message, code: String(error.code) };
+  if (!result.isError) return { result: result.structuredContent };
+  const { text } = result.content[0];
+  // Input that does not fit the schema is refused before the operation, in words alone.
+  if (!text.startsWith("{")) return { refused: text, code: "invalid_request" };
+  const { code, message } = JSON.parse(text);
+  return { refused: message, code };
 };
 
 const secrets = {} as Record<"experiments" | "models" | "both", string>;
@@ -123,7 +130,10 @@ describe.each([
   ["HTTP", http, "authorized scope is required"],
   ["MCP", mcp, "not found"],
 ] as const)("a key over %s", (entry, call, unavailable) => {
-  const denied = { refused: expect.stringContaining(unavailable) };
+  const denied = {
+    refused: expect.stringContaining(unavailable),
+    code: expect.any(String),
+  };
   const id = (name: string) => `${entry.toLowerCase()}-${name}`;
 
   test("for experiments alone says nothing about a model's samples", async () => {
@@ -199,7 +209,10 @@ describe.each([
     expect(await corpora()).toEqual(before);
 
     // The setting is gone from both, so even a key for models cannot reach samples this way.
-    const unknown = { refused: expect.stringContaining("syncSamples") };
+    const unknown = {
+      refused: expect.stringContaining("syncSamples"),
+      code: "invalid_request",
+    };
     for (const secret of [secrets.experiments, secrets.both]) {
       expect(
         await call(secret, "create-experiment", {
@@ -259,13 +272,49 @@ describe.each([
     // A key for both ends it in the open, as a decision about the model.
     for (const secret of [secrets.experiments, secrets.both])
       expect(await change(secret)).toEqual({
-        refused: expect.stringContaining("supplies the samples of its model"),
+        refused: expect.stringContaining("before changing its model"),
+        code: "conflict",
       });
     expect(await corpora()).toEqual(before);
     expect(await turn(false)).toHaveProperty("result");
     expect(await change(secrets.experiments)).toMatchObject({
       result: { modelId: other },
     });
+  });
+
+  test("for experiments cannot take one out of its model's sources by deleting it", async () => {
+    const { id: model } = await createModel({
+      id: id("deleted"),
+      name: id("deleted"),
+      classes: ["seed"],
+    });
+    const { id: experiment } = await createExperiment({
+      model,
+      name: id("deleted"),
+      inoculatedOn: INOCULATED,
+    });
+    const turn = (enabled: boolean) =>
+      call(secrets.models, "set-model-sample-source", {
+        model,
+        experiment,
+        enabled,
+      });
+    const remove = (secret: string) =>
+      call(secret, "delete-experiment", { experiment });
+    const sources = async () =>
+      (await corpora()).sources.filter((row) => row.modelId === model);
+    expect(await turn(true)).toHaveProperty("result");
+    for (const secret of [secrets.experiments, secrets.both])
+      expect(await remove(secret)).toEqual({
+        refused: expect.stringContaining("before deleting it"),
+        code: "conflict",
+      });
+    expect(await sources()).toEqual([
+      { modelId: model, experimentId: experiment },
+    ]);
+    expect(await turn(false)).toHaveProperty("result");
+    expect(await remove(secrets.experiments)).toHaveProperty("result");
+    expect(await sources()).toEqual([]);
   });
 
   test("for models decides which experiments its samples come from, and edits none", async () => {

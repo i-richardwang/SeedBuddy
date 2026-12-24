@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import {
   cancelAnnotationRun,
@@ -13,7 +13,7 @@ import { createObservation } from "../experiments/observations";
 import { unassignObservationImage } from "../experiments/public";
 import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
 import { database, transaction } from "../infra/db/client";
-import { annotationPreviews, images } from "../infra/db/schema";
+import { annotationPreviews, imageDishes } from "../infra/db/schema";
 import { createModel } from "../models/public";
 import {
   assignImages,
@@ -155,7 +155,7 @@ test("a directly uploaded sample roots its image until removed from the model co
   expect(await collectImages(discardCancelledRuns, later)).toContain(digest!);
 });
 
-test("a photograph some run trained on stays, and with it the dish it shows", async () => {
+test("a photograph some run trained on stays, and the dish it shows is known of the others too", async () => {
   const { digests, images: placed } = await observeImages("trained and gone", [
     "gc-trained",
     "gc-untrained",
@@ -193,13 +193,15 @@ test("a photograph some run trained on stays, and with it the dish it shows", as
   const collected = await collectImages(discardCancelledRuns, later);
   expect(collected).toContain(untrained);
   expect(collected).not.toContain(trained);
-  const [kept] = await (
+  const shown = await (
     await database()
   )
-    .select({ dish: images.dishId })
-    .from(images)
-    .where(eq(images.id, trained));
-  expect(kept!.dish).not.toBeNull();
+    .select({ digest: imageDishes.imageId })
+    .from(imageDishes)
+    .where(inArray(imageDishes.imageId, [trained, untrained]));
+  expect(shown.map(({ digest }) => digest).sort()).toEqual(
+    [trained, untrained].sort(),
+  );
 });
 
 test("a running annotation pins the image and cancels its previews before collection", async () => {

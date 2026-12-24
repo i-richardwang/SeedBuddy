@@ -18,6 +18,7 @@ See [Readings](readings.md) for count precedence, baselines, exclusions, and sum
 - **Archive**: An archived experiment is read-only and leaves the active list. Archiving one that has records publishes a result version, which the experiment reads until it is reopened.
 - **Lifetime invariants**:
   - Photos, manual counts, and culture events block deletion of their unit, observation, treatment, or experiment. Deleting an eligible treatment deletes its units.
+  - An experiment that is a [source of samples](#sample-sync) cannot be deleted or change its model until someone with a say over the model removes it from the sources.
   - Result versions are never edited or deleted. An experiment with one, made by archiving included, cannot be deleted or change its model, even after its records are cleared. Its units and observations can still be deleted when they hold no records; the version keeps its own copy.
   - Start date and observation date edits must preserve event lifetimes.
   - Terminal culture events (`discarded`, `harvested`, `missing`) occur at most once per unit with no subsequent records.
@@ -49,7 +50,7 @@ The live benchmark starts with confirmed validation samples. It excludes every i
 
 Photos of one dish show the same seeds on different days. A version scored on one after training on another would be scored on what it has seen, so a dish is on one side of a model’s split as a whole.
 
-- **Which photos show one dish**: Every unit has a `dish_id`, at first its own. A photo shows the dish of the first unit it is given to, and keeps showing it after it leaves that unit. Giving it to another unit, whether or not the first still holds it, makes both one dish, and so on through any chain of shared photos. It makes no difference whether the shared photo is a sample. Dishes are only ever joined: no removal, move or deletion parts them. That includes a photo given to the wrong unit and then moved, whose two units stay one dish. Only a photo that never had a unit is a dish of its own.
+- **Which photos show one dish**: Every unit has a `dish_id`, at first its own. A photo shows the dish of the first unit it is given to, and keeps showing it after it leaves that unit. Giving it to another unit, whether or not the first still holds it, makes both one dish, and so on through any chain of shared photos. It makes no difference whether the shared photo is a sample. Dishes are only ever joined: no removal, move or deletion parts them. That includes a photo given to the wrong unit and then moved, whose two units stay one dish. Neither does deleting the photo from storage: uploaded again, it shows the dish it showed before. Only a photo that never had a unit is a dish of its own.
 - **New samples** follow their dish. If any of its photos is in train or was trained on, they train. If its samples validate, they validate. Otherwise an imported manifest’s split decides, or else a hash of the dish. A corpus that would lack one side gets a dish on it.
 - **Changing a split** moves every sample of the dish, and the workbench says how many. A dish with a photo the model has trained on cannot move to validation.
 - **Joining dishes later** can bring a dish onto both sides. It then moves to train as a whole, at the latest before a run freezes its samples, and no dishes can be joined between that move and the freeze. No snapshot holds a dish on both sides or validates on a dish the model has already trained on.
@@ -60,9 +61,9 @@ An experiment can be a source of its model’s samples: its photos then join the
 
 - **When**: Adding a source adds every photo that qualifies at once. After that, photos join in the background, seconds after whatever made them eligible: a confirmed annotation, a cleared unclear mark, a removed culture event. Starting a training run syncs first, whatever scope it trains on, so no confirmed photo is missing from the samples it freezes.
 - **Only adds**: Marking a photo unclear later, excluding its unit or removing the source leaves samples in place. Remove them in the corpus.
-- **Removal is remembered**: Removing a sample from the corpus keeps the sync from adding it back. Adding the image by hand, from an experiment or a manifest, lifts that.
+- **Removal is remembered**: Removing a sample from the corpus keeps the sync from adding it back, also when the photo has since been deleted from storage and is uploaded again. Adding the image by hand, from an experiment or a manifest, lifts that.
 - **Archived experiments** keep syncing, since an archive freezes readings and not the model’s corpus.
-- **Changing an experiment’s model** is refused while the experiment is a source. Someone with the `models` scope removes it from the old model’s sources first, and can then add it to the new one’s.
+- **Changing an experiment’s model or deleting the experiment** is refused while it is a source. Someone with the `models` scope removes it from the model’s sources first, and can later add it to those of its new model.
 - **Tags**: Synced samples have none, so a run scoped to tags does not include them until they are tagged.
 
 ## Corpus transfer

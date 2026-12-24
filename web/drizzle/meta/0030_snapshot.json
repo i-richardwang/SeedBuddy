@@ -1436,31 +1436,14 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "manual_revision_unit_fk": {
-          "name": "manual_revision_unit_fk",
+        "manual_revision_experiment_fk": {
+          "name": "manual_revision_experiment_fk",
           "tableFrom": "experiment_manual_reading_revisions",
-          "tableTo": "experiment_units",
+          "tableTo": "experiments",
           "columnsFrom": [
-            "experiment_id",
-            "unit_id"
+            "experiment_id"
           ],
           "columnsTo": [
-            "experiment_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "manual_revision_observation_fk": {
-          "name": "manual_revision_observation_fk",
-          "tableFrom": "experiment_manual_reading_revisions",
-          "tableTo": "experiment_observations",
-          "columnsFrom": [
-            "experiment_id",
-            "observation_id"
-          ],
-          "columnsTo": [
-            "experiment_id",
             "id"
           ],
           "onDelete": "cascade",
@@ -2711,6 +2694,52 @@
       },
       "isRLSEnabled": false
     },
+    "public.image_dishes": {
+      "name": "image_dishes",
+      "schema": "",
+      "columns": {
+        "image_id": {
+          "name": "image_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "dish_id": {
+          "name": "dish_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "image_dishes_dish_idx": {
+          "name": "image_dishes_dish_idx",
+          "columns": [
+            {
+              "expression": "dish_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "image_dishes_image_id_check": {
+          "name": "image_dishes_image_id_check",
+          "value": "\"image_dishes\".\"image_id\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.images": {
       "name": "images",
       "schema": "",
@@ -2770,12 +2799,6 @@
           "notNull": true,
           "default": false
         },
-        "dish_id": {
-          "name": "dish_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "received_at": {
           "name": "received_at",
           "type": "timestamp with time zone",
@@ -2789,21 +2812,6 @@
           "columns": [
             {
               "expression": "received_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "images_dish_idx": {
-          "name": "images_dish_idx",
-          "columns": [
-            {
-              "expression": "dish_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3450,23 +3458,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "model_sample_removals_image_idx": {
-          "name": "model_sample_removals_image_idx",
-          "columns": [
-            {
-              "expression": "image_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "model_sample_removals_model_id_models_id_fk": {
           "name": "model_sample_removals_model_id_models_id_fk",
@@ -3474,19 +3466,6 @@
           "tableTo": "models",
           "columnsFrom": [
             "model_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "model_sample_removals_image_id_images_id_fk": {
-          "name": "model_sample_removals_image_id_images_id_fk",
-          "tableFrom": "model_sample_removals",
-          "tableTo": "images",
-          "columnsFrom": [
-            "image_id"
           ],
           "columnsTo": [
             "id"
@@ -3506,7 +3485,12 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "model_sample_removals_image_id_check": {
+          "name": "model_sample_removals_image_id_check",
+          "value": "\"model_sample_removals\".\"image_id\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.model_sample_sources": {
@@ -3556,7 +3540,7 @@
             "id",
             "model_id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },

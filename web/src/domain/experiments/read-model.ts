@@ -78,6 +78,13 @@ const experimentBinding = {
   effectiveVersionId: z.string().nullable(),
 };
 
+/** A model as a result names it. Its settings change no result, and go on changing after one was kept. */
+const namedModelSchema = z.strictObject({
+  id: resourceIdSchema,
+  name: modelSchema.shape.name,
+  classes: modelSchema.shape.classes,
+});
+
 const designObservationSchema = experimentObservationSchema.extend({
   // What the day counts: the measurement's numerator classes, except in a result kept from before
   // an experiment had one measurement, where days could differ.
@@ -96,21 +103,24 @@ const experimentDesignSchema = z.strictObject({
 
 export type ExperimentDesign = z.infer<typeof experimentDesignSchema>;
 
-/**
- * What a result was set up as. It names its model and keeps none of the model's settings, which change
- * no result and go on changing after one was kept.
- */
+/** What a result was set up as. */
 export const resultDesignSchema = experimentDesignSchema
   .omit({ defaultVersionId: true })
-  .extend({
-    model: z.strictObject({
-      id: resourceIdSchema,
-      name: modelSchema.shape.name,
-      classes: modelSchema.shape.classes,
-    }),
-  });
+  .extend({ model: namedModelSchema });
 
 export type ResultDesign = z.infer<typeof resultDesignSchema>;
+
+/**
+ * The model of an experiment as its pages show it: with its settings while the experiment follows them,
+ * and as the archived result names it afterwards. Never one's classes with the other's settings.
+ */
+const shownModelSchema = z.union([modelSchema, namedModelSchema]);
+
+const shownDesignSchema = experimentDesignSchema.extend({
+  model: shownModelSchema,
+});
+
+export type ShownDesign = z.infer<typeof shownDesignSchema>;
 
 /** Everything an experiment's results are worked out from. */
 export interface ExperimentRecords extends ExperimentDesign {
@@ -408,7 +418,7 @@ export const experimentPageRequestSchema = z.strictObject({
 
 const sheetFields = { rateKind: rateKindSchema, units: unitPageSchema };
 
-export const experimentSheetSchema = experimentDesignSchema.extend(sheetFields);
+export const experimentSheetSchema = shownDesignSchema.extend(sheetFields);
 
 /** A sheet of a kept result: all of it was kept, and nothing is read off the experiment today. */
 export const resultSheetSchema = resultDesignSchema.extend(sheetFields);
@@ -451,7 +461,8 @@ export interface ArchiveGaps {
 }
 
 const experimentFrameSchema = z.strictObject({
-  ...experimentBinding,
+  model: shownModelSchema,
+  effectiveVersionId: experimentBinding.effectiveVersionId,
   defaultVersionId: z.string().nullable(),
   pendingAiImages: z.int().nonnegative(),
   firstPendingUnit: unitIdSchema.nullable(),

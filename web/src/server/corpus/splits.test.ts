@@ -1,16 +1,19 @@
 import { expect, test } from "bun:test";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import type { ModelVersion } from "../../domain/models/schema";
 import type { ImageSplit } from "../../domain/training/schema";
+import { discardCancelledRuns } from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/public";
 import { createObservation } from "../experiments/observations";
 import { unassignObservationImage } from "../experiments/public";
+import { collectImages } from "../images/public";
 import { validationBenchmark } from "../inference/benchmark";
 import { database, queryBatches, transaction } from "../infra/db/client";
 import {
   experimentObservationImages,
   experimentUnits,
+  imageDishes,
   images,
   modelSamples,
   trainingSnapshotImages,
@@ -159,9 +162,9 @@ async function dishCount(digests: string[]) {
   const rows = await (
     await database()
   )
-    .selectDistinct({ dish: images.dishId })
-    .from(images)
-    .where(and(inArray(images.id, digests), isNotNull(images.dishId)));
+    .selectDistinct({ dish: imageDishes.dishId })
+    .from(imageDishes)
+    .where(inArray(imageDishes.imageId, digests));
   return rows.length;
 }
 
@@ -487,6 +490,106 @@ test("a dish trained on never validates again, though no unit holds what was tra
   );
 });
 
+/** Deletes what is stored of photographs nothing holds any more, as a day later would. */
+async function collected(...digests: string[]) {
+  const later = new Date(Date.now() + 25 * 60 * 60 * 1000);
+  const gone = await collectImages(discardCancelledRuns, later);
+  for (const digest of digests) expect(gone).toContain(digest);
+  expect(
+    await (await database()).$count(images, inArray(images.id, digests)),
+  ).toBe(0);
+}
+
+test("a photograph collected and uploaded again still shows the dish the model trained on", async () => {
+  const model = await detector("dish-collected");
+  const x = await dishOfDays("Collected X", model, ["co-a", "co-d"]);
+  const [a, d] = x.digests as [string, string];
+  const [b] = (await storeTexts(["co-b"])) as [string];
+  await add(model, a, b);
+  await setSampleSplit({ model, digest: a, split: "train" });
+  await setSampleSplit({ model, digest: b, split: "val" });
+  for (const digest of [a, b]) await confirm(model, digest);
+  const account = (await signInAs("member")).user.id;
+  /** What a run started now would train and validate on. */
+  const trains = async () => {
+    const run = await createTrainingRun(
+      model,
+      { recipe, targetWorkerId: null },
+      account,
+    );
+    await controlTrainingRun(
+      model,
+      run.id,
+      run.attempt,
+      { action: "cancel" },
+      account,
+    );
+    const frozen = await readTrainingSnapshot(run.snapshotId, await database());
+    return new Map(frozen!.images.map(({ digest, split }) => [digest, split]));
+  };
+  expect(await trains()).toEqual(
+    new Map([
+      [a, "train"],
+      [b, "val"],
+    ]),
+  );
+  const version = await registerTrainedVersion(model, "collected-v1");
+  await trainedOn(version, a);
+
+  await x.remove(d);
+  await collected(d);
+  expect(await storeTexts(["co-d"])).toEqual([d]);
+  expect(await dishCount([a, d])).toBe(1);
+  await confirm(model, d);
+  await add(model, d);
+  expect(await sides(model, [a, b, d])).toEqual(["train", "val", "train"]);
+  await expect(
+    setSampleSplit({ model, digest: d, split: "val" }),
+  ).rejects.toThrow(/was used for training/);
+  // Not even a split that says so lets it validate.
+  await strand(model, d, "val");
+  expect(await benchmark(model)).toEqual([b]);
+  await expect(freezeSamples(model)).rejects.toThrow(/validate on dishes/);
+  expect(await trains()).toEqual(
+    new Map([
+      [a, "train"],
+      [b, "val"],
+      [d, "train"],
+    ]),
+  );
+});
+
+test("dishes that turn out to be one take along the photographs that are no longer stored", async () => {
+  const model = await detector("dish-remounted");
+  // One dish takes the other's name, whichever is the smaller, so each has a photograph to lose.
+  const x = await dishOfDays("Remounted X", model, ["re-a", "re-d"]);
+  const y = await dishOfDays("Remounted Y", model, ["re-b", "re-e"]);
+  const [a, d] = x.digests as [string, string];
+  const [b, e] = y.digests as [string, string];
+  await trainedOffline(model, [d]);
+  await x.remove(d);
+  await y.remove(e);
+  // The record of an offline run keeps what it names stored, but nothing needs it to: its dish is known.
+  await collected(e);
+  const db = await database();
+  await db.delete(images).where(eq(images.id, d));
+  expect(await dishCount([a, d])).toBe(1);
+  expect(await dishCount([b, e])).toBe(1);
+  expect(await dishCount([a, b])).toBe(2);
+
+  await dishOfDays("Remounted Z", model, ["re-a", "re-b"]);
+  expect(await dishCount([a, b, d, e])).toBe(1);
+  // What the run trained on is not stored, and still its dish is kept out of validation.
+  await add(model, b);
+  expect(await sides(model, [b])).toEqual(["train"]);
+  await expect(
+    setSampleSplit({ model, digest: b, split: "val" }),
+  ).rejects.toThrow(/was used for training/);
+  await storeTexts(["re-e"]);
+  await add(model, e);
+  expect(await sides(model, [e])).toEqual(["train"]);
+});
+
 test("a photograph taken off its unit brings its dish along to the next one", async () => {
   const model = await detector("dish-moved");
   const before = await dishOfDays("Moved X", model, ["mv-a", "mv-p"]);
@@ -501,9 +604,12 @@ test("a photograph taken off its unit brings its dish along to the next one", as
   const rows = await (
     await database()
   )
-    .select({ shown: images.dishId, unit: experimentUnits.dishId })
+    .select({ shown: imageDishes.dishId, unit: experimentUnits.dishId })
     .from(experimentObservationImages)
-    .innerJoin(images, eq(images.id, experimentObservationImages.imageId))
+    .leftJoin(
+      imageDishes,
+      eq(imageDishes.imageId, experimentObservationImages.imageId),
+    )
     .innerJoin(
       experimentUnits,
       eq(experimentUnits.id, experimentObservationImages.unitId),

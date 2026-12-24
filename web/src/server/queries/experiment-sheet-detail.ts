@@ -5,9 +5,9 @@ import {
 import { rateKind } from "../../domain/experiments/measurement";
 import { unitPageOf } from "../../domain/experiments/paging";
 import type {
-  ExperimentDesign,
   ExperimentSheetDetail,
   ResultDesign,
+  ShownDesign,
   UnitPage,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
@@ -34,7 +34,7 @@ export function experimentSheetDetail(
       request,
       kept
         ? unitPageOf(kept.result.rows, design.treatments, request)
-        : await experimentUnitPage(design, request, db),
+        : await experimentUnitPage(live, request, db),
     );
   });
 }
@@ -55,7 +55,7 @@ export function releaseSheetDetail({
   });
 }
 
-function sheet<D extends ExperimentDesign | ResultDesign>(
+function sheet<D extends ShownDesign | ResultDesign>(
   design: D,
   request: UnitPageRequest,
   units: UnitPage | null,

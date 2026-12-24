@@ -28,7 +28,7 @@ export function experimentPage(experimentId: string, view: ExperimentView) {
       experimentFrame(design, db),
       modelOptions(db),
       versionOptions(design.experiment.modelId, db),
-      readView(design, kept, view, db),
+      readView(live, kept, view, db),
     ]);
     return "instead" in shown
       ? shown
@@ -37,7 +37,7 @@ export function experimentPage(experimentId: string, view: ExperimentView) {
 }
 
 async function readView(
-  design: ExperimentDesign,
+  live: ExperimentDesign,
   kept: KeptResult | null,
   view: ExperimentView,
   db: Executor,
@@ -47,14 +47,17 @@ async function readView(
       const shown = unitPageShown(
         view.units,
         kept
-          ? unitPageOf(kept.result.rows, design.treatments, view.units)
-          : await experimentUnitPage(design, view.units, db),
+          ? unitPageOf(
+              kept.result.rows,
+              kept.result.design.treatments,
+              view.units,
+            )
+          : await experimentUnitPage(live, view.units, db),
       );
       return "instead" in shown ? shown : { tab: "units", units: shown.page };
     }
     case "summary": {
-      const read =
-        kept ?? (await readResult(design.experiment.id, "live", db))!;
+      const read = kept ?? (await readResult(live.experiment.id, "live", db))!;
       return {
         tab: "summary",
         summary: read.result.summary,

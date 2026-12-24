@@ -102,7 +102,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-experiment",
     description:
-      "Read an experiment's design and a paginated sheet of resolved unit rows (counts, rates, what each rate divides by, exclusions and sources). `experiment.measurement` states what is counted. `rateKind` says what every `rate` means: `rate` is relative to the unit's baseline or initial count, `visible_proportion` only to what is visible that same day and is not a germination rate. Filter optionally by treatment; unknown treatments return not_found, and pages past the end return empty rows.",
+      "Read an experiment's design and a paginated sheet of resolved unit rows (counts, rates, what each rate divides by, exclusions and sources). `experiment.measurement` states what is counted. An archived experiment reads as the result it was archived with, whose `model` has only `id`, `name` and `classes`. `rateKind` says what every `rate` means: `rate` is relative to the unit's baseline or initial count, `visible_proportion` only to what is visible that same day and is not a germination rate. Filter optionally by treatment; unknown treatments return not_found, and pages past the end return empty rows.",
     input: experimentRefSchema.extend(unitPageRequestSchema.shape),
     output: experimentSheetSchema,
     handler: async ({ experiment, ...page }) => {
@@ -212,7 +212,7 @@ export const experimentOperations = [
     ...experimentCommands.delete,
     transaction: "operation",
     description:
-      "Delete an experiment that has no recorded data and no released result.",
+      "Delete an experiment that has no recorded data and no released result. One that supplies its model's samples must first be removed from the sources with `set-model-sample-source`.",
     handler: (input, db) => deleteExperiment(input, db),
   }),
   command({

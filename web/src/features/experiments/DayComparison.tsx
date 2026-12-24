@@ -2,11 +2,12 @@ import { CircleDot, ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { countChange } from "../../domain/experiments/cell-reading";
-import type { RatedDay, UnitDetail } from "../../domain/experiments/read-model";
 import type {
-  Experiment,
-  ExperimentObservation,
-} from "../../domain/experiments/schema";
+  DesignObservation,
+  RatedDay,
+  UnitDetail,
+} from "../../domain/experiments/read-model";
+import type { Experiment } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
@@ -158,7 +159,7 @@ export function DayCountsSection({
   analysis,
 }: {
   experiment: Pick<Experiment, "modelId" | "measurement">;
-  observations: readonly ExperimentObservation[];
+  observations: readonly DesignObservation[];
   reference: UnitObservation;
   inView: UnitObservation | undefined;
   analysis: (day: UnitObservation) => RatedDay;
@@ -184,6 +185,7 @@ export function DayCountsSection({
                 {observationLabel(day.observation)}
                 <DayClasses
                   observation={day.observation}
+                  observations={observations}
                   experiment={experiment}
                 />
               </>

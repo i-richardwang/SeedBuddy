@@ -199,7 +199,7 @@ contendedTest(
       ...experimentsOf.map((held, index) => async () => {
         const next = (index + 1) % size;
         const [a, b] = await storeTexts([`ring-a-${next}`, `ring-b-${next}`]);
-        // Each also marks its photographs, whose rows the others' joins write to.
+        // Each also marks its photographs, before it waits for the others to join their dishes.
         const photos = [
           { unit: held.units.get("A-1")!, digest: a!, filename: "a.jpg" },
           { unit: held.units.get("A-2")!, digest: b!, filename: "b.jpg" },

@@ -1,6 +1,7 @@
 -- A count entered by hand was overwritten in place, so nobody could tell what it said before, or that
 -- it was withdrawn. Every count and every withdrawal is now a revision of its own, and the row that
--- used to hold the count points at the one that stands.
+-- used to hold the count points at the one that stands. The history outlives the unit and the day it is
+-- about, so it refers to neither.
 CREATE TABLE "experiment_manual_reading_revisions" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"sequence" serial NOT NULL,
@@ -35,9 +36,7 @@ ALTER TABLE "experiment_manual_readings" ALTER COLUMN "revision_id" SET NOT NULL
 --> statement-breakpoint
 ALTER TABLE "experiment_manual_reading_revisions" ADD CONSTRAINT "manual_revision_parent_subject_fk" FOREIGN KEY ("parent_revision_id","experiment_id","unit_id","observation_id") REFERENCES "public"."experiment_manual_reading_revisions"("id","experiment_id","unit_id","observation_id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
-ALTER TABLE "experiment_manual_reading_revisions" ADD CONSTRAINT "manual_revision_unit_fk" FOREIGN KEY ("experiment_id","unit_id") REFERENCES "public"."experiment_units"("experiment_id","id") ON DELETE cascade ON UPDATE no action;
---> statement-breakpoint
-ALTER TABLE "experiment_manual_reading_revisions" ADD CONSTRAINT "manual_revision_observation_fk" FOREIGN KEY ("experiment_id","observation_id") REFERENCES "public"."experiment_observations"("experiment_id","id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "experiment_manual_reading_revisions" ADD CONSTRAINT "manual_revision_experiment_fk" FOREIGN KEY ("experiment_id") REFERENCES "public"."experiments"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
 CREATE UNIQUE INDEX "manual_revision_one_root" ON "experiment_manual_reading_revisions" USING btree ("experiment_id","unit_id","observation_id") WHERE "experiment_manual_reading_revisions"."parent_revision_id" is null;
 --> statement-breakpoint
@@ -59,9 +58,20 @@ ALTER TABLE "experiment_manual_readings" DROP COLUMN "recorded_by";
 --> statement-breakpoint
 CREATE VIEW "public"."manual_reading_heads" AS (select "experiment_manual_readings"."experiment_id", "experiment_manual_readings"."unit_id", "experiment_manual_readings"."observation_id", "experiment_manual_readings"."revision_id", "experiment_manual_reading_revisions"."tally", "experiment_manual_reading_revisions"."recorded_at", "experiment_manual_reading_revisions"."recorded_by" from "experiment_manual_readings" inner join "experiment_manual_reading_revisions" on "experiment_manual_reading_revisions"."id" = "experiment_manual_readings"."revision_id");
 --> statement-breakpoint
--- A revision follows an older one, so a history is a line with an end.
+-- A revision is about a unit and a day that exist when it is recorded, which are held as a foreign key
+-- would hold them. It follows an older one, so a history is a line with an end.
 CREATE FUNCTION check_manual_revision_parent() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM 1 FROM experiment_units unit
+  WHERE unit.experiment_id = NEW.experiment_id AND unit.id = NEW.unit_id FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'A manual reading revision is about a unit of its experiment';
+  END IF;
+  PERFORM 1 FROM experiment_observations observation
+  WHERE observation.experiment_id = NEW.experiment_id AND observation.id = NEW.observation_id FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'A manual reading revision is about an observation of its experiment';
+  END IF;
   IF NEW.parent_revision_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM experiment_manual_reading_revisions parent
     WHERE parent.id = NEW.parent_revision_id AND parent.sequence < NEW.sequence
@@ -73,14 +83,11 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER ordered_manual_revision BEFORE INSERT ON experiment_manual_reading_revisions FOR EACH ROW EXECUTE FUNCTION check_manual_revision_parent();
 --> statement-breakpoint
--- Nothing changes a revision. It goes only with its unit or observation, and neither can go while a
--- count stands.
+-- Nothing changes a revision, and it goes only with its whole experiment. One that has a release never
+-- does, nor one where a count still stands.
 CREATE FUNCTION forbid_manual_revision_edit() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF TG_OP = 'DELETE' AND NOT (
-    EXISTS (SELECT 1 FROM experiment_units u WHERE u.experiment_id = OLD.experiment_id AND u.id = OLD.unit_id)
-    AND EXISTS (SELECT 1 FROM experiment_observations o WHERE o.experiment_id = OLD.experiment_id AND o.id = OLD.observation_id)
-  ) THEN
+  IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM experiments WHERE id = OLD.experiment_id) THEN
     RETURN OLD;
   END IF;
   RAISE EXCEPTION 'Manual reading revisions are immutable';
@@ -88,24 +95,33 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER immutable_manual_revision BEFORE UPDATE OR DELETE ON experiment_manual_reading_revisions FOR EACH ROW EXECUTE FUNCTION forbid_manual_revision_edit();
 --> statement-breakpoint
--- The count that stands is the last one its cell was given, and a withdrawn cell has none. So a cell
--- never goes back to an older revision: entering the same numbers again is a new one.
-CREATE FUNCTION check_manual_reading_head() RETURNS trigger LANGUAGE plpgsql AS $$
+-- The count that stands is the last one its cell was given, and a withdrawn cell has none. Recording a
+-- revision is all it takes to move it, since a new revision is always the last of its cell.
+CREATE FUNCTION sync_manual_reading_head() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM experiment_manual_reading_revisions head
-    WHERE head.id = NEW.revision_id AND head.tally IS NOT NULL AND head.sequence = (
-      SELECT max(revision.sequence) FROM experiment_manual_reading_revisions revision
-      WHERE revision.experiment_id = NEW.experiment_id AND revision.unit_id = NEW.unit_id
-        AND revision.observation_id = NEW.observation_id
-    )
-  ) THEN
-    RAISE EXCEPTION 'A manual reading stands at the last count of its cell';
+  IF NEW.tally IS NULL THEN
+    DELETE FROM experiment_manual_readings
+    WHERE experiment_id = NEW.experiment_id AND unit_id = NEW.unit_id AND observation_id = NEW.observation_id;
+  ELSE
+    INSERT INTO experiment_manual_readings (experiment_id, unit_id, observation_id, revision_id)
+    VALUES (NEW.experiment_id, NEW.unit_id, NEW.observation_id, NEW.id)
+    ON CONFLICT (experiment_id, unit_id, observation_id) DO UPDATE SET revision_id = EXCLUDED.revision_id;
   END IF;
-  RETURN NEW;
+  RETURN NULL;
 END $$;
 --> statement-breakpoint
-CREATE TRIGGER latest_manual_revision BEFORE INSERT OR UPDATE ON experiment_manual_readings FOR EACH ROW EXECUTE FUNCTION check_manual_reading_head();
+CREATE TRIGGER sync_manual_reading_head AFTER INSERT ON experiment_manual_reading_revisions FOR EACH ROW EXECUTE FUNCTION sync_manual_reading_head();
+--> statement-breakpoint
+-- And nothing else moves it. A statement of the trigger above runs one level deeper than any other.
+CREATE FUNCTION forbid_manual_reading_head_edit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_trigger_depth() <= 1 THEN
+    RAISE EXCEPTION 'Manual reading heads follow revisions';
+  END IF;
+  RETURN NULL;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER forbid_manual_reading_head_edit BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON experiment_manual_readings FOR EACH STATEMENT EXECUTE FUNCTION forbid_manual_reading_head_edit();
 --> statement-breakpoint
 -- A result worth citing has to stay as it was. A release keeps one for good: the numbers in its
 -- snapshot, and for each photograph the annotation, detection and dish they came from. Archiving an

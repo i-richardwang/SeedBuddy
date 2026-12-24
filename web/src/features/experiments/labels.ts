@@ -251,17 +251,6 @@ export function measureFormula(
     : m.measurement_by_day();
 }
 
-/** What a day counted, when that is not what the measurement says. */
-export function dayClasses(
-  { numeratorClasses }: DesignObservation,
-  measurement: Measurement,
-  modelId: string,
-): string | null {
-  return sameClasses(numeratorClasses, measurement.numeratorClasses)
-    ? null
-    : countedClasses(numeratorClasses, modelId);
-}
-
 const RATE_NOTES = {
   measured_day: m.summary_note_measured_day,
   fixed_count: m.summary_note_fixed_count,

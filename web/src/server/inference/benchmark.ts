@@ -27,11 +27,11 @@ export const validationBenchmark = sql`
   join models m on m.id=c.model_id
   left join model_versions current on current.id=m.current_version_id
   join model_samples s on s.model_id=m.id and s.split='val'
-  join images shown on shown.id=s.image_id
+  left join image_dishes shown on shown.image_id=s.image_id
   join annotation_heads a on a.model_id=m.id and a.image_id=s.image_id and a.complete
   where ${versionCanInfer(candidate)} and m.current_version_id is distinct from c.id
     and not exists (select 1 from ${trained} seen
-      join images taught on taught.id=seen.image_id
+      left join image_dishes taught on taught.image_id=seen.image_id
       where seen.record_id in (c.training_record_id, current.training_record_id)
-        and coalesce(taught.dish_id::text, taught.id)=coalesce(shown.dish_id::text, shown.id))
+        and coalesce(taught.dish_id::text, seen.image_id)=coalesce(shown.dish_id::text, s.image_id))
 `;

@@ -1,9 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import { experimentSheetSchema } from "../../../domain/experiments/read-model";
 import { agentOperations } from "../../agent/operations";
 import { issueApiKey } from "../../auth/api-keys";
+import { createObservation } from "../../experiments/observations";
+import { database } from "../../infra/db/client";
+import { models } from "../../infra/db/schema";
+import { createModel } from "../../models/public";
 import { agentHeaders, apiKeyHeaders, signInAs } from "../../testing/auth";
-import { observedTwice } from "../../testing/experiments";
+import {
+  createExperiment,
+  enterCounts,
+  INOCULATED,
+  observedTwice,
+  unitsOf,
+} from "../../testing/experiments";
 import { serveAgentInterface, serveAgentOperationCall } from "./agent";
 
 async function post(body?: string): Promise<Request> {
@@ -133,6 +145,89 @@ describe("agent HTTP surface", () => {
       },
     });
     expect(await read()).toBe(before);
+  });
+
+  test("an archived experiment reads as it was archived after its model learns another class", async () => {
+    const { id: model } = await createModel({
+      id: "learns-mouldy",
+      name: "Learns mouldy",
+      classes: ["seed"],
+    });
+    const { id: experiment } = await createExperiment({
+      model,
+      name: "Learned since",
+      inoculatedOn: INOCULATED,
+    });
+    const { id: observation } = await createObservation({
+      experiment,
+      observedOn: "2026-08-08",
+      note: "",
+    });
+    await enterCounts({
+      experiment,
+      observation,
+      readings: [
+        { unit: (await unitsOf(experiment)).get("A-1")!, tally: { seed: 4 } },
+      ],
+    });
+    const call = async (name: string, input: object) => {
+      const response = await serveAgentOperationCall(
+        name,
+        await post(JSON.stringify({ experiment, ...input })),
+      );
+      const body = await response.json();
+      expect(response.status, JSON.stringify(body)).toBe(200);
+      return body.result;
+    };
+    const sheet = () => call("get-experiment", {});
+    expect((await sheet()).model).toMatchObject({
+      numeratorClasses: ["seed"],
+      classes: ["seed"],
+    });
+    await call("archive-experiment", {});
+    const archived = await sheet();
+    // What the archived result says of its model, without settings that go on changing.
+    expect(archived.model).toEqual({
+      id: model,
+      name: "Learns mouldy",
+      classes: ["seed"],
+    });
+
+    // Only a migration of a built-in model does this.
+    const classes = ["seed", "mouldy"];
+    await (
+      await database()
+    )
+      .update(models)
+      .set({ classes, numeratorClasses: ["mouldy"] })
+      .where(eq(models.id, model));
+    expect(await sheet()).toEqual(archived);
+    expect(experimentSheetSchema.parse(archived)).toEqual(archived);
+
+    await call("unarchive-experiment", {});
+    expect((await sheet()).model).toMatchObject({
+      numeratorClasses: ["mouldy"],
+      classes,
+    });
+    const [release] = await call("list-experiment-releases", {});
+    const compared = await call("compare-experiment-results", {
+      before: release.id,
+      after: null,
+    });
+    expect(compared).toMatchObject({
+      same: false,
+      totals: { cells: 0, evidence: 0 },
+      conditions: [
+        {
+          scope: "experiment",
+          field: "model_classes",
+          subjects: [],
+          before: "seed",
+          after: "seed;mouldy",
+        },
+      ],
+      statistics: [],
+    });
   });
 
   test("a body that is not JSON answers 400", async () => {

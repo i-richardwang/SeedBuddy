@@ -1436,31 +1436,14 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "manual_revision_unit_fk": {
-          "name": "manual_revision_unit_fk",
+        "manual_revision_experiment_fk": {
+          "name": "manual_revision_experiment_fk",
           "tableFrom": "experiment_manual_reading_revisions",
-          "tableTo": "experiment_units",
+          "tableTo": "experiments",
           "columnsFrom": [
-            "experiment_id",
-            "unit_id"
+            "experiment_id"
           ],
           "columnsTo": [
-            "experiment_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "manual_revision_observation_fk": {
-          "name": "manual_revision_observation_fk",
-          "tableFrom": "experiment_manual_reading_revisions",
-          "tableTo": "experiment_observations",
-          "columnsFrom": [
-            "experiment_id",
-            "observation_id"
-          ],
-          "columnsTo": [
-            "experiment_id",
             "id"
           ],
           "onDelete": "cascade",

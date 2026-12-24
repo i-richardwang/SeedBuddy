@@ -3,6 +3,7 @@ import { and, count, eq, exists, lt, or, sql } from "drizzle-orm";
 import type {
   ExperimentDesign,
   ExperimentFrame,
+  ShownDesign,
 } from "../../domain/experiments/read-model";
 import { pendingImageStats } from "../annotations/public";
 import {
@@ -27,7 +28,7 @@ import {
 import { countPhotographs } from "./experiment-records";
 
 export async function experimentFrame(
-  design: ExperimentDesign,
+  design: ShownDesign,
   db: Executor,
 ): Promise<ExperimentFrame> {
   const { experiment, treatments, observations } = design;

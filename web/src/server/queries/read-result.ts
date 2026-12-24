@@ -1,6 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 
-import type { ExperimentDesign } from "../../domain/experiments/read-model";
+import type {
+  ExperimentDesign,
+  ShownDesign,
+} from "../../domain/experiments/read-model";
 import {
   type ExperimentResult,
   experimentResult,
@@ -81,14 +84,14 @@ export async function archivedResult(
 }
 
 /**
- * The experiment as its page shows it over a kept result. What the result says stands; what it never
- * said, such as how its model annotates, is the experiment's today.
+ * The experiment as its page shows it over a kept result: all as the result says, the model included,
+ * whose classes and settings may have changed since. Only the model's default version is today's.
  */
 export function keptDesign(
-  live: ExperimentDesign,
+  { defaultVersionId }: ExperimentDesign,
   { result: { design } }: KeptResult,
-): ExperimentDesign {
-  return { ...live, ...design, model: { ...live.model, ...design.model } };
+): ShownDesign {
+  return { ...design, defaultVersionId };
 }
 
 /**

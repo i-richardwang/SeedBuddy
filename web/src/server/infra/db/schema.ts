@@ -83,6 +83,8 @@ export * from "./auth-schema";
 const namesClasses = (column: AnyPgColumn) =>
   sql`jsonb_typeof(${column}) = 'array' and jsonb_array_length(${column}) > 0`;
 
+const isDigest = (column: AnyPgColumn) => sql`${column} ~ '^[0-9a-f]{64}$'`;
+
 const isInitialCount = (column: AnyPgColumn) =>
   sql`${column} between 1 and ${sql.raw(String(MAX_INITIAL_COUNT))}`;
 
@@ -236,13 +238,10 @@ export const images = pgTable(
     // keeps its key, so readers go through `dishFramingKey` rather than this column.
     dishFramingDigest: text("dish_framing_digest"),
     unclear: boolean("unclear").notNull().default(false),
-    // The culture dish it shows: that of the units it has been placed on. It stays when the photograph
-    // leaves them, because what a model trained on does not change with it. Null until it is placed.
-    dishId: uuid("dish_id"),
     receivedAt: instant("received_at"),
   },
   (table) => [
-    check("images_id_check", sql`${table.id} ~ '^[0-9a-f]{64}$'`),
+    check("images_id_check", isDigest(table.id)),
     check("images_bytes_check", sql`${table.bytes} > 0`),
     check(
       "images_analysis_check",
@@ -272,11 +271,28 @@ export const images = pgTable(
     ),
     check("images_size_check", sql`${table.width} > 0 and ${table.height} > 0`),
     index("images_received_idx").on(table.receivedAt),
-    index("images_dish_idx").on(table.dishId),
     index("images_analysis_attempted_idx").on(
       table.dishAnalysisAttemptedAt.asc().nullsFirst(),
       table.id,
     ),
+  ],
+);
+
+/**
+ * The culture dish a photograph shows: that of the first unit it was given to. `images` says which bytes
+ * are stored, and forgets them once nothing refers to them. This is a fact about the content, so it
+ * names a digest without referring to the image, and holds when the same photograph is uploaded again.
+ * One that was never on a unit has no row.
+ */
+export const imageDishes = pgTable(
+  "image_dishes",
+  {
+    imageId: text("image_id").primaryKey(),
+    dishId: uuid("dish_id").notNull(),
+  },
+  (table) => [
+    check("image_dishes_image_id_check", isDigest(table.imageId)),
+    index("image_dishes_dish_idx").on(table.dishId),
   ],
 );
 
@@ -326,7 +342,7 @@ export const modelSampleTagItems = pgTable(
 
 /**
  * The experiments a model draws samples from: every photograph they count, once confirmed.
- * An experiment cannot change model while it is one, since the key holds the model too.
+ * An experiment cannot be deleted while it is one, nor change model, since the key holds the model too.
  */
 export const modelSampleSources = pgTable(
   "model_sample_sources",
@@ -340,25 +356,26 @@ export const modelSampleSources = pgTable(
       name: "model_sample_sources_experiment_fk",
       columns: [table.experimentId, table.modelId],
       foreignColumns: [experiments.id, experiments.modelId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     index("model_sample_sources_experiment_idx").on(table.experimentId),
   ],
 );
 
-/** Photographs taken out of a model's samples by hand. No source ever puts one back. */
+/**
+ * Photographs taken out of a model's samples by hand. No source ever puts one back, not even one that
+ * was collected and uploaded again: like `imageDishes`, this names a digest and not a stored image.
+ */
 export const modelSampleRemovals = pgTable(
   "model_sample_removals",
   {
     modelId: text("model_id")
       .notNull()
       .references(() => models.id, { onDelete: "cascade" }),
-    imageId: text("image_id")
-      .notNull()
-      .references(() => images.id, { onDelete: "cascade" }),
+    imageId: text("image_id").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.modelId, table.imageId] }),
-    index("model_sample_removals_image_idx").on(table.imageId),
+    check("model_sample_removals_image_id_check", isDigest(table.imageId)),
   ],
 );
 
@@ -952,8 +969,9 @@ export const legacyArchivedImagePins = pgTable(
 
 /**
  * Every count someone entered by hand for a unit on a day, and every time one was withdrawn (a null
- * tally). Immutable: a correction adds a revision whose parent is the one it replaces. The history
- * belongs to the unit and the day, and goes with either.
+ * tally). Immutable: a correction adds a revision whose parent is the one it replaces. A trigger asks
+ * for a unit and a day that exist, and nothing refers to them afterwards: the history outlives both, and
+ * goes only with an experiment that can be deleted.
  */
 export const experimentManualReadingRevisions = pgTable(
   "experiment_manual_reading_revisions",
@@ -1010,17 +1028,9 @@ export const experimentManualReadingRevisions = pgTable(
       ],
     }),
     foreignKey({
-      name: "manual_revision_unit_fk",
-      columns: [table.experimentId, table.unitId],
-      foreignColumns: [experimentUnits.experimentId, experimentUnits.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "manual_revision_observation_fk",
-      columns: [table.experimentId, table.observationId],
-      foreignColumns: [
-        experimentObservations.experimentId,
-        experimentObservations.id,
-      ],
+      name: "manual_revision_experiment_fk",
+      columns: [table.experimentId],
+      foreignColumns: [experiments.id],
     }).onDelete("cascade"),
     // A trigger also refuses a parent that is not older.
     check(
@@ -1035,8 +1045,9 @@ export const experimentManualReadingRevisions = pgTable(
 );
 
 /**
- * Which revision counts for a unit on a day. A withdrawn count has no row here, so the unit and the
- * day can be deleted again.
+ * Which revision counts for a unit on a day: always the last one, unless that withdrew the count. Then
+ * there is no row, and the unit and the day can be deleted again. A trigger on the revisions keeps this,
+ * and another refuses every other write.
  */
 export const experimentManualReadings = pgTable(
   "experiment_manual_readings",
