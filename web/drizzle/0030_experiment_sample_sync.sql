@@ -1,7 +1,7 @@
 -- Several units can be one culture dish: a dish photographed once for two experiments is a unit of
--- each. `dish_id` says which dish a unit is, so that no two photographs of it end up on both sides of
--- a model's split. A unit starts as its own dish, and units that hold the same photograph share the
--- smallest id among them.
+-- each. `dish_id` says which dish a unit is, and which one a photograph shows, so that no two
+-- photographs of a dish end up on both sides of a model's split. A unit starts as its own dish, and
+-- units that hold the same photograph share the smallest id among them.
 ALTER TABLE "experiment_units" ADD COLUMN "dish_id" uuid;
 --> statement-breakpoint
 UPDATE experiment_units SET dish_id = id;
@@ -30,18 +30,26 @@ ALTER TABLE "experiment_units" ALTER COLUMN "dish_id" SET NOT NULL;
 --> statement-breakpoint
 CREATE INDEX "experiment_units_dish_idx" ON "experiment_units" USING btree ("dish_id");
 --> statement-breakpoint
+-- A photograph keeps the dish it shows after it leaves its last unit. One no unit ever held shows none.
+ALTER TABLE "images" ADD COLUMN "dish_id" uuid;
+--> statement-breakpoint
+UPDATE images SET dish_id = unit.dish_id
+FROM experiment_observation_images photo
+JOIN experiment_units unit ON unit.experiment_id = photo.experiment_id AND unit.id = photo.unit_id
+WHERE photo.image_id = images.id;
+--> statement-breakpoint
+CREATE INDEX "images_dish_idx" ON "images" USING btree ("dish_id");
+--> statement-breakpoint
 -- A dish is on one side of a model's split. One with a photograph the model trains on, or has
 -- trained on, belongs to training as a whole.
 UPDATE model_samples sample SET split = 'train'
 WHERE sample.split = 'val' AND EXISTS (
-  SELECT FROM experiment_observation_images own
-  JOIN experiment_units own_unit ON own_unit.experiment_id = own.experiment_id AND own_unit.id = own.unit_id
-  JOIN experiment_units unit ON unit.dish_id = own_unit.dish_id
-  JOIN experiment_observation_images photo ON photo.experiment_id = unit.experiment_id AND photo.unit_id = unit.id
-  WHERE own.image_id = sample.image_id AND (
-    EXISTS (SELECT FROM model_samples other WHERE other.model_id = sample.model_id AND other.image_id = photo.image_id AND other.split = 'train')
-    OR EXISTS (SELECT FROM training_snapshot_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.image_id AND trained.split = 'train')
-    OR EXISTS (SELECT FROM training_record_train_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.image_id)
+  SELECT FROM images own
+  JOIN images photo ON photo.dish_id = own.dish_id
+  WHERE own.id = sample.image_id AND (
+    EXISTS (SELECT FROM model_samples other WHERE other.model_id = sample.model_id AND other.image_id = photo.id AND other.split = 'train')
+    OR EXISTS (SELECT FROM training_snapshot_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.id AND trained.split = 'train')
+    OR EXISTS (SELECT FROM training_record_train_images trained WHERE trained.model_id = sample.model_id AND trained.image_id = photo.id)
   )
 );
 --> statement-breakpoint
@@ -55,19 +63,11 @@ CREATE TABLE "model_sample_sources" (
 	CONSTRAINT "model_sample_sources_model_id_experiment_id_pk" PRIMARY KEY("model_id","experiment_id")
 );
 --> statement-breakpoint
+-- The model is part of the key, so an experiment changes model only after somebody with a say over
+-- the old one has taken it out of that model's sources.
 ALTER TABLE "model_sample_sources" ADD CONSTRAINT "model_sample_sources_experiment_fk" FOREIGN KEY ("experiment_id","model_id") REFERENCES "public"."experiments"("id","model_id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
 CREATE INDEX "model_sample_sources_experiment_idx" ON "model_sample_sources" USING btree ("experiment_id");
---> statement-breakpoint
--- An experiment without observations may still change model. It leaves the old model's sources then,
--- and joins the new model's only when somebody with a say over that model adds it.
-CREATE FUNCTION leave_model_sample_sources() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  DELETE FROM model_sample_sources WHERE experiment_id = OLD.id AND model_id = OLD.model_id;
-  RETURN NEW;
-END $$;
---> statement-breakpoint
-CREATE TRIGGER experiments_leave_model_sources BEFORE UPDATE OF model_id ON experiments FOR EACH ROW WHEN (NEW.model_id <> OLD.model_id) EXECUTE FUNCTION leave_model_sample_sources();
 --> statement-breakpoint
 -- A photograph somebody took out of the samples stays out, whatever the sources hold.
 CREATE TABLE "model_sample_removals" (

@@ -1,8 +1,13 @@
 import { z } from "zod";
 
 import { type Composition, composition as compositionOf } from "./composition";
-import type { SheetCell, TreatmentDaySummary, Unit } from "./read-model";
-import type { ExperimentResult, ResultContext, ResultDesign } from "./result";
+import type {
+  ResultDesign,
+  SheetCell,
+  TreatmentDaySummary,
+  Unit,
+} from "./read-model";
+import type { ExperimentResult, ResultContext } from "./result";
 import { observationRefSchema, treatmentIdSchema } from "./schema";
 import type { SummaryMeasure } from "./statistic";
 import { summaryCell } from "./summary";

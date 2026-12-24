@@ -134,16 +134,28 @@ test("evidence says which result it belongs to, so a page can tell that it is be
   const kept = await read(release.id);
   expect(kept.release).toEqual(release);
 
-  await enterCounts({
-    experiment: experiment.id,
-    observation: second.id,
-    readings: [
-      {
-        unit: units.get("A-1")!,
-        tally: Object.fromEntries(version.classes.map((name) => [name, 9])),
-      },
-    ],
-  });
-  expect((await read()).fingerprint).not.toBe(fingerprint);
+  const enter = (count: number) =>
+    enterCounts({
+      experiment: experiment.id,
+      observation: second.id,
+      readings: [
+        {
+          unit: units.get("A-1")!,
+          tally: Object.fromEntries(
+            version.classes.map((name) => [name, count]),
+          ),
+        },
+      ],
+    });
+  await enter(1);
+  const once = await read();
+  expect(once.fingerprint).not.toBe(fingerprint);
+  // A count corrected and put back reads as it did, from another revision than the page showed.
+  await enter(2);
+  await enter(1);
+  const again = await read();
+  expect(again.summary).toEqual(once.summary);
+  expect(again.fingerprint).not.toBe(once.fingerprint);
+  expect((await read()).fingerprint).toBe(again.fingerprint);
   expect(await read(release.id)).toEqual(kept);
 });

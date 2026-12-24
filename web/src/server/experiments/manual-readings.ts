@@ -22,6 +22,7 @@ import {
   type Executor,
   inTransaction,
   operationTime,
+  queryBatches,
 } from "../infra/db/client";
 import {
   experimentManualReadingRevisions,
@@ -113,20 +114,20 @@ async function appendRevisions(
     recordedAt,
     recordedBy,
   }));
-  await db.insert(revisions).values(added);
+  for (const batch of queryBatches(added))
+    await db.insert(revisions).values(batch);
   const counted = added.filter(({ tally }) => tally !== null);
   const withdrawn = added.filter(({ tally }) => tally === null);
-  if (counted.length > 0) {
+  for (const batch of queryBatches(counted))
     await db
       .insert(heads)
       .values(
-        counted.map(({ id, unitId }) => ({ ...day, unitId, revisionId: id })),
+        batch.map(({ id, unitId }) => ({ ...day, unitId, revisionId: id })),
       )
       .onConflictDoUpdate({
         target: [heads.experimentId, heads.unitId, heads.observationId],
         set: { revisionId: sql`excluded.revision_id` },
       });
-  }
   if (withdrawn.length > 0) {
     await db.delete(heads).where(
       recordsIn(heads, day.experimentId, {

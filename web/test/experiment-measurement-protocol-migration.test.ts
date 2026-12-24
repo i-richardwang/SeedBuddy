@@ -113,7 +113,17 @@ test("0028 reads what every experiment measures out of its first and last days",
   await addExperiment("no day, seeds", SEEDS, []);
   await addExperiment("no day, roots", ROOTS, []);
   await addExperiment("one day, seeds", SEEDS, [
+    { on: "2026-01-02", counted: VIABLE },
+  ]);
+  // Not what the model came with, so somebody meant each of these.
+  await addExperiment("one day, seeds, own choice", SEEDS, [
     { on: "2026-01-02", counted: ["germinated", "dead"] },
+  ]);
+  await addExperiment("one day, seeds, own choice of the rest", SEEDS, [
+    { on: "2026-01-02", counted: ["ungerminated", "dead"] },
+  ]);
+  await addExperiment("one day, seeds, every class", SEEDS, [
+    { on: "2026-01-02", counted: SEED_DETECTOR.classes },
   ]);
   await addExperiment("one day, seeds, one class", SEEDS, [
     { on: "2026-01-02", counted: ["dead"] },
@@ -151,7 +161,19 @@ test("0028 reads what every experiment measures out of its first and last days",
   expect(await measurements()).toEqual({
     "no day, seeds": measuredDay(["germinated"], VIABLE),
     "no day, roots": measuredDay(["root", "shoot"], ["root", "shoot"]),
-    "one day, seeds": measuredDay(["germinated"], ["germinated", "dead"]),
+    "one day, seeds": measuredDay(["germinated"], VIABLE),
+    "one day, seeds, own choice": measuredDay(
+      ["germinated", "dead"],
+      ["germinated", "dead"],
+    ),
+    "one day, seeds, own choice of the rest": measuredDay(
+      ["ungerminated", "dead"],
+      ["ungerminated", "dead"],
+    ),
+    "one day, seeds, every class": measuredDay(
+      SEED_DETECTOR.classes,
+      SEED_DETECTOR.classes,
+    ),
     "one day, seeds, one class": measuredDay(["dead"], ["dead"]),
     "one day, roots": measuredDay(["callus", "root"], ["callus", "root"]),
     "many days, seeds": measuredDay(["germinated"], VIABLE),

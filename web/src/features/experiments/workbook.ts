@@ -10,15 +10,13 @@ import {
   rateKind,
 } from "../../domain/experiments/measurement";
 import type {
+  ResultDesign,
   SheetCell,
   SheetRow,
   Statistic,
 } from "../../domain/experiments/read-model";
 import type { ReleaseStamp } from "../../domain/experiments/releases";
-import type {
-  ExperimentResult,
-  ResultDesign,
-} from "../../domain/experiments/result";
+import type { ExperimentResult } from "../../domain/experiments/result";
 import {
   type CalendarDay,
   type Experiment,
@@ -44,9 +42,11 @@ import { countedClassesLabel, modelName } from "../../ui/model-names";
 import { formatUtcTimestamp } from "../../ui/Timestamp";
 import {
   baselineGapLabel,
+  countedClasses,
+  countsByDay,
   cultureEventLabel,
   exclusionNote,
-  measurementFormula,
+  measureFormula,
   rateNote,
   releaseFileSuffix,
   releaseLabel,
@@ -171,6 +171,17 @@ function unitWorkbookSheet(
         headingCell(m.status_label()),
       ]),
     ],
+    ...(countsByDay(observations, experiment.measurement)
+      ? [
+          [
+            ...leading.map(() => blankCell),
+            ...observations.flatMap((day) => [
+              textCell(countedClasses(day.numeratorClasses, model.id)),
+              blankCell,
+            ]),
+          ],
+        ]
+      : []),
     ...(observations.some((day) => day.note)
       ? [
           [
@@ -244,7 +255,8 @@ function summaryWorkbookSheet(
   { design, summary }: ExperimentResult,
   preamble: WorkbookCell[][],
 ): WorkbookSheet {
-  const { experiment, observations } = design;
+  const { experiment, observations, model } = design;
+  const byDay = countsByDay(observations, experiment.measurement);
   const treatments = new Map(
     design.treatments.map((treatment) => [treatment.id, treatment]),
   );
@@ -252,6 +264,7 @@ function summaryWorkbookSheet(
   const headings = [
     m.treatment_label(),
     m.observation_date_label(),
+    ...(byDay ? [m.measurement_numerator_label()] : []),
     m.note_label(),
     m.version_dialog_metric(),
     m.summary_column_n(),
@@ -268,6 +281,9 @@ function summaryWorkbookSheet(
       rows.push([
         textCell(treatment.name),
         calendarCell(day.observedOn),
+        ...(byDay
+          ? [textCell(countedClassesLabel(day.numeratorClasses, model.id))]
+          : []),
         fieldCell(day.note),
         textCell(summaryMeasureLabel(measure, summary.rateKind)),
         ...statisticCells(stats[measure], measure),
@@ -287,7 +303,9 @@ function summaryWorkbookSheet(
     ]);
   return {
     name: m.experiment_summary(),
-    columns: [22, 18, 32, 18, 8, 14, 14, 14].map((width) => ({ width })),
+    columns: [22, 18, ...(byDay ? [32] : []), 32, 18, 8, 14, 14, 14].map(
+      (width) => ({ width }),
+    ),
     rows,
     stickyRows,
     stickyColumns: 1,
@@ -356,7 +374,7 @@ function fieldCell(value: string): WorkbookCell {
 }
 
 function provenance(
-  { experiment, model, effectiveVersionId }: ResultDesign,
+  { experiment, model, observations, effectiveVersionId }: ResultDesign,
   exportedOn: CalendarDay,
   release: ReleaseStamp | null,
 ): WorkbookCell[][] {
@@ -374,7 +392,7 @@ function provenance(
     [m.model_label(), textCell(modelName(model))],
     [
       m.measurement_label(),
-      textCell(measurementFormula(experiment.measurement, model.id)),
+      textCell(measureFormula("rate", experiment, observations)),
     ],
     [m.version_label(), textCell(effectiveVersionId ?? m.exp_no_version())],
     [m.experiment_field_plant_material(), fieldCell(experiment.plantMaterial)],

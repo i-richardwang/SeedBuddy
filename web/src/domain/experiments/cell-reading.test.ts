@@ -188,53 +188,30 @@ describe("what a day's photograph reads", () => {
 });
 
 describe("how a unit's count changed between two days", () => {
-  const day0 = observation(1);
-  const day7 = observation(2);
-  const before = cell("dish", day0.id, {
-    annotationTally: { ungerminated: 20, germinated: 2 },
+  const read = (count: number | null, ...numeratorClasses: string[]) => ({
+    observation: { numeratorClasses },
+    reading: count === null ? null : { count, source: "manual" as const },
   });
-  const after = cell("dish", day7.id, {
-    detectionTally: { ungerminated: 6, germinated: 15 },
-  });
+  const before = read(2, "germinated");
+  const after = read(15, "germinated");
 
-  test("the later count less the earlier, whoever read each", () => {
-    expect(
-      countChange(
-        { image: before, manual: null },
-        { image: after, manual: null },
-        measuredDay(),
-      ),
-    ).toBe(13);
-    expect(
-      countChange(
-        { image: after, manual: null },
-        { image: before, manual: null },
-        measuredDay(),
-      ),
-    ).toBe(-13);
+  test("the later count less the earlier", () => {
+    expect(countChange(before, after)).toBe(13);
+    expect(countChange(after, before)).toBe(-13);
   });
 
   test("nothing while either day has no reading", () => {
-    expect(
-      countChange(
-        { image: null, manual: null },
-        { image: after, manual: null },
-        measuredDay(),
-      ),
-    ).toBeNull();
+    expect(countChange(read(null, "germinated"), after)).toBeNull();
+    expect(countChange(before, read(null, "germinated"))).toBeNull();
   });
 
-  test("a day counted by hand changes from one read from a photograph", () => {
-    expect(
-      countChange(
-        { image: before, manual: null },
-        {
-          image: null,
-          manual: counted("dish", day7.id, { germinated: 17 }),
-        },
-        measuredDay(),
-      ),
-    ).toBe(15);
+  test("nothing between days that count different classes, however equal the counts", () => {
+    const viable = read(10, "ungerminated", "germinated", "dead");
+    const opened = read(5, "germinated", "dead");
+    const germinated = read(5, "germinated");
+    expect(countChange(viable, opened)).toBeNull();
+    expect(countChange(opened, germinated)).toBeNull();
+    expect(countChange(opened, read(8, "germinated", "dead"))).toBe(3);
   });
 });
 

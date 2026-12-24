@@ -158,7 +158,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-experiment-release",
     description:
-      "Read a released result exactly as it was frozen: `release`, the design and `measurement` of that moment, the whole `summary`, and a paginated sheet of unit rows shaped like `get-experiment`. Later edits, reviews, model versions and photo changes never alter it.",
+      "Read a released result exactly as it was frozen: `release`, the design and `measurement` of that moment, the whole `summary`, and a paginated sheet of unit rows shaped like `get-experiment`. `model` holds the ID, name and classes kept then. Later edits, reviews, model settings, model versions and photo changes never alter it.",
     input: releaseSheetRequestSchema,
     output: releaseSheetSchema,
     handler: (request) => releaseSheetDetail(request),
@@ -166,7 +166,7 @@ export const experimentOperations = [
   query({
     scopes: ["experiments"],
     name: "compare-experiment-results",
-    description: `Compare a release (\`before\`) with another release or, when \`after\` is null, with what the experiment reads now. \`same\` is true exactly when both export the same table. \`conditions\` are changed settings by exported column, \`subjects\` treatments, units and observations only one side has, \`statistics\` changed treatment means, \`cells\` changed readings, and \`evidence\` cells whose numbers stand but were read again. At most ${LISTED_CELL_CHANGES} cells are listed under each; \`totals\` counts them all.`,
+    description: `Compare a release (\`before\`) with another release or, when \`after\` is null, with what the experiment reads now. \`same\` is true exactly when both export the same table. \`conditions\` are changed settings by exported column, \`subjects\` treatments, units and observations only one side has, \`statistics\` changed treatment means, \`cells\` changed readings or rates, and \`evidence\` cells whose numbers stand but were read again. At most ${LISTED_CELL_CHANGES} cells are listed under each; \`totals\` counts them all.`,
     input: releaseComparisonRequestSchema,
     output: resultDiffSchema.extend({
       same: z.boolean(),
@@ -205,7 +205,7 @@ export const experimentOperations = [
     ...experimentCommands.update,
     transaction: "operation",
     description:
-      "Update experiment metadata, start date, `measurement` and `countsUnclear`. Set `model` before the first observation, together with a `measurement` in its classes. Changing `measurement` or `countsUnclear` recounts existing records without re-running inference.",
+      "Update experiment metadata, start date, `measurement` and `countsUnclear`. Set `model` before the first observation, together with a `measurement` in its classes; an experiment that supplies its model's samples must first be removed from the sources with `set-model-sample-source`. Changing `measurement` or `countsUnclear` recounts existing records without re-running inference.",
     handler: (input, db) => updateExperiment(input, db),
   }),
   command({

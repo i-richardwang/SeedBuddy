@@ -43,7 +43,7 @@ CREATE UNIQUE INDEX "manual_revision_one_root" ON "experiment_manual_reading_rev
 --> statement-breakpoint
 CREATE INDEX "manual_revision_history" ON "experiment_manual_reading_revisions" USING btree ("experiment_id","unit_id","observation_id","sequence");
 --> statement-breakpoint
-CREATE INDEX "manual_revision_observation_idx" ON "experiment_manual_reading_revisions" USING btree ("experiment_id","observation_id");
+CREATE INDEX "manual_revision_observation_idx" ON "experiment_manual_reading_revisions" USING btree ("experiment_id","observation_id","unit_id","sequence");
 --> statement-breakpoint
 ALTER TABLE "experiment_manual_readings" ADD CONSTRAINT "manual_reading_revision_fk" FOREIGN KEY ("revision_id","experiment_id","unit_id","observation_id") REFERENCES "public"."experiment_manual_reading_revisions"("id","experiment_id","unit_id","observation_id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
@@ -87,6 +87,25 @@ BEGIN
 END $$;
 --> statement-breakpoint
 CREATE TRIGGER immutable_manual_revision BEFORE UPDATE OR DELETE ON experiment_manual_reading_revisions FOR EACH ROW EXECUTE FUNCTION forbid_manual_revision_edit();
+--> statement-breakpoint
+-- The count that stands is the last one its cell was given, and a withdrawn cell has none. So a cell
+-- never goes back to an older revision: entering the same numbers again is a new one.
+CREATE FUNCTION check_manual_reading_head() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM experiment_manual_reading_revisions head
+    WHERE head.id = NEW.revision_id AND head.tally IS NOT NULL AND head.sequence = (
+      SELECT max(revision.sequence) FROM experiment_manual_reading_revisions revision
+      WHERE revision.experiment_id = NEW.experiment_id AND revision.unit_id = NEW.unit_id
+        AND revision.observation_id = NEW.observation_id
+    )
+  ) THEN
+    RAISE EXCEPTION 'A manual reading stands at the last count of its cell';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER latest_manual_revision BEFORE INSERT OR UPDATE ON experiment_manual_readings FOR EACH ROW EXECUTE FUNCTION check_manual_reading_head();
 --> statement-breakpoint
 -- A result worth citing has to stay as it was. A release keeps one for good: the numbers in its
 -- snapshot, and for each photograph the annotation, detection and dish they came from. Archiving an
@@ -146,6 +165,17 @@ END $$;
 CREATE TRIGGER immutable_result_release BEFORE UPDATE OR DELETE ON experiment_result_releases FOR EACH ROW EXECUTE FUNCTION forbid_release_edit();
 --> statement-breakpoint
 CREATE TRIGGER immutable_result_release_image BEFORE UPDATE OR DELETE ON experiment_result_release_images FOR EACH ROW EXECUTE FUNCTION forbid_release_edit();
+--> statement-breakpoint
+-- The photographs a release rests on are kept before it is. Once it exists, it rests on no others.
+CREATE FUNCTION forbid_release_evidence() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM experiment_result_releases WHERE id = NEW.release_id) THEN
+    RAISE EXCEPTION 'Result release evidence is closed';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER closed_result_release_images BEFORE INSERT ON experiment_result_release_images FOR EACH ROW EXECUTE FUNCTION forbid_release_evidence();
 --> statement-breakpoint
 ALTER TABLE "experiments" ADD COLUMN "archived_release_id" uuid;
 --> statement-breakpoint

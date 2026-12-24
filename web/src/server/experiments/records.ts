@@ -39,7 +39,7 @@ import {
   treatmentSchema,
   type UnitSelection,
 } from "../../domain/experiments/schema";
-import { type Executor, single } from "../infra/db/client";
+import { among, type Executor, single } from "../infra/db/client";
 import {
   experimentCultureEvents,
   experimentManualReadingRevisions,
@@ -234,7 +234,7 @@ function unitsIn(
   scope: UnitScope,
 ): SQL | undefined {
   if (scope === "all") return undefined;
-  if ("units" in scope) return inArray(column, [...scope.units]);
+  if ("units" in scope) return among(column, scope.units);
   return sql`${column} in (select ${experimentUnits.id} from ${experimentUnits} where ${unitRowsIn(experimentId, scope)})`;
 }
 
@@ -273,7 +273,7 @@ export function unitRowsIn(
     scope === "all"
       ? undefined
       : "units" in scope
-        ? inArray(experimentUnits.id, [...scope.units])
+        ? among(experimentUnits.id, scope.units)
         : eq(experimentUnits.treatmentId, scope.treatment),
   );
 }

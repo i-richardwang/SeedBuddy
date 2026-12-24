@@ -117,13 +117,14 @@ async function samplesOf(model: string, split: "train" | "val") {
   return rows.map((row) => nameOf(row.image_id)).sort();
 }
 
-test("units that hold the same photograph become one dish, however far the photographs reach", async () => {
+test("units that hold the same photograph become one dish, and so do all their photographs", async () => {
   await before();
   // The smallest id is at the far end of a chain that no single photograph spans.
   await addExperiment("X", { f1: ["a", "b"], c1: ["alone"], e2: ["one"] });
   await addExperiment("Y", { e1: ["b", "c"], d2: ["one", "two"] });
   await addExperiment("Z", { d1: ["c", "d"], c2: ["two"] });
   await addExperiment("W", { a1: ["d", "e"], b1: [] });
+  await addImage("unplaced");
   await applyFrom(db, MIGRATION);
   const rows = await db.rows<{ id: string; dish_id: string }>(
     "select id, dish_id from experiment_units order by id",
@@ -141,6 +142,27 @@ test("units that hold the same photograph become one dish, however far the photo
     ["e2", "c2"],
     ["f1", "a1"],
   ]);
+  const photographs = await db.rows<{ id: string; dish_id: string | null }>(
+    "select id, dish_id from images",
+  );
+  expect(
+    Object.fromEntries(
+      photographs.map(({ id, dish_id }) => [
+        nameOf(id),
+        dish_id?.slice(0, 2) ?? null,
+      ]),
+    ),
+  ).toEqual({
+    a: "a1",
+    b: "a1",
+    c: "a1",
+    d: "a1",
+    e: "a1",
+    alone: "c1",
+    one: "c2",
+    two: "c2",
+    unplaced: null,
+  });
   await expect(
     db.rows("update experiment_units set dish_id = null"),
   ).rejects.toThrow();
@@ -256,7 +278,7 @@ test("no experiment is a source until somebody adds it, and what a person remove
   ]);
 });
 
-test("a source belongs to the model of its experiment, and leaves with either", async () => {
+test("a source belongs to the model of its experiment, which keeps that model while it is one", async () => {
   await before();
   const [moved, deleted] = [
     await addExperiment("Moved", { a1: [] }),
@@ -277,10 +299,14 @@ test("a source belongs to the model of its experiment, and leaves with either", 
   const sources = () => db.rows("select * from model_sample_sources");
   expect(await sources()).toHaveLength(2);
 
-  await db.rows("update experiments set model_id=$2 where id=$1", [
+  const move = () =>
+    db.rows("update experiments set model_id=$2 where id=$1", [moved, OTHER]);
+  await expect(move()).rejects.toThrow("model_sample_sources_experiment_fk");
+  expect(await sources()).toHaveLength(2);
+  await db.rows("delete from model_sample_sources where experiment_id=$1", [
     moved,
-    OTHER,
   ]);
+  await move();
   expect(await sources()).toEqual([
     { model_id: MODEL, experiment_id: deleted },
   ]);

@@ -257,7 +257,7 @@ const { TreatmentSummary } =
 const { ReleasesDrawer } =
   await import("../src/features/experiments/ReleasesDrawer");
 const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
-const { DayComparison } =
+const { DayComparison, DayCountsSection } =
   await import("../src/features/experiments/DayComparison");
 const { DesignField } = await import("../src/features/experiments/DesignField");
 const { EnterManualReadingsDialog } =
@@ -1124,6 +1124,87 @@ assert.equal(keptEvidence().querySelectorAll("td a").length, 0);
 assert.ok(!keptEvidence().textContent.includes(m.evidence_stale_title()));
 await closeEvidence();
 await waitFor(() => byRole("dialog").length === 1, "its evidence closes");
+
+// Each unit unfolds to what the release kept behind it: a count by hand, an unclear photo somebody
+// confirmed, and a detection nobody did.
+const frozenPhotos = [
+  {
+    ...currentRecords.images[0]!,
+    state: "reviewed" as const,
+    annotationTally: { germinated: 5 },
+    annotationRevisionId: "7d0f3a52-9a3e-4c1e-8f0b-0a7d3c0e9b11",
+    dish: { x: 420.2, y: 699.8, radius: 330 },
+    unclear: true,
+  },
+  { ...currentRecords.images[1]!, detectionVersionId: "v1" },
+];
+const detailed = experimentResult({
+  ...currentRecords,
+  units: dishes,
+  images: frozenPhotos,
+});
+evidence = (request) =>
+  treatmentEvidence(detailed, request, {
+    release: released,
+    fingerprint: "kept",
+  });
+await openEvidence("Sep 2, 2026");
+await waitFor(() => byRole("dialog").length === 2, "its evidence opens again");
+calls.splice(0);
+const unfold = async (code: string) => {
+  const toggles = () =>
+    Array.from(keptEvidence().querySelectorAll("td button[aria-expanded]"));
+  assert.equal(toggles().length, dishes.length, "no unit is a dead end");
+  const toggle = toggles().find((node) => node.textContent === code)!;
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await press(toggle);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const detail = toggle.closest("tr")!.nextElementSibling!;
+  return {
+    says: (texts: readonly string[]) => {
+      for (const text of texts)
+        assert.ok(
+          detail.textContent.includes(text),
+          `${code} unfolds to ${text}: ${detail.textContent}`,
+        );
+    },
+    photo: detail.querySelector("a")?.getAttribute("href") ?? null,
+    preview: detail.querySelector("img")?.getAttribute("src") ?? null,
+  };
+};
+const [byHandOf, foundOf, seenOf] = [
+  currentRecords.manualReadings[2]!,
+  frozenPhotos[0]!,
+  frozenPhotos[1]!,
+];
+const byHand = await unfold("A1");
+byHand.says([
+  m.evidence_source_manual({ number: "2" }),
+  "Germinated 40",
+  "Mei",
+  m.evidence_revision({ id: byHandOf.revisionId }),
+]);
+assert.equal(byHand.photo, null);
+const confirmed = await unfold("A2");
+confirmed.says([
+  m.evidence_annotation(),
+  "Ungerminated 0 · Germinated 5",
+  m.evidence_revision({ id: foundOf.annotationRevisionId! }),
+  m.evidence_dish_circle({ x: "420", y: "700", radius: "330" }),
+  m.evidence_excluded(),
+  m.experiment_cell_excluded_unclear(),
+]);
+assert.equal(confirmed.photo, `/img/${foundOf.digest}`);
+assert.equal(confirmed.preview, `/img/${foundOf.digest}/preview`);
+const detected = await unfold("A3");
+detected.says([
+  m.workbook_detection(),
+  "Germinated 45",
+  m.evidence_version({ id: seenOf.detectionVersionId! }),
+  m.evidence_dish_none(),
+]);
+await closeEvidence();
+await waitFor(() => byRole("dialog").length === 1, "its evidence closes");
 await press(button(m.releases_label()));
 assert.ok(drawer().includes("v2 · Submitted"));
 
@@ -1926,6 +2007,131 @@ assert.deepEqual(saved(), [
   { unit: "u1", tally: null, expectedRevisionId: "u1-r1" },
 ]);
 await render(null);
+
+// Withdrawing a count is about the count in view. Someone moves the unit to another treatment and
+// counts it again; reading that treatment must not turn the draft against their count.
+const [here, there] = ["Here", "There"].map((name, index) => ({
+  id: name,
+  name,
+  factor: null,
+  note: "",
+  position: index + 1,
+}));
+const seen = enteredBefore("u1", "A1");
+const theirs = {
+  ...seen,
+  manual: { ...seen.manual, revisionId: "u1-r2", tally: { germinated: 9 } },
+};
+await render(
+  <EnterManualReadingsDialog
+    experiment={{
+      ...source.experiment,
+      measurement: fixedCount(50, ["germinated"]),
+    }}
+    observation={first}
+    treatments={[here!, there!]}
+    entry={{ treatment: here!.id, rows: [seen, enteredBefore("u2", "A2")] }}
+    open
+    onClose={() => {}}
+  />,
+);
+await press(rowAction(m.manual_readings_clear({ unit: "A1" })));
+entryRows = [theirs];
+await press(byRole("combobox")[0]);
+await press(
+  await waitFor(
+    () =>
+      byRole("option").find((option) => option.textContent?.includes("There")),
+    "the treatments to enter counts for",
+  ),
+);
+await waitFor(
+  () => body.textContent?.includes(m.manual_readings_changed({ units: "A1" })),
+  "the form says whose count changed",
+);
+assert.equal(entered("A1").value, "", "the draft still stands");
+refusal = {
+  kind: "business_failure",
+  code: "manual_reading_conflict",
+  category: "conflict",
+  details: { overtaken: [{ id: seen.unit.id, code: "A1" }] },
+};
+await press(button(m.manual_readings_save()));
+assert.deepEqual(
+  saved(),
+  [{ unit: "u1", tally: null, expectedRevisionId: "u1-r1" }],
+  "the draft names the count it was made from, not the one read since",
+);
+await press(
+  await waitFor(
+    () => button(m.manual_readings_load_latest()),
+    "the form offers the latest counts",
+  ),
+);
+await waitFor(
+  () => entered("A1").value === "9",
+  "the unit starts over from their count",
+);
+assert.ok(
+  !body.textContent?.includes(m.manual_readings_changed({ units: "A1" })),
+);
+await render(null);
+
+// An archived experiment whose three days each counted other classes: 10, then 5, then 5.
+const legacyDays = [
+  {
+    ...observation(1),
+    numeratorClasses: ["ungerminated", "germinated", "dead"],
+  },
+  { ...observation(2), numeratorClasses: ["germinated", "dead"] },
+  { ...observation(3), numeratorClasses: ["germinated"] },
+];
+const legacyCounts = [10, 5, 5];
+const legacyComparison = (from: number, to: number) =>
+  render(
+    <DayCountsSection
+      experiment={{
+        modelId: source.model.id,
+        measurement: measuredDay(
+          ["germinated"],
+          ["ungerminated", "germinated"],
+        ),
+      }}
+      observations={legacyDays}
+      reference={{ observation: legacyDays[from]!, image: null, manual: null }}
+      inView={{ observation: legacyDays[to]!, image: null, manual: null }}
+      analysis={(day) => ({
+        reading: {
+          count: legacyCounts[legacyDays.indexOf(day.observation as never)]!,
+          source: "review",
+        },
+        unfoundClasses: [],
+        exclusion: null,
+        denominator: null,
+        rate: null,
+        countDrop: null,
+      })}
+    />,
+  );
+for (const [from, to] of [
+  [0, 1],
+  [1, 2],
+] as const) {
+  await legacyComparison(from, to);
+  assert.ok(
+    !body.textContent?.includes(m.change_label()),
+    "days that counted different classes have no change between them",
+  );
+}
+assert.ok(
+  body.textContent?.includes(
+    m.measurement_counted_classes({ classes: "Germinated and Dead" }),
+  ),
+  "the day that counted other classes says which",
+);
+legacyDays[1] = { ...legacyDays[1]!, numeratorClasses: ["germinated"] };
+await legacyComparison(1, 2);
+assert.ok(body.textContent?.includes(m.change_label()));
 
 // Two photos of a dish line up on it, however each was taken.
 for (const [side, extent] of [

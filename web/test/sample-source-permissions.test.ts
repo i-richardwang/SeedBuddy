@@ -218,6 +218,56 @@ describe.each([
     expect(await corpora()).toEqual(before);
   });
 
+  test("for experiments cannot take one out of its model's sources by changing its model", async () => {
+    const { id: model } = await createModel({
+      id: id("source"),
+      name: id("source"),
+      classes: ["seed"],
+    });
+    const { id: other } = await createModel({
+      id: id("source-other"),
+      name: id("source other"),
+      classes: ["seed"],
+    });
+    // Nothing is recorded yet, so nothing but the source holds the experiment to its model.
+    const { id: experiment, measurement } = await createExperiment({
+      model,
+      name: id("source"),
+      inoculatedOn: INOCULATED,
+    });
+    const turn = (enabled: boolean) =>
+      call(secrets.models, "set-model-sample-source", {
+        model,
+        experiment,
+        enabled,
+      });
+    expect(await turn(true)).toHaveProperty("result");
+    const before = await corpora();
+    const change = (secret: string) =>
+      call(secret, "update-experiment", {
+        experiment,
+        name: id("source"),
+        plantMaterial: "",
+        explantType: "",
+        baseMedium: "",
+        notes: "",
+        inoculatedOn: INOCULATED,
+        countsUnclear: false,
+        measurement,
+        model: other,
+      });
+    // A key for both ends it in the open, as a decision about the model.
+    for (const secret of [secrets.experiments, secrets.both])
+      expect(await change(secret)).toEqual({
+        refused: expect.stringContaining("supplies the samples of its model"),
+      });
+    expect(await corpora()).toEqual(before);
+    expect(await turn(false)).toHaveProperty("result");
+    expect(await change(secrets.experiments)).toMatchObject({
+      result: { modelId: other },
+    });
+  });
+
   test("for models decides which experiments its samples come from, and edits none", async () => {
     const { model, experiment, digest } = await ready(id("curator"));
     const turn = (enabled: boolean) =>

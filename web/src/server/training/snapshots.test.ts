@@ -10,6 +10,7 @@ import {
 import { storeAnnotation } from "../annotations/documents";
 import {
   addModelSamples,
+  removeModelSamples,
   renameModelTag,
   setModelSampleSource,
   setSampleSplit,
@@ -310,7 +311,7 @@ test("no snapshot divides a dish, and starting a run puts it back together first
           eq(modelSamples.imageId, digests[index]!),
         ),
       );
-  await expect(freezeSamples(model)).rejects.toThrow(/both sides of the split/);
+  await expect(freezeSamples(model)).rejects.toThrow(/validate on dishes/);
 
   const run = await createTrainingRun(
     model,
@@ -333,6 +334,62 @@ test("no snapshot divides a dish, and starting a run puts it back together first
     { action: "cancel" },
     account,
   );
+});
+
+test("no snapshot validates on a dish trained on before, though that photograph left the samples", async () => {
+  const version = await singleClassVersion("seen-before", "v1");
+  const model = version.modelId;
+  const names = ["seen-a", "seen-c", "seen-d", "seen-e"];
+  const { digests } = await reviewedCorpus("seen-samples", names, version);
+  const [seen, train, validating, apart] = digests as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  for (const [digest, split] of [
+    [seen, "train"],
+    [train, "train"],
+    [validating, "val"],
+    [apart, "val"],
+  ] as const)
+    await setSampleSplit({ model, digest, split });
+  const start = () =>
+    createTrainingRun(model, { recipe, targetWorkerId: null }, account);
+  const cancel = ({ id, attempt }: Awaited<ReturnType<typeof start>>) =>
+    controlTrainingRun(model, id, attempt, { action: "cancel" }, account);
+  await cancel(await start());
+  await removeModelSamples({ model, digests: [seen] });
+
+  // Only now does a second experiment show the two to be one dish.
+  const other = await createExperiment({
+    model,
+    name: "Seen again",
+    inoculatedOn: INOCULATED,
+  });
+  const units = await unitsOf(other.id);
+  for (const [index, content] of ["seen-a", "seen-d"].entries()) {
+    const day = await createObservation({
+      experiment: other.id,
+      observedOn: `2026-08-0${index + 2}`,
+      note: "",
+    });
+    await assignImages(other.id, day.id, units, { "A-1": content });
+  }
+  // The samples themselves divide no dish, so only what was trained on before tells.
+  await expect(freezeSamples(model)).rejects.toThrow(/validate on dishes/);
+  const run = await start();
+  const frozen = await readTrainingSnapshot(run.snapshotId, await database());
+  expect(
+    new Map(frozen!.images.map(({ digest, split }) => [digest, split])),
+  ).toEqual(
+    new Map([
+      [train, "train"],
+      [validating, "train"],
+      [apart, "val"],
+    ]),
+  );
+  await cancel(run);
 });
 
 test("a snapshot freezes the model's classes, and keeps them when a release has the model declare more", async () => {

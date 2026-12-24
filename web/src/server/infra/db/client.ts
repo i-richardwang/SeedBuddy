@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 
 import type { Connection, Executor } from "./connection";
 
@@ -114,6 +114,11 @@ export function* queryBatches<T>(rows: readonly T[]) {
   const size = 500;
   for (let offset = 0; offset < rows.length; offset += size)
     yield rows.slice(offset, offset + size);
+}
+
+/** Whether a column is one of a list, which goes as one parameter however long it is. */
+export function among(column: SQLWrapper, values: readonly string[]): SQL {
+  return sql`${column} = any(${sql.param(values)})`;
 }
 
 /** Reads or writes by a list of any length, a batch at a time, and answers with every row. */

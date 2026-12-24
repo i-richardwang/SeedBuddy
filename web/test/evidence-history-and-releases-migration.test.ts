@@ -339,13 +339,39 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
     "manual_revision_one_child",
   );
 
-  // What stands is a revision of that very cell.
-  await expect(
+  // What stands is the last count of that very cell, and never an earlier one again.
+  const stand = (revision: string, experiment = active.id) =>
     db.rows(
-      "update experiment_manual_readings set revision_id=$1 where experiment_id=$2",
-      [next, archived.id],
-    ),
-  ).rejects.toThrow("manual_reading_revision_fk");
+      `update experiment_manual_readings set revision_id=$1
+       where experiment_id=$2 and observation_id=$3`,
+      [
+        revision,
+        experiment,
+        (experiment === active.id ? active : archived).days[0],
+      ],
+    );
+  const again = (revision: string) =>
+    db.rows(
+      `insert into experiment_manual_readings(experiment_id,unit_id,observation_id,revision_id)
+       values($1,$2,$3,$4)`,
+      [active.id, active.counted, active.days[0], revision],
+    );
+  const last = "stands at the last count of its cell";
+  await expect(stand(next, archived.id)).rejects.toThrow(last);
+  await expect(stand(next)).rejects.toThrow(last);
+  await db.rows(
+    "delete from experiment_manual_readings where experiment_id=$1 and observation_id=$2",
+    [active.id, active.days[0]],
+  );
+  for (const revision of [root!.id, next])
+    await expect(again(revision)).rejects.toThrow(last);
+  const third = await revise(next, { sequence: 1001 });
+  await again(third);
+  await expect(stand(root!.id)).rejects.toThrow(last);
+  const fourth = await revise(third, { sequence: 1002 });
+  await expect(stand(third)).rejects.toThrow(last);
+  await stand(fourth);
+  await expect(stand(third)).rejects.toThrow(last);
   // The author's account is still there, and even so their name does not come off.
   for (const edit of [
     `update experiment_manual_reading_revisions set tally='{"germinated":99}'`,
@@ -369,7 +395,7 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
   expect(
     await db.rows(
       `select distinct recorded_by from experiment_manual_reading_revisions
-       where observation_id=$1 and tally is not null`,
+       where observation_id=$1 and parent_revision_id is null`,
       [active.days[0]],
     ),
   ).toEqual([{ recorded_by: "Alice" }]);
@@ -419,10 +445,15 @@ test("0029 numbers releases once each and keeps them, their experiment and their
     kind = "published",
   ) => {
     const id = crypto.randomUUID();
+    // The photographs come first, in the transaction that then adds the release.
     return db
       .rows(
-        `insert into experiment_result_releases(id,experiment_id,version,kind,label,created_at,created_by,snapshot)
-         values($1,$2,$3,$4,$5,now(),'Alice',$6)`,
+        `with evidence as (
+           insert into experiment_result_release_images(release_id,image_id,unclear)
+           values($1,$7,false) returning release_id
+         )
+         insert into experiment_result_releases(id,experiment_id,version,kind,label,created_at,created_by,snapshot)
+         select release_id,$2,$3,$4,$5,now(),'Alice',$6 from evidence`,
         [
           id,
           active.id,
@@ -430,6 +461,7 @@ test("0029 numbers releases once each and keeps them, their experiment and their
           kind,
           label,
           { schemaVersion: 1, design: { experiment: { id: about } } },
+          IMAGE,
         ],
       )
       .then(() => id);
@@ -456,9 +488,17 @@ test("0029 numbers releases once each and keeps them, their experiment and their
       constraint,
     );
 
-  await db.rows(
-    "insert into experiment_result_release_images(release_id,image_id,unclear) values($1,$2,false)",
-    [id, IMAGE],
+  // Published, it rests on what it was published with. Nothing waits for one never published either.
+  const evidence = (release: string, image: string) =>
+    db.rows(
+      "insert into experiment_result_release_images(release_id,image_id,unclear) values($1,$2,false)",
+      [release, image],
+    );
+  await expect(evidence(id, "b".repeat(64))).rejects.toThrow(
+    "Result release evidence is closed",
+  );
+  await expect(evidence(crypto.randomUUID(), IMAGE)).rejects.toThrow(
+    "result_release_images_release_fk",
   );
   // The author's account is still there, and even so their name does not come off.
   for (const edit of [

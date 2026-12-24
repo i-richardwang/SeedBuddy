@@ -6,17 +6,17 @@ import type { Model } from "../../domain/models/schema";
 import { TrainingRunConflictError } from "../../domain/training/errors";
 import {
   IMAGE_SPLITS,
-  type ImageSplit,
   MIN_SNAPSHOT_IMAGES,
   type TrainingSnapshot,
   trainingSnapshotSchema,
 } from "../../domain/training/schema";
 import type { AttemptOwner } from "../../domain/workers/schema";
-import type { listReviewedRecords } from "../corpus/public";
+import { type listReviewedRecords, straySamples } from "../corpus/public";
 import { type Executor, queryBatches, snapshot } from "../infra/db/client";
 import {
   annotationRevisions,
   images,
+  modelSamples,
   trainingSnapshotImages,
   trainingSnapshots,
 } from "../infra/db/schema";
@@ -93,17 +93,11 @@ export function awaitingDishAnalysis(
     : [];
 }
 
-/** The culture dishes with samples on both sides, which nothing may be trained and scored on. */
-export function dividedDishes(records: ReviewedRecords): string[] {
-  const sides = new Map<string, Set<ImageSplit>>();
-  for (const { dishId, split } of records)
-    sides.set(dishId, (sides.get(dishId) ?? new Set()).add(split));
-  return [...sides].flatMap(([dish, { size }]) => (size > 1 ? dish : []));
-}
-
 /**
  * Freezes the samples read under the model's lock as a content-addressed snapshot, or answers with
  * the one that has the same content. Its rows reference images directly, so their blobs stay.
+ * Nothing may validate on a dish that some run of the model has trained on, or this one would. The
+ * caller has seen to that and holds the units' lock, so finding one here is a fault.
  */
 export async function createTrainingSnapshot(
   { id: modelId, classes, area }: SnapshotModel,
@@ -111,8 +105,8 @@ export async function createTrainingSnapshot(
   at: Date,
   db: Executor,
 ): Promise<TrainingSnapshot> {
-  if (dividedDishes(reviewed).length)
-    throw new Error(`Dishes on both sides of the split of ${modelId}`);
+  if (await db.$count(modelSamples, straySamples(modelId)))
+    throw new Error(`${modelId} would validate on dishes it has trained on`);
   if (reviewed.length < MIN_SNAPSHOT_IMAGES) {
     throw new TrainingRunConflictError(
       `Training requires at least ${MIN_SNAPSHOT_IMAGES} reviewed images`,

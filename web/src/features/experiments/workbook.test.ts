@@ -228,6 +228,58 @@ test("every sheet says what the experiment measures", () => {
       expect(texts(sheet)).toContain(formula);
 });
 
+test("days that counted different classes are each exported under their own", () => {
+  const viable = ["ungerminated", "germinated"];
+  const result = experimentResult(
+    source({
+      images: [
+        image("A1", SOWN.id, { ungerminated: 18, germinated: 2 }),
+        image("A1", ROOTED.id, { ungerminated: 10, germinated: 10 }),
+      ],
+    }),
+    new Map([
+      [SOWN.id, viable],
+      [ROOTED.id, ["germinated"]],
+    ]),
+  );
+  const { sheets } = experimentWorkbook(result, "2026-09-20", RELEASE);
+  for (const sheet of sheets) {
+    expect(texts(sheet)).toContain(
+      "Each observation by its own classes (result from before the upgrade) · that day's counted classes ÷ first observation (Ungerminated + Germinated)",
+    );
+    expect(texts(sheet)).not.toContain(
+      "Germinated ÷ first observation (Ungerminated + Germinated)",
+    );
+  }
+  const [records, rates, summary] = sheets;
+  for (const sheet of [records!, rates!])
+    // Frozen with the header, right under the days they belong to.
+    expect(
+      sheet.rows[sheet.stickyRows - 1]!.flatMap((cell) =>
+        cell.kind === "text" ? cell.text : [],
+      ),
+    ).toEqual([
+      "Counted classes: Ungerminated and Germinated",
+      "Counted classes: Germinated",
+    ]);
+  const lines = summary!.rows.slice(summary!.stickyRows);
+  expect(summary!.rows[summary!.stickyRows - 1]).toHaveLength(9);
+  expect(
+    lines
+      .slice(0, 4)
+      .map((row) =>
+        [row[2], row[5]].map((cell) =>
+          cell && "text" in cell ? cell.text : cell,
+        ),
+      ),
+  ).toEqual([
+    ["Ungerminated and Germinated", { kind: "count", count: 1 }],
+    ["Ungerminated and Germinated", { kind: "count", count: 0 }],
+    ["Germinated", { kind: "count", count: 1 }],
+    ["Germinated", { kind: "count", count: 1 }],
+  ]);
+});
+
 test("a set initial count heads its own column and rates every day", () => {
   const [, rates, summary] = book({
     experiment: { ...EXPERIMENT, measurement: fixedCount(50) },

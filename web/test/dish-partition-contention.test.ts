@@ -7,10 +7,10 @@ import { storeAnnotation } from "../src/server/annotations/public";
 import {
   addModelSamples,
   reconcileModelCorpus,
+  removeModelSamples,
   setModelSampleSource,
   setSamplesSplit,
 } from "../src/server/corpus/public";
-import { lockUnitRows } from "../src/server/experiments/dishes";
 import { createObservation } from "../src/server/experiments/observations";
 import {
   addTreatment,
@@ -26,7 +26,12 @@ import {
 import { imageBlobKey } from "../src/server/images/keys";
 import { collectImages } from "../src/server/images/public";
 import { blobExists } from "../src/server/infra/blobs/store";
-import { database, transaction } from "../src/server/infra/db/client";
+import {
+  database,
+  type Executor,
+  transaction,
+} from "../src/server/infra/db/client";
+import { lockUnitRows } from "../src/server/infra/db/locks";
 import {
   experimentObservationImages,
   experiments,
@@ -34,6 +39,7 @@ import {
   images,
   modelSamples,
   trainingSnapshotImages,
+  trainingSnapshots,
 } from "../src/server/infra/db/schema";
 import { createModel } from "../src/server/models/public";
 import { signInAs } from "../src/server/testing/auth";
@@ -48,6 +54,7 @@ import {
   INOCULATED,
   listObservationImageRefs,
   observedTwice,
+  placePhotos,
   unitsOf,
 } from "../src/server/testing/experiments";
 import { storeTexts } from "../src/server/testing/images";
@@ -56,6 +63,7 @@ import {
   controlTrainingRun,
   createTrainingRun,
 } from "../src/server/training/public";
+import { activeTrainingRun } from "../src/server/training/runs";
 
 const account = (await signInAs("member")).user.id;
 
@@ -188,20 +196,19 @@ contendedTest(
       replicates: 1,
     });
     const outcomes = await together(lockUnitRows, [
-      ...experimentsOf.map((held, index) => () => {
+      ...experimentsOf.map((held, index) => async () => {
         const next = (index + 1) % size;
-        const photos = {
-          "A-1": `ring-a-${next}`,
-          "A-2": `ring-b-${next}`,
-        };
-        return assignImages(
-          held.id,
-          days[index]!,
-          held.units,
-          index % 2
-            ? photos
-            : Object.fromEntries(Object.entries(photos).reverse()),
-        );
+        const [a, b] = await storeTexts([`ring-a-${next}`, `ring-b-${next}`]);
+        // Each also marks its photographs, whose rows the others' joins write to.
+        const photos = [
+          { unit: held.units.get("A-1")!, digest: a!, filename: "a.jpg" },
+          { unit: held.units.get("A-2")!, digest: b!, filename: "b.jpg" },
+        ].map((photo) => ({ ...photo, unclear: true }));
+        return placePhotos({
+          experiment: held.id,
+          observation: days[index]!,
+          images: index % 2 ? photos : photos.reverse(),
+        });
       }),
     ]);
     expect(refusals(outcomes)).toEqual([]);
@@ -319,6 +326,15 @@ contendedTest(
       for (const digest of digests.slice(0, 8)) await confirm(model, digest);
       for (const { id } of [own, other])
         await setModelSampleSource({ model, experiment: id, enabled: true });
+      // One dish on each side that nothing below moves, or a run could find a side empty.
+      const [, , trains, validates] = digests as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      await setSamplesSplit({ model, digests: [trains], split: "train" });
+      await setSamplesSplit({ model, digests: [validates], split: "val" });
       // Nothing refers to these, so whoever comes first decides whether they stay.
       const loose = await storeTexts([name("loose-1"), name("loose-2")]);
 
@@ -394,6 +410,174 @@ contendedTest(
       expect(samples.length).toBeGreaterThanOrEqual(digests.length);
       for (const { digest } of samples)
         expect(await blobExists(imageBlobKey(digest))).toBe(true);
+    }
+  },
+  60_000,
+);
+
+/**
+ * A model that has trained on a photograph, no longer among its samples, and validates on another.
+ * `join` gives the two to one unit, on two days, which makes them one dish.
+ */
+async function seenAndValidating(name: string) {
+  const model = await detector(name);
+  const held = await photographed(name, model, 1);
+  const contents = [`${name}-seen`, `${name}-validating`];
+  const [seen, train, validating, apart] = (await storeTexts([
+    contents[0]!,
+    `${name}-train`,
+    contents[1]!,
+    `${name}-apart`,
+  ])) as [string, string, string, string];
+  await addModelSamples({
+    model,
+    images: [seen, train, validating, apart].map((digest) => ({
+      digest,
+      filename: "photo.jpg",
+    })),
+  });
+  await setSamplesSplit({ model, digests: [seen, train], split: "train" });
+  await setSamplesSplit({ model, digests: [validating, apart], split: "val" });
+  for (const digest of [seen, train, validating, apart])
+    await confirm(model, digest);
+  const start = () =>
+    createTrainingRun(model, { recipe, targetWorkerId: null }, account);
+  const cancel = ({ id, attempt }: Awaited<ReturnType<typeof start>>) =>
+    controlTrainingRun(model, id, attempt, { action: "cancel" }, account);
+  await cancel(await start());
+  await removeModelSamples({ model, digests: [seen] });
+  await assignImages(held.id, await held.day(0), held.units, {
+    "A-1": contents[0]!,
+  });
+  const second = await held.day(1);
+  return {
+    model,
+    validating,
+    start,
+    cancel,
+    join: (db?: Executor) =>
+      placePhotos(
+        {
+          experiment: held.id,
+          observation: second,
+          images: [
+            {
+              unit: held.units.get("A-1")!,
+              digest: validating,
+              filename: "photo.jpg",
+              unclear: true,
+            },
+          ],
+        },
+        db,
+      ),
+    async frozenSplit({ snapshotId }: { snapshotId: string }) {
+      const [row] = await (
+        await database()
+      )
+        .select({ split: trainingSnapshotImages.split })
+        .from(trainingSnapshotImages)
+        .where(
+          and(
+            eq(trainingSnapshotImages.snapshotId, snapshotId),
+            eq(trainingSnapshotImages.imageId, validating),
+          ),
+        );
+      return row!.split;
+    },
+  };
+}
+
+contendedTest(
+  "a run that starts while two dishes are being joined waits, and finds them one",
+  async () => {
+    const corpus = await seenAndValidating("contended-join-first");
+    let started: ReturnType<typeof corpus.start> | undefined;
+    await transaction(async (db) => {
+      await corpus.join(db);
+      started = corpus.start();
+      await waitForLockContention(testDatabaseUrl!);
+    });
+    const run = await started!;
+    expect(await corpus.frozenSplit(run)).toBe("train");
+    await corpus.cancel(run);
+  },
+  30_000,
+);
+
+contendedTest(
+  "no two dishes are joined between checking a run's samples and freezing them",
+  async () => {
+    const corpus = await seenAndValidating("contended-freeze-first");
+    const joined = { committed: false };
+    let started: ReturnType<typeof corpus.start> | undefined;
+    let joining: Promise<unknown> | undefined;
+    await transaction(async (db) => {
+      // Reads pass this and inserts do not, so the run stops once everything else is checked.
+      await db.execute(
+        sql`lock table ${trainingSnapshots} in share row exclusive mode`,
+      );
+      started = corpus.start();
+      await waitForLockContention(testDatabaseUrl!);
+      joining = corpus.join().then(() => {
+        joined.committed = true;
+      });
+      await waitForLockContention(testDatabaseUrl!, 2);
+      expect(joined.committed).toBe(false);
+    });
+    // They were two dishes when the run froze its samples, and nobody had said otherwise.
+    const run = await started!;
+    expect(await corpus.frozenSplit(run)).toBe("val");
+    await corpus.cancel(run);
+    await joining;
+    const next = await corpus.start();
+    expect(await corpus.frozenSplit(next)).toBe("train");
+    await corpus.cancel(next);
+  },
+  30_000,
+);
+
+contendedTest(
+  "runs freeze their samples while dishes are joined all around them, and nobody is stuck",
+  async () => {
+    for (let round = 0; round < 6; round++) {
+      const name = `contended-freeze-${round}`;
+      const corpora = await Promise.all(
+        ["one", "two"].map((part) => seenAndValidating(`${name}-${part}`)),
+      );
+      // A third experiment joins the dishes of both models, marking the same photographs unclear.
+      const bridge = await photographed(`${name}-bridge`, corpora[0]!.model, 2);
+      const days = [await bridge.day(0), await bridge.day(1)];
+      const photographs = corpora.map(({ validating }) => validating);
+      const place = (index: number) => () =>
+        placePhotos({
+          experiment: bridge.id,
+          observation: days[index]!,
+          images: ["A-1", "A-2"].map((code, unit) => ({
+            unit: bridge.units.get(code)!,
+            digest: photographs[(unit + index) % 2]!,
+            filename: "photo.jpg",
+            unclear: true,
+          })),
+        });
+      const outcomes = await Promise.allSettled([
+        ...corpora.flatMap(({ model, start, join }) => [
+          start(),
+          join().then(start),
+          transaction((tx) => reconcileModelCorpus(model, tx)),
+        ]),
+        place(0)(),
+      ]);
+      // Two runs of one model meet, and the later is refused; nothing else is.
+      expect(refusals(outcomes)).toEqual(["conflict", "conflict"]);
+      for (const corpus of corpora) {
+        const db = await database();
+        const active = await activeTrainingRun(corpus.model, db);
+        await corpus.cancel(active!);
+        const last = await corpus.start();
+        expect(await corpus.frozenSplit(last)).toBe("train");
+        await corpus.cancel(last);
+      }
     }
   },
   60_000,

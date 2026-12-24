@@ -23,6 +23,7 @@ import {
 } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
 import {
+  measurementOn,
   numeratorCounting,
   rateKind,
   requiredManualClasses,
@@ -172,6 +173,9 @@ export function UnitWorkbench({
     (item) => item.observation.id === series.observation,
   );
   const inView = series.observations[at];
+  const measurement = inView
+    ? measurementOn(experiment.measurement, inView.observation)
+    : experiment.measurement;
   const day = analysis.days[at];
   const editable =
     active &&
@@ -779,11 +783,8 @@ export function UnitWorkbench({
         context={{
           queue: !!pendingQueue,
           menu: unitMenu,
-          counted: experiment.measurement.numeratorClasses,
-          used: requiredManualClasses(
-            experiment.measurement,
-            shown.observation,
-          ),
+          counted: measurement.numeratorClasses,
+          used: requiredManualClasses(measurement, shown.observation),
           alert,
           sections: unitSection,
           facts: technicalFacts,

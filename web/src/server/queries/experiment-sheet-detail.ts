@@ -7,6 +7,7 @@ import { unitPageOf } from "../../domain/experiments/paging";
 import type {
   ExperimentDesign,
   ExperimentSheetDetail,
+  ResultDesign,
   UnitPage,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
@@ -14,7 +15,7 @@ import type {
   ReleaseSheet,
   ReleaseSheetRequest,
 } from "../../domain/experiments/releases";
-import { experimentDesign, type KeptResult } from "../experiments/public";
+import { experimentDesign } from "../experiments/public";
 import { snapshot } from "../infra/db/client";
 import { experimentUnitPage } from "./experiment-unit-page";
 import { archivedResult, keptDesign, readResult } from "./read-result";
@@ -24,12 +25,17 @@ export function experimentSheetDetail(
   request: UnitPageRequest,
 ): Promise<ExperimentSheetDetail | null> {
   return snapshot(async (db) => {
-    const design = await experimentDesign(experimentId, db);
-    if (!design) return null;
-    const kept = await archivedResult(design, db);
-    return kept
-      ? keptSheet(design, kept, request)
-      : sheet(design, request, await experimentUnitPage(design, request, db));
+    const live = await experimentDesign(experimentId, db);
+    if (!live) return null;
+    const kept = await archivedResult(live, db);
+    const design = kept ? keptDesign(live, kept) : live;
+    return sheet(
+      design,
+      request,
+      kept
+        ? unitPageOf(kept.result.rows, design.treatments, request)
+        : await experimentUnitPage(design, request, db),
+    );
   });
 }
 
@@ -39,26 +45,21 @@ export function releaseSheetDetail({
   ...request
 }: ReleaseSheetRequest): Promise<ReleaseSheet> {
   return snapshot(async (db) => {
-    const [design, read] = await Promise.all([
-      experimentDesign(experiment, db),
-      readResult(experiment, { releaseId }, db),
-    ]);
-    if (!design || !read?.release)
+    const read = await readResult(experiment, { releaseId }, db);
+    if (!read?.release)
       throw new ResultReleaseNotFoundError(`Unknown release: ${releaseId}`);
-    const { result, release } = read;
-    return {
-      ...keptSheet(design, { result, release }, request),
-      release,
-      summary: result.summary,
-    };
+    const { release, result } = read;
+    const { design, rows, summary } = result;
+    const units = unitPageOf(rows, design.treatments, request);
+    return { ...sheet(design, request, units), release, summary };
   });
 }
 
-function sheet(
-  design: ExperimentDesign,
+function sheet<D extends ExperimentDesign | ResultDesign>(
+  design: D,
   request: UnitPageRequest,
   units: UnitPage | null,
-): ExperimentSheetDetail {
+) {
   if (!units)
     throw new TreatmentNotFoundError(`Unknown treatment: ${request.treatment}`);
   return {
@@ -66,17 +67,4 @@ function sheet(
     rateKind: rateKind(design.experiment.measurement),
     units,
   };
-}
-
-function keptSheet(
-  live: ExperimentDesign,
-  kept: KeptResult,
-  request: UnitPageRequest,
-): ExperimentSheetDetail {
-  const design = keptDesign(live, kept);
-  return sheet(
-    design,
-    request,
-    unitPageOf(kept.result.rows, design.treatments, request),
-  );
 }

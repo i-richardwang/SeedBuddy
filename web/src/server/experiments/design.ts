@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, eq, lt, ne, sql } from "drizzle-orm";
 
 import {
   ExperimentMeasurementConflictError,
@@ -8,6 +8,7 @@ import {
   ExperimentNameTakenError,
   ExperimentRecordsConflictError,
   ExperimentReleasedError,
+  ExperimentSampleSourceError,
   ObservationConflictError,
   TreatmentConflictError,
   TreatmentNameTakenError,
@@ -43,18 +44,20 @@ import type {
 import {
   type Executor,
   inTransaction,
+  mapBatches,
   operationTime,
   single,
 } from "../infra/db/client";
 import { refusingUnique } from "../infra/db/errors";
+import { lockUnitRows } from "../infra/db/locks";
 import {
   experimentObservations,
   experiments,
   experimentTreatments,
   experimentUnits,
+  modelSampleSources,
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
-import { lockUnitRows } from "./dishes";
 import {
   assertExperimentActive,
   atTreatment,
@@ -146,6 +149,15 @@ export async function updateExperiment(
       if ((await countReleases(experimentId, db)) > 0)
         throw new ExperimentModelConflictError(
           "An experiment with a released result must retain its model",
+        );
+      if (
+        await db.$count(
+          modelSampleSources,
+          eq(modelSampleSources.experimentId, experimentId),
+        )
+      )
+        throw new ExperimentSampleSourceError(
+          "This experiment supplies the samples of its model; ask someone who can edit models to stop that before changing the model",
         );
     }
     const boundModel = await requireModel(newModel ?? current.modelId, db);
@@ -246,21 +258,25 @@ async function insertReplicates(
       .from(experimentUnits)
       .where(eq(experimentUnits.experimentId, experimentId))
   ).map((row) => row.code);
-  const rows = await db
-    .insert(experimentUnits)
-    .values(
-      replicateCodes(treatment.name, replicates, taken).map((code) => {
-        const id = randomUUID();
-        return {
-          experimentId,
-          id,
-          code,
-          treatmentId: treatment.id,
-          dishId: id,
-        };
-      }),
-    )
-    .returning();
+  const rows = await mapBatches(
+    replicateCodes(treatment.name, replicates, taken),
+    (codes) =>
+      db
+        .insert(experimentUnits)
+        .values(
+          codes.map((code) => {
+            const id = randomUUID();
+            return {
+              experimentId,
+              id,
+              code,
+              treatmentId: treatment.id,
+              dishId: id,
+            };
+          }),
+        )
+        .returning(),
+  );
   return rows.map((row) => toUnit(row));
 }
 
@@ -407,12 +423,7 @@ export async function moveUnits(
     await db
       .update(experimentUnits)
       .set({ treatmentId: treatment })
-      .where(
-        and(
-          eq(experimentUnits.experimentId, experimentId),
-          inArray(experimentUnits.id, [...value.units]),
-        ),
-      );
+      .where(unitRowsIn(experimentId, { units: value.units }));
     return units.map((unit) => ({ ...unit, treatment }));
   });
 }

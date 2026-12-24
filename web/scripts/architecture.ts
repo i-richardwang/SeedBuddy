@@ -92,6 +92,7 @@ const infrastructureEntries = new Set([
   "src/server/infra/db/connection.ts",
   "src/server/infra/db/schema.ts",
   "src/server/infra/db/errors.ts",
+  "src/server/infra/db/locks.ts",
   "src/server/infra/blobs/rooted.ts",
   "src/server/infra/blobs/store.ts",
   "src/server/infra/corpus-sync.ts",

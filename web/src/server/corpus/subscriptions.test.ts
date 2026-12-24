@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { ExperimentSampleSourceError } from "../../domain/experiments/errors";
 import { storeAnnotation } from "../annotations/documents";
 import { updateExperiment } from "../experiments/design";
 import { createObservation } from "../experiments/observations";
@@ -148,7 +149,7 @@ test("adding a source brings in the photographs it counts and somebody confirmed
   expect(await sampled(model)).toEqual([ready, unconfirmed].sort());
 });
 
-test("a model draws only on its own experiments, and one that changes model leaves", async () => {
+test("a model draws only on its own experiments, and one it draws on keeps its model", async () => {
   const { model, experiment, turn } = await dishes("source-model", 1);
   const { id: other } = await createModel({
     id: "source-other",
@@ -173,24 +174,30 @@ test("a model draws only on its own experiments, and one that changes model leav
   await turn(true);
   const { plantMaterial, explantType, baseMedium, notes, measurement } =
     experiment;
-  await updateExperiment({
-    experiment: experiment.id,
-    name: experiment.name,
-    plantMaterial,
-    explantType,
-    baseMedium,
-    notes,
-    measurement,
-    inoculatedOn: experiment.inoculatedOn,
-    countsUnclear: experiment.countsUnclear,
-    model: other,
-  });
+  const change = () =>
+    updateExperiment({
+      experiment: experiment.id,
+      name: experiment.name,
+      plantMaterial,
+      explantType,
+      baseMedium,
+      notes,
+      measurement,
+      inoculatedOn: experiment.inoculatedOn,
+      countsUnclear: experiment.countsUnclear,
+      model: other,
+    });
   const sources = async () =>
     (await database())
       .select()
       .from(modelSampleSources)
       .where(eq(modelSampleSources.experimentId, experiment.id));
-  expect(await sources()).toEqual([]);
+  await expect(change()).rejects.toThrow(ExperimentSampleSourceError);
+  expect(await sources()).toEqual([
+    { modelId: model, experimentId: experiment.id },
+  ]);
+  await turn(false);
+  expect((await change()).modelId).toBe(other);
 
   await setModelSampleSource({
     model: other,

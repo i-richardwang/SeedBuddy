@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { agentOperations } from "../../agent/operations";
 import { issueApiKey } from "../../auth/api-keys";
 import { agentHeaders, apiKeyHeaders, signInAs } from "../../testing/auth";
+import { observedTwice } from "../../testing/experiments";
 import { serveAgentInterface, serveAgentOperationCall } from "./agent";
 
 async function post(body?: string): Promise<Request> {
@@ -89,6 +90,49 @@ describe("agent HTTP surface", () => {
     expect(response.status).toBe(200);
     const { result } = (await response.json()) as { result: unknown };
     expect(Array.isArray(result)).toBe(true);
+  });
+
+  test("a released result answers the same bytes after its model's settings change", async () => {
+    const { experiment, version } = await observedTwice("Frozen over HTTP");
+    const call = async (name: string, input: unknown) => {
+      const response = await serveAgentOperationCall(
+        name,
+        await post(JSON.stringify(input)),
+      );
+      const text = await response.text();
+      expect(response.status, text).toBe(200);
+      return text;
+    };
+    const { result: release } = JSON.parse(
+      await call("create-experiment-release", {
+        experiment: experiment.id,
+        label: "Submission",
+      }),
+    );
+    const read = () =>
+      call("get-experiment-release", {
+        experiment: experiment.id,
+        release: release.id,
+      });
+    const before = await read();
+    expect(JSON.parse(before).result.model).toEqual({
+      id: version.modelId,
+      name: expect.any(String),
+      classes: version.classes,
+    });
+    await call("update-model-settings", {
+      model: version.modelId,
+      numeratorClasses: [version.classes[1]],
+      denominatorClasses: version.classes,
+      area: "dish",
+      annotation: {
+        instructions: "Roots only.",
+        coreSize: 640,
+        halo: 16,
+        displayScale: 2,
+      },
+    });
+    expect(await read()).toBe(before);
   });
 
   test("a body that is not JSON answers 400", async () => {

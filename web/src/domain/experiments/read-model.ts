@@ -3,6 +3,7 @@ import { z } from "zod";
 import { reviewSchema } from "../annotation/readings";
 import { REVIEW_SOURCES } from "../annotation/schema";
 import { detectionUncertaintySchema } from "../detection/uncertainty";
+import { resourceIdSchema } from "../identifiers/schema";
 import { dishCircleSchema, dishStateSchema } from "../images/coverage";
 import { imageDigestSchema } from "../images/schema";
 import { inferenceTaskFailureSchema } from "../inference/tasks";
@@ -94,6 +95,22 @@ const experimentDesignSchema = z.strictObject({
 });
 
 export type ExperimentDesign = z.infer<typeof experimentDesignSchema>;
+
+/**
+ * What a result was set up as. It names its model and keeps none of the model's settings, which change
+ * no result and go on changing after one was kept.
+ */
+export const resultDesignSchema = experimentDesignSchema
+  .omit({ defaultVersionId: true })
+  .extend({
+    model: z.strictObject({
+      id: resourceIdSchema,
+      name: modelSchema.shape.name,
+      classes: modelSchema.shape.classes,
+    }),
+  });
+
+export type ResultDesign = z.infer<typeof resultDesignSchema>;
 
 /** Everything an experiment's results are worked out from. */
 export interface ExperimentRecords extends ExperimentDesign {
@@ -389,10 +406,12 @@ export const experimentPageRequestSchema = z.strictObject({
   view: experimentViewSchema,
 });
 
-export const experimentSheetSchema = experimentDesignSchema.extend({
-  rateKind: rateKindSchema,
-  units: unitPageSchema,
-});
+const sheetFields = { rateKind: rateKindSchema, units: unitPageSchema };
+
+export const experimentSheetSchema = experimentDesignSchema.extend(sheetFields);
+
+/** A sheet of a kept result: all of it was kept, and nothing is read off the experiment today. */
+export const resultSheetSchema = resultDesignSchema.extend(sheetFields);
 
 export type ExperimentSheetDetail = z.infer<typeof experimentSheetSchema>;
 

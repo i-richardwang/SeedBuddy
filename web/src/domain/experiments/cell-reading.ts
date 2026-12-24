@@ -1,11 +1,8 @@
-import { countClasses, type Tally } from "../models/classes";
-import {
-  type Counting,
-  type Measurement,
-  numeratorCounting,
-} from "./measurement";
+import { countClasses, sameClasses, type Tally } from "../models/classes";
+import type { Counting } from "./measurement";
 import type {
   CellReading,
+  DesignObservation,
   ObservationImageCell,
   ReviewState,
 } from "./read-model";
@@ -120,14 +117,27 @@ export function unitDays(
   }));
 }
 
-/** How the measured count moved from one day to another, whether or not either is excluded. */
-export function countChange(
-  from: DayEvidence,
-  to: DayEvidence,
-  measurement: Measurement,
-): number | null {
-  const counting = numeratorCounting(measurement);
-  const before = cellReading(from, counting);
-  const after = cellReading(to, counting);
-  return before && after ? after.count - before.count : null;
+export interface CountedDay {
+  observation: Pick<DesignObservation, "numeratorClasses">;
+  reading: CellReading | null;
+}
+
+/** Two counts can be told apart by a difference only when both are of the same classes. */
+export function countsAlike(
+  a: CountedDay["observation"],
+  b: CountedDay["observation"],
+): boolean {
+  return sameClasses(a.numeratorClasses, b.numeratorClasses);
+}
+
+/**
+ * How the count moved from one day to another, whether or not either is excluded. Null between days
+ * that count different classes, which only results kept from before one measurement have.
+ */
+export function countChange(from: CountedDay, to: CountedDay): number | null {
+  return from.reading &&
+    to.reading &&
+    countsAlike(from.observation, to.observation)
+    ? to.reading.count - from.reading.count
+    : null;
 }

@@ -274,18 +274,17 @@ function ReleaseResult({
       <BackToReleases onClick={onBack} />
       <div className="flex w-full flex-col gap-3">
         <SummaryMeasures
-          measurement={subject.measurement}
-          modelId={subject.modelId}
+          experiment={subject}
+          observations={observations}
           measure={measure}
           onChange={setMeasure}
         />
         <SummaryTable
           source={{ experiment, release: release.id, fingerprint }}
+          experiment={subject}
           treatments={treatments}
           observations={observations}
           summary={summary}
-          measurement={subject.measurement}
-          modelId={subject.modelId}
           measure={measure}
         />
       </div>

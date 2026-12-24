@@ -18,6 +18,7 @@ import { useState } from "react";
 import { z } from "zod";
 
 import {
+  type DesignObservation,
   EXPERIMENT_TABS,
   type ExperimentFrame,
   type ExperimentView,
@@ -32,7 +33,7 @@ import {
 } from "../../domain/experiments/schema";
 import { bindingLabel } from "../../features/experiments/copy";
 import { ExperimentMenu } from "../../features/experiments/ExperimentMenu";
-import { measurementFormula } from "../../features/experiments/labels";
+import { measureFormula } from "../../features/experiments/labels";
 import {
   type PhotoPlacing,
   readPhotoPlacing,
@@ -317,6 +318,7 @@ function ExperimentPage() {
     >
       <ExperimentDetailsDisclosure
         experiment={experiment}
+        observations={observations}
         versionSummary={versionSummary}
         open={notesOpen}
         onToggle={() => setNotesOpen((current) => !current)}
@@ -445,25 +447,21 @@ function ExperimentPage() {
 }
 
 function ExperimentDetailsDisclosure({
-  experiment: {
-    notes,
-    explantType,
-    baseMedium,
-    countsUnclear,
-    measurement,
-    modelId,
-  },
+  experiment,
+  observations,
   versionSummary,
   open,
   onToggle,
 }: {
   experiment: Experiment;
+  observations: readonly DesignObservation[];
   versionSummary: string;
   open: boolean;
   onToggle: () => void;
 }) {
+  const { notes, explantType, baseMedium, countsUnclear } = experiment;
   const trimmedNotes = notes.trim();
-  const formula = measurementFormula(measurement, modelId);
+  const formula = measureFormula("rate", experiment, observations);
   const preview = [
     formula,
     ...(trimmedNotes

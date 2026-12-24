@@ -24,9 +24,12 @@ import type {
   Statistic,
 } from "../../domain/experiments/read-model";
 import type { ReleaseStamp } from "../../domain/experiments/releases";
-import type { ExperimentObservation } from "../../domain/experiments/schema";
+import type {
+  Experiment,
+  ExperimentObservation,
+} from "../../domain/experiments/schema";
 import type { SummaryMeasure } from "../../domain/experiments/statistic";
-import { sameClasses } from "../../domain/models/classes";
+import { sameClasses, type Tally } from "../../domain/models/classes";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import type { StatusTone } from "../../ui/kit/Status";
@@ -170,23 +173,33 @@ export function baselineModeDescription(mode: BaselineMode): string {
   return BASELINE_MODE_LABELS[mode].description();
 }
 
+const classSum = (classes: readonly string[], modelId: string) =>
+  classes.map((name) => classLabel(name, modelId)).join(" + ");
+
 /** The whole measurement on one line, such as "germinated ÷ first day (ungerminated + germinated)". */
 export function measurementFormula(
   measurement: Measurement,
   modelId: string,
 ): string {
-  const sum = (classes: readonly string[]) =>
-    classes.map((name) => classLabel(name, modelId)).join(" + ");
   const { numeratorClasses } = measurement;
-  const numerator =
-    numeratorClasses.length > 1
-      ? `(${sum(numeratorClasses)})`
-      : sum(numeratorClasses);
+  const numerator = classSum(numeratorClasses, modelId);
+  return rateFormula(
+    numeratorClasses.length > 1 ? `(${numerator})` : numerator,
+    measurement,
+    modelId,
+  );
+}
+
+function rateFormula(
+  numerator: string,
+  measurement: Measurement,
+  modelId: string,
+): string {
   switch (measurement.baselineMode) {
     case "measured_day":
       return m.measurement_formula_measured_day({
         numerator,
-        denominator: sum(measurement.denominatorClasses),
+        denominator: classSum(measurement.denominatorClasses, modelId),
       });
     case "fixed_count":
       return m.measurement_formula_fixed_count({
@@ -196,7 +209,7 @@ export function measurementFormula(
     case "same_day":
       return m.measurement_formula_same_day({
         numerator,
-        denominator: sum(measurement.denominatorClasses),
+        denominator: classSum(measurement.denominatorClasses, modelId),
       });
   }
 }
@@ -210,7 +223,35 @@ export function countedClasses(
   });
 }
 
-/** What a day counted, when that is not what the measurement says: only results kept from before. */
+/** Whether some day counted what the measurement does not say: only in results kept from before. */
+export function countsByDay(
+  observations: readonly DesignObservation[],
+  { numeratorClasses }: Measurement,
+): boolean {
+  return observations.some(
+    (day) => !sameClasses(day.numeratorClasses, numeratorClasses),
+  );
+}
+
+/** What the numbers of `observations` are: one formula only where every day counts by it. */
+export function measureFormula(
+  measure: SummaryMeasure,
+  { measurement, modelId }: Pick<Experiment, "measurement" | "modelId">,
+  observations: readonly DesignObservation[],
+): string {
+  if (!countsByDay(observations, measurement))
+    return measure === "rate"
+      ? measurementFormula(measurement, modelId)
+      : countedClasses(measurement.numeratorClasses, modelId);
+  return measure === "rate"
+    ? m.experiment_facts_joined({
+        first: m.measurement_by_day(),
+        second: rateFormula(m.measurement_day_classes(), measurement, modelId),
+      })
+    : m.measurement_by_day();
+}
+
+/** What a day counted, when that is not what the measurement says. */
 export function dayClasses(
   { numeratorClasses }: DesignObservation,
   measurement: Measurement,
@@ -244,6 +285,38 @@ export function exclusionLabel(exclusion: Exclusion): string {
   return exclusion.reason === "event"
     ? cultureEventLabel(exclusion.event.type)
     : m.unclear_label();
+}
+
+/**
+ * Each class with its count, such as "Germinated 10 → 11 · Ungerminated 39": what changed since
+ * `previous`, and the classes in `leading` first.
+ */
+export function classCountsLabel(
+  tally: Tally,
+  modelId: string,
+  {
+    previous = null,
+    leading = [],
+  }: { previous?: Tally | null; leading?: readonly string[] } = {},
+): string {
+  return [...new Set([...leading, ...Object.keys(tally)])]
+    .filter((name) => Object.hasOwn(tally, name))
+    .map((name) => {
+      const value = tally[name]!;
+      const before =
+        previous && Object.hasOwn(previous, name) ? previous[name]! : value;
+      return m.class_count({
+        class: classLabel(name, modelId),
+        count:
+          before === value
+            ? formatCount(value)
+            : m.change_from_to({
+                before: formatCount(before),
+                after: formatCount(value),
+              }),
+      });
+    })
+    .join(" · ");
 }
 
 const BASELINE_GAP_LABELS = {

@@ -195,7 +195,7 @@ describe("a changed reading", () => {
       {
         unit: { id: "a", code: "A" },
         observation: { id: grown.id, observedOn: grown.observedOn },
-        kinds: ["count", "source", "manual", "classes"],
+        kinds: ["count", "rate", "source", "manual", "classes"],
         before: {
           count: 5,
           denominator: 10,
@@ -227,7 +227,7 @@ describe("a changed reading", () => {
     const diff = changed({ images: replaced("a-day-1", read(20, 0)) });
     expect(kinds(diff.cells)).toEqual({
       "A day-1": ["classes"],
-      "A day-2": ["denominator"],
+      "A day-2": ["denominator", "rate"],
     });
     expect(diff.cells[1]!.after.rate).toBe(0.25);
   });
@@ -286,10 +286,10 @@ test("exclusions that appear, change and go away say so on both sides", () => {
       kinds,
     ]);
   expect(reasons(diffOf(base, unclear))).toEqual([
-    [null, "unclear", ["exclusion", "unclear"]],
+    [null, "unclear", ["rate", "exclusion", "unclear"]],
   ]);
   expect(reasons(diffOf(unclear, base))).toEqual([
-    ["unclear", null, ["exclusion", "unclear"]],
+    ["unclear", null, ["rate", "exclusion", "unclear"]],
   ]);
   expect(reasons(diffOf(unclear, contaminated))).toEqual([
     ["unclear", "event", ["exclusion", "unclear", "events"]],

@@ -36,15 +36,16 @@ ALTER TABLE "experiments" ADD COLUMN "default_initial_count" integer;
 --> statement-breakpoint
 -- Every existing rate divides by the first day's classes, on whichever day a unit takes its
 -- baseline, so that day gives the denominator. The last day shows what the experiment came to
--- measure. A single day served as both; for the seed detector it was the denominator, provided it
--- counted germinated seeds at all.
+-- measure. A single day served as both. Where the seed detector's day still has the classes the model
+-- came with, it was the denominator, as for the model above. Any other choice of classes was somebody's
+-- own, and stays.
 UPDATE experiments e SET
   baseline_mode = 'measured_day',
   denominator_classes = coalesce(days.first_classes, m.denominator_classes),
   numerator_classes = CASE
     WHEN days.total = 0 THEN m.numerator_classes
     WHEN days.total = 1 AND m.id = 'seed-detector' AND m.classes @> '["germinated"]'
-      AND days.first_classes @> '["germinated"]' AND jsonb_array_length(days.first_classes) > 1 THEN '["germinated"]'::jsonb
+      AND days.first_classes = '["ungerminated","germinated","dead"]' THEN '["germinated"]'::jsonb
     ELSE days.last_classes
   END
 FROM models m, (

@@ -17,9 +17,9 @@ import {
   operationTime,
   single,
 } from "../infra/db/client";
+import { lockUnitRows } from "../infra/db/locks";
 import { experimentObservations, experimentUnits } from "../infra/db/schema";
 import { assertRecordsEndOffBench } from "./culture-events";
-import { lockUnitRows } from "./dishes";
 import {
   assertExperimentActive,
   atObservation,

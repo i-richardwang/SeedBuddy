@@ -209,10 +209,11 @@ function CellChanges({
               <TableCell>
                 <span className="flex flex-wrap gap-1">
                   {cell.kinds
-                    // A changed count says it already.
                     .filter(
                       (kind) =>
-                        kind !== "classes" || !cell.kinds.includes("count"),
+                        !FOLLOWS_FROM[kind]?.some((cause) =>
+                          cell.kinds.includes(cause),
+                        ),
                     )
                     .map((kind) => (
                       <Tag key={kind} size="small">
@@ -382,6 +383,7 @@ const KIND_LABELS = {
   count: m.result_change_count,
   classes: m.result_change_classes,
   denominator: m.result_change_denominator,
+  rate: m.result_change_rate,
   source: m.result_change_source,
   exclusion: m.result_change_exclusion,
   unclear: m.result_change_unclear,
@@ -392,6 +394,10 @@ const KIND_LABELS = {
   detection: m.result_change_detection,
   dish: m.result_change_dish,
 } as const satisfies Record<CellChangeKind, () => string>;
+
+/** Changes that go without saying beside the ones that brought them about. */
+const FOLLOWS_FROM: Partial<Record<CellChangeKind, readonly CellChangeKind[]>> =
+  { classes: ["count"], rate: ["count", "denominator", "exclusion"] };
 
 function kindLabel(kind: CellChangeKind, { before, after }: CellChange) {
   if (kind === "exclusion" && !(before.exclusion && after.exclusion))

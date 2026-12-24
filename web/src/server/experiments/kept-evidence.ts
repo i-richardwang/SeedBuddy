@@ -119,7 +119,7 @@ export async function keepEvidenceOf(
 
 /**
  * Keeps what an experiment archived before releases had pinned. The pins say nothing of the framing,
- * and the dish is where it is known to be today.
+ * nor of the dish it was: where the dish is known to be today may not be what was read then.
  */
 export async function keepLegacyPins(
   release: string,
@@ -135,12 +135,10 @@ export async function keepLegacyPins(
         annotationRevisionId: pin.revisionId,
         detection: pin.detection,
         framingDigest: sql`null::text`.as("framing_digest"),
-        dish: photographedDish.as("dish"),
+        dish: sql`null::jsonb`.as("dish"),
         unclear: pin.unclear,
       })
       .from(pin)
-      .innerJoin(models, eq(models.id, pin.modelId))
-      .innerJoin(images, eq(images.id, pin.imageId))
       .where(eq(pin.experimentId, experiment))
       .getSQL(),
   );

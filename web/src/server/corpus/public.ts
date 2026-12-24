@@ -12,7 +12,12 @@ export {
   removeModelSamples,
   withTags,
 } from "./samples";
-export { convergeDishSplits, setSampleSplit, setSamplesSplit } from "./splits";
+export {
+  convergeDishSplits,
+  setSampleSplit,
+  setSamplesSplit,
+  straySamples,
+} from "./splits";
 export {
   enableBackgroundCorpusSync,
   listModelSampleSources,

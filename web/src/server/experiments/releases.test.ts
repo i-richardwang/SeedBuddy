@@ -24,7 +24,11 @@ import {
   images,
   users,
 } from "../infra/db/schema";
-import { createModel, setCurrentVersion } from "../models/registry";
+import {
+  createModel,
+  setCurrentVersion,
+  setModelSettings,
+} from "../models/registry";
 import {
   experimentReleases,
   readResult,
@@ -437,10 +441,32 @@ test("a release reads back a page at a time, under the settings it was made with
       defaultInitialCount: 50,
     },
   });
-  await setCurrentVersion({ model: version.modelId, version: version.id });
   const ref = { experiment: experiment.id, release: release.id };
   const all = { treatment: null, page: 1, pageSize: 50 };
+  const read = async () =>
+    JSON.stringify(await releaseSheetDetail({ ...ref, ...all }));
+  const before = await read();
+  await setCurrentVersion({ model: version.modelId, version: version.id });
+  await setModelSettings({
+    model: version.modelId,
+    numeratorClasses: [version.classes[1]!],
+    denominatorClasses: [version.classes[1]!],
+    area: "dish",
+    annotation: {
+      instructions: "Count only what has a root.",
+      coreSize: 512,
+      halo: 64,
+      displayScale: 2,
+    },
+  });
+  // Not one byte of it follows the model it was made with.
+  expect(await read()).toBe(before);
   const sheet = await releaseSheetDetail({ ...ref, ...all });
+  expect(sheet.model).toEqual({
+    id: version.modelId,
+    name: expect.any(String),
+    classes: version.classes,
+  });
   expect(sheet.release).toEqual(release);
   expect(sheet.experiment.measurement).toEqual(experiment.measurement);
   expect(sheet.units).toMatchObject({ total: 5, pages: 1 });

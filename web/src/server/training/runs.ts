@@ -32,6 +32,7 @@ import {
   single,
   transaction,
 } from "../infra/db/client";
+import { lockUnitRows } from "../infra/db/locks";
 import {
   trainingAttempts,
   trainingJobs,
@@ -59,11 +60,7 @@ import {
   requireTrainingRun,
   runIsHeld,
 } from "./runs-access";
-import {
-  awaitingDishAnalysis,
-  createTrainingSnapshot,
-  dividedDishes,
-} from "./snapshots";
+import { awaitingDishAnalysis, createTrainingSnapshot } from "./snapshots";
 import { sentToWorker, validateTrainingTarget } from "./targets";
 
 const MESSAGE_LIMIT = 2000;
@@ -274,18 +271,20 @@ function freezeRun(
     }
     const at = await operationTime(db);
     const tags = await resolveTags(modelId, tagIds ?? [], db);
+    // From here until the snapshot is in, no two dishes turn out to be one.
+    await lockUnitRows(db);
     await reconcileModelCorpus(modelId, db);
     const samples = await listReviewedRecords(
       modelId,
       db,
       tags.map((tag) => tag.id),
     );
-    // Neither confirming a photograph nor joining dishes waits for the model, so what this read
-    // finds is checked and frozen as it is.
+    // Confirming a photograph does not wait for the model, so what this read finds is what is
+    // checked and frozen.
     const unready = awaitingDishAnalysis(model, samples).filter(
       (digest) => !examined.has(digest),
     );
-    if (unready.length || dividedDishes(samples).length) return { unready };
+    if (unready.length) return { unready };
     const snapshot = await createTrainingSnapshot(model, samples, at, db);
     const recipe =
       request.recipe ??

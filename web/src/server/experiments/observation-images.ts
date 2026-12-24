@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
 import {
@@ -26,7 +26,12 @@ import {
   retryInferenceTask,
 } from "../inference/public";
 import { corpusSyncChanged } from "../infra/corpus-sync";
-import { type Executor, inTransaction } from "../infra/db/client";
+import {
+  among,
+  type Executor,
+  inTransaction,
+  queryBatches,
+} from "../infra/db/client";
 import {
   experimentObservationImages,
   experimentObservations,
@@ -172,22 +177,19 @@ export async function assignObservationImages(
     const stored = await db
       .select({ id: images.id })
       .from(images)
-      .where(inArray(images.id, digests));
+      .where(among(images.id, digests));
     if (stored.length !== digests.length) {
       throw new ImageStorageConflictError(
         "Some images are no longer stored; upload them again",
       );
     }
 
-    await db
-      .delete(experimentObservationImages)
-      .where(
-        and(
-          eq(experimentObservationImages.experimentId, experimentId),
-          eq(experimentObservationImages.observationId, observationId),
-          inArray(experimentObservationImages.unitId, unitIds),
-        ),
-      );
+    await db.delete(experimentObservationImages).where(
+      recordsIn(experimentObservationImages, experimentId, {
+        units: { units: unitIds },
+        observation: observationId,
+      }),
+    );
 
     const used = await db
       .select({
@@ -202,7 +204,7 @@ export async function assignObservationImages(
       .where(
         and(
           eq(experimentObservationImages.experimentId, experimentId),
-          inArray(experimentObservationImages.imageId, digests),
+          among(experimentObservationImages.imageId, digests),
         ),
       );
     if (used.length > 0) {
@@ -216,22 +218,26 @@ export async function assignObservationImages(
       );
     }
 
-    await db.insert(experimentObservationImages).values(
-      assignments.map((assignment) => ({
-        experimentId,
-        id: randomUUID(),
-        unitId: assignment.unit,
-        observationId,
-        imageId: assignment.digest,
-        filename: assignment.filename,
-      })),
-    );
+    for (const batch of queryBatches(assignments))
+      await db.insert(experimentObservationImages).values(
+        batch.map((assignment) => ({
+          experimentId,
+          id: randomUUID(),
+          unitId: assignment.unit,
+          observationId,
+          imageId: assignment.digest,
+          filename: assignment.filename,
+        })),
+      );
     inferenceDemandChanged(db);
     corpusSyncChanged(db);
     if (owner) {
       await releasePlacedPhotos(owner, digests, db);
       for (const photo of displaced) await addInboxPhoto(owner, photo, db);
     }
+    // Last, because it may reach into other experiments and lets in one writer at a time. Every
+    // write to the photographs' own rows waits for it, since another writer may be joining them.
+    await joinDishes(digests, db);
     // Unclear status is keyed by image digest, so it persists if the image is moved.
     await markImagesUnclear(
       assignments
@@ -239,8 +245,6 @@ export async function assignObservationImages(
         .map((assignment) => assignment.digest),
       db,
     );
-    // Last, because it may reach into other experiments and lets in one writer at a time.
-    await joinDishes(digests, db);
     return {
       observation: requireObservation(
         await listObservations(experimentId, db),

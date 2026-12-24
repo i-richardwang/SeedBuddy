@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { timestampSchema } from "../time";
 import {
-  experimentSheetSchema,
   experimentSummarySchema,
+  resultSheetSchema,
   unitPageRequestSchema,
 } from "./read-model";
 import { experimentIdSchema, experimentRefSchema } from "./schema";
@@ -60,8 +60,8 @@ export const releaseSheetRequestSchema = releaseRefSchema.extend(
 
 export type ReleaseSheetRequest = z.infer<typeof releaseSheetRequestSchema>;
 
-/** A release read back: its statistics, and its units a page at a time. */
-export const releaseSheetSchema = experimentSheetSchema.extend({
+/** A release read back: its design, its statistics, and its units a page at a time. */
+export const releaseSheetSchema = resultSheetSchema.extend({
   release: resultReleaseSchema,
   summary: experimentSummarySchema,
 });

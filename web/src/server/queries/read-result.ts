@@ -80,20 +80,23 @@ export async function archivedResult(
     : readArchivedResult(experiment.id, db);
 }
 
-/** A kept result's design in the place of the experiment's own. */
+/**
+ * The experiment as its page shows it over a kept result. What the result says stands; what it never
+ * said, such as how its model annotates, is the experiment's today.
+ */
 export function keptDesign(
-  design: ExperimentDesign,
-  { result }: KeptResult,
+  live: ExperimentDesign,
+  { result: { design } }: KeptResult,
 ): ExperimentDesign {
-  return { ...design, ...result.design, model: design.model };
+  return { ...live, ...design, model: { ...live.model, ...design.model } };
 }
 
-/** Identifies what a summary shows, so that a page can tell whether a later read still agrees with it. */
-export function resultContext({
-  result: { design, summary },
-  release,
-}: ReadResult): ResultContext {
-  return { release, fingerprint: documentDigest({ design, summary }) };
+/**
+ * Identifies the whole result, down to the revision each number was read from, so that a page can tell
+ * whether a later read still agrees with it. Counts that return to what they were are another result.
+ */
+export function resultContext({ result, release }: ReadResult): ResultContext {
+  return { release, fingerprint: documentDigest(result) };
 }
 
 async function versionReadings(

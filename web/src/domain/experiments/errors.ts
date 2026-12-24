@@ -60,6 +60,10 @@ export class ExperimentRetiredPinError extends ConflictError {
 export class ExperimentModelConflictError extends ConflictError {
   readonly code = "experiment_model_conflict";
 }
+/** Its model draws samples from the experiment, and only who edits models may end that. */
+export class ExperimentSampleSourceError extends ConflictError {
+  readonly code = "experiment_sample_source";
+}
 
 export class TreatmentNameTakenError extends ConflictError {
   readonly code = "treatment_name_taken";

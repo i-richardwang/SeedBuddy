@@ -95,6 +95,14 @@ export function measurementOver(
       };
 }
 
+/** The measurement as one day applied it. Days differ only in results kept from before they shared one. */
+export function measurementOn(
+  measurement: Measurement,
+  { numeratorClasses }: Pick<Measurement, "numeratorClasses">,
+): Measurement {
+  return { ...measurement, numeratorClasses };
+}
+
 /** A sum over `classes` that a source can give only when it answers for all of `answers`. */
 export interface Counting {
   classes: readonly string[];

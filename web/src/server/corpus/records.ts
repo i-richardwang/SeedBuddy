@@ -221,7 +221,6 @@ export async function listReviewedRecords(
       digest: modelSamples.imageId,
       split: modelSamples.split,
       ...geometry,
-      dishId: dishOf(modelSamples.imageId),
       annotation: annotationHeads.document,
       revisionId: annotationHeads.revisionId,
     })
@@ -231,15 +230,11 @@ export async function listReviewedRecords(
     .where(scope(modelId, tagIds))
     .orderBy(...sampleOrder());
   const rows = await query.for("share", { of: modelSamples });
-  return rows.map(
-    ({ digest, split, dishId, annotation, revisionId, ...image }) => ({
-      digest,
-      split,
-      /** The culture dish the photograph shows, and where in the image it is. */
-      dishId,
-      framing: resolveDishCoverage(image),
-      annotation,
-      revisionId,
-    }),
-  );
+  return rows.map(({ digest, split, annotation, revisionId, ...image }) => ({
+    digest,
+    split,
+    framing: resolveDishCoverage(image),
+    annotation,
+    revisionId,
+  }));
 }

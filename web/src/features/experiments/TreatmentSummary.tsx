@@ -28,6 +28,7 @@ import { TextLink } from "../../ui/kit/TextLink";
 import { formatDecimal, formatPercent } from "../../ui/numbers";
 import {
   baselineGapLabel,
+  countsByDay,
   formatMeasure,
   formatStatistic,
   observationLabel,
@@ -57,7 +58,7 @@ export function TreatmentSummary({
   extra?: ReactNode;
   empty: ReactNode;
 }) {
-  const { id: experiment, modelId, measurement } = subject;
+  const { id: experiment, measurement } = subject;
   const last = observations.at(-1);
   const [measure, setMeasure] = useState<SummaryMeasure>(() =>
     last ? summaryMeasure(summary, last.id) : "count",
@@ -70,8 +71,10 @@ export function TreatmentSummary({
   if (!inView || !hasNumbers) {
     return empty;
   }
+  // A line through days that counted different classes would show a trend nobody measured.
   const showLongitudinal =
     observations.length >= 2 &&
+    !countsByDay(observations, measurement) &&
     summary.cells.some((cell) => cell[measure] !== null);
   // Named by what the value is, since a visible proportion does not mean what a rate does.
   const measureLabel = summaryMeasureLabel(measure, summary.rateKind);
@@ -92,8 +95,8 @@ export function TreatmentSummary({
   return (
     <div className="flex flex-col gap-5">
       <SummaryMeasures
-        measurement={measurement}
-        modelId={modelId}
+        experiment={subject}
+        observations={observations}
         measure={measure}
         onChange={setMeasure}
         extra={extra}
@@ -173,11 +176,10 @@ export function TreatmentSummary({
 
       <SummaryTable
         source={{ experiment, release: null, fingerprint }}
+        experiment={subject}
         treatments={treatments}
         observations={observations}
         summary={summary}
-        measurement={measurement}
-        modelId={modelId}
         measure={measure}
       />
     </div>

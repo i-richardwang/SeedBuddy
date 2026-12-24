@@ -1,5 +1,8 @@
 import { Link } from "@tanstack/react-router";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { Fragment, useState } from "react";
 
+import { countsAlike } from "../../domain/experiments/cell-reading";
 import {
   type AbsentUnit,
   type Composition,
@@ -9,8 +12,11 @@ import type {
   TreatmentEvidence,
   UnitEvidence,
 } from "../../domain/experiments/evidence";
-import { rateKind } from "../../domain/experiments/measurement";
-import type { Statistic } from "../../domain/experiments/read-model";
+import { measurementOn, rateKind } from "../../domain/experiments/measurement";
+import type {
+  DesignObservation,
+  Statistic,
+} from "../../domain/experiments/read-model";
 import type {
   Experiment,
   ExperimentObservation,
@@ -23,6 +29,7 @@ import { Block } from "../../ui/kit/Block";
 import { Button } from "../../ui/kit/Button";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Drawer } from "../../ui/kit/Drawer";
+import { Icon } from "../../ui/kit/Icon";
 import { SectionHeader } from "../../ui/kit/SectionHeader";
 import { Status } from "../../ui/kit/Status";
 import {
@@ -37,6 +44,8 @@ import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { formatList } from "../../ui/lists";
 import { formatCount, formatDecimalChange, formatRate } from "../../ui/numbers";
+import { DayClasses } from "./DayClasses";
+import { KeptEvidence } from "./KeptEvidence";
 import {
   absenceNote,
   countedClasses,
@@ -55,7 +64,7 @@ import {
  */
 export function EvidenceDrawer({
   evidence: {
-    design: { experiment, observations },
+    design: { experiment, model, observations },
     release,
     treatment,
     observation,
@@ -64,26 +73,19 @@ export function EvidenceDrawer({
     composition: compositions,
   },
   measure,
-  linked,
   onRefresh,
   open,
   onClose,
 }: {
   evidence: TreatmentEvidence;
   measure: SummaryMeasure;
-  /** Whether the units can be opened. Those of a release may have changed since, or be gone. */
-  linked: boolean;
   /** Given when the page behind still shows an earlier result. */
   onRefresh?: () => void;
   open: boolean;
   onClose: () => void;
 }) {
   const { modelId } = experiment;
-  // A result kept from before one measurement counts each day by the day's own classes.
-  const measurement = {
-    ...experiment.measurement,
-    numeratorClasses: observation.numeratorClasses,
-  };
+  const measurement = measurementOn(experiment.measurement, observation);
   const statistic = summary[measure];
   const composition = compositions[measure];
   const unconfirmed = units.filter(
@@ -164,6 +166,7 @@ export function EvidenceDrawer({
         {composition ? (
           <CompositionSection
             composition={composition}
+            experiment={experiment}
             observation={observation}
             observations={observations}
             measure={measure}
@@ -173,12 +176,13 @@ export function EvidenceDrawer({
         <section className="flex flex-col gap-3">
           <SectionHeader size="compact" title={m.evidence_units()} />
           <UnitsBehind
+            key={`${release?.id}:${treatment.id}:${observation.id}`}
             experiment={experiment}
+            classes={release && model.classes}
             observations={observations}
             observation={observation}
             units={units}
             measure={measure}
-            linked={linked}
           />
         </section>
       </div>
@@ -188,19 +192,30 @@ export function EvidenceDrawer({
 
 function UnitsBehind({
   experiment: { id: experiment, modelId, measurement },
+  classes: keptClasses,
   observations,
   observation,
   units,
   measure,
-  linked,
 }: {
   experiment: Experiment;
+  /**
+   * The model's classes as a release kept them. Its units unfold to what it kept behind them, as those
+   * of the experiment may have changed since, or be gone. Null for today's, which open their page.
+   */
+  classes: readonly string[] | null;
   observations: readonly ExperimentObservation[];
   observation: ExperimentObservation;
   units: readonly UnitEvidence[];
   measure: SummaryMeasure;
-  linked: boolean;
 }) {
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (unit: string) =>
+    setUnfolded((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(unit)) next.add(unit);
+      return next;
+    });
   const rows = units.map((item) => ({
     ...item,
     absence: cellAbsence(item.cell, measure),
@@ -241,72 +256,100 @@ function UnitsBehind({
             ),
           ];
           const type = absence ? "tertiary" : undefined;
+          const open = unfolded.has(unit.id);
           return (
-            <TableRow key={unit.id} clickable={linked}>
-              <TableCell fixed="start" cellSlot="title">
-                {linked ? (
-                  <TextLink
-                    render={
-                      <Link
-                        to="/experiments/$experiment/$unit"
-                        params={{ experiment, unit: unit.id }}
-                        search={{ observation: observation.id }}
-                      />
-                    }
-                  >
-                    {unit.code}
-                  </TextLink>
-                ) : (
-                  unit.code
-                )}
-              </TableCell>
-              <TableCell numeric className="whitespace-nowrap">
-                <Text as="span" type={type}>
-                  {reading ? formatCount(reading.count) : <Absent />}
-                  {" / "}
-                  {denominator?.count != null ? (
-                    formatCount(denominator.count)
-                  ) : (
-                    <Absent />
-                  )}
-                </Text>
-              </TableCell>
-              <TableCell numeric>
-                {rate === null ? (
-                  <Absent />
-                ) : (
-                  <Text as="span" type={type}>
-                    {formatRate(rate)}
-                  </Text>
-                )}
-              </TableCell>
-              <TableCell>
-                <Sources cell={cell} observations={observations} />
-              </TableCell>
-              <TableCell>
-                <span className="flex flex-col">
-                  {absence ? (
-                    <Status
-                      tone={
-                        absence.reason === "excluded" ||
-                        absence.reason === "no_denominator"
-                          ? "warning"
-                          : "neutral"
+            <Fragment key={unit.id}>
+              <TableRow clickable>
+                <TableCell fixed="start" cellSlot="title">
+                  {keptClasses ? (
+                    <TextLink
+                      render={
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          onClick={() => toggle(unit.id)}
+                        />
                       }
                     >
-                      {absenceNote(absence, observations)}
-                    </Status>
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        {unit.code}
+                        <Icon icon={open ? ChevronUp : ChevronDown} size={14} />
+                      </span>
+                    </TextLink>
                   ) : (
-                    <Status tone="success">{m.workbook_included()}</Status>
+                    <TextLink
+                      render={
+                        <Link
+                          to="/experiments/$experiment/$unit"
+                          params={{ experiment, unit: unit.id }}
+                          search={{ observation: observation.id }}
+                        />
+                      }
+                    >
+                      {unit.code}
+                    </TextLink>
                   )}
-                  {notes.map((note) => (
-                    <Text key={note} as="span" size="xs" type="warning">
-                      {note}
+                </TableCell>
+                <TableCell numeric className="whitespace-nowrap">
+                  <Text as="span" type={type}>
+                    {reading ? formatCount(reading.count) : <Absent />}
+                    {" / "}
+                    {denominator?.count != null ? (
+                      formatCount(denominator.count)
+                    ) : (
+                      <Absent />
+                    )}
+                  </Text>
+                </TableCell>
+                <TableCell numeric>
+                  {rate === null ? (
+                    <Absent />
+                  ) : (
+                    <Text as="span" type={type}>
+                      {formatRate(rate)}
                     </Text>
-                  ))}
-                </span>
-              </TableCell>
-            </TableRow>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <Sources cell={cell} observations={observations} />
+                </TableCell>
+                <TableCell>
+                  <span className="flex flex-col">
+                    {absence ? (
+                      <Status
+                        tone={
+                          absence.reason === "excluded" ||
+                          absence.reason === "no_denominator"
+                            ? "warning"
+                            : "neutral"
+                        }
+                      >
+                        {absenceNote(absence, observations)}
+                      </Status>
+                    ) : (
+                      <Status tone="success">{m.workbook_included()}</Status>
+                    )}
+                    {notes.map((note) => (
+                      <Text key={note} as="span" size="xs" type="warning">
+                        {note}
+                      </Text>
+                    ))}
+                  </span>
+                </TableCell>
+              </TableRow>
+              {keptClasses && open ? (
+                <TableRow>
+                  <TableCell colSpan={5}>
+                    <KeptEvidence
+                      unit={unit.code}
+                      cell={cell}
+                      classes={keptClasses}
+                      modelId={modelId}
+                    />
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </Fragment>
           );
         })}
       </TableBody>
@@ -361,17 +404,20 @@ function CompositionSection({
     joined,
     matched,
   },
+  experiment,
   observation,
   observations,
   measure,
 }: {
   composition: Composition;
-  observation: ExperimentObservation;
-  observations: readonly ExperimentObservation[];
+  experiment: Experiment;
+  observation: DesignObservation;
+  observations: readonly DesignObservation[];
   measure: SummaryMeasure;
 }) {
   const before = observations.find((day) => day.id === previousObservation);
   if (!before) return null;
+  const comparable = countsAlike(before, observation);
   const shifted = left.length + joined.length > 0;
   const absent = (
     units: readonly AbsentUnit[],
@@ -395,8 +441,12 @@ function CompositionSection({
             <TableHead className="min-w-44">
               {m.experiment_column_unit()}
             </TableHead>
-            <TableHead numeric>{observationLabel(before)}</TableHead>
-            <TableHead numeric>{observationLabel(observation)}</TableHead>
+            {[before, observation].map((day) => (
+              <TableHead key={day.id} numeric>
+                {observationLabel(day)}
+                <DayClasses observation={day} experiment={experiment} />
+              </TableHead>
+            ))}
             <TableHead numeric>{m.change_label()}</TableHead>
           </tr>
         </TableHeader>
@@ -405,6 +455,7 @@ function CompositionSection({
             label={m.composition_everyone()}
             before={previous}
             after={current}
+            comparable={comparable}
             measure={measure}
           />
           {shifted && matched ? (
@@ -412,6 +463,7 @@ function CompositionSection({
               label={m.composition_matched()}
               before={matched.previous}
               after={matched.current}
+              comparable={comparable}
               measure={measure}
             />
           ) : null}
@@ -464,11 +516,14 @@ function ChangeRow({
   label,
   before,
   after,
+  comparable,
   measure,
 }: {
   label: string;
   before: Statistic;
   after: Statistic;
+  /** False when the two days count different classes. */
+  comparable: boolean;
   measure: SummaryMeasure;
 }) {
   const change = after.mean - before.mean;
@@ -486,11 +541,15 @@ function ChangeRow({
       <TableCell numeric>{cell(before)}</TableCell>
       <TableCell numeric>{cell(after)}</TableCell>
       <TableCell numeric className="whitespace-nowrap">
-        {measure === "rate"
-          ? m.composition_points({
-              value: formatDecimalChange(change * 100, 1),
-            })
-          : formatDecimalChange(change, 1)}
+        {!comparable ? (
+          <Absent />
+        ) : measure === "rate" ? (
+          m.composition_points({
+            value: formatDecimalChange(change * 100, 1),
+          })
+        ) : (
+          formatDecimalChange(change, 1)
+        )}
       </TableCell>
     </TableRow>
   );

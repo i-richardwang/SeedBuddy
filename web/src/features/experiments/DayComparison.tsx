@@ -21,6 +21,7 @@ import {
 } from "../../ui/viewport/ImageViewport";
 import { FILL, type RelativeView } from "../../ui/viewport/viewport";
 import { UnclearTag } from "../images/unclear";
+import { DayClasses } from "./DayClasses";
 import { observationLabel } from "./labels";
 import { UnitDayCount } from "./UnitDayCount";
 
@@ -150,7 +151,7 @@ export function DayComparison({
 }
 
 export function DayCountsSection({
-  experiment: { modelId, measurement },
+  experiment,
   observations,
   reference,
   inView,
@@ -162,11 +163,15 @@ export function DayCountsSection({
   inView: UnitObservation | undefined;
   analysis: (day: UnitObservation) => RatedDay;
 }) {
+  const counted = (day: UnitObservation) => ({
+    observation: day.observation,
+    reading: analysis(day).reading,
+  });
   const change =
     inView &&
     analysis(reference).exclusion === null &&
     analysis(inView).exclusion === null
-      ? countChange(reference, inView, measurement)
+      ? countChange(counted(reference), counted(inView))
       : null;
   return (
     <WorkbenchSection title={m.counts_label()}>
@@ -174,10 +179,18 @@ export function DayCountsSection({
         {[reference, ...(inView ? [inView] : [])].map((day) => (
           <DescriptionsItem
             key={day.observation.id}
-            label={observationLabel(day.observation)}
+            label={
+              <>
+                {observationLabel(day.observation)}
+                <DayClasses
+                  observation={day.observation}
+                  experiment={experiment}
+                />
+              </>
+            }
           >
             <UnitDayCount
-              modelId={modelId}
+              modelId={experiment.modelId}
               observations={observations}
               cell={{
                 image: day.image,

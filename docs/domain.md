@@ -22,7 +22,7 @@ See [Readings](readings.md) for count precedence, baselines, exclusions, and sum
   - Start date and observation date edits must preserve event lifetimes.
   - Terminal culture events (`discarded`, `harvested`, `missing`) occur at most once per unit with no subsequent records.
   - Custom rate baselines do not block observation deletion; deleting the named observation resets affected units to the first observation.
-  - The first observation fixes the experiment’s model. An empty experiment can change models, clearing any previous version pin. The measurement can change at any time while the experiment is active, and every count and rate follows it.
+  - The first observation fixes the experiment’s model. An empty experiment can change models, clearing any previous version pin, unless it is a [source of its model’s samples](#sample-sync). The measurement can change at any time while the experiment is active, and every count and rate follows it.
 
 ## Photo inbox
 
@@ -49,10 +49,10 @@ The live benchmark starts with confirmed validation samples. It excludes every i
 
 Photos of one dish show the same seeds on different days. A version scored on one after training on another would be scored on what it has seen, so a dish is on one side of a model’s split as a whole.
 
-- **Which photos show one dish**: Every unit has a `dish_id`, at first its own. Giving a photo to a unit while units of other experiments hold it makes them all one dish, and so on through any chain of shared photos. It makes no difference whether the shared photo is a sample. Dishes are only ever joined: taking the photo off a unit again does not part them. A photo no unit holds is a dish of its own.
+- **Which photos show one dish**: Every unit has a `dish_id`, at first its own. A photo shows the dish of the first unit it is given to, and keeps showing it after it leaves that unit. Giving it to another unit, whether or not the first still holds it, makes both one dish, and so on through any chain of shared photos. It makes no difference whether the shared photo is a sample. Dishes are only ever joined: no removal, move or deletion parts them. That includes a photo given to the wrong unit and then moved, whose two units stay one dish. Only a photo that never had a unit is a dish of its own.
 - **New samples** follow their dish. If any of its photos is in train or was trained on, they train. If its samples validate, they validate. Otherwise an imported manifest’s split decides, or else a hash of the dish. A corpus that would lack one side gets a dish on it.
 - **Changing a split** moves every sample of the dish, and the workbench says how many. A dish with a photo the model has trained on cannot move to validation.
-- **Joining dishes later** can bring a dish onto both sides. It then moves to train as a whole, at the latest before a run freezes its samples. No snapshot holds a dish on both sides.
+- **Joining dishes later** can bring a dish onto both sides. It then moves to train as a whole, at the latest before a run freezes its samples, and no dishes can be joined between that move and the freeze. No snapshot holds a dish on both sides or validates on a dish the model has already trained on.
 
 ### Sample sync
 
@@ -62,7 +62,7 @@ An experiment can be a source of its model’s samples: its photos then join the
 - **Only adds**: Marking a photo unclear later, excluding its unit or removing the source leaves samples in place. Remove them in the corpus.
 - **Removal is remembered**: Removing a sample from the corpus keeps the sync from adding it back. Adding the image by hand, from an experiment or a manifest, lifts that.
 - **Archived experiments** keep syncing, since an archive freezes readings and not the model’s corpus.
-- **Changing an experiment’s model** ends its part in the old model’s samples. Somebody has to add it to the new one.
+- **Changing an experiment’s model** is refused while the experiment is a source. Someone with the `models` scope removes it from the old model’s sources first, and can then add it to the new one’s.
 - **Tags**: Synced samples have none, so a run scoped to tags does not include them until they are tagged.
 
 ## Corpus transfer

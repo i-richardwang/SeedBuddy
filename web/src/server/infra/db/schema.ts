@@ -236,6 +236,9 @@ export const images = pgTable(
     // keeps its key, so readers go through `dishFramingKey` rather than this column.
     dishFramingDigest: text("dish_framing_digest"),
     unclear: boolean("unclear").notNull().default(false),
+    // The culture dish it shows: that of the units it has been placed on. It stays when the photograph
+    // leaves them, because what a model trained on does not change with it. Null until it is placed.
+    dishId: uuid("dish_id"),
     receivedAt: instant("received_at"),
   },
   (table) => [
@@ -269,6 +272,7 @@ export const images = pgTable(
     ),
     check("images_size_check", sql`${table.width} > 0 and ${table.height} > 0`),
     index("images_received_idx").on(table.receivedAt),
+    index("images_dish_idx").on(table.dishId),
     index("images_analysis_attempted_idx").on(
       table.dishAnalysisAttemptedAt.asc().nullsFirst(),
       table.id,
@@ -322,7 +326,7 @@ export const modelSampleTagItems = pgTable(
 
 /**
  * The experiments a model draws samples from: every photograph they count, once confirmed.
- * An experiment that changes model leaves its old model's sources, by a trigger in migration 0030.
+ * An experiment cannot change model while it is one, since the key holds the model too.
  */
 export const modelSampleSources = pgTable(
   "model_sample_sources",
@@ -983,9 +987,12 @@ export const experimentManualReadingRevisions = pgTable(
       table.observationId,
       table.sequence,
     ),
+    // Whole cells here too, so that a planner without statistics finds one through either index.
     index("manual_revision_observation_idx").on(
       table.experimentId,
       table.observationId,
+      table.unitId,
+      table.sequence,
     ),
     foreignKey({
       name: "manual_revision_parent_subject_fk",

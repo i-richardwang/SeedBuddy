@@ -20,6 +20,7 @@ import {
   legacyArchivedImagePins,
   modelSamples,
   photoInbox,
+  trainingRecordTrainImages,
   trainingSnapshotImages,
 } from "../infra/db/schema";
 import { DISH_RECIPE_ID } from "./dish-recipe";
@@ -36,6 +37,7 @@ function unclaimed() {
     and not exists (select 1 from ${photoInbox} where ${photoInbox.imageId} = ${images.id})
     and not exists (select 1 from ${modelSamples} where ${modelSamples.imageId} = ${images.id})
     and not exists (select 1 from ${trainingSnapshotImages} where ${trainingSnapshotImages.imageId} = ${images.id})
+    and not exists (select 1 from ${trainingRecordTrainImages} where ${trainingRecordTrainImages.imageId} = ${images.id})
     and not exists (select 1 from ${changesetImages} where ${changesetImages.imageId} = ${images.id})
     and not exists (select 1 from ${annotationRuns} where ${annotationRuns.imageId} = ${images.id} and ${annotationRuns.status} <> 'cancelled')
     and not exists (select 1 from ${annotationRevisions} where ${annotationRevisions.imageId} = ${images.id})

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { countChange } from "../src/domain/experiments/cell-reading";
 import {
   diffResults,
   type ExperimentResult,
@@ -9,6 +10,7 @@ import { SEED_DETECTOR } from "../src/domain/models/builtins";
 import type { Tally } from "../src/domain/models/classes";
 import { STANDARD_RECIPE } from "../src/domain/training/recipes";
 import { experimentLongTable } from "../src/features/experiments/long-table";
+import { experimentWorkbook } from "../src/features/experiments/workbook";
 import {
   archiveExperiment,
   deleteExperiment,
@@ -315,6 +317,25 @@ async function before0028() {
         },
       ],
     }),
+    // Somebody chose these classes for themselves, whatever the model counts.
+    ownClasses: await addExperiment("Active, own classes", {
+      days: [{ on: "2026-01-02", counted: ["germinated", "dead"] }],
+      units: [{ readings: [byHand[1]!] }],
+    }),
+    ownClassesKept: await addExperiment("Archived, own classes", {
+      archived: true,
+      days: [{ on: "2026-01-02", counted: ["germinated", "dead"] }],
+      units: [
+        {
+          readings: [
+            {
+              photograph: lone,
+              detected: { ungerminated: 6, germinated: 1, dead: 4 },
+            },
+          ],
+        },
+      ],
+    }),
     active: await addExperiment("Active, three days", {
       days: three,
       units: [{ readings: byHand }],
@@ -384,7 +405,7 @@ const leftovers = async () => {
 
 test("the upgrade keeps every result that days of different classes gave, to the last digit", async () => {
   const { experiments, reviewed, photographs, app } = await migrated();
-  expect(await leftovers()).toEqual({ days: 12, pins: 4 });
+  expect(await leftovers()).toEqual({ days: 14, pins: 5 });
 
   // Servers that start together take turns, and one of them finds nothing left to do.
   await Promise.all([upgradeLegacyResults(app), upgradeLegacyResults(app)]);
@@ -418,10 +439,13 @@ test("the upgrade keeps every result that days of different classes gave, to the
     [5, 0.5],
     [5, 0.5],
   ]);
-  // It is read off what the experiment pinned, not what its photographs have become since.
+  // It is read off what the experiment pinned, not what its photographs have become since. The pins
+  // never said which part of a photograph was read, so neither that nor the dish is made up for them.
+  const unknown = { framing_digest: null, dish: null };
   expect(
     await db.rows(
-      `select i.image_id, i.annotation_revision_id, i.detection_tally, i.unclear
+      `select i.image_id, i.annotation_revision_id, i.detection_tally, i.unclear,
+         i.framing_digest, i.dish
        from experiment_result_release_images i where i.release_id=$1 order by i.image_id`,
       [archived.release!.id],
     ),
@@ -431,18 +455,21 @@ test("the upgrade keeps every result that days of different classes gave, to the
       annotation_revision_id: reviewed.sown,
       detection_tally: null,
       unclear: false,
+      ...unknown,
     },
     {
       image_id: photographs.sprouting,
       annotation_revision_id: null,
       detection_tally: { ungerminated: 5, germinated: 3, dead: 2 },
       unclear: false,
+      ...unknown,
     },
     {
       image_id: photographs.sprouted,
       annotation_revision_id: reviewed.sprouted,
       detection_tally: null,
       unclear: false,
+      ...unknown,
     },
   ]);
   const [header, ...lines] = experimentLongTable(
@@ -459,6 +486,33 @@ test("the upgrade keeps every result that days of different classes gave, to the
   expect(column("numerator_count").slice(0, 3)).toEqual([10, 5, 5]);
   expect(column("rate").slice(0, 3)).toEqual([null, 0.5, 0.5]);
 
+  // Five and five a week apart are not no change: the days counted different things.
+  const { observations } = archived.result.design;
+  const [unit] = archived.result.rows;
+  const day = (at: number) => ({
+    observation: observations[at]!,
+    reading: unit!.cells[at]!.reading,
+  });
+  expect(countChange(day(0), day(1))).toBeNull();
+  expect(countChange(day(1), day(2))).toBeNull();
+  // Nor does the workbook claim one formula over all of them.
+  const { sheets } = experimentWorkbook(
+    archived.result,
+    "2026-12-23",
+    archived.release,
+  );
+  for (const sheet of sheets) {
+    const texts = sheet.rows
+      .flat()
+      .flatMap((cell) => (cell.kind === "text" ? cell.text : []));
+    expect(texts.filter((text) => text.includes("÷ first"))).toEqual([
+      "Each observation by its own classes (result from before the upgrade) · that day's counted classes ÷ first observation (Ungerminated + Germinated + Dead)",
+    ]);
+    expect(texts.some((text) => text.endsWith("Germinated and Dead"))).toBe(
+      true,
+    );
+  }
+
   // One day that counted no germinated seeds still says how many there were.
   const single = await live(experiments.single, app);
   expect(single.release).toMatchObject({ version: 1, kind: "upgraded" });
@@ -467,6 +521,17 @@ test("the upgrade keeps every result that days of different classes gave, to the
     n: 1,
     mean: 10,
   });
+
+  // Classes somebody chose for a single day are what the experiment goes on counting.
+  const own = await live(experiments.ownClasses, app);
+  expect(own.release).toBeNull();
+  expect(own.result.design.experiment.measurement).toMatchObject({
+    numeratorClasses: ["germinated", "dead"],
+  });
+  expect(numbers(own.result)).toEqual([[[5, null, null]]]);
+  const ownKept = await live(experiments.ownClassesKept, app);
+  expect(ownKept.release).toMatchObject({ version: 1, kind: "upgraded" });
+  expect(numbers(ownKept.result)).toEqual([[[5, null, null]]]);
 
   const empty = await live(experiments.empty, app);
   expect(empty.release).toBeNull();
@@ -478,6 +543,7 @@ test("the upgrade keeps every result that days of different classes gave, to the
   ).toEqual([
     [experiments.active, false],
     [experiments.single, true],
+    [experiments.ownClassesKept, true],
     [experiments.archived, true],
   ]);
   expect(await leftovers()).toEqual({ days: 0, pins: 0 });
@@ -554,7 +620,7 @@ test("the upgrade can run again at every start and changes nothing more", async 
       "select * from experiment_result_release_images order by release_id, image_id",
     ),
   ];
-  expect(kept).toHaveLength(3);
+  expect(kept).toHaveLength(4);
   await upgradeLegacyResults(app);
   await upgradeLegacyResults(app);
   expect(await releases()).toEqual(kept);

@@ -3,10 +3,7 @@ import { ArrowRightLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { TreatmentEvidence } from "../../domain/experiments/evidence";
-import {
-  type Measurement,
-  rateKind,
-} from "../../domain/experiments/measurement";
+import { rateKind } from "../../domain/experiments/measurement";
 import type {
   CompositionChange,
   DesignObservation,
@@ -14,6 +11,7 @@ import type {
   Statistic,
 } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
@@ -39,12 +37,11 @@ import { TextLink } from "../../ui/kit/TextLink";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { Tooltip } from "../../ui/kit/Tooltip";
 import { formatCount } from "../../ui/numbers";
+import { DayClasses } from "./DayClasses";
 import { EvidenceDrawer } from "./EvidenceDrawer";
 import {
-  countedClasses,
-  dayClasses,
   formatStatistic,
-  measurementFormula,
+  measureFormula,
   observationLabel,
   rateNote,
   summaryMeasureLabel,
@@ -53,18 +50,19 @@ import { TreatmentName } from "./TreatmentName";
 
 /** Which statistic to show, and how it is worked out. */
 export function SummaryMeasures({
-  measurement,
-  modelId,
+  experiment,
+  observations,
   measure,
   onChange,
   extra,
 }: {
-  measurement: Measurement;
-  modelId: string;
+  experiment: Pick<Experiment, "measurement" | "modelId">;
+  observations: readonly DesignObservation[];
   measure: SummaryMeasure;
   onChange: (measure: SummaryMeasure) => void;
   extra?: ReactNode;
 }) {
+  const { measurement } = experiment;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">
@@ -92,9 +90,7 @@ export function SummaryMeasures({
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Text as="span" size="xs" type="secondary">
-          {measure === "rate"
-            ? measurementFormula(measurement, modelId)
-            : countedClasses(measurement.numeratorClasses, modelId)}
+          {measureFormula(measure, experiment, observations)}
         </Text>
         {extra}
       </div>
@@ -105,20 +101,18 @@ export function SummaryMeasures({
 /** Every treatment's mean on every day. Each number opens the units it rests on. */
 export function SummaryTable({
   source,
+  experiment: subject,
   treatments,
   observations,
   summary,
-  measurement,
-  modelId,
   measure,
 }: {
   /** The result the summary belongs to: a release, or null for the experiment as it reads now. */
   source: { experiment: string; release: string | null; fingerprint: string };
+  experiment: Pick<Experiment, "measurement" | "modelId">;
   treatments: readonly Treatment[];
   observations: readonly DesignObservation[];
   summary: ExperimentSummary;
-  measurement: Measurement;
-  modelId: string;
   measure: SummaryMeasure;
 }) {
   const router = useRouter();
@@ -145,23 +139,12 @@ export function SummaryTable({
             <TableHead fixed="start" rowSpan={2} className="min-w-36">
               {m.treatment_label()}
             </TableHead>
-            {observations.map((observation) => {
-              const classes = dayClasses(observation, measurement, modelId);
-              return (
-                <TableHead
-                  key={observation.id}
-                  colSpan={2}
-                  className="border-s"
-                >
-                  {observationLabel(observation)}
-                  {classes ? (
-                    <Text as="div" size="xs" type="tertiary">
-                      {classes}
-                    </Text>
-                  ) : null}
-                </TableHead>
-              );
-            })}
+            {observations.map((observation) => (
+              <TableHead key={observation.id} colSpan={2} className="border-s">
+                {observationLabel(observation)}
+                <DayClasses observation={observation} experiment={subject} />
+              </TableHead>
+            ))}
           </tr>
           <tr>
             {observations.map((observation) => (
@@ -200,7 +183,6 @@ export function SummaryTable({
         <EvidenceDrawer
           evidence={shown}
           measure={measure}
-          linked={release === null}
           onRefresh={
             shown.fingerprint === fingerprint
               ? undefined

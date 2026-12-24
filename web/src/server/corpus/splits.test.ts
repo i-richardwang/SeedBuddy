@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
+import type { ModelVersion } from "../../domain/models/schema";
 import type { ImageSplit } from "../../domain/training/schema";
 import { storeAnnotation } from "../annotations/public";
 import { createObservation } from "../experiments/observations";
+import { unassignObservationImage } from "../experiments/public";
 import { validationBenchmark } from "../inference/benchmark";
 import { database, queryBatches, transaction } from "../infra/db/client";
 import {
@@ -14,16 +16,20 @@ import {
   trainingSnapshotImages,
 } from "../infra/db/schema";
 import { createModel, lockCorpus } from "../models/public";
+import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
   INOCULATED,
+  recordsOf,
   unitsOf,
 } from "../testing/experiments";
 import { FIXTURE_EDGE, storeTexts } from "../testing/images";
 import { registerTrainedVersion } from "../testing/models";
-import { recipe } from "../testing/training";
+import { freezeSamples, recipe } from "../testing/training";
 import { importTrainingRecord } from "../training/import";
+import { controlTrainingRun, createTrainingRun } from "../training/public";
+import { readTrainingSnapshot } from "../training/snapshots";
 import { listCorpusSamples } from "./records";
 import {
   addModelSamples,
@@ -78,6 +84,11 @@ async function photographedDishes(
 
 /** Photographs one dish of a new experiment day after day, and answers with what was taken. */
 async function photographDish(name: string, model: string, contents: string[]) {
+  return (await dishOfDays(name, model, contents)).digests;
+}
+
+/** The same, for a test that goes on to take photographs off the dish. */
+async function dishOfDays(name: string, model: string, contents: string[]) {
   const experiment = await createExperiment({
     model,
     name,
@@ -94,7 +105,20 @@ async function photographDish(name: string, model: string, contents: string[]) {
       "A-1": content,
     });
   }
-  return storeTexts(contents);
+  const digests = await storeTexts(contents);
+  return {
+    experiment: experiment.id,
+    digests,
+    async remove(...digests: string[]) {
+      const { images } = await recordsOf(experiment.id);
+      for (const { id, digest } of images)
+        if (digests.includes(digest))
+          await unassignObservationImage({
+            experiment: experiment.id,
+            observationImage: id,
+          });
+    },
+  };
 }
 
 const addPhotos = (model: string, photos: DishPhoto[]) =>
@@ -130,18 +154,48 @@ async function sidesByUnit(model: string, photos: DishPhoto[]) {
   }, new Map<string, Set<string>>());
 }
 
+/** How many dishes photographs show, by what each says of itself. */
 async function dishCount(digests: string[]) {
   const rows = await (
     await database()
   )
-    .selectDistinct({ dish: experimentUnits.dishId })
-    .from(experimentUnits)
-    .innerJoin(
-      experimentObservationImages,
-      eq(experimentObservationImages.unitId, experimentUnits.id),
-    )
-    .where(inArray(experimentObservationImages.imageId, digests));
+    .selectDistinct({ dish: images.dishId })
+    .from(images)
+    .where(and(inArray(images.id, digests), isNotNull(images.dishId)));
   return rows.length;
+}
+
+/** Records that a version trained on a photograph, whether or not it is a sample. */
+async function trainedOn(version: ModelVersion, digest: string) {
+  if (version.source.kind !== "training_run") throw new Error("not trained");
+  await (await database()).insert(trainingSnapshotImages).values({
+    snapshotId: version.source.snapshotId,
+    modelId: version.modelId,
+    imageId: digest,
+    split: "train",
+    annotation: {
+      schemaVersion: 1,
+      image: { digest, width: FIXTURE_EDGE, height: FIXTURE_EDGE },
+      instances: [],
+    },
+  });
+}
+
+const confirm = (modelId: string, digest: string) =>
+  storeAnnotation({ modelId, digest }, [], null, "reviewer", {
+    kind: "save",
+    complete: true,
+  });
+
+/** The photographs the model's versions are compared on. */
+async function benchmark(model: string) {
+  const rows = await (
+    await database()
+  )
+    .select({ digest: sql<string>`image_id` })
+    .from(sql`(${validationBenchmark}) held`)
+    .where(sql`model_id=${model}`);
+  return rows.map(({ digest }) => digest).sort();
 }
 
 function trainedOffline(model: string, digests: string[]) {
@@ -333,34 +387,9 @@ test("a validation sample joins training once it turns out to show a dish that t
     split: "val",
   });
   await setSampleSplit({ model, digest: sampled!, split: "train" });
-  for (const digest of [early!, late!, apart!])
-    await storeAnnotation({ modelId: model, digest }, [], null, "reviewer", {
-      kind: "save",
-      complete: true,
-    });
-  const db = await database();
-  if (version.source.kind !== "training_run") throw new Error("not trained");
-  await db.insert(trainingSnapshotImages).values({
-    snapshotId: version.source.snapshotId,
-    modelId: model,
-    imageId: trained!,
-    split: "train",
-    annotation: {
-      schemaVersion: 1,
-      image: { digest: trained!, width: FIXTURE_EDGE, height: FIXTURE_EDGE },
-      instances: [],
-    },
-  });
-  const benchmark = async () =>
-    (
-      await db
-        .select({ digest: sql<string>`image_id` })
-        .from(sql`(${validationBenchmark}) held`)
-        .where(sql`model_id=${model}`)
-    )
-      .map(({ digest }) => digest)
-      .sort();
-  expect(await benchmark()).toEqual([early!, late!, apart!].sort());
+  for (const digest of [early!, late!, apart!]) await confirm(model, digest);
+  await trainedOn(version, trained!);
+  expect(await benchmark(model)).toEqual([early!, late!, apart!].sort());
 
   // One dish holds a training sample, the other a photograph some run trained on.
   await photographDish("Placed beside a sample", model, [
@@ -372,14 +401,115 @@ test("a validation sample joins training once it turns out to show a dish that t
     "pl-late",
   ]);
   // Even before the samples follow, no version is scored on what it has seen.
-  expect(await benchmark()).toEqual([early!, apart!].sort());
+  expect(await benchmark(model)).toEqual([early!, apart!].sort());
   await reconcileCorpora();
   expect(await sides(model, [early!, late!, apart!])).toEqual([
     "train",
     "train",
     "val",
   ]);
-  expect(await benchmark()).toEqual([apart!]);
+  expect(await benchmark(model)).toEqual([apart!]);
+});
+
+// What a model has seen does not change when the photograph it saw leaves its last unit.
+test("a dish trained on never validates again, though no unit holds what was trained on", async () => {
+  const model = await detector("dish-forgotten");
+  const version = await registerTrainedVersion(model, "forgotten-v1");
+  const x = await dishOfDays("Forgotten X", model, ["fg-a", "fg-b"]);
+  const y = await dishOfDays("Forgotten Y", model, ["fg-b", "fg-c"]);
+  const z = await dishOfDays("Forgotten Z", model, ["fg-c", "fg-d"]);
+  const [trained, bridge] = x.digests as [string, string];
+  const candidate = z.digests[1]!;
+  const [apart, other] = (await storeTexts(["fg-apart", "fg-other"])) as [
+    string,
+    string,
+  ];
+  await trainedOn(version, trained);
+  await add(model, other, apart, candidate);
+  await setSampleSplit({ model, digest: other, split: "train" });
+  await setSampleSplit({ model, digest: apart, split: "val" });
+  for (const digest of [other, apart, candidate]) await confirm(model, digest);
+
+  const db = await database();
+  /** Nothing lets the candidate validate, not even a split that says so. */
+  const neverValidates = async () => {
+    expect(await dishCount([trained, candidate])).toBe(1);
+    expect(await sides(model, [candidate])).toEqual(["train"]);
+    await expect(
+      setSampleSplit({ model, digest: candidate, split: "val" }),
+    ).rejects.toThrow(/was used for training/);
+    await strand(model, candidate, "val");
+    expect(await benchmark(model)).toEqual([apart]);
+    await expect(freezeSamples(model)).rejects.toThrow(/validate on dishes/);
+    expect(await reconcileCorpora()).toBe(0);
+    expect(await sides(model, [candidate])).toEqual(["train"]);
+    // Taken out and added again, it is placed by its dish.
+    await removeModelSamples({ model, digests: [candidate] });
+    await add(model, candidate);
+    expect(await sides(model, [candidate])).toEqual(["train"]);
+  };
+  await neverValidates();
+  await x.remove(bridge);
+  await y.remove(bridge);
+  await neverValidates();
+  await x.remove(trained);
+  expect(
+    await db.$count(
+      experimentObservationImages,
+      eq(experimentObservationImages.imageId, trained),
+    ),
+  ).toBe(0);
+  await neverValidates();
+
+  await strand(model, candidate, "val");
+  const account = (await signInAs("member")).user.id;
+  const run = await createTrainingRun(
+    model,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  const frozen = await readTrainingSnapshot(run.snapshotId, db);
+  expect(
+    new Map(frozen!.images.map(({ digest, split }) => [digest, split])),
+  ).toEqual(
+    new Map([
+      [other, "train"],
+      [apart, "val"],
+      [candidate, "train"],
+    ]),
+  );
+  await controlTrainingRun(
+    model,
+    run.id,
+    run.attempt,
+    { action: "cancel" },
+    account,
+  );
+});
+
+test("a photograph taken off its unit brings its dish along to the next one", async () => {
+  const model = await detector("dish-moved");
+  const before = await dishOfDays("Moved X", model, ["mv-a", "mv-p"]);
+  const [a, p] = before.digests as [string, string];
+  await before.remove(p);
+  expect(await dishCount([a, p])).toBe(1);
+  const [q] = await photographDish("Moved Y", model, ["mv-q"]);
+  expect(await dishCount([a, q!])).toBe(2);
+  const [, held] = await photographDish("Moved Z", model, ["mv-p", "mv-r"]);
+  expect(await dishCount([a, p, held!])).toBe(1);
+  // Each photograph on a unit shows the dish that unit is.
+  const rows = await (
+    await database()
+  )
+    .select({ shown: images.dishId, unit: experimentUnits.dishId })
+    .from(experimentObservationImages)
+    .innerJoin(images, eq(images.id, experimentObservationImages.imageId))
+    .innerJoin(
+      experimentUnits,
+      eq(experimentUnits.id, experimentObservationImages.unitId),
+    );
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter(({ shown, unit }) => shown !== unit)).toEqual([]);
 });
 
 test("moving one photograph moves its dish, and one trained on never validates", async () => {

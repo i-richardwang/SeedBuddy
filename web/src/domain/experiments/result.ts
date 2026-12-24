@@ -6,10 +6,10 @@ import { rateKind, rateKindSchema } from "./measurement";
 import {
   cellReadingSchema,
   type DesignObservation,
-  type ExperimentDesign,
   type ExperimentRecords,
   type ExperimentSummary,
   exclusionSchema,
+  type ResultDesign,
   type SheetCell,
   type SheetRow,
   type Statistic,
@@ -28,12 +28,6 @@ import {
 } from "./schema";
 import { sheetRows } from "./sheet";
 import { resultSummary } from "./summary";
-
-/** What a result was set up as. The model is named, not kept: its settings change no result. */
-export type ResultDesign = Omit<
-  ExperimentDesign,
-  "model" | "defaultVersionId"
-> & { model: Pick<ExperimentDesign["model"], "id" | "name" | "classes"> };
 
 /**
  * What an experiment comes to: its design, each unit on each day, and the statistics. Pages, exports,
@@ -86,7 +80,7 @@ export function unitRow(
     : null;
 }
 
-/** What a page showed a number under. Two readings with equal fingerprints show the same summary. */
+/** What a page showed a number under. Two readings with equal fingerprints are the same result. */
 export interface ResultContext {
   /** Null for the experiment as it reads now. */
   release: ResultRelease | null;
@@ -138,6 +132,7 @@ const cellChangeKindSchema = z.enum([
   "count",
   "classes",
   "denominator",
+  "rate",
   "source",
   "exclusion",
   "unclear",
@@ -157,7 +152,7 @@ interface ResultColumn {
   value: (line: ResultLine) => ResultValue;
   /**
    * What a difference in the column means: a condition set for its scope, or a change to the cell.
-   * `key` names the row. `derived` follows from other columns, so their differences already say it.
+   * `key` names the row. `derived` restates other columns, so their differences already say it.
    */
   says: ConditionScope | CellChangeKind | "key" | "derived";
   /** What a person reads for a value that is an identifier. */
@@ -325,7 +320,8 @@ const RESULT_COLUMNS = [
     value: ({ cell }) => cell.denominator?.count ?? null,
     says: "denominator",
   },
-  { name: "rate", value: ({ cell }) => cell.rate, says: "derived" },
+  // Kept as it was worked out, so that a rate which no longer follows from its counts still shows.
+  { name: "rate", value: ({ cell }) => cell.rate, says: "rate" },
   {
     name: "reading_source",
     value: ({ cell }) => cell.reading?.source ?? null,
@@ -566,7 +562,7 @@ export const resultDiffSchema = z.strictObject({
       ...changeOf(treatmentDayStatisticsSchema).shape,
     }),
   ),
-  // Cells whose count, denominator, exclusion or events changed.
+  // Cells whose count, denominator, rate, exclusion or events changed.
   cells: z.array(cellChangeSchema),
   // Cells whose numbers stand, read from something else than before.
   evidence: z.array(cellChangeSchema),
@@ -578,11 +574,12 @@ export type ConditionChange = ResultDiff["conditions"][number];
 export type SubjectChange = ResultDiff["subjects"][number];
 export type StatisticsChange = ResultDiff["statistics"][number];
 
-/** True exactly when both results export the same table. Statistics follow from it. */
+/** True exactly when both results export the same table. */
 export function isSameResult(diff: ResultDiff): boolean {
   return (
     diff.conditions.length === 0 &&
     diff.subjects.length === 0 &&
+    diff.statistics.length === 0 &&
     diff.cells.length === 0 &&
     diff.evidence.length === 0
   );

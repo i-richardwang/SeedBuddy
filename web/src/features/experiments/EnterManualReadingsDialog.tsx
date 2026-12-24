@@ -6,7 +6,6 @@ import type { ManualEntryRow } from "../../domain/experiments/read-model";
 import type {
   Experiment,
   ExperimentObservation,
-  ManualReading,
   ObservationRef,
   Treatment,
 } from "../../domain/experiments/schema";
@@ -44,11 +43,13 @@ import { classLabel, countedClassesLabel } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { observationLabel } from "./labels";
 import {
-  draftNumber,
+  canWithdraw,
   type ManualReadingDraft,
   manualReadingEntries,
+  overtakenRows,
   reloadedDrafts,
   setWithdrawn,
+  shownNumber,
   typeNumber,
 } from "./manual-readings";
 import { TreatmentName } from "./TreatmentName";
@@ -165,11 +166,8 @@ function ManualReadingsForm({
   const [overtaken, setOvertaken] = useState(false);
   const rows = read.get(shown) ?? [];
   const everyRow = [...read.values()].flat();
-  const existing = new Map(
-    everyRow.flatMap((row): [string, ManualReading][] =>
-      row.manual ? [[row.unit.id, row.manual]] : [],
-    ),
-  );
+  const changed = overtakenRows(drafts, everyRow).map(({ unit }) => unit);
+  const changedSet = new Set(changed.map(({ id }) => id));
   const codeOf = new Map(everyRow.map((row) => [row.unit.id, row.unit.code]));
   const incompleteSet = new Set(incomplete);
   const show = (treatment: string) => {
@@ -184,42 +182,50 @@ function ManualReadingsForm({
       {
         invalidate: false,
         onSuccess: ({ rows }) => {
-          setRead((previous) => new Map(previous).set(treatment, rows));
+          // A unit moved here since the other treatments were read is no longer theirs.
+          const units = new Set(rows.map(({ unit }) => unit.id));
+          setRead((previous) =>
+            new Map(
+              [...previous].map(([other, listed]) => [
+                other,
+                listed.filter(({ unit }) => !units.has(unit.id)),
+              ]),
+            ).set(treatment, rows),
+          );
           setShown(treatment);
         },
       },
     );
   };
-  /** Reads the same units again, keeping the drafts nobody else has touched. */
+  /** Reads the counts again, keeping the drafts on those nobody else has changed. */
   const reload = () =>
     loading.run(
       () =>
         Promise.all(
-          [...read].map(async ([treatment, before]) => {
-            const { rows } = await readManualEntry(
+          [...read.keys()].map((treatment) =>
+            readManualEntry(
               { experiment, observation: observation.id },
               treatment,
-            );
-            const units = new Set(before.map(({ unit }) => unit.id));
-            return {
-              treatment,
-              before,
-              after: rows.filter(({ unit }) => units.has(unit.id)),
-            };
-          }),
+            ),
+          ),
         ),
       m.experiment_units_not_loaded(),
       {
         invalidate: false,
-        onSuccess: (latest) => {
+        onSuccess: (entries) => {
+          const latest = entries.map(({ treatment, rows }) => ({
+            treatment,
+            rows: singleUnit
+              ? rows.filter(({ unit }) => unit.id === entry.rows[0]!.unit.id)
+              : rows,
+          }));
           setRead(
-            new Map(latest.map(({ treatment, after }) => [treatment, after])),
+            new Map(latest.map(({ treatment, rows }) => [treatment, rows])),
           );
           setDrafts((previous) =>
             reloadedDrafts(
               previous,
-              latest.flatMap(({ before }) => before),
-              latest.flatMap(({ after }) => after),
+              latest.flatMap(({ rows }) => rows),
             ),
           );
           setOvertaken(false);
@@ -229,17 +235,17 @@ function ManualReadingsForm({
     );
   const settle = (unit: string) =>
     setIncomplete((previous) => previous.filter((item) => item !== unit));
-  const withdraw = (unit: string, withdrawn: boolean) => {
-    setDrafts((previous) => setWithdrawn(previous, unit, withdrawn));
-    settle(unit);
+  const withdraw = (row: ManualEntryRow, withdrawn: boolean) => {
+    setDrafts((previous) => setWithdrawn(previous, row, withdrawn));
+    settle(row.unit.id);
   };
   const numberInput = (
-    { unit, manual }: ManualEntryRow,
+    row: ManualEntryRow,
     name: string,
     look: { className: string; size?: "small" },
   ) => {
-    const draft = drafts.get(unit.id);
-    const value = draftNumber(name, draft, manual);
+    const { unit } = row;
+    const value = shownNumber(drafts, row, name);
     return (
       <InputNumber
         {...look}
@@ -252,16 +258,21 @@ function ManualReadingsForm({
         })}
         min={0}
         step={1}
-        disabled={action.busy || draft?.withdrawn}
+        disabled={action.busy || drafts.get(unit.id)?.withdrawn}
         value={value}
         onChange={(next) => {
-          setDrafts((previous) => typeNumber(previous, unit.id, name, next));
+          setDrafts((previous) => typeNumber(previous, row, name, next));
           settle(unit.id);
         }}
       />
     );
   };
 
+  const loadLatest = (
+    <Button size="small" loading={loading.busy} onClick={() => void reload()}>
+      {m.manual_readings_load_latest()}
+    </Button>
+  );
   const sole = singleUnit ? rows[0] : undefined;
   const soleWithdrawn = sole && drafts.get(sole.unit.id)?.withdrawn;
 
@@ -270,7 +281,7 @@ function ManualReadingsForm({
       id={FORM_ID}
       onSubmit={(event) => {
         event.preventDefault();
-        const checked = manualReadingEntries(classes, drafts, existing);
+        const checked = manualReadingEntries(classes, drafts);
         setIncomplete(checked.incomplete);
         if (checked.incomplete.length > 0) return;
         if (checked.entries.length === 0) {
@@ -304,17 +315,17 @@ function ManualReadingsForm({
         <Alert
           type="error"
           {...action.error}
-          action={
-            overtaken ? (
-              <Button
-                size="small"
-                loading={loading.busy}
-                onClick={() => void reload()}
-              >
-                {m.manual_readings_load_latest()}
-              </Button>
-            ) : undefined
-          }
+          action={overtaken ? loadLatest : undefined}
+        />
+      ) : null}
+      {changed.length > 0 && !overtaken ? (
+        <Alert
+          type="warning"
+          title={m.manual_readings_changed({
+            units: formatList(changed.map(({ code }) => code)),
+          })}
+          description={m.manual_readings_changed_description()}
+          action={loadLatest}
         />
       ) : null}
       {incomplete.length > 0 ? (
@@ -349,13 +360,13 @@ function ManualReadingsForm({
               ) : null}
               {soleWithdrawn ? <WithdrawnTag /> : null}
             </div>
-            {sole.manual ? (
+            {canWithdraw(drafts, sole) ? (
               <Button
                 type="text"
                 size="small"
                 icon={soleWithdrawn ? Undo2 : Eraser}
                 disabled={action.busy}
-                onClick={() => withdraw(sole.unit.id, !soleWithdrawn)}
+                onClick={() => withdraw(sole, !soleWithdrawn)}
               >
                 {soleWithdrawn ? m.unit_manual_keep() : m.unit_manual_clear()}
               </Button>
@@ -415,7 +426,7 @@ function ManualReadingsForm({
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
-              const { unit, manual, photographed } = row;
+              const { unit, photographed } = row;
               const withdrawn = drafts.get(unit.id)?.withdrawn ?? false;
               const hasIssue = incompleteSet.has(unit.id);
               return (
@@ -433,6 +444,11 @@ function ManualReadingsForm({
                       {unit.code}
                     </Text>
                     {withdrawn ? <WithdrawnTag /> : null}
+                    {changedSet.has(unit.id) ? (
+                      <Tag color="error" size="small" className="ms-2">
+                        {m.manual_readings_changed_tag()}
+                      </Tag>
+                    ) : null}
                   </TableCell>
                   {classes.map((name) => (
                     <TableCell key={name}>
@@ -452,7 +468,7 @@ function ManualReadingsForm({
                     </Text>
                   </TableCell>
                   <TableCell>
-                    {manual ? (
+                    {canWithdraw(drafts, row) ? (
                       <ActionIcon
                         icon={withdrawn ? Undo2 : Eraser}
                         size="small"
@@ -462,7 +478,7 @@ function ManualReadingsForm({
                             ? m.manual_readings_keep({ unit: unit.code })
                             : m.manual_readings_clear({ unit: unit.code })
                         }
-                        onClick={() => withdraw(unit.id, !withdrawn)}
+                        onClick={() => withdraw(row, !withdrawn)}
                       />
                     ) : null}
                   </TableCell>
