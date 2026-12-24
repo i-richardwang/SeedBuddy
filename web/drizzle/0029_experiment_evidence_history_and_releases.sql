@@ -95,6 +95,13 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER immutable_manual_revision BEFORE UPDATE OR DELETE ON experiment_manual_reading_revisions FOR EACH ROW EXECUTE FUNCTION forbid_manual_revision_edit();
 --> statement-breakpoint
+CREATE FUNCTION forbid_manual_revision_truncate() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Manual reading revisions are immutable';
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER forbid_manual_revision_truncate BEFORE TRUNCATE ON experiment_manual_reading_revisions FOR EACH STATEMENT EXECUTE FUNCTION forbid_manual_revision_truncate();
+--> statement-breakpoint
 -- The count that stands is the last one its cell was given, and a withdrawn cell has none. Recording a
 -- revision is all it takes to move it, since a new revision is always the last of its cell.
 CREATE FUNCTION sync_manual_reading_head() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -180,7 +187,11 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER immutable_result_release BEFORE UPDATE OR DELETE ON experiment_result_releases FOR EACH ROW EXECUTE FUNCTION forbid_release_edit();
 --> statement-breakpoint
+CREATE TRIGGER forbid_result_release_truncate BEFORE TRUNCATE ON experiment_result_releases FOR EACH STATEMENT EXECUTE FUNCTION forbid_release_edit();
+--> statement-breakpoint
 CREATE TRIGGER immutable_result_release_image BEFORE UPDATE OR DELETE ON experiment_result_release_images FOR EACH ROW EXECUTE FUNCTION forbid_release_edit();
+--> statement-breakpoint
+CREATE TRIGGER forbid_result_release_image_truncate BEFORE TRUNCATE ON experiment_result_release_images FOR EACH STATEMENT EXECUTE FUNCTION forbid_release_edit();
 --> statement-breakpoint
 -- The photographs a release rests on are kept before it is. Once it exists, it rests on no others.
 CREATE FUNCTION forbid_release_evidence() RETURNS trigger LANGUAGE plpgsql AS $$

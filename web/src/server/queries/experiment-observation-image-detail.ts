@@ -5,7 +5,9 @@ import type { ObservationImageRef } from "../../domain/experiments/schema";
 import {
   atImageUnit,
   atObservationImage,
+  type KeptResult,
   listObservations,
+  readArchivedResult,
   readKeptPhotograph,
   requireObservation,
 } from "../experiments/public";
@@ -32,14 +34,15 @@ import { imageStamp } from "./stamps";
 
 type Evidence = Pick<
   ExperimentObservationImageDetail,
-  "review" | "failure" | "dish" | "unclear" | "stamp"
+  "model" | "review" | "failure" | "dish" | "unclear" | "stamp"
 >;
 
 export function experimentObservationImageDetail(
   ref: ObservationImageRef,
   db?: Executor,
+  archive?: KeptResult | null,
 ): Promise<ExperimentObservationImageDetail | null> {
-  return inSnapshot(db, (db) => readObservationImage(ref, db));
+  return inSnapshot(db, (db) => readObservationImage(ref, db, archive));
 }
 
 function observationImageRows(ref: ObservationImageRef, db: Executor) {
@@ -48,6 +51,7 @@ function observationImageRows(ref: ObservationImageRef, db: Executor) {
       observationImage: experimentObservationImages,
       experimentName: experiments.name,
       archivedAt: experiments.archivedAt,
+      archivedReleaseId: experiments.archivedReleaseId,
       unit: experimentUnits,
       model: models,
       taskFailed: taskHasFailed(),
@@ -101,6 +105,7 @@ async function readFollowedEvidence(
   ]);
   return (
     review && {
+      model: toModel(row.model),
       stamp,
       review: { ...review, validation: row.validation },
       failure:
@@ -117,14 +122,24 @@ async function readFollowedEvidence(
 async function readKeptEvidence(
   row: Row,
   db: Executor,
+  archive?: KeptResult | null,
 ): Promise<Evidence | null> {
   const { experimentId, imageId, filename } = row.observationImage;
-  const kept = await readKeptPhotograph(experimentId, imageId, db);
+  // The unit page has already read this release, including the class order that colors its boxes.
+  const [kept, release] = await Promise.all([
+    readKeptPhotograph(experimentId, imageId, db),
+    archive?.release.id === row.archivedReleaseId
+      ? archive
+      : readArchivedResult(experimentId, db),
+  ]);
+  if (!release) return null;
+  const { model } = release.result.design;
   return (
     kept && {
+      model,
       stamp: null,
       review: {
-        ref: { digest: imageId, modelId: row.model.id },
+        ref: { digest: imageId, modelId: model.id },
         filename,
         width: row.width,
         height: row.height,
@@ -147,6 +162,7 @@ async function readKeptEvidence(
 async function readObservationImage(
   ref: ObservationImageRef,
   db: Executor,
+  archive?: KeptResult | null,
 ): Promise<ExperimentObservationImageDetail | null> {
   const [row] = await observationImageRows(ref, db);
   if (!row) return null;
@@ -154,7 +170,9 @@ async function readObservationImage(
     listObservations(ref.experiment, db).then((observations) =>
       requireObservation(observations, row.observationImage.observationId),
     ),
-    row.archivedAt ? readKeptEvidence(row, db) : readFollowedEvidence(row, db),
+    row.archivedAt
+      ? readKeptEvidence(row, db, archive)
+      : readFollowedEvidence(row, db),
   ]);
   if (!evidence) return null;
   return {
@@ -166,7 +184,6 @@ async function readObservationImage(
       treatment: row.unit.treatmentId,
     },
     observation,
-    model: toModel(row.model),
     ...evidence,
     effectiveVersionId: row.versionId,
     canInfer: row.canInfer,

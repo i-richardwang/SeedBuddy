@@ -128,6 +128,7 @@ export async function unitDetail(
         ? experimentObservationImageDetail(
             { experiment: ref.experiment, observationImage: viewing.image.id },
             db,
+            kept,
           )
         : null,
     ]);

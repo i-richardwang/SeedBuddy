@@ -170,7 +170,7 @@ const experimentObservationImageSchema = z.strictObject({
   experimentName: experimentNameSchema,
   unit: unitNavigationEntrySchema,
   observation: experimentObservationSchema,
-  model: modelSchema,
+  model: shownModelSchema,
   review: reviewSchema,
   // Null once archived, when it can no longer be corrected.
   dish: dishStateSchema.nullable(),

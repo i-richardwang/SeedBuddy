@@ -558,6 +558,25 @@ test("0029 numbers releases once each and keeps them, their experiment and their
   ])
     await expect(db.rows(edit), edit).rejects.toThrow("immutable");
 
+  // Foreign keys alone stop a plain truncate of the referenced tables, but not a cascade.
+  for (const [table, message] of [
+    ["experiment_result_releases", "Result releases are immutable"],
+    ["experiment_result_release_images", "Result releases are immutable"],
+    [
+      "experiment_manual_reading_revisions",
+      "Manual reading revisions are immutable",
+    ],
+  ] as const) {
+    const rows = () => db.rows(`select * from ${table} order by 1, 2`);
+    const before = await rows();
+    expect(before.length).toBeGreaterThan(0);
+    await expect(db.rows(`truncate ${table}`)).rejects.toThrow(
+      table === "experiment_result_release_images" ? message : "foreign key",
+    );
+    await expect(db.rows(`truncate ${table} cascade`)).rejects.toThrow(message);
+    expect(await rows()).toEqual(before);
+  }
+
   // Only an archived experiment reads a release, and only one of its own.
   const read = (experiment: string) =>
     db.rows("update experiments set archived_release_id=$1 where id=$2", [

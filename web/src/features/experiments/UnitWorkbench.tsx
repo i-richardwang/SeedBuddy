@@ -154,7 +154,9 @@ export function UnitWorkbench({
         !shown.review.complete &&
         shown.failure === null) ||
         shown.review.progress !== null ||
-        (shown.model.area === "dish" && shown.dish?.status === "pending")),
+        ("area" in shown.model &&
+          shown.model.area === "dish" &&
+          shown.dish?.status === "pending")),
   );
 
   const treatment = treatments.find((item) => item.id === unit.treatment)!;
@@ -681,7 +683,7 @@ export function UnitWorkbench({
     );
   }
 
-  if (!shown?.dish) {
+  if (!shown?.dish || !("area" in shown.model)) {
     const image = inView?.image;
     return (
       <Workbench title={title}>

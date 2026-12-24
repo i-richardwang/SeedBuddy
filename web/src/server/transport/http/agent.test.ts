@@ -163,13 +163,6 @@ describe("agent HTTP surface", () => {
       observedOn: "2026-08-08",
       note: "",
     });
-    await enterCounts({
-      experiment,
-      observation,
-      readings: [
-        { unit: (await unitsOf(experiment)).get("A-1")!, tally: { seed: 4 } },
-      ],
-    });
     const call = async (name: string, input: object) => {
       const response = await serveAgentOperationCall(
         name,
@@ -180,9 +173,23 @@ describe("agent HTTP surface", () => {
       return body.result;
     };
     const sheet = () => call("get-experiment", {});
-    expect((await sheet()).model).toMatchObject({
+    const live = (await sheet()).model;
+    expect(live).toMatchObject({
       numeratorClasses: ["seed"],
       classes: ["seed"],
+    });
+    // An observation with no records gives the archive no result to keep.
+    await call("archive-experiment", {});
+    expect(await call("list-experiment-releases", {})).toEqual([]);
+    expect((await sheet()).model).toEqual(live);
+    await call("unarchive-experiment", {});
+
+    await enterCounts({
+      experiment,
+      observation,
+      readings: [
+        { unit: (await unitsOf(experiment)).get("A-1")!, tally: { seed: 4 } },
+      ],
     });
     await call("archive-experiment", {});
     const archived = await sheet();

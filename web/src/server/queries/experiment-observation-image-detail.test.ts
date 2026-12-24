@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import { classColor } from "../../domain/models/classes";
 import { storeAnnotation } from "../annotations/documents";
 import {
   appendChanges,
@@ -9,8 +11,11 @@ import {
 import {
   archiveExperiment,
   setExperimentVersionPin,
+  unarchiveExperiment,
 } from "../experiments/lifecycle";
 import { createObservation } from "../experiments/observations";
+import { database } from "../infra/db/client";
+import { models } from "../infra/db/schema";
 import {
   createModel,
   retireModelVersion,
@@ -24,7 +29,9 @@ import {
   assignImages,
   createExperiment,
   INOCULATED,
+  observeImagesForModel,
   recordsOf,
+  unitSeries,
   unitsOf,
 } from "../testing/experiments";
 import { countedImageResult, imageDigest } from "../testing/images";
@@ -148,6 +155,49 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
     { kind: "save", complete: true },
   );
   expect((await cell()).annotationTally).toEqual({ rooted: 2 });
+});
+
+test("archived boxes keep their colors when the model's class order changes", async () => {
+  const model = await createModel({
+    id: "exp-box-colors",
+    name: "Box colors",
+    classes: ["seed", "root"],
+  });
+  const { experiment, digests, images } = await observeImagesForModel(
+    "Box colors",
+    ["box-colors"],
+    model.id,
+  );
+  await storeAnnotation(
+    { digest: digests[0]!, modelId: model.id },
+    [{ id: "a", class: "root", bbox: { x: 2, y: 3, width: 4, height: 5 } }],
+    null,
+    "reviewer",
+    { kind: "save", complete: true },
+  );
+  const ref = { experiment: experiment.id };
+  await archiveExperiment(ref);
+  const classes = ["root", "seed"];
+  const db = await database();
+  await db
+    .update(models)
+    .set({ classes, numeratorClasses: classes, denominatorClasses: classes })
+    .where(eq(models.id, model.id));
+
+  const photo = (await experimentObservationImageDetail(images[0]!))!;
+  expect(photo.model).toEqual({
+    id: model.id,
+    name: model.name,
+    classes: model.classes,
+  });
+  const unit = { ...ref, unit: photo.unit.id };
+  const color = async () => {
+    const { model, review } = (await unitSeries(unit))!.shown!;
+    return classColor(model.classes, review.annotation!.instances[0]!.class);
+  };
+  expect(await color()).toEqual(classColor(model.classes, "root"));
+  await unarchiveExperiment(ref);
+  expect(await color()).toEqual(classColor(classes, "root"));
 });
 
 test("retired versions suppress failed task alerts, and archived experiments freeze progress and pending AI badges", async () => {
