@@ -50,6 +50,7 @@
   "error_tag_conflict": "该标签名称已存在。",
   "error_training_artifact": "训练产物不符合本次训练的要求。",
   "error_training_conflict": "当前状态无法启动或更新训练，请检查已确认的图片和进行中的训练。",
+  "error_unit_photo_overtaken": "{units} 的照片已被他人更新，请载入最新照片后重新确认。",
   "error_user_rejected": "此修改会影响你自己的访问权限，或导致没有可用的管理员。",
   "error_worker_name_taken": "已有同名的计算节点。",
   "error_worker_owner_conflict": "只有归属者本人可以把训练指定给这个计算节点。",

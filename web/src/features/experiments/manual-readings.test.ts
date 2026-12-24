@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import type { ManualReading } from "../../domain/experiments/schema";
 import {
-  manualReadingDraft,
-  manualReadingDrafts,
+  draftNumber,
+  type ManualReadingDraft,
   manualReadingEntries,
   reloadedDrafts,
+  setWithdrawn,
+  typeNumber,
 } from "./manual-readings";
 
 const CLASSES = ["ungerminated", "germinated"];
@@ -20,40 +22,62 @@ function held(unit: string, tally: ManualReading["tally"]): ManualReading {
   };
 }
 
-describe("what the form opens with", () => {
-  test("the count a unit already has, class by class", () => {
-    expect(
-      manualReadingDraft(
-        CLASSES,
-        held("A1", { ungerminated: 18, germinated: 2 }),
-      ),
-    ).toEqual({ ungerminated: 18, germinated: 2 });
+function counts(...readings: ManualReading[]) {
+  return new Map(readings.map((reading) => [reading.unit, reading]));
+}
+
+type Drafts = ReadonlyMap<string, ManualReadingDraft>;
+const NONE: Drafts = new Map();
+
+/** Types numbers into a unit's row, class by class. */
+function typed(
+  drafts: Drafts,
+  unit: string,
+  numbers: Record<string, number | null>,
+): Drafts {
+  return Object.entries(numbers).reduce<Drafts>(
+    (next, [name, value]) => typeNumber(next, unit, name, value),
+    drafts,
+  );
+}
+
+describe("what the form shows", () => {
+  const manual = held("A1", { germinated: 2 });
+
+  test("the count a unit has, and nothing for a class it never gave", () => {
+    expect(draftNumber("germinated", undefined, manual)).toBe(2);
+    expect(draftNumber("ungerminated", undefined, manual)).toBeNull();
+    expect(draftNumber("germinated", undefined, null)).toBeNull();
   });
 
-  test("nothing for a unit without one, or for a class its count never gave", () => {
-    expect(manualReadingDraft(CLASSES, null)).toEqual({
-      ungerminated: null,
-      germinated: null,
-    });
-    expect(manualReadingDraft(CLASSES, held("A1", { germinated: 2 }))).toEqual({
-      ungerminated: null,
-      germinated: 2,
-    });
+  test("what was typed over it, an emptied class included", () => {
+    const drafts = typed(NONE, "A1", { germinated: null, ungerminated: 4 });
+    expect(draftNumber("germinated", drafts.get("A1"), manual)).toBeNull();
+    expect(draftNumber("ungerminated", drafts.get("A1"), manual)).toBe(4);
+  });
+
+  test("nothing while its count is to be withdrawn, and what was typed once it is kept", () => {
+    const withdrawn = setWithdrawn(
+      typed(NONE, "A1", { germinated: 5 }),
+      "A1",
+      true,
+    );
+    expect(draftNumber("germinated", withdrawn.get("A1"), manual)).toBeNull();
+    const kept = setWithdrawn(withdrawn, "A1", false);
+    expect(draftNumber("germinated", kept.get("A1"), manual)).toBe(5);
   });
 });
 
 describe("what the form records", () => {
-  const existing = new Map([
-    ["A1", held("A1", { ungerminated: 18, germinated: 2 })],
-    ["A2", held("A2", { ungerminated: 20, germinated: 0 })],
-  ]);
+  const existing = counts(
+    held("A1", { ungerminated: 18, germinated: 2 }),
+    held("A2", { ungerminated: 20, germinated: 0 }),
+  );
 
   test("a unit filled in is counted, one emptied withdraws its count, and each names what it replaces", () => {
-    const drafts = new Map([
-      ["A1", { ungerminated: 17, germinated: 3 }],
-      ["A2", { ungerminated: null, germinated: null }],
-      ["A3", { ungerminated: 19, germinated: 1 }],
-    ]);
+    let drafts = typed(NONE, "A1", { ungerminated: 17, germinated: 3 });
+    drafts = typed(drafts, "A2", { ungerminated: null, germinated: null });
+    drafts = typed(drafts, "A3", { ungerminated: 19, germinated: 1 });
     expect(manualReadingEntries(CLASSES, drafts, existing)).toEqual({
       entries: [
         {
@@ -72,11 +96,11 @@ describe("what the form records", () => {
     });
   });
 
-  test("a unit left as it was, or never counted and left empty, records nothing", () => {
-    const drafts = new Map([
-      ["A1", { ungerminated: 18, germinated: 2 }],
-      ["A3", { ungerminated: null, germinated: null }],
-    ]);
+  test("a unit left alone, typed back to what it was, or never counted and emptied records nothing", () => {
+    let drafts = typed(NONE, "A1", { germinated: 5 });
+    drafts = typed(drafts, "A1", { germinated: 2 });
+    drafts = typed(drafts, "A3", { germinated: 5 });
+    drafts = typed(drafts, "A3", { germinated: null });
     expect(manualReadingEntries(CLASSES, drafts, existing)).toEqual({
       entries: [],
       incomplete: [],
@@ -84,7 +108,7 @@ describe("what the form records", () => {
   });
 
   test("a unit filled in part is named rather than counted", () => {
-    const drafts = new Map([["A3", { ungerminated: 19, germinated: null }]]);
+    const drafts = typed(NONE, "A3", { ungerminated: 19 });
     expect(manualReadingEntries(CLASSES, drafts, existing)).toEqual({
       entries: [],
       incomplete: ["A3"],
@@ -92,7 +116,7 @@ describe("what the form records", () => {
   });
 
   test("a class the day no longer counts keeps the number the count gave it", () => {
-    const drafts = new Map([["A1", { germinated: 5 }]]);
+    const drafts = typed(NONE, "A1", { germinated: 5 });
     expect(manualReadingEntries(["germinated"], drafts, existing)).toEqual({
       entries: [
         {
@@ -100,6 +124,73 @@ describe("what the form records", () => {
           tally: { ungerminated: 18, germinated: 5 },
           expectedRevisionId: "revision-of-A1",
         },
+      ],
+      incomplete: [],
+    });
+  });
+
+  test("clearing a unit withdraws its count until it is kept after all", () => {
+    const cleared = setWithdrawn(NONE, "A1", true);
+    expect(manualReadingEntries(CLASSES, cleared, existing).entries).toEqual([
+      { unit: "A1", tally: null, expectedRevisionId: "revision-of-A1" },
+    ]);
+    expect(
+      manualReadingEntries(
+        CLASSES,
+        setWithdrawn(cleared, "A1", false),
+        existing,
+      ),
+    ).toEqual({ entries: [], incomplete: [] });
+  });
+});
+
+describe("counts entered before the measurement changed", () => {
+  test("classes the form no longer shows are not taken for a withdrawal", () => {
+    // Counted as germinated; the experiment has since moved to counting ungerminated seeds.
+    const existing = counts(held("A1", { germinated: 6 }));
+    const drafts = typed(NONE, "A2", { ungerminated: 4 });
+    expect(manualReadingEntries(["ungerminated"], drafts, existing)).toEqual({
+      entries: [
+        { unit: "A2", tally: { ungerminated: 4 }, expectedRevisionId: null },
+      ],
+      incomplete: [],
+    });
+  });
+
+  test("a count giving only some of the classes shown holds up no other unit", () => {
+    const existing = counts(held("A1", { germinated: 6 }));
+    const drafts = typed(NONE, "A2", { ungerminated: 4, germinated: 1 });
+    const checked = manualReadingEntries(CLASSES, drafts, existing);
+    expect(checked.incomplete).toEqual([]);
+    expect(checked.entries.map(({ unit }) => unit)).toEqual(["A2"]);
+  });
+
+  test("numbers typed and taken back out leave a count of other classes alone", () => {
+    const existing = counts(held("A1", { germinated: 6 }));
+    let drafts = typed(NONE, "A1", { ungerminated: 3 });
+    drafts = typed(drafts, "A1", { ungerminated: null });
+    expect(manualReadingEntries(["ungerminated"], drafts, existing)).toEqual({
+      entries: [],
+      incomplete: [],
+    });
+  });
+
+  test("emptying what is shown never takes the classes out of sight with it", () => {
+    const existing = counts(held("A1", { germinated: 6, dead: 1 }));
+    const emptied = typed(NONE, "A1", { germinated: null });
+    expect(manualReadingEntries(["germinated"], emptied, existing)).toEqual({
+      entries: [],
+      incomplete: ["A1"],
+    });
+    expect(
+      manualReadingEntries(
+        ["germinated"],
+        setWithdrawn(emptied, "A1", true),
+        existing,
+      ),
+    ).toEqual({
+      entries: [
+        { unit: "A1", tally: null, expectedRevisionId: "revision-of-A1" },
       ],
       incomplete: [],
     });
@@ -113,28 +204,21 @@ test("reading the counts again starts over only the units someone else has chang
     photographed: null,
   });
   const a1 = held("A1", { ungerminated: 18, germinated: 2 });
-  const before = [row("A1", a1), row("A2", null), row("A3", null)];
-  const drafts = new Map([
-    ...manualReadingDrafts(CLASSES, before),
-    ["A1", { ungerminated: 17, germinated: 3 }] as const,
-    ["A2", { ungerminated: 9, germinated: 1 }] as const,
-  ]);
+  const a4 = held("A4", { ungerminated: 1, germinated: 1 });
   const theirs = held("A2", { ungerminated: 8, germinated: 2 });
-  // Nobody was entering A3, yet its empty draft would now withdraw what someone else counted.
-  const others = held("A3", { ungerminated: 5, germinated: 5 });
-  const after = [row("A1", a1), row("A2", theirs), row("A3", others)];
-  const reloaded = reloadedDrafts(CLASSES, drafts, before, after);
-  expect(Object.fromEntries(reloaded)).toEqual({
-    A1: { ungerminated: 17, germinated: 3 },
-    A2: theirs.tally,
-    A3: others.tally,
-  });
+  const recounted = { ...a4, revisionId: "a-later-revision" };
+  let drafts = typed(NONE, "A1", { ungerminated: 17, germinated: 3 });
+  drafts = typed(drafts, "A2", { ungerminated: 9, germinated: 1 });
+  drafts = setWithdrawn(drafts, "A4", true);
+  const reloaded = reloadedDrafts(
+    drafts,
+    [row("A1", a1), row("A2", null), row("A4", a4)],
+    [row("A1", a1), row("A2", theirs), row("A4", recounted)],
+  );
+  expect([...reloaded.keys()]).toEqual(["A1"]);
   expect(
-    manualReadingEntries(
-      CLASSES,
-      reloaded,
-      new Map([a1, theirs, others].map((manual) => [manual.unit, manual])),
-    ).entries,
+    manualReadingEntries(CLASSES, reloaded, counts(a1, theirs, recounted))
+      .entries,
   ).toEqual([
     {
       unit: "A1",

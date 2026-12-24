@@ -7,11 +7,11 @@ import {
   manualReadingHistory,
   publishRelease,
   readFrozenResult,
-  recordManualReadings,
 } from "../src/server/experiments/public";
 import { experimentDesign } from "../src/server/queries/experiment-design";
 import { experimentRecords } from "../src/server/queries/experiment-records";
 import { releaseRecords } from "../src/server/queries/release-records";
+import { enterCounts } from "../src/server/testing/experiments";
 import {
   applyBefore,
   applyFrom,
@@ -213,7 +213,7 @@ test("0029 lets the application correct, withdraw and release what it migrated",
   const day = { experiment: active.id, observation: active.days[0] };
   const enter = (tally: Record<string, number> | null) =>
     app.transaction((tx) =>
-      recordManualReadings(
+      enterCounts(
         { ...day, readings: [{ unit: active.counted, tally }] },
         tx,
         AUTHOR,
@@ -328,7 +328,7 @@ test("0029 holds a cell's history to one unbroken line that nobody edits", async
   const app = await db.application();
   await app.transaction(async (tx) => {
     for (const observation of active.days)
-      await recordManualReadings(
+      await enterCounts(
         {
           experiment: active.id,
           observation,

@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { cellAbsence, composition } from "./composition";
+import {
+  cellAbsence,
+  cellValue,
+  composition,
+  compositionChanges,
+} from "./composition";
 import type { ExperimentRecords, Unit } from "./read-model";
 import { sheetRows } from "./sheet";
+import { recordsSummary } from "./summary";
 import {
   counted,
   event,
@@ -138,6 +144,93 @@ describe("comparing a treatment's units with its last measured day", () => {
       { unit: { id: "a", code: "A" }, absence: { reason: "unrecorded" } },
     ]);
     expect(found.joined).toHaveLength(1);
+  });
+});
+
+describe("the changes of a whole summary", () => {
+  test("are those each day has against its last measured day, in whatever order the days come", () => {
+    const days = [late, sown, grown];
+    const sheet = rows({
+      observations: days,
+      manualReadings: [
+        count("a", sown, 5),
+        count("b", sown, 6),
+        count("a", late, 7),
+        count("c", late, 8),
+      ],
+    });
+    expect(compositionChanges(sheet, days, "count")).toEqual([
+      { previousObservation: sown.id, left: 1, joined: 1 },
+      null,
+      null,
+    ]);
+    expect(composition(sheet, days, late, "count")).toMatchObject({
+      previousObservation: sown.id,
+      left: [{ unit: { code: "B" } }],
+      joined: [{ unit: { code: "C" } }],
+    });
+  });
+
+  test("cost one pass over a hundred units and half a year of days, most of them empty", () => {
+    const days = Array.from({ length: 180 }, (_, at) => observation(at + 1));
+    const units = Array.from({ length: 100 }, (_, at) => unit(`u${at}`));
+    // A fifth of the days are counted, each for another choice of units.
+    const manualReadings = days.flatMap((day, at) =>
+      at % 5 === 0
+        ? units
+            .filter((_, place) => (place * 7 + at) % 11 < 6)
+            .map(({ id }) => count(id, day, (at + 3) % 50))
+        : [],
+    );
+    const base = records();
+    const experiment = {
+      ...base,
+      experiment: { ...base.experiment, measurement: fixedCount(100) },
+      treatments: [
+        { id: "t", name: "Treated", factor: null, note: "", position: 1 },
+      ],
+      units,
+      observations: days,
+      manualReadings,
+    };
+    const sheet = sheetRows(experiment);
+    const started = performance.now();
+    const summary = recordsSummary(experiment, sheet);
+    const elapsed = performance.now() - started;
+
+    // What each day should say, worked out from the counts alone.
+    const countedOn = (at: number) =>
+      new Set(
+        sheet.flatMap(({ unit, cells }) =>
+          cellValue(cells[at]!, "count") === null ? [] : [unit.id],
+        ),
+      );
+    let previous: number | null = null;
+    days.forEach((day, at) => {
+      const now = countedOn(at);
+      const { compositionChange, count: stated } = summary.cells[at]!;
+      expect(stated?.n ?? 0).toBe(now.size);
+      if (now.size === 0 || previous === null) {
+        expect(compositionChange).toEqual({ count: null, rate: null });
+      } else {
+        const before = countedOn(previous);
+        const change = {
+          previousObservation: days[previous]!.id,
+          left: [...before].filter((id) => !now.has(id)).length,
+          joined: [...now].filter((id) => !before.has(id)).length,
+        };
+        expect(change.left + change.joined).toBeGreaterThan(0);
+        expect(compositionChange).toEqual({ count: change, rate: change });
+        expect(composition(sheet, days, day, "count")).toMatchObject({
+          previousObservation: change.previousObservation,
+          left: { length: change.left },
+          joined: { length: change.joined },
+        });
+      }
+      if (now.size > 0) previous = at;
+    });
+    // Looking every day up again for each day took more than half a second.
+    expect(elapsed).toBeLessThan(200);
   });
 });
 

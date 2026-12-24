@@ -50,6 +50,7 @@
   "error_tag_conflict": "A tag with this name already exists.",
   "error_training_artifact": "The training artifact does not match the run requirements.",
   "error_training_conflict": "Training cannot start or change in the current state. Check the reviewed images and active runs.",
+  "error_unit_photo_overtaken": "Someone else changed the photos of {units}. Load the latest photos, then check yours against them.",
   "error_user_rejected": "This change would affect your own access or leave no usable administrator.",
   "error_worker_name_taken": "A worker with this name is already enrolled.",
   "error_worker_owner_conflict": "Only its owner can send training to this worker.",

@@ -77,9 +77,9 @@ Record an observation or add photos to one, then drop `plates.json` together wit
 
 - Each dish contributes one photo: `decision.chosen`, or `shots[0]` where nobody reviewed the dish. Other shots of the dish and `skipped` files are left out.
 - A photo is marked unclear when `decision.suitable` is `false` or, without a decision, when the chosen shot’s `suitable` is `false`. Its row shows the reviewer’s `note` or the `reason`. A decision of `null` marks nothing.
-- Photos keep the order of `dishes`, so *Fill in order* pairs them with units in shooting order. A unit that was not photographed can be left blank, which moves the later photos down.
+- Photos keep the order of `dishes`, so *Match in order* pairs them with units in shooting order. A dish whose photo is missing keeps its place and its unit stays blank. A unit that was not photographed can also be left blank, which moves the later photos down.
 
-Files not named in `plates.json` are added as usual. If the file cannot be read as a record of sorted photographs, nothing is added.
+Files not named in `plates.json` are added as usual. Nothing is added if the file cannot be read as a record of sorted photographs, or if photos cannot be told apart by filename: when the file names two photos alike in different folders (`left/A.jpg` and `right/a.jpg`), or when several uploaded files share the name of one photo in it. Names are compared without regard to case.
 
 ## Publishing
 

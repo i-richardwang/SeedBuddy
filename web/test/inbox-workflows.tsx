@@ -127,6 +127,7 @@ const images = [first, second].map(({ digest, filename }) => ({
   unit: filename.replace(".jpg", ""),
   digest,
   filename,
+  replaces: null,
 }));
 
 await render(<Inbox />);

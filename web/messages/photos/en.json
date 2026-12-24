@@ -42,6 +42,8 @@
   "inbox_select_photo": "Select {name}",
   "inbox_selection": "Selected photos",
   "inbox_selection_count": "Selected photos ({count})",
+  "photo_batch_clash": "{file} was not used: different photos in it have the same name",
+  "photo_batch_clash_description": "No files were added. Uploads carry no folder, so these photos cannot be told apart. Rename them, sort them again, and upload them with the new record.",
   "photo_batch_droplets": "Droplets",
   "photo_batch_missing": [
     {
@@ -72,6 +74,9 @@
       "selectors": ["countPlural"]
     }
   ],
+  "photo_batch_same_name": "Several photos have the same name: {files}",
+  "photo_batch_same_name_held": "The record of sorted photos has one of that name. Remove the others to go on.",
+  "photo_batch_same_name_refused": "No files were added. The record of sorted photos has one of that name, so add that one only.",
   "photo_batch_skipped": "No dish found, left out: {files}",
   "photo_batch_unclear": "Will be marked unclear",
   "photo_batch_unreadable": "{file} is not a record of sorted photos",

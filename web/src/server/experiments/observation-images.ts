@@ -8,13 +8,16 @@ import {
   ExperimentObservationImageNotFoundError,
   ImageStorageConflictError,
   ObservationImageConflictError,
+  overtaken,
 } from "../../domain/experiments/errors";
+import type { Unit } from "../../domain/experiments/read-model";
 import type {
   ExperimentObservation,
   ObservationImageAssignment,
   ObservationImageAssignmentResult,
   ObservationImageRef,
   ObservationRecord,
+  UnitPhoto,
 } from "../../domain/experiments/schema";
 import { InferenceAttemptConflictError } from "../../domain/inference/errors";
 import { lockImage, markImagesUnclear } from "../images/public";
@@ -40,9 +43,57 @@ import {
   atImageUnit,
   atObservationImage,
   listObservations,
+  recordsIn,
   requireObservation,
   requireUnits,
 } from "./records";
+
+interface HeldPhoto {
+  digest: string;
+  filename: string;
+}
+
+/** The photograph each unit holds on a day. The caller holds the experiment's lock. */
+async function heldPhotos(
+  day: { experimentId: string; observationId: string },
+  units: readonly string[],
+  db: Executor,
+): Promise<Map<string, HeldPhoto>> {
+  const rows = await db
+    .select({
+      unit: experimentObservationImages.unitId,
+      digest: experimentObservationImages.imageId,
+      filename: experimentObservationImages.filename,
+    })
+    .from(experimentObservationImages)
+    .where(
+      recordsIn(experimentObservationImages, day.experimentId, {
+        units: { units },
+        observation: day.observationId,
+      }),
+    );
+  return new Map(rows.map(({ unit, ...photo }) => [unit, photo]));
+}
+
+/** A photo names the one it replaces, and must not replace another one unseen. */
+function refuseOvertaken(
+  photos: readonly UnitPhoto[],
+  held: ReadonlyMap<string, HeldPhoto>,
+  units: readonly Unit[],
+): void {
+  const moved = new Set(
+    photos
+      .filter(
+        ({ unit, replaces }) => replaces !== (held.get(unit)?.digest ?? null),
+      )
+      .map(({ unit }) => unit),
+  );
+  if (moved.size > 0)
+    throw overtaken(
+      "photos",
+      units.filter(({ id }) => moved.has(id)),
+    );
+}
 
 export async function recordObservation(
   { images: photos, ...request }: ObservationRecord,
@@ -65,6 +116,10 @@ export async function recordObservation(
   });
 }
 
+/**
+ * Gives photographs to units on a day, all of them or none. A photograph taken off its unit goes to
+ * the owner's inbox: with nothing else referring to it, it would be collected.
+ */
 export async function assignObservationImages(
   value: ObservationImageAssignment,
   db?: Executor,
@@ -104,7 +159,14 @@ export async function assignObservationImages(
       );
     }
 
-    for (const digest of digests) await lockImage(digest, db);
+    const held = await heldPhotos({ experimentId, observationId }, unitIds, db);
+    refuseOvertaken(assignments, held, units);
+    const displaced = [...held.values()].filter(
+      ({ digest }) => !digests.includes(digest),
+    );
+    // In one order with every other writer, the photos on their way to the inbox included.
+    const touched = [...digests, ...displaced.map(({ digest }) => digest)];
+    for (const digest of touched.sort()) await lockImage(digest, db);
     const stored = await db
       .select({ id: images.id })
       .from(images)
@@ -163,7 +225,10 @@ export async function assignObservationImages(
       })),
     );
     inferenceDemandChanged(db);
-    if (owner) await releasePlacedPhotos(owner, digests, db);
+    if (owner) {
+      await releasePlacedPhotos(owner, digests, db);
+      for (const photo of displaced) await addInboxPhoto(owner, photo, db);
+    }
     // Unclear status is keyed by image digest, so it persists if the image is moved.
     await markImagesUnclear(
       assignments

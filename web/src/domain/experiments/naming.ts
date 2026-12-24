@@ -62,10 +62,15 @@ function compareFilenames(left: string, right: string): number {
   });
 }
 
-/** Pairs photographs with units in shooting order. Those a sorted batch placed come first, in the order of its dishes. */
+/**
+ * Pairs photographs with units in shooting order. One with an `order`, the place of its dish in a sorted
+ * batch, takes the unit at that place: a dish without its photograph leaves its unit blank rather than
+ * moving every later photograph onto the wrong one. The others follow after the last of the `dishes`.
+ */
 export function pairInOrder<Id>(
   images: readonly { id: Id; filename: string; order?: number }[],
   units: readonly string[],
+  dishes = 0,
 ): Map<Id, string> {
   const placed = ({ order = Number.MAX_SAFE_INTEGER }: { order?: number }) =>
     order;
@@ -75,9 +80,15 @@ export function pairInOrder<Id>(
       compareFilenames(left.filename, right.filename),
   );
   const pairs = new Map<Id, string>();
-  shot.forEach((image, index) => {
-    const unit = units[index];
-    if (unit !== undefined) pairs.set(image.id, unit);
-  });
+  const taken = new Set<string>();
+  let next = dishes;
+  for (const { id, order } of shot) {
+    const place = order ?? next;
+    next = Math.max(next, place + 1);
+    const unit = units[place];
+    if (unit === undefined || taken.has(unit)) continue;
+    taken.add(unit);
+    pairs.set(id, unit);
+  }
   return pairs;
 }

@@ -12,7 +12,6 @@ import { createObservation } from "../src/server/experiments/observations";
 import {
   archiveExperiment,
   recordCultureEvents,
-  recordManualReadings,
   unarchiveExperiment,
 } from "../src/server/experiments/public";
 import {
@@ -37,6 +36,7 @@ import { experimentRecordsDetail } from "../src/server/queries/experiment-record
 import { signInAs } from "../src/server/testing/auth";
 import {
   createExperiment,
+  enterCounts,
   observeImages,
   unitSeries,
   unitsOf,
@@ -254,7 +254,7 @@ test("manual readings and culture events name whoever recorded them", async () =
     ).map((row) => row.by),
   });
 
-  await recordManualReadings(reading, undefined, web);
+  await enterCounts(reading, undefined, web);
   await recordCultureEvents(
     {
       experiment: experiment.id,
@@ -268,11 +268,17 @@ test("manual readings and culture events name whoever recorded them", async () =
   expect(await recordedBy()).toEqual({ reading: web, events: [web] });
 
   // Entering the same count again is no new count, so it stays with whoever made it.
-  await recordManualReadings(reading, undefined, agent);
+  const [standing] = await enterCounts(reading, undefined, agent);
   expect((await recordedBy()).reading).toBe(web);
   const recounted = {
     ...reading,
-    readings: [{ unit: units.get("A-1")!, tally: { ...tally, germinated: 9 } }],
+    readings: [
+      {
+        unit: units.get("A-1")!,
+        tally: { ...tally, germinated: 9 },
+        expectedRevisionId: standing!.revisionId,
+      },
+    ],
   };
   expect(
     await executeAgentOperation("enter-manual-readings", recounted, agent),

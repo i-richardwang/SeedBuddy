@@ -146,7 +146,7 @@ test("inference HTTP routes carry an image from upload to detection", async () =
   await assignObservationImages({
     experiment: experiment.id,
     observation: observation.id,
-    images: [{ unit: unit!.id, digest, filename: "api.jpg" }],
+    images: [{ unit: unit!.id, digest, filename: "api.jpg", replaces: null }],
   });
   const { token } = await enrollWorker("api-worker", null);
   const authorization = `Bearer ${token}`;

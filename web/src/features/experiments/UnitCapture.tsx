@@ -13,6 +13,7 @@ import { sourceImageFileError } from "../../domain/images/canonical";
 import { updateObservationImages } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
+import { isOvertaken } from "../../ui/errors";
 import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
@@ -117,6 +118,7 @@ export function UnitCapture({
           slot={current}
           skippable={next !== null}
           onSending={setSending}
+          onStay={() => onUnit(current.id)}
           onNext={() => onUnit(next?.id)}
         />
       ) : (
@@ -132,6 +134,15 @@ export function UnitCapture({
   );
 }
 
+/** A photo taken for a unit but not saved. */
+interface HeldPhoto {
+  file: File;
+  /** Set once its content is stored, so that another try only has to place it. */
+  digest?: string;
+  /** Someone else changed the unit's photo meanwhile, which has to be seen before this one replaces it. */
+  overtaken?: boolean;
+}
+
 function CapturedUnit({
   experiment,
   observation,
@@ -140,6 +151,7 @@ function CapturedUnit({
   slot,
   skippable,
   onSending,
+  onStay,
   onNext,
 }: {
   experiment: string;
@@ -149,27 +161,32 @@ function CapturedUnit({
   slot: PhotoSlot;
   skippable: boolean;
   onSending: (sending: boolean) => void;
+  /** Keeps to this unit even once it is photographed. */
+  onStay: () => void;
   onNext: () => void;
 }) {
   const action = useAsyncAction({ report: "inline" });
   const [stored, setStored] = useState(0);
-  const [failed, setFailed] = useState<File | null>(null);
+  const [held, setHeld] = useState<HeldPhoto | null>(null);
   const [marking, setMarking] = useState(false);
   const camera = useRef<HTMLInputElement>(null);
   const upload = useRef<AbortController | null>(null);
   useEffect(() => () => upload.current?.abort(), []);
 
-  const take = async (file: File) => {
+  const take = async ({ file, digest: known }: HeldPhoto) => {
     const leaving = new AbortController();
     upload.current = leaving;
+    // The photo on screen as this one was taken is the one it replaces.
+    const replaces = slot.photo;
+    let digest = known;
     onSending(true);
-    setStored(0);
-    setFailed(null);
+    setStored(known ? 1 : 0);
+    setHeld(null);
     const result = await action.run(
       async () => {
         const error = sourceImageFileError(file);
         if (error) throw new Error(imageFileErrorLabel(error));
-        const { digest } = await storePhoto(file, setStored, leaving.signal);
+        digest ??= (await storePhoto(file, setStored, leaving.signal)).digest;
         await updateObservationImages({
           data: {
             experiment,
@@ -179,6 +196,7 @@ function CapturedUnit({
                 unit: slot.id,
                 digest,
                 filename: unitPhotoFilename(slot.code, file.name),
+                replaces,
               },
             ],
           },
@@ -193,9 +211,16 @@ function CapturedUnit({
       },
     );
     if (result.ok) return;
+    const overtaken = isOvertaken(result.error);
+    if (overtaken) onStay();
     onSending(false);
-    setFailed(file);
+    setHeld({ file, digest, overtaken });
   };
+  const again = held && (
+    <Button size="small" onClick={() => void take(held)}>
+      {held.overtaken ? m.capture_use_mine() : m.retry_action()}
+    </Button>
+  );
 
   return (
     <Block variant="outlined" padding={16} gap={16}>
@@ -239,15 +264,31 @@ function CapturedUnit({
           type="error"
           {...action.error}
           action={
-            failed ? (
-              <Button size="small" onClick={() => void take(failed)}>
-                {m.retry_action()}
+            held?.overtaken ? (
+              <Button
+                size="small"
+                onClick={() =>
+                  void action.run(
+                    async () => {},
+                    m.experiment_units_not_loaded(),
+                  )
+                }
+              >
+                {m.unit_photo_load_latest()}
               </Button>
-            ) : undefined
+            ) : (
+              again
+            )
           }
         />
+      ) : held?.overtaken ? (
+        <Alert
+          type="warning"
+          title={m.capture_confirm({ unit: slot.code })}
+          action={again}
+        />
       ) : null}
-      {action.busy ? (
+      {action.busy && !held ? (
         <ProgressMeter
           label={
             stored < 1 ? m.observation_photos_uploading() : m.upload_saving()
@@ -267,7 +308,7 @@ function CapturedUnit({
           const [file] = event.currentTarget.files ?? [];
           // Taking the same file again still counts as a change.
           event.currentTarget.value = "";
-          if (file) void take(file);
+          if (file) void take({ file });
         }}
         ref={camera}
         tabIndex={-1}

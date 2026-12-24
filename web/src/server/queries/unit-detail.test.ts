@@ -9,7 +9,6 @@ import { createObservation } from "../experiments/observations";
 import {
   archiveExperiment,
   recordCultureEvents,
-  recordManualReadings,
   unarchiveExperiment,
   updateExperiment,
 } from "../experiments/public";
@@ -20,6 +19,7 @@ import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
+  enterCounts,
   INOCULATED,
   observedTwice,
   unitSeries,
@@ -224,7 +224,7 @@ test("the next unit to review is the first after this one, then around again", a
     units: [units.get("Q-1")!],
     type: "contaminated",
   });
-  await recordManualReadings({
+  await enterCounts({
     ...ref,
     readings: [
       {
@@ -295,7 +295,7 @@ test("the day on show names who recorded its count and events, where that is kno
   const ref = { experiment: experiment.id, unit: units.get("A-3")! };
   const records = async (observation: string) =>
     (await unitSeries(ref, { observation }))?.records;
-  await recordManualReadings(
+  await enterCounts(
     {
       experiment: experiment.id,
       observation: first.id,

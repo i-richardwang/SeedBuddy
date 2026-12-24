@@ -253,7 +253,7 @@ describe("agent operations", () => {
       observedOn: "2026-08-15",
     })) as ExperimentObservation;
     const [unit] = unitsOn(await readSheet(experiment.id));
-    const enter = async (each: number, expected?: string | null) =>
+    const enter = async (each: number, seen: Record<string, unknown>) =>
       executeAgentOperation(
         "enter-manual-readings",
         {
@@ -265,22 +265,28 @@ describe("agent operations", () => {
               tally: Object.fromEntries(
                 SEED_DETECTOR.classes.map((name) => [name, each]),
               ),
-              ...(expected === undefined
-                ? {}
-                : { expectedRevisionId: expected }),
+              ...seen,
             },
           ],
         },
         account,
       );
-    const [first] = output(await enter(3, null)) as ManualReading[];
+    const [first] = output(
+      await enter(3, { expectedRevisionId: null }),
+    ) as ManualReading[];
     const published = output(await release("Mid-term")) as ResultRelease;
     expect(published).toMatchObject({ version: 1, note: "" });
 
-    // An agent that names the count it replaces is held to it. One that does not, is not.
-    expect(failure(await enter(4, null)).code).toBe("conflict");
-    expect((await enter(4, first!.revisionId)).ok).toBe(true);
-    expect((await enter(5)).ok).toBe(true);
+    // An agent has to name the count it replaces, and hears which unit has moved on.
+    const omitted = failure(await enter(4, {}));
+    expect(omitted.code).toBe("invalid_request");
+    expect(omitted.message).toContain("expectedRevisionId");
+    const refused = failure(await enter(4, { expectedRevisionId: null }));
+    expect(refused.code).toBe("conflict");
+    expect(refused.message).toContain(`${unit!.code} (${unit!.id})`);
+    expect((await enter(4, { expectedRevisionId: first!.revisionId })).ok).toBe(
+      true,
+    );
 
     expect(
       await run("list-experiment-releases", { experiment: experiment.id }),
@@ -464,7 +470,12 @@ describe("agent operations", () => {
           experiment: experiment.id,
           observedOn: "2026-08-15",
           images: [
-            { unit: photographed!.id, digest: photo, filename: "dish-1.jpg" },
+            {
+              unit: photographed!.id,
+              digest: photo,
+              filename: "dish-1.jpg",
+              replaces: null,
+            },
           ],
         },
         account,
@@ -488,13 +499,22 @@ describe("agent operations", () => {
           experiment: experiment.id,
           observation: observation.id,
           readings: [
-            { unit: photographed!.id, tally: { germinated: 9 } },
-            { unit: counted!.id, tally: { germinated: 7 } },
+            {
+              unit: photographed!.id,
+              tally: { germinated: 9 },
+              expectedRevisionId: null,
+            },
+            {
+              unit: counted!.id,
+              tally: { germinated: 7 },
+              expectedRevisionId: null,
+            },
           ],
         },
         account,
       ),
     ) as ManualReading[];
+    const seen = entered.find(({ unit }) => unit === counted!.id)!.revisionId;
     const byUnit = ({ unit }: { unit: string }, other: { unit: string }) =>
       unit.localeCompare(other.unit);
     expect(
@@ -572,7 +592,13 @@ describe("agent operations", () => {
           {
             experiment: experiment.id,
             observation: observation.id,
-            readings: [{ unit: counted!.id, tally: { shoots: 1 } }],
+            readings: [
+              {
+                unit: counted!.id,
+                tally: { shoots: 1 },
+                expectedRevisionId: seen,
+              },
+            ],
           },
           account,
         ),
@@ -585,7 +611,9 @@ describe("agent operations", () => {
         {
           experiment: experiment.id,
           observation: observation.id,
-          readings: [{ unit: counted!.id, tally: null }],
+          readings: [
+            { unit: counted!.id, tally: null, expectedRevisionId: seen },
+          ],
         },
         account,
       ),
@@ -755,14 +783,40 @@ describe("agent operations", () => {
               unit: units[0]!.id,
               digest: fogged,
               filename: "fogged.jpg",
+              replaces: null,
               unclear: true,
             },
-            { unit: units[1]!.id, digest: blurred, filename: "blurred.jpg" },
+            {
+              unit: units[1]!.id,
+              digest: blurred,
+              filename: "blurred.jpg",
+              replaces: null,
+            },
           ],
         },
         account,
       ),
     );
+    const again = failure(
+      await executeAgentOperation(
+        "assign-images-to-observation",
+        {
+          experiment: experiment.id,
+          observation: observation.id,
+          images: [
+            {
+              unit: units[0]!.id,
+              digest: blurred,
+              filename: "blurred.jpg",
+              replaces: null,
+            },
+          ],
+        },
+        account,
+      ),
+    );
+    expect(again.code).toBe("conflict");
+    expect(again.message).toContain(`${units[0]!.code} (${units[0]!.id})`);
     const cells = async () =>
       new Map(
         cellsOf(await readSheet(experiment.id)).flatMap((cell) =>

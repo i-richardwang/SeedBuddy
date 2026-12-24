@@ -1,6 +1,7 @@
 import { denominatorGap } from "./analysis";
 import type {
   BaselineGap,
+  CompositionChange,
   Exclusion,
   SheetCell,
   SheetRow,
@@ -78,30 +79,49 @@ export interface Composition {
   matched: { previous: Statistic; current: Statistic } | null;
 }
 
+// A row has one cell per observation, in the same places.
 type MeasuredRow = Pick<SheetRow, "unit" | "cells">;
 
-function cellOn({ cells }: MeasuredRow, observation: string): SheetCell {
-  const cell = cells.find((item) => item.observation === observation);
-  if (!cell) throw new Error(`Unknown observation: ${observation}`);
-  return cell;
+/** The places of the observations, from the first day to the last. */
+function chronological(
+  observations: readonly ExperimentObservation[],
+): number[] {
+  return observations
+    .map((_, at) => at)
+    .sort((a, b) => observations[a]!.ordinal - observations[b]!.ordinal);
 }
 
-/** The last day before this one on which any of the units has a value. */
-function previousMeasured(
+/**
+ * For each observation, how many units left and joined since the last day with a value, or null where
+ * the same units count or there is nothing to compare. `rows` are one treatment's. One pass over the
+ * days, as a summary asks for all of them.
+ */
+export function compositionChanges(
   rows: readonly MeasuredRow[],
   observations: readonly ExperimentObservation[],
-  observation: ExperimentObservation,
   measure: SummaryMeasure,
-): ExperimentObservation | null {
-  return observations.reduce<ExperimentObservation | null>(
-    (latest, day) =>
-      day.ordinal < observation.ordinal &&
-      (latest === null || day.ordinal > latest.ordinal) &&
-      rows.some((row) => cellValue(cellOn(row, day.id), measure) !== null)
-        ? day
-        : latest,
-    null,
-  );
+): (CompositionChange | null)[] {
+  const changes = observations.map((): CompositionChange | null => null);
+  let previous: { observation: string; counted: boolean[] } | null = null;
+  for (const at of chronological(observations)) {
+    const counted = rows.map(
+      ({ cells }) => cellValue(cells[at]!, measure) !== null,
+    );
+    if (!counted.includes(true)) continue;
+    if (previous) {
+      const before = previous.counted;
+      const left = before.filter((was, unit) => was && !counted[unit]).length;
+      const joined = counted.filter((is, unit) => is && !before[unit]).length;
+      if (left + joined > 0)
+        changes[at] = {
+          previousObservation: previous.observation,
+          left,
+          joined,
+        };
+    }
+    previous = { observation: observations[at]!.id, counted };
+  }
+  return changes;
 }
 
 /** Null when nothing counts on this day, or nothing did before it. `rows` are one treatment's. */
@@ -111,8 +131,16 @@ export function composition(
   observation: ExperimentObservation,
   measure: SummaryMeasure,
 ): Composition | null {
-  const earlier = previousMeasured(rows, observations, observation, measure);
-  if (!earlier) return null;
+  const at = observations.findIndex(({ id }) => id === observation.id);
+  if (at < 0) throw new Error(`Unknown observation: ${observation.id}`);
+  const days = chronological(observations);
+  const earlier = days
+    .slice(0, days.indexOf(at))
+    .reverse()
+    .find((day) =>
+      rows.some(({ cells }) => cellValue(cells[day]!, measure) !== null),
+    );
+  if (earlier === undefined) return null;
   const stayed: NamedUnit[] = [];
   const left: AbsentUnit[] = [];
   const joined: AbsentUnit[] = [];
@@ -122,8 +150,8 @@ export function composition(
   const matchedNow: number[] = [];
   for (const row of rows) {
     const unit = { id: row.unit.id, code: row.unit.code };
-    const then = cellOn(row, earlier.id);
-    const cell = cellOn(row, observation.id);
+    const then = row.cells[earlier]!;
+    const cell = row.cells[at]!;
     const from = cellValue(then, measure);
     const to = cellValue(cell, measure);
     if (from !== null) before.push(from);
@@ -144,7 +172,7 @@ export function composition(
   const from = statistic(matchedBefore);
   const to = statistic(matchedNow);
   return {
-    previousObservation: earlier.id,
+    previousObservation: observations[earlier]!.id,
     previous,
     current,
     stayed,

@@ -13,7 +13,7 @@ import {
   UnitNotFoundError,
 } from "../../domain/experiments/errors";
 import type { Measurement } from "../../domain/experiments/measurement";
-import type { ManualReadingEntry } from "../../domain/experiments/schema";
+import { manualReadingsRequestSchema } from "../../domain/experiments/schema";
 import {
   fixedCount,
   measuredDay,
@@ -28,7 +28,9 @@ import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { signInAs } from "../testing/auth";
 import {
   assignImages,
+  type CountEntry,
   createExperiment,
+  enterCounts,
   INOCULATED,
   unitSeries,
   unitsOf,
@@ -39,7 +41,6 @@ import { trainedVersion } from "../testing/models";
 import { ultralyticsWorker as worker } from "../testing/workers";
 import { recordCultureEvents } from "./culture-events";
 import { deleteUnit, setUnitBaselines, updateExperiment } from "./design";
-import { recordManualReadings } from "./manual-readings";
 import { createObservation, deleteObservation } from "./observations";
 
 test("a unit counted by hand has a number with no photograph, and the count outranks the photograph's", async () => {
@@ -70,7 +71,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
     worker,
   );
 
-  const readings = await recordManualReadings({
+  const readings = await enterCounts({
     experiment: experiment.id,
     observation: day14.id,
     readings: [
@@ -107,7 +108,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
     source: "detection",
   });
 
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: day0.id,
     readings: [
@@ -140,7 +141,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
   ]);
   expect(series.shown).toBeNull();
 
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: day14.id,
     readings: [
@@ -171,21 +172,21 @@ test("a count answers what its experiment measures, in the model's classes", asy
   });
   const unit = units.get("A-1")!;
   await expect(
-    recordManualReadings({
+    enterCounts({
       experiment: experiment.id,
       observation: day0.id,
       readings: [{ unit, tally: { ungerminated: 4, shoots: 1 } }],
     }),
   ).rejects.toThrow(ClassInvalidError);
   await expect(
-    recordManualReadings({
+    enterCounts({
       experiment: experiment.id,
       observation: day0.id,
       readings: [{ unit, tally: { germinated: 4 } }],
     }),
   ).rejects.toThrow(ManualReadingConflictError);
   await expect(
-    recordManualReadings({
+    enterCounts({
       experiment: experiment.id,
       observation: day0.id,
       readings: [
@@ -194,7 +195,7 @@ test("a count answers what its experiment measures, in the model's classes", asy
     }),
   ).rejects.toThrow(UnitNotFoundError);
   await expect(
-    recordManualReadings({
+    enterCounts({
       experiment: experiment.id,
       observation: randomUUID(),
       readings: [{ unit, tally: { ungerminated: 4, germinated: 0 } }],
@@ -226,7 +227,7 @@ test("a count is refused only where it lacks a class the day needs", async () =>
       await observe("2026-08-08"),
     ];
     const enter = (day: { id: string }, tally: Record<string, number>) =>
-      recordManualReadings({
+      enterCounts({
         experiment: experiment.id,
         observation: day.id,
         readings: [{ unit: units.get("A-1")!, tally }],
@@ -290,7 +291,7 @@ test("a count is a record: it keeps its observation and unit, and holds a unit o
     note: "",
   });
   const unit = units.get("A-1")!;
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: day14.id,
     readings: [{ unit, tally: { ungerminated: 2, germinated: 9 } }],
@@ -318,7 +319,7 @@ test("a count is a record: it keeps its observation and unit, and holds a unit o
     observation: day7.id,
   });
   await expect(
-    recordManualReadings({
+    enterCounts({
       experiment: experiment.id,
       observation: day14.id,
       readings: [
@@ -330,7 +331,7 @@ test("a count is a record: it keeps its observation and unit, and holds a unit o
     }),
   ).rejects.toThrow(ManualReadingConflictError);
 
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: day14.id,
     readings: [{ unit, tally: null }],
@@ -361,7 +362,7 @@ test("a new model cannot reinterpret existing manual counts", async () => {
     name: "Other meaning",
     classes: ["ungerminated", "germinated"],
   });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: observation.id,
     readings: [{ unit, tally: { ungerminated: 4, germinated: 1 } }],
@@ -394,7 +395,7 @@ test("a new model cannot reinterpret existing manual counts", async () => {
     measurement: measuredDay(["germinated"], ["germinated"]),
   });
   expect(remeasured.measurement.numeratorClasses).toEqual(["germinated"]);
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: observation.id,
     readings: [{ unit, tally: null }],
@@ -426,8 +427,8 @@ async function countedByHand(name: string, replicates = 2) {
     experiment,
     unit: (code: string) => units.get(code)!,
     day,
-    enter: (readings: ManualReadingEntry[], by?: string) =>
-      recordManualReadings(
+    enter: (readings: CountEntry[], by?: string) =>
+      enterCounts(
         { experiment: experiment.id, observation: day.id, readings },
         undefined,
         by,
@@ -521,7 +522,7 @@ test("a count made on an outdated view is refused whole, and names the units tha
   const enterSeen = (
     seen: string | null,
     germinated: number | null,
-    also: ManualReadingEntry[] = [],
+    also: CountEntry[] = [],
   ) =>
     enter([
       {
@@ -555,17 +556,67 @@ test("a count made on an outdated view is refused whole, and names the units tha
   expect(await history("A-1")).toHaveLength(2);
   expect(await history("A-2")).toEqual([]);
 
-  // Withdrawn, there is no count to name; and without naming one, the last entry wins.
+  // Withdrawn, there is no count to name.
   await enterSeen(await standing(), null);
   await expect(enterSeen(seen, 9)).rejects.toThrow(ManualReadingConflictError);
   await enterSeen(null, 9);
-  await enter([{ unit: a1, tally: { germinated: 10 } }]);
   expect((await history("A-1")).map(({ tally }) => tally)).toEqual([
-    { germinated: 10 },
     { germinated: 9 },
     null,
     { germinated: 8 },
     { germinated: 7 },
+  ]);
+});
+
+test("an entry has to say which count it replaces", () => {
+  const request = (entry: Record<string, unknown>) =>
+    manualReadingsRequestSchema.safeParse({
+      experiment: randomUUID(),
+      observation: randomUUID(),
+      readings: [{ unit: randomUUID(), tally: { germinated: 4 }, ...entry }],
+    });
+  const omitted = request({});
+  expect(omitted.success).toBeFalse();
+  expect(omitted.error!.issues.map(({ path }) => path)).toEqual([
+    ["readings", 0, "expectedRevisionId"],
+  ]);
+  expect(request({ expectedRevisionId: null }).success).toBeTrue();
+  expect(request({ expectedRevisionId: randomUUID() }).success).toBeTrue();
+});
+
+test("a count entered before the measurement changed can be withdrawn, and its history stays whole", async () => {
+  const { experiment, unit, enter, history } = await countedByHand(
+    "Another measurement",
+  );
+  const [a1, a2] = [unit("A-1"), unit("A-2")];
+  await enter([
+    { unit: a1, tally: { germinated: 6 } },
+    { unit: a2, tally: { germinated: 7 } },
+  ]);
+  await updateExperiment({
+    experiment: experiment.id,
+    name: experiment.name,
+    plantMaterial: experiment.plantMaterial,
+    explantType: experiment.explantType,
+    notes: experiment.notes,
+    baseMedium: experiment.baseMedium,
+    inoculatedOn: experiment.inoculatedOn,
+    countsUnclear: experiment.countsUnclear,
+    measurement: { ...fixedCount(50), numeratorClasses: ["ungerminated"] },
+  });
+
+  // The other unit counted for the new measurement leaves this one as it was.
+  await enter([{ unit: a2, tally: { germinated: 7, ungerminated: 1 } }]);
+  expect((await history("A-1")).map(({ tally }) => tally)).toEqual([
+    { germinated: 6 },
+  ]);
+
+  await enter([{ unit: a1, tally: null }]);
+  expect(
+    (await history("A-1")).map(({ number, tally }) => [number, tally]),
+  ).toEqual([
+    [2, null],
+    [1, { germinated: 6 }],
   ]);
 });
 

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  clashingFiles,
+  clashingPaths,
   dishPhotoNamed,
   joinBatches,
   type PhotoBatch,
@@ -51,8 +53,11 @@ describe("reading a record of sorted photographs", () => {
       "b.jpg",
       "d.jpg",
     ]);
-    expect(batch.repeats).toEqual(["a.jpg", "c.jpg"]);
-    expect(batch.skipped).toEqual(["notes.png"]);
+    expect(batch.repeats).toEqual([
+      "/home/lab/plates/a.jpg",
+      "/home/lab/plates/c.jpg",
+    ]);
+    expect(batch.skipped).toEqual(["/home/lab/plates/notes.png"]);
   });
 
   test("marks a photograph unclear by the reviewer's word, or else the sorting's", () => {
@@ -136,7 +141,46 @@ describe("using a batch", () => {
       ["IMG_8.jpg", 1],
       ["IMG_20.jpg", 2],
     ]);
-    expect(joined.repeats).toEqual(["IMG_9.jpg"]);
-    expect(joined.skipped).toEqual(["notes.png"]);
+    expect(joined.repeats).toEqual(["/home/lab/plates/IMG_9.jpg"]);
+    expect(joined.skipped).toEqual(["/home/lab/plates/notes.png"]);
+    expect(clashingPaths(joined)).toEqual([]);
+  });
+});
+
+describe("photographs that arrive under one name", () => {
+  const at = (path: string) => ({ ...shot("x"), path });
+
+  test("are told by their folders, in one record or across two", () => {
+    const left = read([{ shots: [at("/lab/left/A.jpg")] }]);
+    const right = read([{ shots: [at("/lab/right/a.jpg")] }]);
+    expect(clashingPaths(left)).toEqual([]);
+    // Neither decides for the other: they are different photographs.
+    const joined = joinBatches(left, right);
+    expect(joined.dishes).toHaveLength(2);
+    expect(clashingPaths(joined)).toEqual(["left/A.jpg", "right/a.jpg"]);
+    expect(
+      clashingPaths(
+        read(
+          [{ shots: [at("C:\\lab\\left\\A.jpg"), at("C:\\lab\\b.jpg")] }],
+          [{ path: "C:\\lab\\right\\A.JPG" }],
+        ),
+      ),
+    ).toEqual(["left/A.jpg", "right/A.JPG"]);
+  });
+
+  test("include one the record names twice", () => {
+    const twice = read([
+      { shots: [at("/lab/A.jpg")] },
+      { shots: [at("/lab/A.jpg")] },
+    ]);
+    expect(clashingPaths(twice)).toEqual(["A.jpg", "A.jpg"]);
+  });
+
+  test("are files only where the record names one of them", () => {
+    const batch = read([{ shots: [at("/lab/A.jpg")] }]);
+    expect(
+      clashingFiles(batch, ["A.jpg", "loose.jpg", "a.JPG", "loose.jpg"]),
+    ).toEqual(["A.jpg", "a.JPG"]);
+    expect(clashingFiles(batch, ["A.jpg", "loose.jpg"])).toEqual([]);
   });
 });

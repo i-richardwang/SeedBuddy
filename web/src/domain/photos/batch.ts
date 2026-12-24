@@ -31,6 +31,8 @@ const recordSchema = z.object({
 
 /** The photograph a record settles on for one dish. */
 export interface DishPhoto {
+  /** Where it was sorted, as its record names it. */
+  path: string;
   filename: string;
   /** Position of the dish in the record. */
   order: number;
@@ -39,7 +41,7 @@ export interface DishPhoto {
   reason: string | null;
 }
 
-/** A folder of photographs sorted by dish. */
+/** Folders of photographs sorted by dish. Every photograph is known by its path, even where names repeat. */
 export interface PhotoBatch {
   dishes: readonly DishPhoto[];
   /** Other shots of the same dishes. */
@@ -71,27 +73,30 @@ export function readPhotoBatch(text: string): PhotoBatch | null {
     const unclear = (decision ? decision.suitable : shot.suitable) === false;
     return {
       path: shot.path,
-      photo: {
-        filename: basename(shot.path),
-        order,
-        unclear,
-        reason: unclear ? decision?.note.trim() || shot.reason : null,
-      },
+      filename: basename(shot.path),
+      order,
+      unclear,
+      reason: unclear ? decision?.note.trim() || shot.reason : null,
     };
   });
   return {
-    dishes: settled.map(({ photo }) => photo),
+    dishes: settled,
     repeats: dishes.flatMap(({ shots }, index) =>
       shots
-        .filter(({ path }) => path !== settled[index]!.path)
-        .map(({ path }) => basename(path)),
+        .map(({ path }) => path)
+        .filter((path) => path !== settled[index]!.path),
     ),
-    skipped: skipped.map(({ path }) => basename(path)),
+    skipped: skipped.map(({ path }) => path),
   };
 }
 
-// The record names files where they were sorted, on any platform. The files themselves arrive without a folder.
-function basename(path: string): string {
+// The record names files where they were sorted, on any platform.
+function segments(path: string): string[] {
+  return path.normalize("NFC").split(/[\\/]+/);
+}
+
+/** The name a photograph arrives under: uploads carry no folder. */
+export function basename(path: string): string {
   return path.split(/[\\/]/).at(-1)!;
 }
 
@@ -100,24 +105,64 @@ function sameFile(filename: string): string {
   return filename.normalize("NFC").toLowerCase();
 }
 
+function pathsOf({ dishes, repeats, skipped }: PhotoBatch): string[] {
+  return [...dishes.map(({ path }) => path), ...repeats, ...skipped];
+}
+
 /** Adds a record read later, which decides for the photographs both name. */
 export function joinBatches(first: PhotoBatch, later: PhotoBatch): PhotoBatch {
-  const decided = new Set(
-    [
-      ...later.dishes.map((photo) => photo.filename),
-      ...later.repeats,
-      ...later.skipped,
-    ].map(sameFile),
-  );
-  const open = (filename: string) => !decided.has(sameFile(filename));
+  const place = (path: string) => segments(path).join("/");
+  const decided = new Set(pathsOf(later).map(place));
+  const open = (path: string) => !decided.has(place(path));
   return {
     dishes: [
-      ...first.dishes.filter((photo) => open(photo.filename)),
+      ...first.dishes.filter(({ path }) => open(path)),
       ...later.dishes,
     ].map((photo, order) => ({ ...photo, order })),
     repeats: [...first.repeats.filter(open), ...later.repeats],
     skipped: [...first.skipped.filter(open), ...later.skipped],
   };
+}
+
+/** Everything among `items` that shares its filename with another of them. */
+function sharingName<Item>(
+  items: readonly Item[],
+  filename: (item: Item) => string,
+): Item[] {
+  const named = new Map<string, Item[]>();
+  for (const item of items) {
+    const name = sameFile(filename(item));
+    named.set(name, [...(named.get(name) ?? []), item]);
+  }
+  return [...named.values()].filter((same) => same.length > 1).flat();
+}
+
+/**
+ * Photographs of a batch that arrive under one name, by their folders as far as those tell them apart.
+ * An upload could be any of them, so a batch that has some decides nothing.
+ */
+export function clashingPaths(batch: PhotoBatch): string[] {
+  const paths = sharingName(pathsOf(batch), basename).map(segments);
+  const [first = []] = paths;
+  const differs = first.findIndex((folder, depth) =>
+    paths.some((path) => path[depth] !== folder),
+  );
+  // Paths that are the same throughout keep their name.
+  const shared = differs < 0 ? first.length - 1 : differs;
+  return paths.map((path) => path.slice(shared).join("/"));
+}
+
+/** Files that share the name of a photograph in the batch, which could be any of them. */
+export function clashingFiles(
+  batch: PhotoBatch,
+  filenames: readonly string[],
+): string[] {
+  const recorded = new Set(
+    pathsOf(batch).map((path) => sameFile(basename(path))),
+  );
+  return sharingName(filenames, (name) => name).filter((name) =>
+    recorded.has(sameFile(name)),
+  );
 }
 
 export function dishPhotoNamed(
@@ -133,7 +178,11 @@ export function sortByBatch<File extends { name: string }>(
   batch: PhotoBatch,
   files: readonly File[],
 ): { used: File[]; passedOver: File[] } {
-  const passed = new Set([...batch.repeats, ...batch.skipped].map(sameFile));
+  const passed = new Set(
+    [...batch.repeats, ...batch.skipped].map((path) =>
+      sameFile(basename(path)),
+    ),
+  );
   const passedOver = files.filter((file) => passed.has(sameFile(file.name)));
   const order = (file: File) =>
     dishPhotoNamed(batch, file.name)?.order ?? batch.dishes.length;

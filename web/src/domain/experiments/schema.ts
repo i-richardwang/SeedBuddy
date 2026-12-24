@@ -357,9 +357,9 @@ export type ManualRevision = z.infer<typeof manualRevisionSchema>;
 const manualReadingEntrySchema = z.strictObject({
   unit: unitIdSchema,
   tally: tallySchema.nullable(),
-  // The `revisionId` this entry replaces, or null when no count stood. Given, the entry is refused
-  // once another count has taken its place; omitted, it replaces whatever stands.
-  expectedRevisionId: manualRevisionIdSchema.nullable().optional(),
+  // The `revisionId` this entry replaces, or null when no count stood. The entry is refused once
+  // anything else stands, so nobody's count is replaced unseen.
+  expectedRevisionId: manualRevisionIdSchema.nullable(),
 });
 
 export type ManualReadingEntry = z.infer<typeof manualReadingEntrySchema>;
@@ -438,6 +438,9 @@ const unitPhotoSchema = z.strictObject({
   unit: unitIdSchema,
   digest: imageDigestSchema,
   filename: imageFilenameSchema,
+  // The photograph the unit holds that day and this one replaces, or null when it holds none. The
+  // photo is refused once the unit holds anything else, so nobody's photo is replaced unseen.
+  replaces: imageDigestSchema.nullable(),
   // Sets unclear on upload; never clears an existing unclear flag.
   unclear: z.boolean().optional(),
 });

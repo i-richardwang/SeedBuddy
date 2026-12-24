@@ -16,6 +16,7 @@ import { listExperimentOverviews } from "../queries/list-experiment-overviews";
 import {
   assignImages,
   createExperiment,
+  enterCounts,
   INOCULATED,
   unitsOf,
 } from "../testing/experiments";
@@ -31,7 +32,6 @@ import {
   setExperimentVersionPin,
   unarchiveExperiment,
 } from "./lifecycle";
-import { recordManualReadings } from "./manual-readings";
 import {
   createObservation,
   deleteObservation,
@@ -297,7 +297,7 @@ test("correcting dates cannot move records beyond a unit's removal", async () =>
     observedOn: "2026-08-15",
     note: "",
   });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: counted.id,
     readings: [{ unit, tally: { ungerminated: 2, germinated: 3 } }],

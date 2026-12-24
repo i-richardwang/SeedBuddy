@@ -220,7 +220,10 @@ export function UnitMenu({
             experiment={experiment.id}
             observation={image.observation.id}
             unit={unit.id}
-            filename={image.review.filename}
+            photo={{
+              digest: image.review.ref.digest,
+              filename: image.review.filename,
+            }}
             open={open === "replace"}
             onClose={close}
           />

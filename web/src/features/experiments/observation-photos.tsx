@@ -15,6 +15,7 @@ import type {
   PhotoSlotsRequest,
   UnitPhoto,
 } from "../../domain/experiments/schema";
+import type { DishPhoto } from "../../domain/photos/batch";
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import { getPhotoSlots, getPlacedPhotos } from "../../functions/experiments";
 import { getInboxPhotos } from "../../functions/photos";
@@ -77,10 +78,12 @@ interface ObservationPhotos {
   fillInOrder: () => void;
   /** Photos that received the next unit in order. */
   inOrder: ReadonlySet<number>;
-  /** Units passed over in order, for want of a photo. */
+  /** Units passed over in order, for want of a photo: by choice, or because their dish has none. */
   blank: readonly PhotoSlot[];
   leaveBlank: (unit: string) => void;
   clearBlank: () => void;
+  /** Takes the units as they are now. A photo meant for a unit whose photo has changed needs its unit chosen again. */
+  reload: (slots: PhotoSlot[]) => void;
   ready: UnitPhoto[];
   unmatched: number;
   vacant: number;
@@ -91,13 +94,14 @@ interface ObservationPhotos {
 
 export function useObservationPhotos({
   experiment,
-  placing: { slots, inbox, picked },
+  placing: { slots: opening, inbox, picked },
   day,
 }: {
   experiment: string;
   placing: PhotoPlacing;
   day: CalendarDay;
 }): ObservationPhotos {
+  const [slots, setSlots] = useState(opening);
   const units = slots.filter((unit) => onBenchOn(unit.leftOn, day));
   const placed = usePlacedPhotos(experiment);
   const batch = usePhotoBatch(
@@ -107,6 +111,8 @@ export function useObservationPhotos({
   const [choices, setChoices] = useState<Record<number, string | null>>({});
   const [ordering, setOrdering] = useState(false);
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
+  // Dishes that need no unit while their photo is missing: placed before, or given up by hand.
+  const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const vacantUnits = units.filter((unit) => unit.photo === null);
   const stored = storedOnHand(onHand.photos);
   const answered = placed.of(stored.map((photo) => photo.digest));
@@ -114,19 +120,46 @@ export function useObservationPhotos({
   const free = stored.filter((photo) => !conflicts.has(photo.id));
   const matched = matchPhotos(free, choices, vacantUnits, units);
   const claimed = new Map([...matched].map(([photo, unit]) => [unit, photo]));
+  const queue = free.filter(
+    (photo) => !(photo.id in choices) && !matched.has(photo.id),
+  );
+  // Every dish still without a unit keeps its place, whether or not its photo is here.
+  const queued = new Set(
+    queue.map(({ filename }) => batch.dishPhoto(filename)),
+  );
+  const seated = new Set(
+    stored
+      .filter(({ id }) => matched.has(id) || placedOn(conflicts.get(id), day))
+      .map(({ filename }) => batch.dishPhoto(filename)),
+  );
+  const dishes = batch.dishes.filter(
+    (dish) => queued.has(dish) || !(seated.has(dish) || settled.has(dish.path)),
+  );
+  const openUnits = vacantUnits.filter(
+    (unit) => !claimed.has(unit.id) && !left.has(unit.id),
+  );
   const ordered = ordering
     ? pairInOrder(
-        free
-          .filter((photo) => !(photo.id in choices) && !matched.has(photo.id))
-          .map((photo) => ({
+        queue.map((photo) => {
+          const dish = batch.dishPhoto(photo.filename);
+          return {
             ...photo,
-            order: batch.dishPhoto(photo.filename)?.order,
-          })),
-        vacantUnits
-          .filter((unit) => !claimed.has(unit.id) && !left.has(unit.id))
-          .map((unit) => unit.id),
+            order: dish && dishes.indexOf(dish),
+          };
+        }),
+        openUnits.map((unit) => unit.id),
+        dishes.length,
       )
     : new Map<number, string>();
+  const expected = new Set(
+    onHand.photos
+      .filter(({ id }) => choices[id] !== null)
+      .map(({ filename }) => batch.dishPhoto(filename)),
+  );
+  const absent = dishes.flatMap((dish, place) => {
+    const unit = openUnits[place];
+    return unit && !expected.has(dish) ? [{ dish, unit: unit.id }] : [];
+  });
   const byId = new Map(units.map((unit) => [unit.id, unit]));
   const chosen = new Map(
     [...matched, ...ordered].map(([photo, unit]) => [photo, byId.get(unit)!]),
@@ -137,14 +170,33 @@ export function useObservationPhotos({
     const { digest, filename } = photo;
     const unclear = batch.dishPhoto(filename)?.unclear;
     return [
-      { unit: unit.id, digest, filename, ...(unclear ? { unclear } : {}) },
+      {
+        unit: unit.id,
+        digest,
+        filename,
+        replaces: unit.photo,
+        ...(unclear ? { unclear } : {}),
+      },
     ];
   });
   const filled = new Set(ready.map((photo) => photo.unit));
   const open = vacantUnits.filter((unit) => !filled.has(unit.id));
+  const passedOver = new Set([...left, ...absent.map(({ unit }) => unit)]);
+  const blank = ordering ? open.filter((unit) => passedOver.has(unit.id)) : [];
+  const settle = (dish: DishPhoto) =>
+    setSettled((previous) => new Set([...previous, dish.path]));
 
   return {
-    onHand,
+    onHand: {
+      ...onHand,
+      remove: (id) => {
+        // The dish has its unit already, so taking its photo off the list opens no gap.
+        const photo = onHand.photos.find((item) => item.id === id);
+        const dish = photo && batch.dishPhoto(photo.filename);
+        if (dish && placedOn(conflicts.get(id), day)) settle(dish);
+        onHand.remove(id);
+      },
+    },
     inbox,
     batch,
     units,
@@ -165,12 +217,31 @@ export function useObservationPhotos({
       );
     },
     inOrder: new Set(ordered.keys()),
-    blank: ordering ? open.filter((unit) => left.has(unit.id)) : [],
+    blank,
     leaveBlank: (unit) => setLeft(new Set([...left, unit])),
-    clearBlank: () => setLeft(new Set()),
+    clearBlank: () => {
+      setLeft(new Set());
+      for (const { dish } of absent) settle(dish);
+    },
+    reload: (latest) => {
+      const now = new Map(latest.map(({ id, photo }) => [id, photo]));
+      setSlots(latest);
+      // Pairs stay as they are shown, so that nothing moves to another unit unseen.
+      setOrdering(false);
+      setChoices((current) => ({
+        ...current,
+        ...Object.fromEntries(
+          [...chosen].map(([photo, unit]) => [
+            photo,
+            now.get(unit.id) === unit.photo ? unit.id : null,
+          ]),
+        ),
+      }));
+      placed.check(stored.map((photo) => photo.digest));
+    },
     ready,
     unmatched: free.length - ready.length,
-    vacant: open.filter((unit) => !left.has(unit.id)).length,
+    vacant: open.length - blank.length,
     checkFailed: answered.failed,
     recheck: answered.retry,
     pending:
@@ -178,8 +249,16 @@ export function useObservationPhotos({
       onHand.failed ||
       answered.checking ||
       answered.failed ||
-      conflicts.size > 0,
+      conflicts.size > 0 ||
+      batch.sameName.length > 0,
   };
+}
+
+function placedOn(
+  conflict: PhotoConflict | undefined,
+  day: CalendarDay,
+): boolean {
+  return conflict?.kind === "placed" && conflict.placed.observedOn === day;
 }
 
 function without(units: ReadonlySet<string>, unit: string) {
@@ -277,7 +356,7 @@ export function ObservationPhotosField({
           />
         )}
       />
-      {batch.notice ? <PhotoBatchNotice notice={batch.notice} /> : null}
+      <PhotoBatchNotice batch={batch} />
       {blank.length > 0 ? (
         <Alert
           type="info"

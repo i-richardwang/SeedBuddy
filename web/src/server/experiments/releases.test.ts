@@ -35,6 +35,7 @@ import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
+  enterCounts,
   INOCULATED,
   observedTwice,
   unitsOf,
@@ -45,7 +46,6 @@ import { trainedVersion } from "../testing/models";
 import { ultralyticsWorker as worker } from "../testing/workers";
 import { deleteExperiment, updateExperiment } from "./design";
 import { archiveExperiment, unarchiveExperiment } from "./lifecycle";
-import { recordManualReadings } from "./manual-readings";
 import { unassignObservationImage } from "./observation-images";
 import { createObservation, deleteObservation } from "./observations";
 import { publishRelease } from "./releases";
@@ -114,7 +114,7 @@ test("a release keeps saying what it said, whatever happens to the experiment af
 
   // Every kind of change a result could follow.
   await review([box, { ...box, id: "b" }], confirmed.revisionId);
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: second.id,
     readings: [

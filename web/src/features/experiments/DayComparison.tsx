@@ -59,6 +59,13 @@ export function DayComparison({
   // The dish sits elsewhere in each photo, so both have to know theirs.
   const alignable = Boolean(reference.image?.dish && inView?.image?.dish);
   const aligned = alignable && aligning;
+  // A place in the dish and one in the whole photo are not the same coordinates, so a view of one
+  // means nothing in the other, whether the toggle or another day brought the change.
+  const [viewed, setViewed] = useState(aligned);
+  if (viewed !== aligned) {
+    setViewed(aligned);
+    setView(FILL);
+  }
   const link: ViewportLink = { view, onChange: setView };
   const options = (
     days: readonly UnitObservation[],
@@ -111,11 +118,7 @@ export function DayComparison({
                       size="small"
                       title={m.unit_compare_align_dish()}
                       pressed={aligned}
-                      onClick={() => {
-                        setAligning(!aligning);
-                        // A place in the dish and one in the image are not the same coordinates.
-                        setView(FILL);
-                      }}
+                      onClick={() => setAligning(!aligning)}
                     />
                   }
                 />

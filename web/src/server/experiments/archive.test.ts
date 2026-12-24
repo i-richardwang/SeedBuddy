@@ -21,6 +21,7 @@ test("archived experiment refuses all record, design, baseline and version write
     unit,
     digest: before.images[0]!.digest,
     filename: "new.jpg",
+    replaces: null,
     unclear: false,
   };
   const event = before.units.flatMap((row) => row.events)[0]!;
@@ -68,7 +69,7 @@ test("archived experiment refuses all record, design, baseline and version write
     () =>
       writes.recordManualReadings({
         ...day,
-        readings: [{ unit, tally: null }],
+        readings: [{ unit, tally: null, expectedRevisionId: null }],
       }),
     () =>
       writes.recordCultureEvents({ ...day, units: [unit], type: "nonviable" }),

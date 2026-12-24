@@ -21,6 +21,8 @@ export interface PhotosOnHandView extends Pick<
   "upload" | "take" | "remove" | "retry"
 > {
   photos: readonly PhotoOnHand[];
+  /** The photos as of now, for work that outlives the render it started in. */
+  latest: PhotosOnHand["photos"];
   storing: boolean;
   failed: boolean;
 }
@@ -47,6 +49,7 @@ export function usePhotosOnHand(options: Options = {}): PhotosOnHandView {
   );
   return {
     photos,
+    latest: onHand.photos,
     upload: onHand.upload,
     take: onHand.take,
     remove: onHand.remove,

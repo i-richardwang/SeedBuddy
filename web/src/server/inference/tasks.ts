@@ -13,8 +13,10 @@ import {
   transaction,
 } from "../infra/db/client";
 import { inferenceAttempts, inferenceTasks } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { lockWorker, releaseSlot, slotIsHeld } from "../workers/public";
 import { scanInferenceDemand } from "./demand";
+import { readExpectedFraming } from "./outcomes";
 import { INFERENCE_MAX_ATTEMPTS, retryDelaySeconds } from "./policy";
 import { runnableVersion } from "./reading-sql";
 
@@ -53,6 +55,30 @@ export async function lockInferenceTask(
   return task;
 }
 
+/** A task as if it had just been asked for: no attempt so far counts as a try or as its failure. */
+function startedOver(at: Date) {
+  return {
+    status: "queued",
+    attemptsInCycle: 0,
+    availableAt: at,
+    finishedAt: null,
+    error: null,
+  } as const;
+}
+
+/**
+ * Queues the task anew after an attempt that read a framing the image no longer has. However that
+ * attempt ended, it says nothing about the current one. The caller holds the task lock.
+ */
+export async function restartInferenceTask(
+  target: InferenceTarget,
+  at: Date,
+  db: Executor,
+): Promise<void> {
+  await db.update(inferenceTasks).set(startedOver(at)).where(taskKey(target));
+  inferenceDemandChanged(db);
+}
+
 /** Ends a running attempt as failed. The caller holds the worker session and task locks. */
 export async function finishFailedAttempt(
   task: Task,
@@ -71,6 +97,10 @@ export async function finishFailedAttempt(
     { kind: "inference", ...target, attempt: attempt.attempt },
     db,
   );
+  if (attempt.framingDigest !== (await readExpectedFraming(target, db))) {
+    await restartInferenceTask(target, at, db);
+    return;
+  }
   const terminal =
     failure.code === "invalid_input" ||
     task.attemptsInCycle >= INFERENCE_MAX_ATTEMPTS;
@@ -209,13 +239,7 @@ export async function retryInferenceTask(
     const at = await operationTime(db);
     const updated = await db
       .update(inferenceTasks)
-      .set({
-        status: "queued",
-        attemptsInCycle: 0,
-        availableAt: at,
-        finishedAt: null,
-        error: null,
-      })
+      .set(startedOver(at))
       .where(and(taskKey(target), isNotNull(runnableVersion(target.versionId))))
       .returning({ imageId: inferenceTasks.imageId });
     if (updated.length === 0) {

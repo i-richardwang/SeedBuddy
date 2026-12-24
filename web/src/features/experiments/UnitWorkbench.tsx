@@ -303,6 +303,7 @@ export function UnitWorkbench({
             experiment={experiment.id}
             observation={inView.observation.id}
             unit={unit.id}
+            photo={null}
             open={dialog === "photo"}
             onClose={close}
           />

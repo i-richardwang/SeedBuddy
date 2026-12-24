@@ -3,11 +3,11 @@ import { expect, test } from "bun:test";
 import { storeAnnotation } from "../annotations/public";
 import { archiveExperiment } from "../experiments/lifecycle";
 import { createObservation } from "../experiments/observations";
-import { recordManualReadings } from "../experiments/public";
 import { createModel, setCurrentVersion } from "../models/registry";
 import {
   assignImages,
   createExperiment,
+  enterCounts,
   INOCULATED,
   observedTwice,
   observeImages,
@@ -77,7 +77,7 @@ test("without a trained version a photograph is unread until someone counts or c
   });
   const gaps = () => experimentArchiveGaps(experiment.id);
   expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 2 });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation,
     readings: [{ unit: units.get("A-1")!, tally: { rooted: 3 } }],
@@ -122,7 +122,7 @@ test("a detection whose version cannot find a counted class leaves its photograp
   expect(await gaps()).toEqual({ waiting: 0, failed: 0, unread: 2 });
   const units = await unitsOf(experiment.id);
   const record = (tally: Record<string, number>) =>
-    recordManualReadings({
+    enterCounts({
       experiment: experiment.id,
       observation: observation.id,
       readings: [{ unit: units.get("Test-1")!, tally }],

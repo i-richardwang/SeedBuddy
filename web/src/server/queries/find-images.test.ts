@@ -3,10 +3,9 @@ import { expect, test } from "bun:test";
 import { listModelTags } from "../corpus/public";
 import { addModelSamples } from "../corpus/samples";
 import { createObservation } from "../experiments/observations";
-import { assignObservationImages } from "../experiments/public";
 import { createModel } from "../models/public";
 import { experimentRecordsDetail } from "../queries/public";
-import { observeImagesForModel } from "../testing/experiments";
+import { observeImagesForModel, placePhotos } from "../testing/experiments";
 import { storeTexts } from "../testing/images";
 import { findImages } from "./find-images";
 
@@ -30,7 +29,7 @@ test("a person's filename or page link finds the image, once per model, with eve
     note: "",
   });
   const [laterDigest] = await storeTexts(["find-image-c"]);
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: later.id,
     images: [{ unit, digest: laterDigest!, filename: "FIND-IMAGE-C.JPG" }],

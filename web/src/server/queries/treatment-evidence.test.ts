@@ -1,11 +1,8 @@
 import { expect, test } from "bun:test";
 
-import {
-  recordCultureEvents,
-  recordManualReadings,
-} from "../experiments/public";
+import { recordCultureEvents } from "../experiments/public";
 import { signInAs } from "../testing/auth";
-import { observedTwice } from "../testing/experiments";
+import { enterCounts, observedTwice } from "../testing/experiments";
 import { experimentRecordsDetail } from "./experiment-records-detail";
 import { experimentSummaryDetail } from "./experiment-summary-detail";
 import { treatmentEvidence } from "./treatment-evidence";
@@ -23,7 +20,7 @@ test("a number's evidence is every unit of its treatment, and adds up to the sum
   });
   const counted = units.get("A-2")!;
   for (const each of [6, 7])
-    await recordManualReadings(
+    await enterCounts(
       {
         experiment: experiment.id,
         observation: second.id,

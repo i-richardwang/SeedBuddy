@@ -59,14 +59,31 @@ mock.module("@tanstack/react-router", () => ({
   }),
 }));
 type Placing = {
-  images: { unit: string; digest: string; filename: string }[];
+  images: {
+    unit: string;
+    digest: string;
+    filename: string;
+    replaces: string | null;
+  }[];
 };
 const placed: Placing["images"] = [];
+/** What someone else does while a photo is on its way. */
+let meanwhile = () => {};
 const recorded: unknown[] = [];
 mock.module("../src/functions/experiments", () => ({
   updateObservationImages: async ({ data }: { data: Placing }) => {
     const [image] = data.images;
     assert.ok(image);
+    meanwhile();
+    meanwhile = () => {};
+    const held = slots.find(({ id }) => id === image.unit)!;
+    if (held.photo !== image.replaces)
+      throw {
+        kind: "business_failure",
+        code: "observation_image_conflict",
+        category: "conflict",
+        details: { overtaken: [{ id: DAY, code: held.code }] },
+      };
     placed.push(image);
     change(image.unit, { photo: image.digest });
   },
@@ -85,8 +102,10 @@ mock.module("../src/functions/experiments", () => ({
 }));
 let offline = false;
 let arrival = Promise.resolve();
+let uploads = 0;
 mock.module("../src/features/upload/client", () => ({
   storePhoto: async (file: File) => {
+    uploads += 1;
     await arrival;
     if (offline) throw new Error("The network is unreachable");
     return { digest: (await file.text()).repeat(64) };
@@ -151,7 +170,12 @@ assert.ok(
   byRole("combobox").every((box) => !box.hasAttribute("data-disabled")),
 );
 assert.deepEqual(placed, [
-  { unit: "T1-01", digest: "a".repeat(64), filename: "T1-01 image.jpg" },
+  {
+    unit: "T1-01",
+    digest: "a".repeat(64),
+    filename: "T1-01 image.jpg",
+    replaces: null,
+  },
 ]);
 assert.ok(count(1, 4));
 
@@ -237,6 +261,40 @@ await waitFor(
   "the round is complete again",
 );
 assert.equal(placed.at(-1)?.unit, "T1-01");
+assert.equal(placed.at(-1)?.replaces, "a".repeat(64));
+
+// Someone else photographs the unit first: theirs is shown before this one can take its place.
+change("T2-01", { photo: null });
+await render(<Capture />);
+await reach("T2-01");
+const theirs = "f".repeat(64);
+meanwhile = () => change("T2-01", { photo: theirs });
+const [sent, before] = [uploads, placed.length];
+await shoot("9");
+const latest = await waitFor(
+  () => button(m.unit_photo_load_latest()),
+  "the conflict offers the latest photo",
+);
+assert.ok(
+  body.textContent.includes(m.error_unit_photo_overtaken({ units: "T2-01" })),
+);
+assert.equal(button(m.retry_action()), undefined);
+await press(latest);
+await waitFor(
+  () => body.querySelector(`img[src*="${theirs}"]`),
+  "their photo is shown",
+);
+assert.equal(shown(), "T2-01", "the unit stays though it is photographed");
+assert.equal(placed.length, before);
+await press(button(m.capture_use_mine()));
+await waitFor(() => placed.length > before, "the photo takes its place");
+assert.deepEqual(placed.at(-1), {
+  unit: "T2-01",
+  digest: "9".repeat(64),
+  filename: "T2-01 image.jpg",
+  replaces: theirs,
+});
+assert.equal(uploads, sent + 1, "the photo is uploaded once");
 await render(null);
 
 const frame = (over: Partial<ObservationFrame>): ObservationFrame => ({

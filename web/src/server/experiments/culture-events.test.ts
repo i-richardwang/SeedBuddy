@@ -11,11 +11,15 @@ import {
 import { database } from "../infra/db/client";
 import { experimentCultureEvents } from "../infra/db/schema";
 import { experimentRecordsDetail } from "../queries/experiment-records-detail";
-import { createExperiment, INOCULATED, unitsOf } from "../testing/experiments";
+import {
+  createExperiment,
+  INOCULATED,
+  placePhotos,
+  unitsOf,
+} from "../testing/experiments";
 import { storeTexts } from "../testing/images";
 import { trainedVersion } from "../testing/models";
 import { deleteCultureEvent, recordCultureEvents } from "./culture-events";
-import { assignObservationImages } from "./observation-images";
 import { createObservation } from "./observations";
 
 test("at most one terminal event", async () => {
@@ -121,7 +125,7 @@ test("culture events take effect until they are removed", async () => {
   ).recorded;
   const [futurePhoto] = await storeTexts(["terminal-a1"]);
   await expect(
-    assignObservationImages({
+    placePhotos({
       experiment: experiment.id,
       observation: day14.id,
       images: [
@@ -137,7 +141,7 @@ test("culture events take effect until they are removed", async () => {
     experiment: experiment.id,
     event: terminal!.event.id,
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: day14.id,
     images: [

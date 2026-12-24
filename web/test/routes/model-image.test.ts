@@ -11,7 +11,6 @@ import {
 } from "../../src/server/annotations/public";
 import { addModelSamples, listModelTags } from "../../src/server/corpus/public";
 import { createObservation } from "../../src/server/experiments/observations";
-import { assignObservationImages } from "../../src/server/experiments/public";
 import { retryInferenceTask } from "../../src/server/inference/public";
 import { database } from "../../src/server/infra/db/client";
 import { inferenceTasks } from "../../src/server/infra/db/schema";
@@ -24,7 +23,10 @@ import {
   modelDetail,
   unitWorkbench,
 } from "../../src/server/queries/public";
-import { observeImages } from "../../src/server/testing/experiments";
+import {
+  observeImages,
+  placePhotos,
+} from "../../src/server/testing/experiments";
 import { resultFor, storeTexts } from "../../src/server/testing/images";
 import { seedDetectionResult } from "../../src/server/testing/inference";
 import { singleClassVersion } from "../../src/server/testing/models";
@@ -161,7 +163,7 @@ test("review opens the selected task, steps only through its images, and retains
     observedOn: "2026-08-10",
     note: "",
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: later.id,
     images: [{ unit: origin.unit, digest: second!, filename: "second.jpg" }],

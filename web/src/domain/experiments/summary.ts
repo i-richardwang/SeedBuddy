@@ -1,8 +1,7 @@
 import { denominatorGap } from "./analysis";
-import { cellValue, composition } from "./composition";
+import { cellValue, compositionChanges } from "./composition";
 import { rateKind } from "./measurement";
 import type {
-  CompositionChange,
   ExperimentRecords,
   ExperimentSummary,
   SheetRow,
@@ -33,21 +32,30 @@ export function summaryMeasure(
     : "count";
 }
 
-/** Null when the same units count as on the day compared with, or there is no such day. */
-function compositionChange(
+/** One treatment on every day. `rows` are the treatment's own. */
+function treatmentSummary(
+  treatment: string,
   rows: readonly SheetRow[],
   observations: readonly ExperimentObservation[],
-  observation: ExperimentObservation,
-  measure: SummaryMeasure,
-): CompositionChange | null {
-  const found = composition(rows, observations, observation, measure);
-  return found && found.left.length + found.joined.length > 0
-    ? {
-        previousObservation: found.previousObservation,
-        left: found.left.length,
-        joined: found.joined.length,
-      }
-    : null;
+): TreatmentDaySummary[] {
+  const change = {
+    count: compositionChanges(rows, observations, "count"),
+    rate: compositionChanges(rows, observations, "rate"),
+  };
+  return observations.map((observation, at) => {
+    const values = (measure: SummaryMeasure) =>
+      rows.flatMap(({ cells }) => cellValue(cells[at]!, measure) ?? []);
+    return {
+      treatment,
+      observation: observation.id,
+      count: statistic(values("count")),
+      rate: statistic(values("rate")),
+      compositionChange: {
+        count: change.count[at] ?? null,
+        rate: change.rate[at] ?? null,
+      },
+    };
+  });
 }
 
 /** One treatment on one day. `rows` are the treatment's own. */
@@ -57,19 +65,9 @@ export function treatmentDaySummary(
   observations: readonly ExperimentObservation[],
   observation: ExperimentObservation,
 ): TreatmentDaySummary {
-  const at = observations.indexOf(observation);
-  const values = (measure: SummaryMeasure) =>
-    rows.flatMap(({ cells }) => cellValue(cells[at]!, measure) ?? []);
-  return {
-    treatment,
-    observation: observation.id,
-    count: statistic(values("count")),
-    rate: statistic(values("rate")),
-    compositionChange: {
-      count: compositionChange(rows, observations, observation, "count"),
-      rate: compositionChange(rows, observations, observation, "rate"),
-    },
-  };
+  return treatmentSummary(treatment, rows, observations)[
+    observations.indexOf(observation)
+  ]!;
 }
 
 export function recordsSummary(
@@ -87,14 +85,7 @@ export function recordsSummary(
       return gap ? [{ id: unit.id, code: unit.code, gap }] : [];
     }),
     cells: records.treatments.flatMap(({ id }) =>
-      records.observations.map((observation) =>
-        treatmentDaySummary(
-          id,
-          byTreatment.get(id)!,
-          records.observations,
-          observation,
-        ),
-      ),
+      treatmentSummary(id, byTreatment.get(id)!, records.observations),
     ),
   };
 }

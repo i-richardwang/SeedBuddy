@@ -4,7 +4,10 @@ import { desc, eq, sql } from "drizzle-orm";
 
 import { unansweredClasses } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
-import { ManualReadingConflictError } from "../../domain/experiments/errors";
+import {
+  ManualReadingConflictError,
+  overtaken,
+} from "../../domain/experiments/errors";
 import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type { Unit } from "../../domain/experiments/read-model";
 import type {
@@ -59,25 +62,19 @@ function checkTally(
   }
 }
 
-/** An entry that names the count it replaces must not replace another one unseen. */
+/** An entry names the count it replaces, and must not replace another one unseen. */
 function refuseOvertaken(
   entries: readonly ManualReadingEntry[],
   standing: ReadonlyMap<string, ManualReading>,
   units: ReadonlyMap<string, Unit>,
 ): void {
-  const overtaken = entries
+  const moved = entries
     .filter(
       ({ unit, expectedRevisionId }) =>
-        expectedRevisionId !== undefined &&
         expectedRevisionId !== (standing.get(unit)?.revisionId ?? null),
     )
     .map(({ unit }) => units.get(unit)!);
-  if (overtaken.length > 0) {
-    throw new ManualReadingConflictError(
-      `Someone else changed the counts for ${overtaken.map(({ code }) => code).join(", ")}; read them again before replacing them`,
-      overtaken.map(({ id, code }) => ({ id, code })),
-    );
-  }
+  if (moved.length > 0) throw overtaken("counts", moved);
 }
 
 /** Adds to each unit's history and moves what stands with it. The caller holds the experiment's lock. */

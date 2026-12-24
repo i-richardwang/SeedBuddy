@@ -30,6 +30,8 @@
   "inbox_select_photo": "选择 {name}",
   "inbox_selection": "已选照片",
   "inbox_selection_count": "已选照片（{count}）",
+  "photo_batch_clash": "未使用 {file}：其中有不同的照片同名",
+  "photo_batch_clash_description": "所选文件均未添加。上传时不带文件夹，下列照片无法区分。请改名后重新整理，再连同新的清单一起上传。",
   "photo_batch_droplets": "水珠覆盖",
   "photo_batch_missing": [
     {
@@ -48,6 +50,9 @@
       }
     }
   ],
+  "photo_batch_same_name": "有多张照片同名：{files}",
+  "photo_batch_same_name_held": "初筛清单中只有一张照片使用该名称，请移除多余的照片后继续。",
+  "photo_batch_same_name_refused": "所选文件均未添加。初筛清单中只有一张照片使用该名称，请只添加对应的那一张。",
   "photo_batch_skipped": "未识别到培养皿，未添加：{files}",
   "photo_batch_unclear": "将标记为不清晰",
   "photo_batch_unreadable": "{file} 不是照片初筛清单",

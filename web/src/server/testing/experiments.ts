@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { filenameStem } from "../../domain/experiments/naming";
 import type { UnitDetail } from "../../domain/experiments/read-model";
@@ -6,7 +6,11 @@ import type {
   Experiment,
   ExperimentObservation,
   ExperimentSetup,
+  ManualReadingEntry,
+  ManualReadingsRequest,
+  ObservationImageAssignment,
   ObservationImageRef,
+  UnitPhoto,
   UnitRef,
 } from "../../domain/experiments/schema";
 import {
@@ -19,8 +23,8 @@ import { createExperiment as createExperimentRecord } from "../experiments/desig
 import { recordManualReadings } from "../experiments/manual-readings";
 import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
-import { listUnits } from "../experiments/records";
-import { database, snapshot } from "../infra/db/client";
+import { listManualReadings, listUnits } from "../experiments/records";
+import { database, type Executor, snapshot } from "../infra/db/client";
 import { experimentObservationImages } from "../infra/db/schema";
 import { readModel } from "../models/registry";
 import { experimentRecordsDetail } from "../queries/experiment-records-detail";
@@ -29,6 +33,80 @@ import { countedImageResult, imageDigest, storeTexts } from "./images";
 import { seedDetectionResult } from "./inference";
 import { seedVersion, trainedVersion } from "./models";
 import { ultralyticsWorker as worker } from "./workers";
+
+/** An entry that may leave out what it replaces, for the helper to look up. */
+type Unseen<Entry, Seen extends keyof Entry> = Omit<Entry, Seen> &
+  Partial<Pick<Entry, Seen>>;
+
+export type CountEntry = Unseen<ManualReadingEntry, "expectedRevisionId">;
+
+/** Enters counts as someone who has just read those that stand. */
+export async function enterCounts(
+  {
+    readings,
+    ...day
+  }: Omit<ManualReadingsRequest, "readings"> & { readings: CountEntry[] },
+  executor?: Executor,
+  recordedBy?: string,
+) {
+  const standing = await listManualReadings(
+    day.experiment,
+    executor ?? (await database()),
+  );
+  const seen = new Map(
+    standing
+      .filter(({ observation }) => observation === day.observation)
+      .map(({ unit, revisionId }) => [unit, revisionId]),
+  );
+  return recordManualReadings(
+    {
+      ...day,
+      readings: readings.map((entry) => ({
+        expectedRevisionId: seen.get(entry.unit) ?? null,
+        ...entry,
+      })),
+    },
+    executor,
+    recordedBy,
+  );
+}
+
+/** Gives photographs to units as someone who has just seen those they hold. */
+export async function placePhotos(
+  {
+    images,
+    ...day
+  }: Omit<ObservationImageAssignment, "images"> & {
+    images: Unseen<UnitPhoto, "replaces">[];
+  },
+  executor?: Executor,
+  owner?: string,
+) {
+  const held = await (executor ?? (await database()))
+    .select({
+      unit: experimentObservationImages.unitId,
+      digest: experimentObservationImages.imageId,
+    })
+    .from(experimentObservationImages)
+    .where(
+      and(
+        eq(experimentObservationImages.experimentId, day.experiment),
+        eq(experimentObservationImages.observationId, day.observation),
+      ),
+    );
+  const seen = new Map(held.map(({ unit, digest }) => [unit, digest]));
+  return assignObservationImages(
+    {
+      ...day,
+      images: images.map((photo) => ({
+        replaces: seen.get(photo.unit) ?? null,
+        ...photo,
+      })),
+    },
+    executor,
+    owner,
+  );
+}
 
 interface ObservedExperiment {
   experiment: Experiment;
@@ -75,7 +153,7 @@ export async function observeImagesForModel(
     observedOn: "2026-08-08",
     note: "",
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: observation.id,
     images: contents.map((content, index) => ({
@@ -166,7 +244,7 @@ export async function assignImages(
 ) {
   const entries = Object.entries(contents);
   const digests = await storeTexts(entries.map(([, content]) => content));
-  return assignObservationImages({
+  return placePhotos({
     experiment,
     observation,
     images: entries.map(([code], index) => ({
@@ -218,7 +296,7 @@ export async function observedTwice(name: string) {
     observation: first.id,
     type: "discarded",
   });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: second.id,
     readings: [

@@ -78,6 +78,43 @@ describe("suggesting a unit from an image filename", () => {
   });
 });
 
+describe("pairing the dishes of a sorted batch", () => {
+  const dish = (order: number) => ({
+    id: `dish ${order}`,
+    filename: `IMG_${9 - order}.jpg`,
+    order,
+  });
+  const loose = (id: string) => ({ id, filename: `${id}.jpg` });
+  const units = ["U1", "U2", "U3", "U4", "U5"];
+
+  test("leaves the unit of a dish without its photograph blank", () => {
+    expect([...pairInOrder([dish(2), dish(0)], units)]).toEqual([
+      ["dish 0", "U1"],
+      ["dish 2", "U3"],
+    ]);
+  });
+
+  test("puts the other photographs after the last dish, whether or not that one is here", () => {
+    const images = [loose("b"), dish(0), loose("a"), dish(2)];
+    expect(Object.fromEntries(pairInOrder(images, units))).toEqual({
+      "dish 0": "U1",
+      "dish 2": "U3",
+      a: "U4",
+      b: "U5",
+    });
+    expect(Object.fromEntries(pairInOrder(images, units, 4))).toEqual({
+      "dish 0": "U1",
+      "dish 2": "U3",
+      a: "U5",
+    });
+  });
+
+  test("gives no unit twice", () => {
+    const twice = [dish(1), { ...dish(1), id: "same place" }];
+    expect([...pairInOrder(twice, units).values()]).toEqual(["U2"]);
+  });
+});
+
 describe("naming a photograph after its unit", () => {
   test("lets the photograph find the unit again", () => {
     const named = unitPhotoFilename("T1-01", "image.jpg");

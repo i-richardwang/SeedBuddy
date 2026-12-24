@@ -1,7 +1,6 @@
+import { Eraser, Undo2 } from "lucide-react";
 import { useState } from "react";
 
-import { businessFailureSchema } from "../../domain/errors";
-import { overtakenReadingsDetailsSchema } from "../../domain/experiments/errors";
 import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type { ManualEntryRow } from "../../domain/experiments/read-model";
 import type {
@@ -17,12 +16,14 @@ import {
 } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
+import { isOvertaken } from "../../ui/errors";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { found } from "../../ui/found";
 import {
   type AsyncAction,
   useAsyncAction,
 } from "../../ui/hooks/useAsyncAction";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
 import { Form } from "../../ui/kit/Form";
@@ -36,17 +37,19 @@ import {
   TableHeader,
   TableRow,
 } from "../../ui/kit/Table";
+import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { formatList } from "../../ui/lists";
 import { classLabel, countedClassesLabel } from "../../ui/model-names";
 import { formatCount } from "../../ui/numbers";
 import { observationLabel } from "./labels";
 import {
+  draftNumber,
   type ManualReadingDraft,
-  manualReadingDraft,
-  manualReadingDrafts,
   manualReadingEntries,
   reloadedDrafts,
+  setWithdrawn,
+  typeNumber,
 } from "./manual-readings";
 import { TreatmentName } from "./TreatmentName";
 
@@ -156,7 +159,7 @@ function ManualReadingsForm({
     () => new Map([[entry.treatment, entry.rows]]),
   );
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ManualReadingDraft>>(
-    () => manualReadingDrafts(classes, entry.rows),
+    () => new Map(),
   );
   const [incomplete, setIncomplete] = useState<readonly string[]>([]);
   const [overtaken, setOvertaken] = useState(false);
@@ -182,10 +185,6 @@ function ManualReadingsForm({
         invalidate: false,
         onSuccess: ({ rows }) => {
           setRead((previous) => new Map(previous).set(treatment, rows));
-          setDrafts(
-            (previous) =>
-              new Map([...manualReadingDrafts(classes, rows), ...previous]),
-          );
           setShown(treatment);
         },
       },
@@ -217,10 +216,10 @@ function ManualReadingsForm({
             new Map(latest.map(({ treatment, after }) => [treatment, after])),
           );
           setDrafts((previous) =>
-            latest.reduce(
-              (drafts, { before, after }) =>
-                reloadedDrafts(classes, drafts, before, after),
-              new Map(previous),
+            reloadedDrafts(
+              previous,
+              latest.flatMap(({ before }) => before),
+              latest.flatMap(({ after }) => after),
             ),
           );
           setOvertaken(false);
@@ -228,20 +227,43 @@ function ManualReadingsForm({
         },
       },
     );
-  const setValue = (unit: string, name: string, value: number | null) => {
-    setDrafts((previous) => {
-      const next = new Map(previous);
-      next.set(unit, { ...previous.get(unit), [name]: value });
-      return next;
-    });
+  const settle = (unit: string) =>
     setIncomplete((previous) => previous.filter((item) => item !== unit));
+  const withdraw = (unit: string, withdrawn: boolean) => {
+    setDrafts((previous) => setWithdrawn(previous, unit, withdrawn));
+    settle(unit);
+  };
+  const numberInput = (
+    { unit, manual }: ManualEntryRow,
+    name: string,
+    look: { className: string; size?: "small" },
+  ) => {
+    const draft = drafts.get(unit.id);
+    const value = draftNumber(name, draft, manual);
+    return (
+      <InputNumber
+        {...look}
+        aria-invalid={
+          incompleteSet.has(unit.id) && value === null ? true : undefined
+        }
+        aria-label={m.manual_readings_field({
+          unit: unit.code,
+          class: classLabel(name, modelId),
+        })}
+        min={0}
+        step={1}
+        disabled={action.busy || draft?.withdrawn}
+        value={value}
+        onChange={(next) => {
+          setDrafts((previous) => typeNumber(previous, unit.id, name, next));
+          settle(unit.id);
+        }}
+      />
+    );
   };
 
   const sole = singleUnit ? rows[0] : undefined;
-  const soleDraft = sole ? (drafts.get(sole.unit.id) ?? {}) : undefined;
-  const soleHasDraft = soleDraft
-    ? classes.some((name) => soleDraft[name] != null)
-    : false;
+  const soleWithdrawn = sole && drafts.get(sole.unit.id)?.withdrawn;
 
   return (
     <Form
@@ -271,7 +293,7 @@ function ManualReadingsForm({
             },
           )
           .then((result) =>
-            setOvertaken(!result.ok && wasOvertaken(result.error)),
+            setOvertaken(!result.ok && isOvertaken(result.error)),
           );
       }}
     >
@@ -305,7 +327,7 @@ function ManualReadingsForm({
           })}
         />
       ) : null}
-      {sole && soleDraft ? (
+      {sole ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <div className="flex items-center gap-2">
@@ -325,26 +347,17 @@ function ManualReadingsForm({
                   })}
                 </Text>
               ) : null}
+              {soleWithdrawn ? <WithdrawnTag /> : null}
             </div>
-            {soleHasDraft ? (
+            {sole.manual ? (
               <Button
                 type="text"
                 size="small"
+                icon={soleWithdrawn ? Undo2 : Eraser}
                 disabled={action.busy}
-                onClick={() => {
-                  const unit = sole.unit.id;
-                  setDrafts((previous) =>
-                    new Map(previous).set(
-                      unit,
-                      manualReadingDraft(classes, null),
-                    ),
-                  );
-                  setIncomplete((previous) =>
-                    previous.filter((id) => id !== unit),
-                  );
-                }}
+                onClick={() => withdraw(sole.unit.id, !soleWithdrawn)}
               >
-                {m.unit_manual_clear()}
+                {soleWithdrawn ? m.unit_manual_keep() : m.unit_manual_clear()}
               </Button>
             ) : null}
           </div>
@@ -354,23 +367,7 @@ function ManualReadingsForm({
               layout="horizontal"
               label={classLabel(name, modelId)}
             >
-              <InputNumber
-                aria-invalid={
-                  incompleteSet.has(sole.unit.id) && soleDraft[name] == null
-                    ? true
-                    : undefined
-                }
-                aria-label={m.manual_readings_field({
-                  unit: sole.unit.code,
-                  class: classLabel(name, modelId),
-                })}
-                className="w-28"
-                min={0}
-                step={1}
-                disabled={action.busy}
-                value={soleDraft[name] ?? null}
-                onChange={(value) => setValue(sole.unit.id, name, value)}
-              />
+              {numberInput(sole, name, { className: "w-28" })}
             </Form.Field>
           ))}
         </div>
@@ -411,11 +408,15 @@ function ManualReadingsForm({
                   classes: photographedClasses,
                 })}
               </TableHead>
+              <TableHead className="w-12">
+                <span className="sr-only">{m.column_actions()}</span>
+              </TableHead>
             </tr>
           </TableHeader>
           <TableBody>
-            {rows.map(({ unit, photographed }) => {
-              const draft = drafts.get(unit.id) ?? {};
+            {rows.map((row) => {
+              const { unit, manual, photographed } = row;
+              const withdrawn = drafts.get(unit.id)?.withdrawn ?? false;
               const hasIssue = incompleteSet.has(unit.id);
               return (
                 <TableRow key={unit.id}>
@@ -431,25 +432,14 @@ function ManualReadingsForm({
                     >
                       {unit.code}
                     </Text>
+                    {withdrawn ? <WithdrawnTag /> : null}
                   </TableCell>
                   {classes.map((name) => (
                     <TableCell key={name}>
-                      <InputNumber
-                        aria-invalid={
-                          hasIssue && draft[name] == null ? true : undefined
-                        }
-                        aria-label={m.manual_readings_field({
-                          unit: unit.code,
-                          class: classLabel(name, modelId),
-                        })}
-                        className="w-24"
-                        size="small"
-                        min={0}
-                        step={1}
-                        disabled={action.busy}
-                        value={draft[name] ?? null}
-                        onChange={(value) => setValue(unit.id, name, value)}
-                      />
+                      {numberInput(row, name, {
+                        className: "w-24",
+                        size: "small",
+                      })}
                     </TableCell>
                   ))}
                   <TableCell numeric>
@@ -461,6 +451,21 @@ function ManualReadingsForm({
                       )}
                     </Text>
                   </TableCell>
+                  <TableCell>
+                    {manual ? (
+                      <ActionIcon
+                        icon={withdrawn ? Undo2 : Eraser}
+                        size="small"
+                        disabled={action.busy}
+                        title={
+                          withdrawn
+                            ? m.manual_readings_keep({ unit: unit.code })
+                            : m.manual_readings_clear({ unit: unit.code })
+                        }
+                        onClick={() => withdraw(unit.id, !withdrawn)}
+                      />
+                    ) : null}
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -471,11 +476,10 @@ function ManualReadingsForm({
   );
 }
 
-/** Whether someone else changed one of the counts while they were being entered. */
-function wasOvertaken(error: unknown): boolean {
-  const failure = businessFailureSchema.safeParse(error);
+function WithdrawnTag() {
   return (
-    failure.success &&
-    overtakenReadingsDetailsSchema.safeParse(failure.data.details).success
+    <Tag color="warning" size="small" className="ms-2">
+      {m.manual_readings_clearing()}
+    </Tag>
   );
 }

@@ -1,13 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import {
+  basename,
+  clashingFiles,
   type DishPhoto,
   dishPhotoNamed,
-  isBatchRecord,
-  joinBatches,
-  type PhotoBatch,
-  readPhotoBatch,
-  sortByBatch,
 } from "../../domain/photos/batch";
 import { m } from "../../paraglide/messages";
 import { Alert } from "../../ui/kit/Alert";
@@ -15,12 +12,18 @@ import { Tag } from "../../ui/kit/Tag";
 import { Tooltip } from "../../ui/kit/Tooltip";
 import { formatList } from "../../ui/lists";
 import type { PhotosOnHandView } from "../upload/usePhotosOnHand";
+import { type BatchRefusal, createBatchIntake } from "./batch-intake";
 
 interface PhotoBatchView {
-  /** The photos on hand, whose uploads may include a record of the batch. */
+  /** The photos on hand, whose uploads may include a record of the batch. Storing while one is read. */
   onHand: PhotosOnHandView;
+  /** The dishes of the batch in order, with the photo it settled on for each. */
+  dishes: readonly DishPhoto[];
   dishPhoto: (filename: string) => DishPhoto | undefined;
-  notice: { unreadable: string } | BatchUse | null;
+  /** Photos on hand of which only one can be the photo of that name in the batch. */
+  sameName: readonly string[];
+  refusal: BatchRefusal | null;
+  use: BatchUse | null;
 }
 
 interface BatchUse {
@@ -34,42 +37,22 @@ interface BatchUse {
 
 /** Lets a seedbuddy record choose and order the photos uploaded with it, before it or after it. */
 export function usePhotoBatch(onHand: PhotosOnHandView): PhotoBatchView {
-  const [batch, setBatch] = useState<PhotoBatch | null>(null);
-  const [passedOver, setPassedOver] = useState<readonly string[]>([]);
-  const [unreadable, setUnreadable] = useState<string | null>(null);
+  const [intake] = useState(() =>
+    createBatchIntake({
+      photos: onHand.latest,
+      upload: onHand.upload,
+      remove: onHand.remove,
+    }),
+  );
+  useEffect(() => intake.stop, [intake]);
+  const { batch, passedOver, refusal, reading } = useSyncExternalStore(
+    intake.subscribe,
+    intake.state,
+    intake.state,
+  );
 
-  const upload = async (files: File[]) => {
-    const photos = files.filter((file) => !isBatchRecord(file.name));
-    let current = batch;
-    for (const record of files.filter((file) => isBatchRecord(file.name))) {
-      const read = readPhotoBatch(await record.text());
-      if (!read) {
-        // Without its record the photos would arrive unsorted, repeats included.
-        setUnreadable(record.name);
-        return;
-      }
-      current = current ? joinBatches(current, read) : read;
-    }
-    setUnreadable(null);
-    if (!current) {
-      onHand.upload(photos);
-      return;
-    }
-    setBatch(current);
-    const held = sortByBatch(
-      current,
-      onHand.photos.map(({ id, filename }) => ({ id, name: filename })),
-    );
-    for (const { id } of held.passedOver) onHand.remove(id);
-    const sorted = sortByBatch(current, photos);
-    onHand.upload(sorted.used);
-    const left = [...held.passedOver, ...sorted.passedOver];
-    setPassedOver((previous) => [
-      ...new Set([...previous, ...left.map(({ name }) => name)]),
-    ]);
-  };
-
-  const skipped = passedOver.filter((name) => batch?.skipped.includes(name));
+  const withoutDish = new Set(batch?.skipped.map(basename));
+  const skipped = passedOver.filter((name) => withoutDish.has(name));
   const dishPhoto = (filename: string) =>
     batch ? dishPhotoNamed(batch, filename) : undefined;
   const present = new Set(
@@ -77,34 +60,87 @@ export function usePhotoBatch(onHand: PhotosOnHandView): PhotoBatchView {
   );
   const missing = (batch?.dishes ?? []).filter((dish) => !present.has(dish));
   return {
-    onHand: { ...onHand, upload: (files) => void upload([...files]) },
+    onHand: {
+      ...onHand,
+      upload: intake.receive,
+      storing: onHand.storing || reading,
+    },
+    dishes: batch?.dishes ?? [],
     dishPhoto,
-    notice: unreadable
-      ? { unreadable }
-      : batch && {
-          used: batch.dishes.length - missing.length,
-          missing: missing.map((dish) => dish.filename),
-          repeats: passedOver.length - skipped.length,
-          skipped,
-        },
+    sameName: batch
+      ? clashingFiles(
+          batch,
+          onHand.photos.map(({ filename }) => filename),
+        )
+      : [],
+    refusal,
+    use: batch && {
+      used: batch.dishes.length - missing.length,
+      missing: missing.map((dish) => dish.filename),
+      repeats: passedOver.length - skipped.length,
+      skipped,
+    },
   };
 }
 
 export function PhotoBatchNotice({
-  notice,
+  batch: { sameName, refusal, use },
 }: {
-  notice: NonNullable<PhotoBatchView["notice"]>;
+  batch: PhotoBatchView;
 }) {
-  if ("unreadable" in notice) {
-    return (
-      <Alert
-        type="error"
-        title={m.photo_batch_unreadable({ file: notice.unreadable })}
-        description={m.photo_batch_unreadable_description()}
-      />
-    );
+  return (
+    <>
+      {sameName.length > 0 ? (
+        <Alert
+          type="error"
+          title={m.photo_batch_same_name({ files: formatList(sameName) })}
+          description={m.photo_batch_same_name_held()}
+        />
+      ) : null}
+      {refusal ? (
+        <BatchRefusalAlert refusal={refusal} />
+      ) : use ? (
+        <BatchUseAlert use={use} />
+      ) : null}
+    </>
+  );
+}
+
+function BatchRefusalAlert({ refusal }: { refusal: BatchRefusal }) {
+  switch (refusal.kind) {
+    case "unreadable":
+      return (
+        <Alert
+          type="error"
+          title={m.photo_batch_unreadable({ file: refusal.record })}
+          description={m.photo_batch_unreadable_description()}
+        />
+      );
+    case "clash":
+      return (
+        <Alert
+          type="error"
+          title={m.photo_batch_clash({ file: refusal.record })}
+          description={m.photo_batch_clash_description()}
+          detail={refusal.paths.join("\n")}
+        />
+      );
+    case "same_name":
+      return (
+        <Alert
+          type="error"
+          title={m.photo_batch_same_name({ files: formatList(refusal.files) })}
+          description={m.photo_batch_same_name_refused()}
+        />
+      );
   }
-  const { used, missing, repeats, skipped } = notice;
+}
+
+function BatchUseAlert({
+  use: { used, missing, repeats, skipped },
+}: {
+  use: BatchUse;
+}) {
   const facts = [
     missing.length > 0 && m.photo_batch_missing({ count: missing.length }),
     repeats > 0 && m.photo_batch_repeats({ count: repeats }),

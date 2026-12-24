@@ -229,6 +229,8 @@ const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
 const { DayComparison } =
   await import("../src/features/experiments/DayComparison");
 const { DesignField } = await import("../src/features/experiments/DesignField");
+const { EnterManualReadingsDialog } =
+  await import("../src/features/experiments/EnterManualReadingsDialog");
 const { Button } = await import("../src/ui/kit/Button");
 const { ModalHost } = await import("../src/ui/kit/Modal");
 const source = records();
@@ -344,6 +346,7 @@ assert.ok(
 );
 await press(button(m.unit_manual_edit()));
 await press(button(m.unit_manual_clear()));
+assert.ok(body.textContent.includes(m.manual_readings_clearing()));
 await press(button(m.manual_readings_save()));
 assert.deepEqual(calls.pop(), {
   experiment: source.experiment.id,
@@ -1732,6 +1735,64 @@ assert.ok(
   "icon-only Button includes base .ui-button-icon-only class",
 );
 
+// Counts entered before the measurement changed stay as they are unless someone clears them.
+const enteredBefore = (id: string, code: string) => ({
+  unit: { id, code },
+  photographed: null,
+  manual: { ...counted(id, first, { germinated: 6 }), revisionId: `${id}-r1` },
+});
+const entryOpen = (numeratorClasses: string[]) =>
+  render(
+    <EnterManualReadingsDialog
+      experiment={{
+        ...source.experiment,
+        measurement: fixedCount(50, numeratorClasses),
+      }}
+      observation={first}
+      treatments={[
+        { id: "t", name: "Treated", factor: null, note: "", position: 1 },
+      ]}
+      entry={{
+        treatment: "t",
+        rows: [
+          enteredBefore("u1", "A1"),
+          enteredBefore("u2", "A2"),
+          { unit: { id: "u3", code: "A3" }, photographed: null, manual: null },
+        ],
+      }}
+      open
+      onClose={() => {}}
+    />,
+  );
+const entered = (unit: string) =>
+  body.querySelector(
+    `input[aria-label^="${m.manual_readings_field({ unit, class: "" })}"]`,
+  ) as InstanceType<typeof browser.HTMLInputElement>;
+const rowAction = (label: string) =>
+  body.querySelector(`[aria-label="${label}"]`);
+const saved = () => (calls.pop() as unknown as { readings: unknown }).readings;
+await entryOpen(["ungerminated"]);
+assert.equal(entered("A1").value, "");
+await typeInto(entered("A3"), "4");
+await press(button(m.manual_readings_save()));
+assert.deepEqual(
+  saved(),
+  [{ unit: "u3", tally: { ungerminated: 4 }, expectedRevisionId: null }],
+  "the units left alone are neither withdrawn nor in the way",
+);
+await press(rowAction(m.manual_readings_clear({ unit: "A1" })));
+await press(rowAction(m.manual_readings_clear({ unit: "A2" })));
+assert.ok(entered("A2").disabled);
+await press(rowAction(m.manual_readings_keep({ unit: "A2" })));
+assert.ok(!entered("A2").disabled);
+assert.equal(rowAction(m.manual_readings_clear({ unit: "A3" })), null);
+await press(button(m.manual_readings_save()));
+assert.deepEqual(saved(), [
+  { unit: "u3", tally: { ungerminated: 4 }, expectedRevisionId: null },
+  { unit: "u1", tally: null, expectedRevisionId: "u1-r1" },
+]);
+await render(null);
+
 // Two photos of a dish line up on it, however each was taken.
 for (const [side, extent] of [
   ["clientWidth", 600],
@@ -1795,9 +1856,20 @@ await press(align());
 assert.equal(align()?.getAttribute("aria-pressed"), "false");
 const [nearShown, farShown] = dishesShown();
 assert.notDeepEqual(nearShown, farShown);
-// Without a dish in both, the whole photos are compared.
+// Without a dish in both, the whole photos are compared. A place in the dish is another one in the
+// photo, so what was zoomed into on one day is not carried into the coordinates of the next.
+await press(align());
+await press(body.querySelector(`[aria-label="${m.viewport_zoom_in()}"]`));
 await compared([near, null]);
 assert.equal(align(), null);
+assert.deepEqual(dishesShown()[0], nearShown);
+await press(body.querySelector(`[aria-label="${m.viewport_zoom_in()}"]`));
+assert.notDeepEqual(dishesShown()[0], nearShown);
+await compared([near, far]);
+assert.deepEqual(dishesShown(), [
+  [300, 200, 200],
+  [300, 200, 200],
+]);
 
 await unmount();
 console.log("Experiment workflow controls passed");

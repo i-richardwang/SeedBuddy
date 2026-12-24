@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
 
@@ -24,6 +24,7 @@ import {
   modelSamples,
   workerSessions,
 } from "../infra/db/schema";
+import { inferenceDemandRevision } from "../infra/demand";
 import {
   createModel,
   retireModelVersion,
@@ -60,7 +61,9 @@ import {
   failInferenceTask,
 } from "./attempts";
 import { lockDetection } from "./lock";
+import { INFERENCE_MAX_ATTEMPTS } from "./policy";
 import {
+  expireLapsedInferenceAttempts,
   maintainInferenceTasks,
   readInferenceTask,
   retryInferenceTask,
@@ -808,6 +811,66 @@ test("a failure under an older framing starts over", async () => {
     attempt: claim.attempt,
     attemptsInCycle: 0,
     error: null,
+  });
+});
+
+describe("an attempt that fails after the framing changed counts for nothing", () => {
+  type Claimed = Awaited<ReturnType<typeof claimDishPhoto>>;
+  const report =
+    (code: "invalid_input" | "execution") =>
+    ({ w, claim }: Claimed) =>
+      failInferenceTask(
+        target(claim),
+        { code, message: "corrupt" },
+        owner(claim, w),
+        later(1),
+      );
+  const slug = (ending: string) => `reframed-${ending.replaceAll(" ", "-")}`;
+  const lapsed = later(WORKER_SESSION_LEASE_SECONDS + 1);
+  const endings: [string, (claimed: Claimed) => Promise<unknown>, Date][] = [
+    ["a permanent failure", report("invalid_input"), later(1)],
+    ["a failure of its last try", report("execution"), later(1)],
+    ["a lost worker", () => expireLapsedInferenceAttempts(lapsed), lapsed],
+  ];
+  for (const [ending, end, at] of endings) {
+    test(`${ending} leaves the image queued for its new framing at once`, async () => {
+      const claimed = await claimDishPhoto(slug(ending));
+      const { claim, digest, selectFullImage } = claimed;
+      const db = await database();
+      await db
+        .update(inferenceTasks)
+        .set({
+          attempt: INFERENCE_MAX_ATTEMPTS,
+          attemptsInCycle: INFERENCE_MAX_ATTEMPTS,
+        })
+        .where(eq(inferenceTasks.imageId, digest));
+      await selectFullImage();
+      const demand = inferenceDemandRevision();
+      await end(claimed);
+
+      expect(await readInferenceTask(target(claim))).toMatchObject({
+        status: "queued",
+        attemptsInCycle: 0,
+        availableAt: at.toISOString(),
+        error: null,
+        attempts: [{ status: "failed" }],
+      });
+      expect(inferenceDemandRevision()).toBeGreaterThan(demand);
+      // No scan and no backoff in between: the next free worker reads the new framing.
+      const other = await worker(`${slug(ending)}-other`, at);
+      const next = await claimImage(other, digest, at);
+      expect(next.attempt).toBeGreaterThan(claim.attempt);
+      expect(next.coverage).toBeNull();
+    });
+  }
+
+  test("while one under the current framing still ends the task", async () => {
+    const claimed = await claimDishPhoto("same-framing");
+    await report("invalid_input")(claimed);
+    expect(await readInferenceTask(target(claimed.claim))).toMatchObject({
+      status: "failed",
+      error: "corrupt",
+    });
   });
 });
 

@@ -16,6 +16,13 @@ test("a unit submits only the selected inbox photo when the choice changes", () 
     "single photo assignment uses the selected radio",
   ));
 
+test("a photo whose unit has another one by now waits for its unit to be chosen again", () =>
+  expectIsolatedRun(
+    "test/observation-photos.tsx",
+    ["overtaken"],
+    "photos wait for a new decision when their unit has moved on",
+  ));
+
 test("a sorted batch pairs with units in order, leaving units without a photo blank", () =>
   expectIsolatedRun(
     "test/observation-photos.tsx",

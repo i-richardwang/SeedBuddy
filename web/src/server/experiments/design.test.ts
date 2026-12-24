@@ -43,6 +43,7 @@ import { listExperimentOverviews } from "../queries/list-experiment-overviews";
 import {
   assignImages,
   createExperiment,
+  enterCounts,
   INOCULATED,
   unitsOf,
 } from "../testing/experiments";
@@ -61,7 +62,6 @@ import {
   updateTreatment,
   updateUnit,
 } from "./design";
-import { recordManualReadings } from "./manual-readings";
 import { createObservation, deleteObservation } from "./observations";
 
 test("start on a fresh deployment with the builtin seed germination model", async () => {
@@ -613,12 +613,12 @@ test("a unit takes its rates against the observation it names, until it names no
   const sown = await observe(INOCULATED);
   const grown = await observe("2026-08-08");
   const spare = await observe("2026-08-15");
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: sown.id,
     readings: [{ unit: a1, tally: { ungerminated: 20, germinated: 0 } }],
   });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: grown.id,
     readings: [
@@ -822,7 +822,7 @@ test("units start from their experiment's initial count unless they set their ow
     observedOn: "2026-08-08",
     note: "",
   });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: day.id,
     readings: [

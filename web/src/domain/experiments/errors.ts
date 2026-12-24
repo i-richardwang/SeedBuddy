@@ -74,30 +74,52 @@ export class UnitConflictError extends ConflictError {
 export class UnitSelectionConflictError extends ConflictError {
   readonly code = "unit_selection_conflict";
 }
-export class ObservationImageConflictError extends ConflictError {
-  readonly code = "observation_image_conflict";
-}
 
-/** The units whose manual count changed after the caller last saw it. */
-export const overtakenReadingsDetailsSchema = z.strictObject({
-  overtaken: z
-    .array(z.strictObject({ id: unitIdSchema, code: unitCodeSchema }))
-    .min(1),
+const overtakenUnitSchema = z.strictObject({
+  id: unitIdSchema,
+  code: unitCodeSchema,
 });
 
-export class ManualReadingConflictError extends ConflictError {
-  readonly code = "manual_reading_conflict";
+type OvertakenUnit = z.infer<typeof overtakenUnitSchema>;
+
+/** The units whose manual count or photograph changed after the caller last saw it. */
+export const overtakenUnitsDetailsSchema = z.strictObject({
+  overtaken: z.array(overtakenUnitSchema).min(1),
+});
+
+abstract class UnitRecordConflictError extends ConflictError {
   override get details() {
     return this.overtaken.length
-      ? overtakenReadingsDetailsSchema.parse({ overtaken: this.overtaken })
+      ? overtakenUnitsDetailsSchema.parse({ overtaken: this.overtaken })
       : {};
   }
   constructor(
     message: string,
-    private readonly overtaken: readonly { id: string; code: string }[] = [],
+    private readonly overtaken: readonly OvertakenUnit[] = [],
   ) {
     super(message);
   }
+}
+export class ObservationImageConflictError extends UnitRecordConflictError {
+  readonly code = "observation_image_conflict";
+}
+export class ManualReadingConflictError extends UnitRecordConflictError {
+  readonly code = "manual_reading_conflict";
+}
+
+/** Refuses a write made on an outdated view. Names each unit the way people and the way requests do. */
+export function overtaken(
+  records: "counts" | "photos",
+  units: readonly OvertakenUnit[],
+): UnitRecordConflictError {
+  const Conflict =
+    records === "counts"
+      ? ManualReadingConflictError
+      : ObservationImageConflictError;
+  return new Conflict(
+    `Someone else changed the ${records} of ${units.map(({ id, code }) => `${code} (${id})`).join(", ")}; read them again before replacing them`,
+    units.map(({ id, code }) => ({ id, code })),
+  );
 }
 
 export const imageAlreadyUsedDetailsSchema = z.strictObject({

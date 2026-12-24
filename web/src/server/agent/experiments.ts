@@ -270,7 +270,7 @@ export const experimentOperations = [
     ...experimentCommands.assignImages,
     transaction: "operation",
     description:
-      "Assign uploaded image digests to units in an observation (replacing any existing photo for that unit). Upload bytes via `POST /api/images` first. Setting `unclear: true` marks the image unclear without clearing existing flags.",
+      "Assign uploaded image digests to units in an observation. Upload bytes via `POST /api/images` first. `replaces` is required: the digest of the photo you last read on that unit and day, or null when it had none. If any unit holds another photo by now, nothing is assigned and the conflict names those units by code and ID; read them again before replacing anything. A replaced photo returns to your photo inbox. Setting `unclear: true` marks the image unclear without clearing existing flags.",
     handler: (input, db, user) => assignObservationImages(input, db, user),
   }),
   command({
@@ -304,7 +304,7 @@ export const experimentOperations = [
     ...experimentCommands.enterManualReadings,
     transaction: "operation",
     description:
-      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover the experiment's `numeratorClasses`, and its `denominatorClasses` too under `same_day` or on an observation that serves any unit as its baseline. They take precedence over photo readings; rejected for units that already exited the bench. Every count and withdrawal stays in the unit's history. Pass the `revisionId` you last read as `expectedRevisionId` (null when there was no count) to be refused, with the units named, if someone changed it since; an unchanged tally adds nothing.",
+      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover the experiment's `numeratorClasses`, and its `denominatorClasses` too under `same_day` or on an observation that serves any unit as its baseline. They take precedence over photo readings; rejected for units that already exited the bench. Every count and withdrawal stays in the unit's history. `expectedRevisionId` is required: the `revisionId` you last read, or null when there was no count. If anyone changed one of those counts since, nothing is entered and the conflict names the units by code and ID; read them again before replacing anything. An unchanged tally adds nothing.",
     handler: (input, db, user) => recordManualReadings(input, db, user),
   }),
   command({

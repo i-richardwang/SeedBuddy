@@ -10,12 +10,16 @@ import {
   decideImageSuggestions,
   submitChangeset,
 } from "../annotations/public";
-import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
 import { database } from "../infra/db/client";
 import { setCurrentVersion } from "../models/public";
 import { readReadings } from "../readings/public";
-import { createExperiment, INOCULATED, unitsOf } from "../testing/experiments";
+import {
+  createExperiment,
+  INOCULATED,
+  placePhotos,
+  unitsOf,
+} from "../testing/experiments";
 import {
   countedImageResult,
   countedResult,
@@ -47,7 +51,7 @@ test("two experiments analyzing one image with one version share one inference",
       observedOn: "2026-08-08",
       note: "",
     });
-    await assignObservationImages({
+    await placePhotos({
       experiment: experiment.id,
       observation: observation.id,
       images: [
@@ -92,7 +96,7 @@ test("a photograph read by a version that finds fewer classes than its model nam
     observedOn: INOCULATED,
     note: "",
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: observation.id,
     images: [{ unit: units.get("U-1")!, digest: digest!, filename: "U1.jpg" }],

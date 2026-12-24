@@ -55,6 +55,7 @@ import {
   expireLapsedInferenceAttempts,
   finishFailedAttempt,
   lockInferenceTask,
+  restartInferenceTask,
   type Task,
   taskKey,
 } from "./tasks";
@@ -323,20 +324,12 @@ export async function completeInferenceTask(
       { kind: "inference", ...target, attempt: attempt.attempt },
       db,
     );
-    await db
-      .update(inferenceTasks)
-      .set(
-        current
-          ? { status: "succeeded", finishedAt: at, error: null }
-          : {
-              status: "queued",
-              attemptsInCycle: 0,
-              availableAt: at,
-              finishedAt: null,
-              error: null,
-            },
-      )
-      .where(taskKey(target));
+    if (current)
+      await db
+        .update(inferenceTasks)
+        .set({ status: "succeeded", finishedAt: at, error: null })
+        .where(taskKey(target));
+    else await restartInferenceTask(target, at, db);
   });
 }
 
