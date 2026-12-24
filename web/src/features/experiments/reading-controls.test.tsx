@@ -29,15 +29,17 @@ test("missing classes and unanswered manual overrides have a visible warning, ev
     reading: null,
     unfoundClasses: ["germinated"],
     exclusion: null,
+    countDrop: null,
   };
   const shown = renderToStaticMarkup(
-    <UnitDayCount modelId="seed-detector" cell={cell} />,
+    <UnitDayCount modelId="seed-detector" observations={[day]} cell={cell} />,
   );
   expect(shown).toContain("Germinated");
   expect(shown).toContain("triangle-alert");
   const fallback = renderToStaticMarkup(
     <UnitDayCount
       modelId="seed-detector"
+      observations={[day]}
       cell={{
         ...cell,
         unfoundClasses: [],
@@ -51,6 +53,7 @@ test("missing classes and unanswered manual overrides have a visible warning, ev
   const removed = renderToStaticMarkup(
     <UnitDayCount
       modelId="seed-detector"
+      observations={[day]}
       cell={{
         ...cell,
         image: null,
@@ -60,6 +63,48 @@ test("missing classes and unanswered manual overrides have a visible warning, ev
     />,
   );
   expect(removed).toContain("Discarded");
+});
+test("a count shows the one doubt most worth checking, and small doubts only in its details", () => {
+  const [earlier, day] = [observation(1), observation(2)];
+  const shown = (
+    uncertainty: Parameters<typeof photograph>[2],
+    overrides: Partial<Parameters<typeof UnitDayCount>[0]["cell"]> = {},
+  ) =>
+    renderToStaticMarkup(
+      <UnitDayCount
+        modelId="seed-detector"
+        observations={[earlier, day]}
+        cell={{
+          image: photograph("unit", day, uncertainty),
+          manual: null,
+          reading: { source: "detection", count: 18 },
+          unfoundClasses: [],
+          exclusion: null,
+          countDrop: null,
+          ...overrides,
+        }}
+      />,
+    );
+  const doubtful = {
+    uncertainty: { boxes: 18, lowConfidenceCount: 6, minScore: 0.31 },
+  };
+  expect(shown({})).not.toContain("<svg");
+  expect(shown(doubtful)).toContain("scan-search");
+  expect(shown(doubtful)).toContain("6 of 18 boxes scored below 50%");
+  expect(
+    shown({
+      uncertainty: { boxes: 18, lowConfidenceCount: 1, minScore: 0.45 },
+    }),
+  ).not.toContain("<svg");
+  expect(
+    shown(doubtful, { reading: { source: "review", count: 18 } }),
+  ).not.toContain("<svg");
+  const fallen = shown(doubtful, {
+    countDrop: { previousCount: 22, previousObservation: earlier.id },
+  });
+  expect(fallen).toContain("trending-down");
+  expect(fallen).toContain("Below the 22 counted on Sep 1, 2026");
+  expect(fallen).not.toContain("scan-search");
 });
 test("recording uses a free calendar date from today or inoculation, across month boundaries", () => {
   const days = [

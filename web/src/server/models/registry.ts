@@ -33,6 +33,7 @@ import {
 } from "../infra/db/client";
 import { refusingUnique } from "../infra/db/errors";
 import { models, modelVersions } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { heldBy, modelRecords } from "./records";
 
 export function toModel(row: typeof models.$inferSelect): Model {
@@ -40,7 +41,8 @@ export function toModel(row: typeof models.$inferSelect): Model {
     id: row.id,
     name: row.name,
     classes: row.classes,
-    countedClasses: row.countedClasses,
+    numeratorClasses: row.numeratorClasses,
+    denominatorClasses: row.denominatorClasses,
     area: row.area,
     annotation: row.annotation,
   });
@@ -134,7 +136,8 @@ export async function registerModel(
     !existing ||
     !sameModel(existing, {
       ...model,
-      countedClasses: existing.countedClasses,
+      numeratorClasses: existing.numeratorClasses,
+      denominatorClasses: existing.denominatorClasses,
       area: existing.area,
       annotation: existing.annotation,
     })
@@ -152,9 +155,13 @@ export async function createModel(
 ): Promise<Model> {
   const model = modelSchema.parse({
     ...request,
-    countedClasses: chosenClasses(
+    numeratorClasses: chosenClasses(
       request.classes,
-      request.countedClasses ?? request.classes,
+      request.numeratorClasses ?? request.classes,
+    ),
+    denominatorClasses: chosenClasses(
+      request.classes,
+      request.denominatorClasses ?? request.classes,
     ),
     area: request.area ?? DEFAULT_MODEL_AREA,
     annotation: { ...DEFAULT_MODEL_ANNOTATION, ...request.annotation },
@@ -180,7 +187,8 @@ export async function setModelSettings(
   const [row] = await db
     .update(models)
     .set({
-      countedClasses: chosenClasses(classes, request.countedClasses),
+      numeratorClasses: chosenClasses(classes, request.numeratorClasses),
+      denominatorClasses: chosenClasses(classes, request.denominatorClasses),
       area: request.area,
       annotation: request.annotation,
     })
@@ -245,7 +253,10 @@ export async function registerModelVersion(
     })
     .onConflictDoNothing()
     .returning();
-  if (inserted) return toModelVersion(inserted);
+  if (inserted) {
+    inferenceDemandChanged(db);
+    return toModelVersion(inserted);
+  }
   const existing = await readModelVersion(version.id, db);
   if (!existing || !sameModelVersion(existing, version)) {
     throw new Error(
@@ -286,6 +297,7 @@ export async function setCurrentVersion(
       .update(models)
       .set({ currentVersionId: version.id })
       .where(eq(models.id, ref.model));
+    inferenceDemandChanged(db);
     return version;
   });
 }
@@ -329,6 +341,7 @@ async function changeRetirement(
         .returning(),
       "model_versions",
     );
+    inferenceDemandChanged(db);
     return toModelVersion(updated);
   });
 }
@@ -351,12 +364,21 @@ export async function installBuiltinModels(db: Executor): Promise<void> {
 }
 
 function modelColumns(model: Model) {
-  const { id, name, classes, countedClasses, area, annotation } = model;
+  const {
+    id,
+    name,
+    classes,
+    numeratorClasses,
+    denominatorClasses,
+    area,
+    annotation,
+  } = model;
   return {
     id,
     name,
     classes: [...classes],
-    countedClasses: [...countedClasses],
+    numeratorClasses: [...numeratorClasses],
+    denominatorClasses: [...denominatorClasses],
     area,
     annotation,
   };

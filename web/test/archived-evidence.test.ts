@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
+import { requiredManualClasses } from "../src/domain/experiments/measurement";
 import type { Tally } from "../src/domain/models/classes";
 import { experimentWorkbook } from "../src/features/experiments/workbook";
 import { executeAgentOperation } from "../src/server/agent/execution";
@@ -10,8 +11,8 @@ import { listSampleOverviews } from "../src/server/corpus/records";
 import { createObservation } from "../src/server/experiments/observations";
 import {
   archiveExperiment,
+  experimentDesign,
   recordCultureEvents,
-  recordManualReadings,
   unarchiveExperiment,
 } from "../src/server/experiments/public";
 import {
@@ -24,18 +25,17 @@ import {
 } from "../src/server/inference/public";
 import { database } from "../src/server/infra/db/client";
 import {
-  experimentArchivedImagePins,
   experimentCultureEvents,
-  experimentManualReadings,
+  manualReadingHeads,
   users,
 } from "../src/server/infra/db/schema";
 import { createModel, setCurrentVersion } from "../src/server/models/registry";
-import { experimentDesign } from "../src/server/queries/experiment-design";
 import { experimentFrame } from "../src/server/queries/experiment-frame";
-import { experimentRecordsDetail } from "../src/server/queries/experiment-records-detail";
+import { readResult } from "../src/server/queries/read-result";
 import { signInAs } from "../src/server/testing/auth";
 import {
   createExperiment,
+  enterCounts,
   observeImages,
   unitSeries,
   unitsOf,
@@ -61,7 +61,7 @@ const seed = (id: string, x: number) => ({
 /** Everything the workbench and the workbook say about one experiment. */
 async function reads(experiment: string) {
   const db = await database();
-  const records = (await experimentRecordsDetail(experiment))!;
+  const { result, release } = (await readResult(experiment, "live"))!;
   const units = await unitsOf(experiment);
   const frame = await experimentFrame(
     (await experimentDesign(experiment, db))!,
@@ -74,10 +74,10 @@ async function reads(experiment: string) {
     shown.push({ review, unclear, failure, series: series.observations });
   }
   return {
-    images: [...records.images].sort((a, b) =>
-      a.filename.localeCompare(b.filename),
-    ),
-    workbook: experimentWorkbook(records, "2026-09-01"),
+    images: result.rows
+      .flatMap(({ cells }) => cells.flatMap(({ image }) => image ?? []))
+      .sort((a, b) => a.filename.localeCompare(b.filename)),
+    workbook: experimentWorkbook(result, "2026-09-01", release),
     progress: frame.progress,
     pendingAiImages: frame.pendingAiImages,
     shown,
@@ -185,20 +185,12 @@ test("an archived experiment keeps its evidence while active readings follow the
   expect(await reads(archived.experiment.id)).toEqual(frozen);
 
   await unarchiveExperiment({ experiment: archived.experiment.id });
-  expect(
-    await (
-      await database()
-    ).$count(
-      experimentArchivedImagePins,
-      eq(experimentArchivedImagePins.experimentId, archived.experiment.id),
-    ),
-  ).toBe(0);
   expect((await reads(archived.experiment.id)).images).toMatchObject([
     { state: "reviewed", annotationTally: { seed: 2 }, unclear: false },
     { state: "analyzed", detectionTally: { seed: 5 }, unclear: true },
   ]);
 
-  // Archiving while a framing has no detection yet pins the lack of one.
+  // Archiving while a framing has no detection yet keeps the lack of one.
   await setImageDishOverride({
     digest: read,
     override: { kind: "dish", circle: FIXTURE_COVERAGE.circle },
@@ -211,8 +203,8 @@ test("an archived experiment keeps its evidence while active readings follow the
 });
 
 test("manual readings and culture events name whoever recorded them", async () => {
-  const web = (await signInAs("member")).user.id;
-  const agent = (await signInAs("member")).user.id;
+  const web = (await signInAs("member")).user;
+  const agent = (await signInAs("member")).user;
   const experiment = await createExperiment({
     name: "Recorded by",
     inoculatedOn: "2026-08-01",
@@ -224,7 +216,9 @@ test("manual readings and culture events name whoever recorded them", async () =
     observedOn: "2026-08-08",
     note: "",
   });
-  const tally = Object.fromEntries(day.countedClasses.map((name) => [name, 1]));
+  const tally = Object.fromEntries(
+    requiredManualClasses(experiment.measurement, day).map((name) => [name, 1]),
+  );
   const reading = {
     experiment: experiment.id,
     observation: day.id,
@@ -234,12 +228,12 @@ test("manual readings and culture events name whoever recorded them", async () =
   const recordedBy = async () => ({
     reading: (
       await db
-        .select({ by: experimentManualReadings.recordedBy })
-        .from(experimentManualReadings)
+        .select({ by: manualReadingHeads.recordedBy })
+        .from(manualReadingHeads)
         .where(
           and(
-            eq(experimentManualReadings.experimentId, experiment.id),
-            eq(experimentManualReadings.unitId, units.get("A-1")!),
+            eq(manualReadingHeads.experimentId, experiment.id),
+            eq(manualReadingHeads.unitId, units.get("A-1")!),
           ),
         )
     )[0]?.by,
@@ -251,7 +245,7 @@ test("manual readings and culture events name whoever recorded them", async () =
     ).map((row) => row.by),
   });
 
-  await recordManualReadings(reading, undefined, web);
+  await enterCounts(reading, undefined, web.id);
   await recordCultureEvents(
     {
       experiment: experiment.id,
@@ -260,15 +254,29 @@ test("manual readings and culture events name whoever recorded them", async () =
       type: "contaminated",
     },
     undefined,
-    web,
+    web.id,
   );
-  expect(await recordedBy()).toEqual({ reading: web, events: [web] });
+  expect(await recordedBy()).toEqual({ reading: web.name, events: [web.id] });
 
+  // Entering the same count again is no new count, so it stays with whoever made it.
+  const [standing] = await enterCounts(reading, undefined, agent.id);
+  expect((await recordedBy()).reading).toBe(web.name);
+  const recounted = {
+    ...reading,
+    readings: [
+      {
+        unit: units.get("A-1")!,
+        tally: { ...tally, germinated: 9 },
+        expectedRevisionId: standing!.revisionId,
+      },
+    ],
+  };
   expect(
-    await executeAgentOperation("enter-manual-readings", reading, agent),
+    await executeAgentOperation("enter-manual-readings", recounted, agent.id),
   ).toMatchObject({ ok: true });
-  expect((await recordedBy()).reading).toBe(agent);
+  expect((await recordedBy()).reading).toBe(agent.name);
 
-  await db.delete(users).where(eq(users.id, web));
-  expect(await recordedBy()).toEqual({ reading: agent, events: [null] });
+  // A count keeps its author's name. An event names an account, which is gone.
+  await db.delete(users).where(inArray(users.id, [web.id, agent.id]));
+  expect(await recordedBy()).toEqual({ reading: agent.name, events: [null] });
 });

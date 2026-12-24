@@ -1,3 +1,5 @@
+import { imageFilenameSchema } from "../images/schema";
+
 export function replicateCodes(
   treatment: string,
   replicates: number,
@@ -47,23 +49,46 @@ export function suggestUnit(
   return prefixed.length === 1 ? prefixed[0]! : null;
 }
 
+/** Names a photograph after the unit it was taken for, so that it finds the unit again from anywhere. */
+export function unitPhotoFilename(code: string, filename: string): string {
+  if (suggestUnit(filename, [code])) return filename;
+  const named = imageFilenameSchema.safeParse(`${code} ${filename}`);
+  return named.success ? named.data : filename;
+}
+
 function compareFilenames(left: string, right: string): number {
   return filenameStem(left).localeCompare(filenameStem(right), "en", {
     numeric: true,
   });
 }
 
+/**
+ * Pairs photographs with units in shooting order. One with an `order`, the place of its dish in a sorted
+ * batch, takes the unit at that place: a dish without its photograph leaves its unit blank rather than
+ * moving every later photograph onto the wrong one. The others follow after the last of the `dishes`.
+ */
 export function pairInOrder<Id>(
-  images: readonly { id: Id; filename: string }[],
+  images: readonly { id: Id; filename: string; order?: number }[],
   units: readonly string[],
+  dishes = 0,
 ): Map<Id, string> {
-  const shot = [...images].sort((left, right) =>
-    compareFilenames(left.filename, right.filename),
+  const placed = ({ order = Number.MAX_SAFE_INTEGER }: { order?: number }) =>
+    order;
+  const shot = [...images].sort(
+    (left, right) =>
+      placed(left) - placed(right) ||
+      compareFilenames(left.filename, right.filename),
   );
   const pairs = new Map<Id, string>();
-  shot.forEach((image, index) => {
-    const unit = units[index];
-    if (unit !== undefined) pairs.set(image.id, unit);
-  });
+  const taken = new Set<string>();
+  let next = dishes;
+  for (const { id, order } of shot) {
+    const place = order ?? next;
+    next = Math.max(next, place + 1);
+    const unit = units[place];
+    if (unit === undefined || taken.has(unit)) continue;
+    taken.add(unit);
+    pairs.set(id, unit);
+  }
   return pairs;
 }

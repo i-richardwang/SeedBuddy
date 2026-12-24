@@ -1,27 +1,34 @@
-import { unitPageShown } from "../../domain/experiments/paging";
+import { unitPageOf, unitPageShown } from "../../domain/experiments/paging";
 import type {
   ExperimentDesign,
   ExperimentView,
   ExperimentViewRead,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
+import { experimentDesign, type KeptResult } from "../experiments/public";
 import { type Executor, snapshot } from "../infra/db/client";
-import { experimentDesign } from "./experiment-design";
 import { experimentFrame } from "./experiment-frame";
-import { experimentSummary } from "./experiment-summary";
 import { experimentUnitPage } from "./experiment-unit-page";
 import { modelOptions, versionOptions } from "./model-options";
+import {
+  archivedResult,
+  keptDesign,
+  readResult,
+  resultContext,
+} from "./read-result";
 
 export function experimentPage(experimentId: string, view: ExperimentView) {
   return snapshot(async (db) => {
-    const design = await experimentDesign(experimentId, db);
-    if (!design) return null;
+    const live = await experimentDesign(experimentId, db);
+    if (!live) return null;
+    const kept = await archivedResult(live, db);
+    const design = kept ? keptDesign(live, kept) : live;
     // Fetch frame in parallel with the view to avoid serializing the common valid-page path.
     const [frame, models, versions, shown] = await Promise.all([
       experimentFrame(design, db),
       modelOptions(db),
       versionOptions(design.experiment.modelId, db),
-      readView(design, view, db),
+      readView(live, kept, view, db),
     ]);
     return "instead" in shown
       ? shown
@@ -30,7 +37,8 @@ export function experimentPage(experimentId: string, view: ExperimentView) {
 }
 
 async function readView(
-  design: ExperimentDesign,
+  live: ExperimentDesign,
+  kept: KeptResult | null,
   view: ExperimentView,
   db: Executor,
 ): Promise<ExperimentViewRead | { instead: UnitPageRequest }> {
@@ -38,12 +46,24 @@ async function readView(
     case "units": {
       const shown = unitPageShown(
         view.units,
-        await experimentUnitPage(design, view.units, db),
+        kept
+          ? unitPageOf(
+              kept.result.rows,
+              kept.result.design.treatments,
+              view.units,
+            )
+          : await experimentUnitPage(live, view.units, db),
       );
       return "instead" in shown ? shown : { tab: "units", units: shown.page };
     }
-    case "summary":
-      return { tab: "summary", summary: await experimentSummary(design, db) };
+    case "summary": {
+      const read = kept ?? (await readResult(live.experiment.id, "live", db))!;
+      return {
+        tab: "summary",
+        summary: read.result.summary,
+        fingerprint: resultContext(read).fingerprint,
+      };
+    }
     case "treatments":
       return { tab: "treatments" };
   }

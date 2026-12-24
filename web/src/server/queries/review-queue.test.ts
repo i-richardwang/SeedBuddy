@@ -17,7 +17,9 @@ import {
   type CultureEvent,
   type CultureEventType,
 } from "../../domain/experiments/culture-events";
+import { dayCountings } from "../../domain/experiments/measurement";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
+import { measuredDay, sameDay } from "../../domain/experiments/testing";
 import type { Tally } from "../../domain/models/classes";
 import { createObservation } from "../experiments/observations";
 import { updateExperiment } from "../experiments/public";
@@ -30,18 +32,18 @@ import {
   changesetImages,
   changesetOps,
   experimentCultureEvents,
-  experimentManualReadings,
-  experimentObservationImages,
+  experimentManualReadingRevisions,
   experimentUnits,
   images,
 } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
 import { createModel } from "../models/registry";
-import { createExperiment } from "../testing/experiments";
+import { createExperiment, placePhotos } from "../testing/experiments";
 import { readNavigation } from "./unit-detail";
 
 const RECORDED = "2026-08-20T00:00:00.000Z";
 const EDGE = 64;
+const CLASSES = ["germinated", "ungerminated"] as const;
 const DAYS = ["before", "asked", "after"] as const;
 type Day = (typeof DAYS)[number];
 
@@ -81,13 +83,10 @@ function everyUnit(
   days: Record<Day, ExperimentObservation>,
   treatments: string[],
 ): Unit[] {
-  const [counted] = days.asked.countedClasses;
   const tallies: Record<(typeof MANUAL)[number], Tally | null> = {
     none: null,
-    partial: { [counted!]: 1 },
-    complete: Object.fromEntries(
-      days.asked.countedClasses.map((name) => [name, 1]),
-    ),
+    partial: { [CLASSES[0]]: 1 },
+    complete: Object.fromEntries(CLASSES.map((name) => [name, 1])),
   };
   const units = EVENTS.flatMap((events) =>
     MANUAL.flatMap((manual) =>
@@ -130,7 +129,7 @@ async function store(
   const own = { experimentId: experiment.id };
   const added = {
     id: "box",
-    class: days.asked.countedClasses[0]!,
+    class: CLASSES[0],
     bbox: { x: 1, y: 1, width: 4, height: 4 },
   };
   const change = {
@@ -141,30 +140,34 @@ async function store(
     units.map(({ id, code, treatment }) => ({
       ...own,
       id,
+      dishId: id,
       code,
       treatmentId: treatment,
     })),
   );
   await db.insert(images).values(
-    units.map(({ digest, unclear }) => ({
+    units.map(({ digest }) => ({
       id: digest,
       width: EDGE,
       height: EDGE,
       bytes: 1,
-      unclear,
+      // These fixtures have no pixels for another test's analysis worker to read.
+      dishOverride: { kind: "full" as const },
+      dishFramingDigest: "full",
       receivedAt: at,
     })),
   );
-  await db.insert(experimentObservationImages).values(
-    units.map(({ id, digest, code }) => ({
-      ...own,
-      id: randomUUID(),
-      unitId: id,
-      observationId: days.asked.id,
-      imageId: digest,
+  // Place photos before recording the events that take some units off the bench.
+  await placePhotos({
+    experiment: experiment.id,
+    observation: days.asked.id,
+    images: units.map(({ id, digest, code, unclear }) => ({
+      unit: id,
+      digest,
+      unclear,
       filename: `${code}.jpg`,
     })),
-  );
+  });
   await db.insert(experimentCultureEvents).values(
     units.flatMap(({ id: unitId, events }) =>
       events.map(({ id, type, observation }) => ({
@@ -177,21 +180,21 @@ async function store(
       })),
     ),
   );
-  await db.insert(experimentManualReadings).values(
-    units.flatMap(({ id, manual }) =>
-      manual
-        ? [
-            {
-              ...own,
-              unitId: id,
-              observationId: days.asked.id,
-              tally: manual,
-              recordedAt: at,
-            },
-          ]
-        : [],
-    ),
+  const counts = units.flatMap(({ id, manual }) =>
+    manual
+      ? [
+          {
+            ...own,
+            id: randomUUID(),
+            unitId: id,
+            observationId: days.asked.id,
+            tally: manual,
+            recordedAt: at,
+          },
+        ]
+      : [],
   );
+  await db.insert(experimentManualReadingRevisions).values(counts);
   const revisions = units.flatMap(({ digest, annotation }) =>
     annotation === "none"
       ? []
@@ -303,16 +306,19 @@ function needsReview(
   }));
   const asked = DAYS.indexOf("asked");
   const { exclusion } = unitAnalysis(
-    { events: unit.events, baseline: null },
+    { events: unit.events, baseline: null, initialCount: null },
     evidence,
     frame,
   ).days[asked]!;
-  const reading = cellReading(evidence[asked], days.asked);
+  // A photograph still matters while any count of the day would come from it.
+  const byHand = dayCountings(frame.experiment.measurement, days.asked).every(
+    (counting) => cellReading(evidence[asked], counting)?.source === "manual",
+  );
   const pending =
     unit.annotation !== "confirmed" ||
     unit.proposal === "change" ||
     unit.proposal === "scan";
-  return exclusion === null && reading?.source !== "manual" && pending;
+  return exclusion === null && !byHand && pending;
 }
 
 test("the review queue agrees with the domain on every unit, in unit order", async () => {
@@ -320,7 +326,7 @@ test("the review queue agrees with the domain on every unit, in unit order", asy
   const model = await createModel({
     id: "review-queue-matrix",
     name: "Review queue matrix",
-    classes: ["germinated", "ungerminated"],
+    classes: [...CLASSES],
   });
   const experiment = await createExperiment({
     model: model.id,
@@ -359,7 +365,13 @@ test("the review queue agrees with the domain on every unit, in unit order", asy
   );
   await store(experiment, days, units);
 
-  for (const countsUnclear of [false, true]) {
+  const visible = [...CLASSES];
+  for (const [countsUnclear, measurement] of [
+    [false, measuredDay(visible, visible)],
+    [true, measuredDay(visible, visible)],
+    [false, measuredDay(["germinated"], visible)],
+    [false, sameDay(["germinated"], visible)],
+  ] as const) {
     const current = await updateExperiment({
       experiment: experiment.id,
       name: experiment.name,
@@ -369,8 +381,9 @@ test("the review queue agrees with the domain on every unit, in unit order", asy
       explantType: "",
       plantMaterial: "",
       countsUnclear,
+      measurement,
     });
-    const frame = analysisFrame({ countsUnclear }, observations);
+    const frame = analysisFrame({ countsUnclear, measurement }, observations);
     for (const treatment of [null, blanks[1]!.treatment]) {
       // A treatment's blank unit comes first and has no photograph, so it never joins the queue.
       const shown = blanks

@@ -10,20 +10,40 @@ import {
   useState,
 } from "react";
 
+import {
+  analysisFrame,
+  unitAnalysis,
+} from "../src/domain/experiments/analysis";
+import {
+  type TreatmentEvidence,
+  type TreatmentEvidenceRequest,
+  treatmentEvidence,
+} from "../src/domain/experiments/evidence";
+import { rateKind } from "../src/domain/experiments/measurement";
 import type {
   ArchiveGaps,
   ExperimentFrame,
   ExperimentOverview,
+  ManualEntryRow,
   UnitDetail,
   UnitPage,
 } from "../src/domain/experiments/read-model";
+import type { ResultRelease } from "../src/domain/experiments/releases";
+import {
+  diffResults,
+  experimentResult,
+  type ResultOverview,
+} from "../src/domain/experiments/result";
 import { MAX_UNIT_QUERY_LENGTH } from "../src/domain/experiments/schema";
 import {
   counted,
   event,
+  fixedCount,
+  measuredDay,
   observation,
   photograph,
   records,
+  sameDay,
 } from "../src/domain/experiments/testing";
 import { m } from "../src/paraglide/messages";
 import {
@@ -64,10 +84,12 @@ const emitBeforeNavigate = (event: {
     listener({ toLocation: {}, ...event });
   }
 };
+let invalidations = 0;
 const router = {
   state: { isLoading: false },
   latestLocation: { href: "/experiments/exp-k" },
   invalidate: async () => {
+    invalidations++;
     emitBeforeNavigate({
       hrefChanged: true,
       pathChanged: false,
@@ -88,6 +110,7 @@ const router = {
 };
 mock.module("@tanstack/react-router", () => ({
   ...routerModule,
+  useNavigate: () => router.navigate,
   useRouter: () => router,
   Link: ({
     children,
@@ -118,12 +141,63 @@ mock.module("../src/functions/photos", () => ({
 }));
 const calls: unknown[] = [];
 let gaps: ArchiveGaps = { waiting: 0, failed: 0, unread: 0 };
+/** What the next save of manual counts is refused with. */
+let refusal: unknown = null;
+let entryRows: ManualEntryRow[] = [];
+let evidence: (
+  request: TreatmentEvidenceRequest,
+) => TreatmentEvidence | null = () => null;
 const functions = await import("../src/functions/experiments");
 mock.module("../src/functions/experiments", () => ({
   ...functions,
   updateManualReadings: async ({ data }: { data: unknown }) => {
     calls.push(data);
+    if (refusal !== null) {
+      const thrown = refusal;
+      refusal = null;
+      throw thrown;
+    }
     return [];
+  },
+  getManualEntry: async () => entryRows,
+  getTreatmentEvidence: async ({
+    data,
+  }: {
+    data: TreatmentEvidenceRequest;
+  }) => {
+    calls.push(data);
+    return evidence(data);
+  },
+  createExperimentRelease: async ({
+    data,
+  }: {
+    data: { label: string; note: string };
+  }): Promise<ResultRelease> => {
+    calls.push(data);
+    return { ...released, id: "release-2", version: 2, ...data };
+  },
+  getReleaseComparison: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+    return diffResults(frozen, current);
+  },
+  getReleaseSummary: async ({
+    data,
+  }: {
+    data: unknown;
+  }): Promise<ResultOverview> => {
+    calls.push(data);
+    return {
+      design: frozen.design,
+      summary: frozen.summary,
+      release: released,
+      fingerprint: "kept",
+    };
+  },
+  updateExperiment: async ({ data }: { data: unknown }) => {
+    calls.push(data);
+  },
+  updateUnitInitialCounts: async ({ data }: { data: unknown }) => {
+    calls.push(data);
   },
   getExperimentArchiveGaps: async () => gaps,
   archiveExperiment: async ({ data }: { data: unknown }) => {
@@ -170,8 +244,8 @@ const { UnitWorkbench } =
   await import("../src/features/experiments/UnitWorkbench");
 const { ExperimentMenu } =
   await import("../src/features/experiments/ExperimentMenu");
-const { ObservationDialog } =
-  await import("../src/features/experiments/ObservationDialog");
+const { ExperimentDialog } =
+  await import("../src/features/experiments/ExperimentDialog");
 const { ExperimentsTable, experimentSearchText } =
   await import("../src/features/experiments/ExperimentsTable");
 type ExperimentTableSearch =
@@ -180,19 +254,26 @@ const { RecordCultureEventDialog } =
   await import("../src/features/experiments/RecordCultureEventDialog");
 const { TreatmentSummary } =
   await import("../src/features/experiments/TreatmentSummary");
+const { ReleasesDrawer } =
+  await import("../src/features/experiments/ReleasesDrawer");
 const { UnitsTable } = await import("../src/features/experiments/UnitsTable");
+const { DayComparison, DayCountsSection } =
+  await import("../src/features/experiments/DayComparison");
 const { DesignField } = await import("../src/features/experiments/DesignField");
+const { EnterManualReadingsDialog } =
+  await import("../src/features/experiments/EnterManualReadingsDialog");
 const { Button } = await import("../src/ui/kit/Button");
 const { ModalHost } = await import("../src/ui/kit/Modal");
 const source = records();
-const first = observation(1, ["germinated"]);
-const second = observation(2, ["germinated"]);
+const first = observation(1);
+const second = observation(2);
 const unit = {
   id: "unit",
   code: "A1",
   treatment: "treatment",
   events: [],
   baseline: null,
+  initialCount: null,
 };
 const treatment = {
   id: unit.treatment,
@@ -201,14 +282,20 @@ const treatment = {
   factor: null,
   position: 1,
 };
-const photo = { ...photograph(unit.id, first), width: 100, height: 100 };
+const photo = {
+  ...photograph(unit.id, first),
+  width: 100,
+  height: 100,
+  dish: null,
+};
 const manual = counted(unit.id, first, { germinated: 7 });
-const series: UnitDetail = {
+const series: Omit<UnitDetail, "analysis"> = {
   experiment: source.experiment,
   unit,
   treatments: [treatment],
   observation: first.id,
   records: [{ record: "count", recordedBy: "Lin" }],
+  manualHistory: [],
   removable: false,
   observations: [
     { observation: first, image: photo, manual },
@@ -262,10 +349,20 @@ const queue = {
   next: null,
   nextPending: null,
 };
-const show = (value: UnitDetail) =>
+const show = (value: typeof series) =>
   render(
     <UnitWorkbench
-      series={value}
+      series={{
+        ...value,
+        analysis: unitAnalysis(
+          value.unit,
+          value.observations,
+          analysisFrame(
+            value.experiment,
+            value.observations.map((day) => day.observation),
+          ),
+        ),
+      }}
       tags={[]}
       table={table}
       pendingQueue={queue}
@@ -290,13 +387,114 @@ assert.ok(
 );
 await press(button(m.unit_manual_edit()));
 await press(button(m.unit_manual_clear()));
+assert.ok(body.textContent.includes(m.manual_readings_clearing()));
 await press(button(m.manual_readings_save()));
 assert.deepEqual(calls.pop(), {
   experiment: source.experiment.id,
   observation: first.id,
-  readings: [{ unit: unit.id, tally: null }],
+  readings: [
+    { unit: unit.id, tally: null, expectedRevisionId: manual.revisionId },
+  ],
 });
 await waitFor(() => !byRole("dialog").length, "the manual editor closes");
+// A count someone else changed meanwhile is not overwritten: the form offers theirs to start from.
+const shownCounts = () =>
+  Array.from(byRole("dialog")[0]!.querySelectorAll("input[aria-label]")).map(
+    (input) => (input as unknown as HTMLInputElement).value,
+  );
+const latest = {
+  ...manual,
+  revisionId: "9e3bb3f6-3f5f-4d6c-9a0c-0f4f6a1d2b3c",
+  tally: { ungerminated: 1, germinated: 8 },
+};
+await press(button(m.unit_manual_edit()));
+await press(button(m.unit_manual_clear()));
+refusal = {
+  kind: "business_failure",
+  code: "manual_reading_conflict",
+  category: "conflict",
+  details: {
+    overtaken: [{ id: "11111111-1111-4111-8111-111111111111", code: "A1" }],
+  },
+};
+entryRows = [
+  { unit: { id: "neighbour", code: "A0" }, manual: null, photographed: null },
+  { unit, manual: latest, photographed: null },
+];
+await press(button(m.manual_readings_save()));
+calls.pop();
+await waitFor(
+  () => button(m.manual_readings_load_latest()),
+  "the form offers the latest counts",
+);
+assert.ok(
+  body.textContent.includes(m.error_manual_reading_overtaken({ units: "A1" })),
+);
+await press(button(m.manual_readings_load_latest()));
+await waitFor(
+  () => !button(m.manual_readings_load_latest()),
+  "the latest counts are loaded",
+);
+assert.deepEqual(
+  shownCounts(),
+  ["8", "1"],
+  "still this unit's counts, though the whole treatment was read again",
+);
+await press(button(m.unit_manual_clear()));
+await press(button(m.manual_readings_save()));
+assert.deepEqual(calls.pop(), {
+  experiment: source.experiment.id,
+  observation: first.id,
+  readings: [
+    { unit: unit.id, tally: null, expectedRevisionId: latest.revisionId },
+  ],
+});
+await waitFor(() => !byRole("dialog").length, "the manual editor closes again");
+// Every count the unit has had that day stays readable, those withdrawn included.
+await show({
+  ...series,
+  manualHistory: [
+    {
+      id: "r3",
+      number: 3,
+      tally: { germinated: 9, ungerminated: 4 },
+      recordedAt: manual.recordedAt,
+      recordedBy: null,
+    },
+    {
+      id: "r2",
+      number: 2,
+      tally: null,
+      recordedAt: manual.recordedAt,
+      recordedBy: "Mei",
+    },
+    {
+      id: "r1",
+      number: 1,
+      tally: { germinated: 7 },
+      recordedAt: manual.recordedAt,
+      recordedBy: "Lin",
+    },
+  ],
+});
+assert.ok(!body.textContent.includes(m.manual_history_withdrawn()));
+await press(button(m.manual_history_label({ count: 3 })));
+const history = Array.from(body.querySelectorAll("section ol li")).map(
+  (item) => item.textContent,
+);
+assert.equal(history.length, 3);
+const unsigned = "#3Germinated 9 · Ungerminated 4";
+assert.ok(history[0]!.startsWith(unsigned));
+assert.ok(
+  !history[0]!.slice(unsigned.length).includes(" · "),
+  "a count whose author is not on record names nobody",
+);
+assert.ok(history[1]!.startsWith(`#2${m.manual_history_withdrawn()}Mei`));
+await show(series);
+assert.ok(
+  !body.textContent.includes(m.manual_history_label({ count: 1 })),
+  "a day never counted by hand has no history to open",
+);
 await press(button("Sep 2, 2026"));
 assert.deepEqual((navigation as { search: unknown }).search, {
   observation: second.id,
@@ -318,15 +516,62 @@ await show({
 assert.equal(polling, false);
 assert.ok(body.textContent.includes(m.model_counting_inactive()));
 assert.equal(button(m.unit_retry()), undefined);
+// A doubtful day is marked before it is opened, and the inspector says why.
+const doubtful = {
+  uncertainty: { boxes: 18, lowConfidenceCount: 6, minScore: 0.31 },
+  detectionTally: { germinated: 18 },
+};
+const doubted = (state: "analyzed" | "reviewed"): typeof series => ({
+  ...series,
+  observation: second.id,
+  shown: { ...series.shown!, observation: second },
+  observations: [
+    {
+      observation: first,
+      image: null,
+      manual: { ...manual, tally: { germinated: 22 } },
+    },
+    {
+      observation: second,
+      image: {
+        ...photo,
+        ...doubtful,
+        observation: second.id,
+        state,
+        annotationTally: state === "reviewed" ? { germinated: 18 } : null,
+      },
+      manual: null,
+    },
+  ],
+});
+const fallen = m.unit_count_drop({ count: 22, day: "Sep 1, 2026" });
+const unsure = m.unit_low_confidence({
+  low: 6,
+  boxes: 18,
+  threshold: "50%",
+  lowest: "31.0%",
+});
+const dayMark = () =>
+  body
+    .querySelector('[role="img"][aria-label*="·"]')
+    ?.getAttribute("aria-label");
+await show(doubted("analyzed"));
+assert.equal(dayMark(), [m.to_review_label(), fallen, unsure].join(" · "));
+const facts = () => body.querySelector("dl")?.textContent ?? "";
+assert.ok(facts().includes(fallen));
+assert.ok(facts().includes(m.unit_confidence_label()));
+await show(doubted("reviewed"));
+assert.equal(dayMark(), undefined);
+assert.ok(facts().includes(fallen));
+assert.ok(!facts().includes(m.unit_confidence_label()));
 // Stale manual count and unclear exclusion both offer direct manual count actions.
-const staleDay = observation(1, ["ungerminated", "germinated"]);
 await show({
   ...series,
   observations: [
     {
-      observation: staleDay,
+      observation: first,
       image: { ...photo, unclear: true },
-      manual,
+      manual: { ...manual, tally: { ungerminated: 3 } },
     },
     { observation: second, image: null, manual: null },
   ],
@@ -372,8 +617,10 @@ const archived = {
 await render(
   <ExperimentMenu
     experiment={archived}
-    modelFixed
+    observations={[]}
     hasRecords
+    releases={0}
+    onReleases={() => {}}
     models={[]}
     versions={[{ id: "old" }]}
     defaultVersionId="new"
@@ -382,8 +629,27 @@ await render(
 await press(body.querySelector('button[aria-haspopup="menu"]'));
 assert.deepEqual(
   byRole("menuitem").map((item) => item.textContent),
-  [m.experiment_export(), m.exp_reopen()],
+  [
+    m.experiment_export(),
+    m.experiment_export_long(),
+    m.release_menu(),
+    m.corpus_manage_sources(),
+    m.exp_reopen(),
+  ],
 );
+// Whether its photographs become samples is the model's business, so it is decided there.
+await press(
+  byRole("menuitem").find(
+    (item) => item.textContent === m.corpus_manage_sources(),
+  ),
+);
+assert.deepEqual(navigation, {
+  to: "/models/$model",
+  params: { model: archived.modelId },
+  search: { tab: "samples", sources: true },
+});
+navigation = undefined;
+await press(body.querySelector('button[aria-haspopup="menu"]'));
 await press(
   byRole("menuitem").find((item) => item.textContent === m.exp_reopen()),
 );
@@ -396,8 +662,10 @@ assert.deepEqual(calls.pop(), {
 await render(
   <ExperimentMenu
     experiment={archived}
-    modelFixed
+    observations={[]}
     hasRecords
+    releases={0}
+    onReleases={() => {}}
     models={[]}
     versions={[{ id: "old" }]}
     defaultVersionId={null}
@@ -419,8 +687,10 @@ const requestArchive = async () => {
     <>
       <ExperimentMenu
         experiment={source.experiment}
-        modelFixed
+        observations={[]}
         hasRecords
+        releases={0}
+        onReleases={() => {}}
         models={[]}
         versions={[]}
         defaultVersionId={null}
@@ -460,12 +730,12 @@ const other = { ...treatment, id: "other", name: "Second", position: 2 };
 const counts = { n: 1, mean: 19, sd: null, se: null };
 await render(
   <TreatmentSummary
-    experiment={source.experiment.id}
-    modelId={source.model.id}
+    experiment={source.experiment}
     treatments={[treatment, other]}
     observations={[first, second]}
+    fingerprint="now"
     summary={{
-      first: first.id,
+      rateKind: "rate",
       unrated: [{ id: unit.id, code: unit.code, gap: "zero" }],
       cells: [
         {
@@ -473,12 +743,14 @@ await render(
           observation: second.id,
           count: counts,
           rate: null,
+          compositionChange: { count: null, rate: null },
         },
         {
           treatment: other.id,
           observation: second.id,
           count: counts,
           rate: { ...counts, mean: 0.5 },
+          compositionChange: { count: null, rate: null },
         },
       ],
     }}
@@ -491,6 +763,451 @@ assert.ok(
 );
 await press(button(m.summary_measure_count()));
 assert.ok(body.querySelector("table")?.textContent.includes("19.0"));
+// Every observation counts the same thing, so a treatment's line has one stroke.
+const summaryOf = (
+  measurement: ExperimentFrame["experiment"]["measurement"],
+  rate: typeof counts | null,
+) => (
+  <TreatmentSummary
+    key={measurement.baselineMode}
+    experiment={{ ...source.experiment, measurement }}
+    treatments={[treatment]}
+    observations={[first, second, observation(3), observation(4)]}
+    fingerprint="now"
+    summary={{
+      rateKind: rateKind(measurement),
+      unrated: [],
+      cells: [1, 2, 3, 4].map((day) => ({
+        treatment: treatment.id,
+        observation: observation(day).id,
+        count: counts,
+        rate,
+        compositionChange: { count: null, rate: null },
+      })),
+    }}
+    empty={null}
+  />
+);
+await render(summaryOf(measuredDay(), null));
+assert.deepEqual(
+  [...body.querySelectorAll("path.recharts-line-curve")].map(
+    (path) => (path.getAttribute("d")?.match(/[ML]/g) ?? []).length,
+  ),
+  [4],
+);
+// The charts, the table and the switch all name a visible proportion as one.
+await render(summaryOf(sameDay(), { ...counts, mean: 0.5 }));
+assert.ok(!body.textContent.includes(m.summary_measure_rate()));
+for (const title of [
+  m.summary_longitudinal({ measure: m.visible_proportion_label() }),
+  m.summary_chart_title({ measure: m.visible_proportion_label() }),
+])
+  assert.ok(body.textContent.includes(title), title);
+assert.ok(
+  body
+    .querySelector("table")
+    ?.textContent.includes(m.visible_proportion_label()),
+);
+await render(summaryOf(fixedCount(50), { ...counts, mean: 0.5 }));
+assert.ok(!body.textContent.includes(m.visible_proportion_label()));
+assert.ok(
+  body.textContent.includes(
+    m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
+  ),
+);
+// An experiment whose records are gone but whose result is published still cannot be deleted.
+for (const [count, disabled] of [
+  [0, false],
+  [1, true],
+] as const) {
+  await render(
+    <ExperimentMenu
+      key={count}
+      experiment={source.experiment}
+      observations={[]}
+      hasRecords={false}
+      releases={count}
+      onReleases={() => {}}
+      models={[]}
+      versions={[]}
+      defaultVersionId={null}
+    />,
+  );
+  await press(body.querySelector('button[aria-haspopup="menu"]'));
+  const item = byRole("menuitem").find(
+    (item) => item.textContent === m.experiment_menu_delete(),
+  );
+  assert.equal(item?.getAttribute("aria-disabled") === "true", disabled);
+}
+
+// Any number in the summary opens the units behind it, counted or not.
+const dishes = ["a", "b", "c"].map((id, index) => ({
+  ...unit,
+  id,
+  code: `A${index + 1}`,
+}));
+const [kept, lost, late] = dishes.map(({ id }) => id) as [
+  string,
+  string,
+  string,
+];
+const signed = { number: 2, recordedBy: "Mei" };
+const currentRecords = {
+  ...source,
+  experiment: { ...source.experiment, measurement: fixedCount(50) },
+  treatments: [treatment],
+  observations: [first, second],
+  units: [
+    dishes[0]!,
+    { ...dishes[1]!, events: [event("contaminated", second)] },
+    dishes[2]!,
+  ],
+  images: [
+    photograph(lost, second, { detectionTally: { germinated: 5 } }),
+    photograph(late, second, {
+      detectionTally: { germinated: 45 },
+      uncertainty: { boxes: 45, lowConfidenceCount: 9, minScore: 0.31 },
+    }),
+  ],
+  manualReadings: [
+    counted(kept, first, { germinated: 40 }),
+    counted(lost, first, { germinated: 10 }),
+    { ...counted(kept, second, { germinated: 40 }), ...signed },
+  ],
+};
+const current = experimentResult(currentRecords);
+const frozen = experimentResult({
+  ...currentRecords,
+  effectiveVersionId: "v1",
+  units: dishes,
+});
+const released: ResultRelease = {
+  id: "release-1",
+  experiment: source.experiment.id,
+  version: 1,
+  kind: "published",
+  label: "Mid-term",
+  note: "For the group meeting",
+  createdAt: manual.recordedAt,
+  createdBy: "Lin",
+  effectiveVersionId: "v1",
+};
+const days = current.design.observations;
+evidence = (request) =>
+  request.release === null
+    ? treatmentEvidence(current, request, { release: null, fingerprint: "now" })
+    : treatmentEvidence(frozen, request, {
+        release: released,
+        fingerprint: "kept",
+      });
+await render(
+  <TreatmentSummary
+    key="evidence"
+    experiment={currentRecords.experiment}
+    treatments={[treatment]}
+    observations={days}
+    fingerprint="now"
+    summary={current.summary}
+    empty={null}
+  />,
+);
+const changedNote = m.composition_changed({
+  day: "Sep 1, 2026",
+  left: "1",
+  joined: "1",
+});
+assert.equal(
+  body.querySelectorAll(`table [aria-label="${changedNote}"]`).length,
+  1,
+  "only the day whose units differ is marked",
+);
+await press(
+  Array.from(body.querySelectorAll("td button")).find((node) =>
+    node.textContent.includes(
+      m.evidence_open({ treatment: treatment.name, day: "Sep 2, 2026" }),
+    ),
+  ),
+);
+const drawer = () => byRole("dialog")[0]?.textContent ?? "";
+await waitFor(() => drawer(), "the evidence opens");
+assert.deepEqual(calls.pop(), {
+  experiment: source.experiment.id,
+  release: null,
+  treatment: treatment.id,
+  observation: second.id,
+});
+assert.ok(!drawer().includes(m.evidence_stale_title()));
+// 40/50 and 45/50 count; the contaminated unit is listed with its reason and its numbers.
+for (const text of [
+  "85.0% ± 7.1%",
+  m.summary_n({ count: 2 }),
+  m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
+  "40 / 50",
+  "Manual count #2 · Mei",
+  m.measurement_mode_fixed_count(),
+  "Contaminated · Sep 2, 2026",
+  m.unit_low_confidence({
+    low: 9,
+    boxes: 45,
+    threshold: "50%",
+    lowest: "31.0%",
+  }),
+  // The mean rose by 35 points, and not at all for the one unit counted on both days.
+  "+35.0 pts",
+  "0.0 pts",
+  m.composition_note(),
+  "A2 (Contaminated · Sep 2, 2026)",
+  `A3 (Sep 1, 2026: ${m.evidence_absent_unrecorded()})`,
+])
+  assert.ok(drawer().includes(text), `the evidence says ${text}`);
+assert.deepEqual(
+  Array.from(byRole("dialog")[0]!.querySelectorAll("td a")).map(
+    (link) => link.textContent,
+  ),
+  ["A1", "A3", "A2"],
+  "units that count come first, and each opens its workbench",
+);
+const closeEvidence = async () => {
+  await press(byRole("dialog").at(-1)!.querySelector(".ui-drawer-close"));
+};
+await closeEvidence();
+await waitFor(() => !byRole("dialog").length, "the evidence closes");
+
+// Evidence newer than the page is shown by its own design, and says that the page is behind.
+const openEvidence = (day: string, name = treatment.name) =>
+  press(
+    Array.from(body.querySelectorAll("td button")).find((node) =>
+      node.textContent.includes(m.evidence_open({ treatment: name, day })),
+    ),
+  );
+const renamed = {
+  ...current,
+  design: {
+    ...current.design,
+    treatments: [{ ...treatment, name: "Renamed" }],
+  },
+};
+evidence = (request) =>
+  treatmentEvidence(renamed, request, { release: null, fingerprint: "later" });
+await openEvidence("Sep 2, 2026");
+await waitFor(
+  () => drawer().includes(m.evidence_stale_title()),
+  "evidence newer than the page says so",
+);
+assert.ok(drawer().includes("Renamed"));
+calls.splice(0);
+const before = invalidations;
+await press(button(m.evidence_stale_refresh()));
+await waitFor(() => calls.length, "refreshing reads the evidence again");
+assert.equal(invalidations, before + 1, "refreshing reads the page again");
+calls.splice(0);
+await closeEvidence();
+await waitFor(() => !byRole("dialog").length, "the later evidence closes");
+evidence = (request) =>
+  treatmentEvidence(frozen, request, {
+    release: released,
+    fingerprint: "kept",
+  });
+
+// Results are published, exported again and compared from one drawer.
+gaps = { waiting: 0, failed: 0, unread: 0 };
+const showReleases = (initial: ResultRelease[]) =>
+  render(
+    <ReleasesDrawer
+      experiment={currentRecords.experiment}
+      hasRecords
+      initial={initial}
+      open
+      onClose={() => {}}
+    />,
+  );
+await showReleases([]);
+assert.ok(drawer().includes(m.releases_empty()));
+await showReleases([released]);
+assert.ok(drawer().includes("v1 · Mid-term"));
+assert.ok(drawer().includes("For the group meeting"));
+assert.deepEqual(
+  Array.from(byRole("dialog")[0]!.querySelectorAll("a")).map((link) =>
+    link.getAttribute("href"),
+  ),
+  ["workbook", "records.csv"].map(
+    (file) => `/experiments/${source.experiment.id}/releases/release-1/${file}`,
+  ),
+);
+gaps = { waiting: 0, failed: 1, unread: 0 };
+await press(button(m.release_publish()));
+await waitFor(
+  () => button(m.release_publish_anyway()),
+  "publishing says what is unfinished first",
+);
+assert.ok(body.textContent.includes(m.exp_archive_gaps_failed({ count: 1 })));
+await press(button(m.release_publish_anyway()));
+assert.ok(body.textContent.includes(m.release_field_label_required()));
+assert.equal(calls.length, 0, "a version without a label is not published");
+await act(async () => {
+  const input = body.querySelector(
+    `input[placeholder="${m.release_field_label_placeholder()}"]`,
+  )!;
+  Object.getOwnPropertyDescriptor(
+    browser.HTMLInputElement.prototype,
+    "value",
+  )!.set!.call(input, "Submitted");
+  input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+});
+await press(button(m.release_publish_anyway()));
+await waitFor(() => calls.length, "the version is published");
+assert.deepEqual(calls.splice(0), [
+  { experiment: source.experiment.id, label: "Submitted", note: "" },
+]);
+await waitFor(
+  () => drawer().includes("v2 · Submitted"),
+  "the new version is listed",
+);
+await press(
+  Array.from(body.querySelectorAll("button")).find(
+    (node) =>
+      node.textContent === `${m.release_compare_current()} v1 · Mid-term`,
+  ),
+);
+await waitFor(
+  () => drawer().includes(m.release_compare_title()),
+  "the comparison opens",
+);
+assert.deepEqual(calls.splice(0), [
+  { experiment: source.experiment.id, before: "release-1", after: null },
+]);
+for (const text of [
+  m.result_changed_conditions(),
+  m.change_from_to({ before: "v1", after: m.exp_no_version() }),
+  m.result_changed_statistics({ count: 1 }),
+  m.result_changed_cells({ count: 1 }),
+  m.result_change_excluded(),
+  "60.0% ± 43.6%",
+  "85.0% ± 7.1%",
+])
+  assert.ok(drawer().includes(text), `the comparison says ${text}`);
+await press(button(m.releases_label()));
+assert.ok(drawer().includes("v2 · Submitted"));
+
+// A release is looked into where it is listed. Its units may have changed since, so none is a link.
+await press(
+  Array.from(body.querySelectorAll("button")).find(
+    (node) => node.textContent === `${m.release_view()} v1 · Mid-term`,
+  ),
+);
+await waitFor(() => drawer().includes("60.0% ± 43.6%"), "the release opens");
+assert.deepEqual(calls.splice(0), [
+  { experiment: source.experiment.id, release: "release-1" },
+]);
+await openEvidence("Sep 2, 2026");
+const keptEvidence = () => byRole("dialog").at(-1)!;
+await waitFor(() => byRole("dialog").length === 2, "its evidence opens");
+assert.deepEqual(calls.splice(0), [
+  {
+    experiment: source.experiment.id,
+    release: "release-1",
+    treatment: treatment.id,
+    observation: second.id,
+  },
+]);
+for (const text of [
+  "v1 · Mid-term",
+  m.evidence_unconfirmed({ count: 2 }),
+  "A2",
+  "5 / 50",
+])
+  assert.ok(
+    keptEvidence().textContent.includes(text),
+    `the release says ${text}`,
+  );
+assert.equal(keptEvidence().querySelectorAll("td a").length, 0);
+assert.ok(!keptEvidence().textContent.includes(m.evidence_stale_title()));
+await closeEvidence();
+await waitFor(() => byRole("dialog").length === 1, "its evidence closes");
+
+// Each unit unfolds to what the release kept behind it: a count by hand, an unclear photo somebody
+// confirmed, and a detection nobody did.
+const frozenPhotos = [
+  {
+    ...currentRecords.images[0]!,
+    state: "reviewed" as const,
+    annotationTally: { germinated: 5 },
+    annotationRevisionId: "7d0f3a52-9a3e-4c1e-8f0b-0a7d3c0e9b11",
+    dish: { x: 420.2, y: 699.8, radius: 330 },
+    unclear: true,
+  },
+  { ...currentRecords.images[1]!, detectionVersionId: "v1" },
+];
+const detailed = experimentResult({
+  ...currentRecords,
+  units: dishes,
+  images: frozenPhotos,
+});
+evidence = (request) =>
+  treatmentEvidence(detailed, request, {
+    release: released,
+    fingerprint: "kept",
+  });
+await openEvidence("Sep 2, 2026");
+await waitFor(() => byRole("dialog").length === 2, "its evidence opens again");
+calls.splice(0);
+const unfold = async (code: string) => {
+  const toggles = () =>
+    Array.from(keptEvidence().querySelectorAll("td button[aria-expanded]"));
+  assert.equal(toggles().length, dishes.length, "no unit is a dead end");
+  const toggle = toggles().find((node) => node.textContent === code)!;
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await press(toggle);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const detail = toggle.closest("tr")!.nextElementSibling!;
+  return {
+    says: (texts: readonly string[]) => {
+      for (const text of texts)
+        assert.ok(
+          detail.textContent.includes(text),
+          `${code} unfolds to ${text}: ${detail.textContent}`,
+        );
+    },
+    photo: detail.querySelector("a")?.getAttribute("href") ?? null,
+    preview: detail.querySelector("img")?.getAttribute("src") ?? null,
+  };
+};
+const [byHandOf, foundOf, seenOf] = [
+  currentRecords.manualReadings[2]!,
+  frozenPhotos[0]!,
+  frozenPhotos[1]!,
+];
+const byHand = await unfold("A1");
+byHand.says([
+  m.evidence_source_manual({ number: "2" }),
+  "Germinated 40",
+  "Mei",
+  m.evidence_revision({ id: byHandOf.revisionId }),
+]);
+assert.equal(byHand.photo, null);
+const confirmed = await unfold("A2");
+confirmed.says([
+  m.evidence_annotation(),
+  "Ungerminated 0 · Germinated 5",
+  m.evidence_revision({ id: foundOf.annotationRevisionId! }),
+  m.evidence_dish_circle({ x: "420", y: "700", radius: "330" }),
+  m.evidence_excluded(),
+  m.experiment_cell_excluded_unclear(),
+]);
+assert.equal(confirmed.photo, `/img/${foundOf.digest}`);
+assert.equal(confirmed.preview, `/img/${foundOf.digest}/preview`);
+const detected = await unfold("A3");
+detected.says([
+  m.workbook_detection(),
+  "Germinated 45",
+  m.evidence_version({ id: seenOf.detectionVersionId! }),
+  m.evidence_dish_none(),
+]);
+await closeEvidence();
+await waitFor(() => byRole("dialog").length === 1, "its evidence closes");
+await press(button(m.releases_label()));
+assert.ok(drawer().includes("v2 · Submitted"));
+
 await render(
   <RecordCultureEventDialog
     experiment={series.experiment.id}
@@ -508,32 +1225,70 @@ assert.ok(
   ),
 );
 assert.ok(body.textContent.includes(m.culture_desc_contaminated()));
-await render(
-  <ObservationDialog
-    experiment={series.experiment.id}
-    model={source.model}
-    inoculatedOn={source.experiment.inoculatedOn}
-    observation={{
-      ...first,
-      photographed: 0,
-      available: 1,
-      vacant: 1,
-      manualCoverage: first.countedClasses,
-    }}
-    observations={[first, second]}
-    open
-    onClose={() => {}}
-  />,
+// The measurement is set on the experiment, and says what it computes before it is saved.
+const editMeasurement = (
+  measurement: ExperimentFrame["experiment"]["measurement"],
+) =>
+  render(
+    <ExperimentDialog
+      key={measurement.baselineMode}
+      experiment={{ ...source.experiment, measurement }}
+      observations={[
+        {
+          ...first,
+          photographed: 0,
+          available: 1,
+          vacant: 1,
+          manualCoverage: ["germinated"],
+        },
+      ]}
+      models={[{ ...source.model, currentVersionId: null }]}
+      open
+      onClose={() => {}}
+    />,
+  );
+const chooseMode = (label: string) =>
+  press(
+    Array.from(body.querySelectorAll("label")).find((node) =>
+      node.textContent.startsWith(label),
+    ),
+  );
+await editMeasurement(fixedCount(50));
+assert.ok(
+  body.textContent.includes(
+    m.measurement_formula_fixed_count({ numerator: "Germinated", count: "50" }),
+  ),
 );
-assert.ok(!body.textContent.includes(m.observation_manual_incomplete()));
-const label = Array.from(body.querySelectorAll("label")).find(
-  (node) => node.textContent === "Ungerminated",
+assert.ok(!body.textContent.includes(m.measurement_manual_incomplete()));
+await chooseMode(m.visible_proportion_label());
+assert.ok(
+  body.textContent.includes(m.measurement_manual_incomplete()),
+  "counts entered as one number lack what a visible proportion divides by",
 );
-await press(label);
-assert.ok(body.textContent.includes(m.observation_manual_incomplete()));
+await chooseMode(m.measurement_mode_fixed_count());
+assert.ok(!body.textContent.includes(m.measurement_manual_incomplete()));
+await press(button(m.experiment_save_changes()));
+assert.deepEqual(
+  (calls.pop() as unknown as { measurement: unknown }).measurement,
+  fixedCount(50),
+);
+await editMeasurement(measuredDay());
+await chooseMode(m.measurement_mode_fixed_count());
+await press(button(m.experiment_save_changes()));
+assert.equal(calls.length, 0, "a fixed count is not saved without its number");
+await chooseMode(m.measurement_mode_measured_day());
+await press(button(m.experiment_save_changes()));
+assert.deepEqual(
+  (calls.pop() as unknown as { measurement: unknown }).measurement,
+  measuredDay(),
+);
+
 const overview = {
   model: source.model,
-  experiment: { ...source.experiment, notes: "Sucrose series" },
+  experiment: {
+    ...source.experiment,
+    notes: "Sucrose series",
+  },
   pendingAiImages: 3,
   lastObservedOn: second.observedOn,
   treatments: 1,
@@ -547,7 +1302,8 @@ const newer = {
   lastObservedOn: null,
   model: { ...source.model, id: "other", name: "Root model" },
   experiment: {
-    ...source.experiment,
+    ...overview.experiment,
+    notes: "",
     id: "other",
     name: "Trial B",
     createdAt: "2027-01-01T12:00:00.000Z",
@@ -643,6 +1399,7 @@ const unitFrame = (id: string): ExperimentFrame => ({
     },
   ],
   hasRecords: false,
+  releases: 0,
   progress: { photographs: 0, waiting: 0, waitingDigest: "" },
   defaultVersionId: null,
   effectiveVersionId: null,
@@ -663,7 +1420,9 @@ const unitPage = (overrides: Partial<UnitPage> = {}): UnitPage => ({
           reading: null,
           unfoundClasses: [],
           exclusion: null,
+          denominator: null,
           rate: null,
+          countDrop: null,
         },
       ],
     },
@@ -1097,6 +1856,64 @@ assert.equal(
   "switching away from the units tab cancels any pending search debounce",
 );
 
+// The denominator column follows the measurement: a day's count, a set number, or none.
+const measured = (
+  measurement: ExperimentFrame["experiment"]["measurement"],
+  baseline: UnitPage["rows"][number]["baseline"],
+) => {
+  const frame = unitFrame(`exp-${measurement.baselineMode}`);
+  const [row] = unitPage().rows;
+  return render(
+    <UnitsTable
+      frame={{ ...frame, experiment: { ...frame.experiment, measurement } }}
+      units={unitPage({ rows: [{ ...row!, baseline }] })}
+      onPage={() => {}}
+    />,
+  );
+};
+const headings = () =>
+  Array.from(body.querySelectorAll("th")).map((cell) => cell.textContent);
+const shared = { gap: null, named: false, wanted: false };
+await measured(measuredDay(), {
+  ...shared,
+  observation: first.id,
+  count: 20,
+  source: "review",
+});
+assert.ok(headings().includes(m.unit_baseline_column()));
+assert.equal(
+  Array.from(body.querySelectorAll("td button")).length,
+  0,
+  "one observation leaves no other day to choose",
+);
+await measured(sameDay(), null);
+assert.ok(!headings().includes(m.unit_baseline_column()));
+assert.ok(!headings().includes(m.unit_initial_count()));
+await measured(fixedCount(50), {
+  ...shared,
+  observation: null,
+  count: 50,
+  source: "fixed",
+});
+assert.ok(headings().includes(m.unit_initial_count()));
+await press(
+  Array.from(body.querySelectorAll("td button")).find((node) =>
+    node.textContent.includes("50"),
+  ),
+);
+await waitFor(() => byRole("dialog").length, "the initial count dialog opens");
+await typeInto(byRole("dialog")[0]!.querySelector("input")!, "48");
+await press(button(m.unit_initial_count_save()));
+assert.deepEqual(calls.pop(), {
+  experiment: "exp-fixed_count",
+  units: [unit.id],
+  initialCount: 48,
+});
+await waitFor(
+  () => !byRole("dialog").length,
+  "the initial count dialog closes",
+);
+
 // DesignField flags an unnamed treatment row that has a filled factor on validation.
 await render(
   <DesignField
@@ -1132,6 +1949,320 @@ assert.ok(
   body.querySelector("button.ui-button-icon-only.ui-button-icon-only-small"),
   "icon-only Button includes base .ui-button-icon-only class",
 );
+
+// Counts entered before the measurement changed stay as they are unless someone clears them.
+const enteredBefore = (id: string, code: string) => ({
+  unit: { id, code },
+  photographed: null,
+  manual: { ...counted(id, first, { germinated: 6 }), revisionId: `${id}-r1` },
+});
+const entryOpen = (numeratorClasses: string[]) =>
+  render(
+    <EnterManualReadingsDialog
+      experiment={{
+        ...source.experiment,
+        measurement: fixedCount(50, numeratorClasses),
+      }}
+      observation={first}
+      treatments={[
+        { id: "t", name: "Treated", factor: null, note: "", position: 1 },
+      ]}
+      entry={{
+        treatment: "t",
+        rows: [
+          enteredBefore("u1", "A1"),
+          enteredBefore("u2", "A2"),
+          { unit: { id: "u3", code: "A3" }, photographed: null, manual: null },
+        ],
+      }}
+      open
+      onClose={() => {}}
+    />,
+  );
+const entered = (unit: string) =>
+  body.querySelector(
+    `input[aria-label^="${m.manual_readings_field({ unit, class: "" })}"]`,
+  ) as InstanceType<typeof browser.HTMLInputElement>;
+const rowAction = (label: string) =>
+  body.querySelector(`[aria-label="${label}"]`);
+const saved = () => (calls.pop() as unknown as { readings: unknown }).readings;
+await entryOpen(["ungerminated"]);
+assert.equal(entered("A1").value, "");
+await typeInto(entered("A3"), "4");
+await press(button(m.manual_readings_save()));
+assert.deepEqual(
+  saved(),
+  [{ unit: "u3", tally: { ungerminated: 4 }, expectedRevisionId: null }],
+  "the units left alone are neither withdrawn nor in the way",
+);
+await press(rowAction(m.manual_readings_clear({ unit: "A1" })));
+await press(rowAction(m.manual_readings_clear({ unit: "A2" })));
+assert.ok(entered("A2").disabled);
+await press(rowAction(m.manual_readings_keep({ unit: "A2" })));
+assert.ok(!entered("A2").disabled);
+assert.equal(rowAction(m.manual_readings_clear({ unit: "A3" })), null);
+await press(button(m.manual_readings_save()));
+assert.deepEqual(saved(), [
+  { unit: "u3", tally: { ungerminated: 4 }, expectedRevisionId: null },
+  { unit: "u1", tally: null, expectedRevisionId: "u1-r1" },
+]);
+await render(null);
+
+// Withdrawing a count is about the count in view. Someone moves the unit to another treatment and
+// counts it again; reading that treatment must not turn the draft against their count.
+const [here, there] = ["Here", "There"].map((name, index) => ({
+  id: name,
+  name,
+  factor: null,
+  note: "",
+  position: index + 1,
+}));
+const seen = enteredBefore("u1", "A1");
+const theirs = {
+  ...seen,
+  manual: { ...seen.manual, revisionId: "u1-r2", tally: { germinated: 9 } },
+};
+await render(
+  <EnterManualReadingsDialog
+    experiment={{
+      ...source.experiment,
+      measurement: fixedCount(50, ["germinated"]),
+    }}
+    observation={first}
+    treatments={[here!, there!]}
+    entry={{ treatment: here!.id, rows: [seen, enteredBefore("u2", "A2")] }}
+    open
+    onClose={() => {}}
+  />,
+);
+await press(rowAction(m.manual_readings_clear({ unit: "A1" })));
+entryRows = [theirs];
+await press(byRole("combobox")[0]);
+await press(
+  await waitFor(
+    () =>
+      byRole("option").find((option) => option.textContent?.includes("There")),
+    "the treatments to enter counts for",
+  ),
+);
+await waitFor(
+  () => body.textContent?.includes(m.manual_readings_changed({ units: "A1" })),
+  "the form says whose count changed",
+);
+assert.equal(entered("A1").value, "", "the draft still stands");
+refusal = {
+  kind: "business_failure",
+  code: "manual_reading_conflict",
+  category: "conflict",
+  details: { overtaken: [{ id: seen.unit.id, code: "A1" }] },
+};
+await press(button(m.manual_readings_save()));
+assert.deepEqual(
+  saved(),
+  [{ unit: "u1", tally: null, expectedRevisionId: "u1-r1" }],
+  "the draft names the count it was made from, not the one read since",
+);
+await press(
+  await waitFor(
+    () => button(m.manual_readings_load_latest()),
+    "the form offers the latest counts",
+  ),
+);
+await waitFor(
+  () => entered("A1").value === "9",
+  "the unit starts over from their count",
+);
+assert.ok(
+  !body.textContent?.includes(m.manual_readings_changed({ units: "A1" })),
+);
+await render(null);
+
+// An archived experiment whose three days each counted other classes: 10, then 5, then 5.
+const legacyDays = [
+  {
+    ...observation(1),
+    numeratorClasses: ["ungerminated", "germinated", "dead"],
+  },
+  { ...observation(2), numeratorClasses: ["germinated", "dead"] },
+  { ...observation(3), numeratorClasses: ["germinated"] },
+];
+// Each day says what it counted, the last one too, which counted what the measurement says.
+await render(
+  <TreatmentSummary
+    experiment={{
+      ...source.experiment,
+      measurement: measuredDay(["germinated"], ["ungerminated", "germinated"]),
+    }}
+    treatments={[treatment]}
+    observations={legacyDays}
+    fingerprint="legacy"
+    summary={{
+      rateKind: "rate",
+      unrated: [],
+      cells: legacyDays.map((day) => ({
+        treatment: treatment.id,
+        observation: day.id,
+        count: { n: 1, mean: 5, sd: null, se: null },
+        rate: null,
+        compositionChange: { count: null, rate: null },
+      })),
+    }}
+    empty={null}
+  />,
+);
+assert.deepEqual(
+  Array.from(
+    body.querySelectorAll("table thead tr:first-child th"),
+    (head) => head.textContent,
+  ).slice(1),
+  [
+    ["Sep 1, 2026", "Ungerminated, Germinated, and Dead"],
+    ["Sep 2, 2026", "Germinated and Dead"],
+    ["Sep 3, 2026", "Germinated"],
+  ].map(
+    ([day, classes]) =>
+      `${day}${m.measurement_counted_classes({ classes: classes! })}`,
+  ),
+);
+await render(null);
+const legacyCounts = [10, 5, 5];
+const legacyComparison = (from: number, to: number) =>
+  render(
+    <DayCountsSection
+      experiment={{
+        modelId: source.model.id,
+        measurement: measuredDay(
+          ["germinated"],
+          ["ungerminated", "germinated"],
+        ),
+      }}
+      observations={legacyDays}
+      reference={{ observation: legacyDays[from]!, image: null, manual: null }}
+      inView={{ observation: legacyDays[to]!, image: null, manual: null }}
+      analysis={(day) => ({
+        reading: {
+          count: legacyCounts[legacyDays.indexOf(day.observation as never)]!,
+          source: "review",
+        },
+        unfoundClasses: [],
+        exclusion: null,
+        denominator: null,
+        rate: null,
+        countDrop: null,
+      })}
+    />,
+  );
+for (const [from, to] of [
+  [0, 1],
+  [1, 2],
+] as const) {
+  await legacyComparison(from, to);
+  assert.ok(
+    !body.textContent?.includes(m.change_label()),
+    "days that counted different classes have no change between them",
+  );
+}
+assert.ok(
+  body.textContent?.includes(
+    m.measurement_counted_classes({ classes: "Germinated and Dead" }),
+  ),
+  "the day that counted other classes says which",
+);
+assert.ok(
+  body.textContent?.includes(
+    m.measurement_counted_classes({ classes: "Germinated" }),
+  ),
+  "and so does the day that counted what the measurement says",
+);
+legacyDays[1] = { ...legacyDays[1]!, numeratorClasses: ["germinated"] };
+await legacyComparison(1, 2);
+assert.ok(body.textContent?.includes(m.change_label()));
+// Where every day counts what the measurement says, that is said once, and under no day.
+legacyDays[0] = { ...legacyDays[0]!, numeratorClasses: ["germinated"] };
+await legacyComparison(1, 2);
+assert.ok(
+  !body.textContent?.includes(
+    m.measurement_counted_classes({ classes: "Germinated" }),
+  ),
+);
+
+// Two photos of a dish line up on it, however each was taken.
+for (const [side, extent] of [
+  ["clientWidth", 600],
+  ["clientHeight", 400],
+] as const) {
+  Object.defineProperty(browser.HTMLElement.prototype, side, {
+    configurable: true,
+    get: () => extent,
+  });
+}
+const near = { x: 2300, y: 1400, radius: 1250 };
+const far = { x: 420, y: 700, radius: 330 };
+const compared = (dishes: [typeof near, typeof far | null]) =>
+  render(
+    <DayComparison
+      reference={{
+        observation: first,
+        manual: null,
+        image: { ...photo, width: 4000, height: 3000, dish: dishes[0] },
+      }}
+      inView={{
+        observation: second,
+        manual: null,
+        image: { ...photo, width: 1600, height: 1200, dish: dishes[1] },
+      }}
+      observations={[]}
+      pending={false}
+      onReferenceChange={() => {}}
+      onInViewChange={() => {}}
+    />,
+  );
+/** Center and size on screen of the dish in both photos. */
+const dishesShown = () =>
+  Array.from(body.querySelectorAll('[style*="scale("]')).map(
+    (element, index) => {
+      const [x, y, scale] = element
+        .getAttribute("style")!
+        .match(/transform:[^;]*/)![0]
+        .match(/-?[\d.]+/g)!
+        .map(Number) as [number, number, number];
+      const dish = index === 0 ? near : far;
+      return [x + dish.x * scale, y + dish.y * scale, dish.radius * scale].map(
+        (value) => Math.round(value),
+      );
+    },
+  );
+const align = () =>
+  body.querySelector(`[aria-label="${m.unit_compare_align_dish()}"]`);
+await compared([near, far]);
+assert.equal(align()?.getAttribute("aria-pressed"), "true");
+assert.deepEqual(dishesShown(), [
+  [300, 200, 200],
+  [300, 200, 200],
+]);
+await press(body.querySelector(`[aria-label="${m.viewport_zoom_in()}"]`));
+assert.deepEqual(dishesShown(), [
+  [300, 200, 250],
+  [300, 200, 250],
+]);
+await press(align());
+assert.equal(align()?.getAttribute("aria-pressed"), "false");
+const [nearShown, farShown] = dishesShown();
+assert.notDeepEqual(nearShown, farShown);
+// Without a dish in both, the whole photos are compared. A place in the dish is another one in the
+// photo, so what was zoomed into on one day is not carried into the coordinates of the next.
+await press(align());
+await press(body.querySelector(`[aria-label="${m.viewport_zoom_in()}"]`));
+await compared([near, null]);
+assert.equal(align(), null);
+assert.deepEqual(dishesShown()[0], nearShown);
+await press(body.querySelector(`[aria-label="${m.viewport_zoom_in()}"]`));
+assert.notDeepEqual(dishesShown()[0], nearShown);
+await compared([near, far]);
+assert.deepEqual(dishesShown(), [
+  [300, 200, 200],
+  [300, 200, 200],
+]);
 
 await unmount();
 console.log("Experiment workflow controls passed");

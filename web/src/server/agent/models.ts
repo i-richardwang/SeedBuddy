@@ -1,9 +1,11 @@
 import { z } from "zod";
 
+import { versionImpactSchema } from "../../domain/experiments/version-preview";
 import { modelCommands } from "../../domain/models/commands";
 import {
   modelRefSchema,
   modelSchema,
+  modelVersionRefSchema,
   modelVersionSchema,
 } from "../../domain/models/schema";
 import {
@@ -17,6 +19,7 @@ import {
   setCurrentVersion,
   setModelSettings,
 } from "../models/public";
+import { versionImpactDetail } from "../queries/public";
 import { importModelUpload } from "../training/public";
 import { command, query } from "./definition";
 
@@ -33,14 +36,14 @@ export const modelOperations = [
     ...modelCommands.create,
     transaction: "operation",
     description:
-      "Create a model with fixed classes, optional default `countedClasses`, and `area` (`dish` or `image`). Can be used for observations and annotation immediately before any trained version exists.",
+      "Create a model with fixed classes, optional defaults for what new experiments count (`numeratorClasses`) and divide by (`denominatorClasses`), each every class when omitted, and `area` (`dish` or `image`). Can be used for observations and annotation immediately before any trained version exists.",
     handler: (input, db) => createModel(input, db),
   }),
   command({
     ...modelCommands.updateSettings,
     transaction: "operation",
     description:
-      "Update a model's default `countedClasses`, `area` (`dish` or `image`), and AI annotation instructions/tiling. Classes remain immutable; existing observations, runs, snapshots, and versions keep their prior settings.",
+      "Update the `numeratorClasses` and `denominatorClasses` new experiments start with, `area` (`dish` or `image`), and AI annotation instructions/tiling. Classes remain immutable; existing experiments, runs, snapshots, and versions keep their prior settings.",
     handler: (input, db) => setModelSettings(input, db),
   }),
   command({
@@ -85,6 +88,15 @@ export const modelOperations = [
     transaction: "operation",
     description: "Restore a retired version with available weights.",
     handler: (input, db) => restoreModelVersion(input, db),
+  }),
+  query({
+    scopes: ["models"],
+    name: "preview-model-version-impact",
+    description:
+      "Preview what `use-model-version` would change, without changing anything, for every experiment that follows the model's default. `coverage` says how many unconfirmed photos the version has read (`previewed`) of all (`total`); the rest keep today's reading here and are read only after the switch. `missingClasses` are classes the experiment's measurement needs and the version cannot find, known before it reads anything: such photos lose their count or rate. For `count` and `rate`, `changed`, `lost` and `gained` count units on a day; `meanShift` is the furthest a treatment mean moves, null when no mean stands on both sides, which is not the same as no change; `meansLost` and `meansGained` count treatment means. `preview` is null until the version has read a photo.",
+    input: modelVersionRefSchema,
+    output: versionImpactSchema,
+    handler: ({ model, version }) => versionImpactDetail(model, version),
   }),
   command({
     ...modelCommands.useVersion,

@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 
 import { ImageNotFoundError } from "../../domain/images/errors";
-import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import {
   createExperiment,
   INOCULATED,
+  placePhotos,
+  recordsOf,
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
@@ -30,7 +30,7 @@ test("a photograph found unclear is marked on its image, wherever it is shown", 
     note: "",
   });
   const [fogged, clear] = await storeTexts(["u-a1", "u-a2"]);
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: day7.id,
     images: [
@@ -44,9 +44,7 @@ test("a photograph found unclear is marked on its image, wherever it is shown", 
     ],
   });
   const cellOf = async (id: string, unit: string) =>
-    (await experimentRecordsDetail(id))!.images.find(
-      (image) => image.unit === unit,
-    )!;
+    (await recordsOf(id)).images.find((image) => image.unit === unit)!;
   expect((await cellOf(experiment.id, units.get("A-1")!)).unclear).toBe(true);
   expect((await cellOf(experiment.id, units.get("A-2")!)).unclear).toBe(false);
   const page = await unitSeries({
@@ -73,7 +71,7 @@ test("a photograph found unclear is marked on its image, wherever it is shown", 
     observedOn: "2026-08-09",
     note: "",
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: other.id,
     observation: otherDay.id,
     images: [

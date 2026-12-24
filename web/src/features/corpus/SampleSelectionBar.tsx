@@ -52,8 +52,15 @@ export function SampleSelectionBar({
             () => setSamplesSplit({ data: { model, digests, split: key } }),
             m.corpus_update_failed(),
             {
-              onSuccess: (result) =>
-                toast.success(m.corpus_split_result(result)),
+              onSuccess: ({ updated, skipped }) => {
+                // Samples of the same dishes move along, chosen or not.
+                const along = updated - (digests.length - skipped);
+                toast.success(
+                  along > 0
+                    ? m.corpus_split_result_dishes({ updated, along, skipped })
+                    : m.corpus_split_result({ updated, skipped }),
+                );
+              },
             },
           ),
       })),

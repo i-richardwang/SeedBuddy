@@ -2,7 +2,6 @@ export { corpusArchive } from "./archive";
 export { corpusNavigation } from "./navigation";
 export {
   listCorpusSamples,
-  listPendingReviewedDishDigests,
   listReviewedRecords,
   listSampleOverviews,
   sampleProgress,
@@ -11,11 +10,21 @@ export {
   addModelSamples,
   eligibleExperimentPhotos,
   removeModelSamples,
-  reserveTrainedSamples,
-  setSampleSplit,
-  setSamplesSplit,
   withTags,
 } from "./samples";
+export {
+  convergeDishSplits,
+  setSampleSplit,
+  setSamplesSplit,
+  straySamples,
+} from "./splits";
+export {
+  enableBackgroundCorpusSync,
+  listModelSampleSources,
+  reconcileCorpora,
+  reconcileModelCorpus,
+  setModelSampleSource,
+} from "./subscriptions";
 export {
   createModelTag,
   deleteModelTag,

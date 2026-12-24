@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { experimentRequestSchema } from "../../domain/experiments/schema";
 import { storeAnnotation } from "../annotations/public";
+import { createObservation } from "../experiments/observations";
 import {
   archiveExperiment,
   setExperimentVersionPin,
   unarchiveExperiment,
+  updateExperiment,
 } from "../experiments/public";
 import { maintainInferenceTasks, readInferenceTask } from "../inference/public";
 import { database } from "../infra/db/client";
@@ -13,8 +16,15 @@ import { modelSamples } from "../infra/db/schema";
 import { createModel, setCurrentVersion } from "../models/public";
 import { agentProposal } from "../testing/annotation";
 import { snapshotImages } from "../testing/corpus";
-import { observeImages, observeImagesForModel } from "../testing/experiments";
-import { countedResult } from "../testing/images";
+import {
+  assignImages,
+  createExperiment,
+  INOCULATED,
+  observeImages,
+  observeImagesForModel,
+  unitsOf,
+} from "../testing/experiments";
+import { countedInstances, countedResult } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
 import { registerTrainedVersion, singleClassVersion } from "../testing/models";
 import { ULTRALYTICS_RUNTIME } from "../testing/workers";
@@ -23,6 +33,7 @@ import { listExperimentOverviews } from "./list-experiment-overviews";
 import { listModelOverviews } from "./list-model-overviews";
 import { modelDetail } from "./model-detail";
 import { versionComparisonDetail } from "./version-comparison-detail";
+import { versionImpactDetail } from "./version-impact";
 
 test("a candidate is scored against the reviewers' counts on the held-out images both versions have read", async () => {
   const baseline = await singleClassVersion("compare-detector", "compare-v1");
@@ -168,7 +179,9 @@ test("following and archived experiments resolve and report independent versions
       {
         id: following.experiment.id,
         name: following.experiment.name,
-        unconfirmedPhotos: 1,
+        coverage: { previewed: 0, total: 1 },
+        missingClasses: [],
+        preview: null,
       },
     ],
     unaffectedExperimentsCount: 1,
@@ -221,6 +234,162 @@ test("following and archived experiments resolve and report independent versions
   });
 });
 
+test("switching is previewed from the photographs the candidate has already read", async () => {
+  const model = "impact-preview";
+  const first = await singleClassVersion(model, "first");
+  const candidate = await registerTrainedVersion(model, "next");
+  const names = ["changes", "steady", "waits", "confirmed"].map(
+    (name) => `${model}-${name}`,
+  );
+  const { experiment, digests } = await observeImages(
+    "Preview impact",
+    names,
+    first,
+  );
+  await updateExperiment({
+    ...experimentRequestSchema
+      .omit({ treatments: true, model: true })
+      .parse({ name: experiment.name, inoculatedOn: experiment.inoculatedOn }),
+    experiment: experiment.id,
+    measurement: {
+      baselineMode: "fixed_count",
+      numeratorClasses: ["ungerminated"],
+      defaultInitialCount: 10,
+    },
+  });
+  const read = async (
+    version: typeof first,
+    counts: (number | undefined)[],
+  ) => {
+    for (const [index, ungerminated] of counts.entries())
+      if (ungerminated !== undefined)
+        await seedDetectionResult(
+          { versionId: version.id, digest: digests[index]! },
+          await countedResult(
+            version,
+            names[index]!,
+            { ungerminated },
+            ULTRALYTICS_RUNTIME,
+          ),
+          { runtime: ULTRALYTICS_RUNTIME },
+        );
+  };
+  await read(first, [4, 6, 6, 1]);
+  await storeAnnotation(
+    { digest: digests[3]!, modelId: model },
+    countedInstances({ ungerminated: 4 }),
+    null,
+    "reviewer",
+    { kind: "save", complete: true },
+  );
+  // A confirmed photograph keeps its annotation, whatever the candidate reads on it.
+  await read(candidate, [8, 6, undefined, 9]);
+
+  const impact = async () =>
+    (await versionComparisonDetail(model, candidate.id))!.impact
+      .followingExperiments;
+  const moved = {
+    changed: 1,
+    lost: 0,
+    gained: 0,
+    meansLost: 0,
+    meansGained: 0,
+  };
+  expect(await impact()).toEqual([
+    {
+      id: experiment.id,
+      name: experiment.name,
+      coverage: { previewed: 2, total: 3 },
+      missingClasses: [],
+      preview: {
+        rateKind: "rate",
+        // The mean of 4, 6, 6 and 4 becomes that of 8, 6, 6 and 4.
+        count: { ...moved, meanShift: 1 },
+        rate: { ...moved, meanShift: expect.closeTo(0.1, 6) },
+      },
+    },
+  ]);
+});
+
+test("a candidate without the denominator's class is said to lose every rate, read or not", async () => {
+  // "ungerminated + germinated" becomes "germinated" alone.
+  const { id: model } = await createModel({
+    id: "impact-classes",
+    name: "Impact classes",
+    classes: ["ungerminated", "germinated"],
+  });
+  const first = await registerTrainedVersion(model, "first");
+  await setCurrentVersion({ model, version: first.id });
+  const candidate = await registerTrainedVersion(
+    model,
+    "next",
+    "image",
+    undefined,
+    ["germinated"],
+  );
+  const { experiment, digests } = await observeImages(
+    "Lost denominator",
+    ["impact-classes-a", "impact-classes-b"],
+    first,
+  );
+  await updateExperiment({
+    ...experimentRequestSchema
+      .omit({ treatments: true, model: true })
+      .parse({ name: experiment.name, inoculatedOn: experiment.inoculatedOn }),
+    experiment: experiment.id,
+    measurement: {
+      baselineMode: "same_day",
+      numeratorClasses: ["germinated"],
+      denominatorClasses: ["ungerminated", "germinated"],
+    },
+  });
+  const read = async (
+    version: typeof first,
+    index: number,
+    counts: Record<string, number>,
+  ) =>
+    seedDetectionResult(
+      { versionId: version.id, digest: digests[index]! },
+      await countedResult(
+        version,
+        ["impact-classes-a", "impact-classes-b"][index]!,
+        counts,
+        ULTRALYTICS_RUNTIME,
+      ),
+      { runtime: ULTRALYTICS_RUNTIME },
+    );
+  for (const index of [0, 1])
+    await read(first, index, { ungerminated: 6, germinated: 4 });
+  const impact = async () =>
+    (await versionImpactDetail(model, candidate.id)).followingExperiments;
+
+  const unread = {
+    id: experiment.id,
+    name: experiment.name,
+    coverage: { previewed: 0, total: 2 },
+    missingClasses: ["ungerminated"],
+    preview: null,
+  };
+  expect(await impact()).toEqual([unread]);
+  for (const index of [0, 1]) await read(candidate, index, { germinated: 4 });
+  // A visible proportion reads both its counts off one photograph, so the count goes with the rate.
+  const lost = {
+    changed: 0,
+    lost: 2,
+    gained: 0,
+    meanShift: null,
+    meansLost: 1,
+    meansGained: 0,
+  };
+  expect(await impact()).toEqual([
+    {
+      ...unread,
+      coverage: { previewed: 2, total: 2 },
+      preview: { rateKind: "visible_proportion", count: lost, rate: lost },
+    },
+  ]);
+});
+
 test("archiving before the first version freezes a null binding until reopening", async () => {
   const { id: model } = await createModel({
     id: "frozen-empty",
@@ -263,4 +432,64 @@ test("archiving before the first version freezes a null binding until reopening"
   await setExperimentVersionPin({ ...ref, versionId: null });
   await maintainInferenceTasks();
   expect(await readInferenceTask(target)).toMatchObject({ status: "queued" });
+});
+
+test("a version is not scored on another photograph of a dish either one trained on", async () => {
+  const baseline = await singleClassVersion("leak-detector", "leak-v1");
+  const model = baseline.modelId;
+  const candidate = await registerTrainedVersion(model, "leak-v2");
+  const reviewed = { ungerminated: 1 };
+  await snapshotImages(baseline, [
+    { content: "leak-current-day1", split: "train", reviewed },
+  ]);
+  const [, , ...heldOut] = await snapshotImages(candidate, [
+    { content: "leak-candidate-day1", split: "train", reviewed },
+    { content: "leak-candidate-day1-b", split: "train", reviewed },
+    { content: "leak-candidate-day2", split: "val", reviewed },
+    { content: "leak-current-day2", split: "val", reviewed },
+    { content: "leak-fresh-day1", split: "val", reviewed },
+    { content: "leak-fresh-day2", split: "val", reviewed },
+    { content: "leak-unplaced", split: "val", reviewed },
+  ]);
+  const scored = async () =>
+    (await versionComparisonDetail(model, candidate.id))?.heldOut;
+  expect(await scored()).toBe(heldOut.length);
+
+  const place = async (name: string, days: Record<string, string>[]) => {
+    const experiment = await createExperiment({
+      model,
+      name,
+      inoculatedOn: INOCULATED,
+      treatments: [{ name: "A", replicates: 3 }],
+    });
+    const units = await unitsOf(experiment.id);
+    for (const [index, contents] of days.entries()) {
+      const observation = await createObservation({
+        experiment: experiment.id,
+        observedOn: `2026-08-0${index + 2}`,
+        note: "",
+      });
+      await assignImages(experiment.id, observation.id, units, contents);
+    }
+  };
+  await place("Leaking dishes", [
+    {
+      "A-1": "leak-candidate-day1",
+      "A-2": "leak-current-day1",
+      "A-3": "leak-fresh-day1",
+    },
+    {
+      "A-1": "leak-candidate-day2",
+      "A-2": "leak-current-day2",
+      "A-3": "leak-fresh-day2",
+    },
+  ]);
+  expect(await scored()).toBe(heldOut.length - 2);
+  // A second experiment with the same photographs counts no image twice.
+  await place("Leaking dishes again", [
+    { "A-1": "leak-candidate-day1" },
+    { "A-1": "leak-candidate-day2" },
+    { "A-1": "leak-candidate-day1-b" },
+  ]);
+  expect(await scored()).toBe(heldOut.length - 2);
 });

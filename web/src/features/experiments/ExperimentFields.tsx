@@ -6,7 +6,9 @@ import { Form } from "../../ui/kit/Form";
 import { Input, TextArea } from "../../ui/kit/Input";
 import { Switch } from "../../ui/kit/Switch";
 import { DayField } from "./DayField";
+import { MeasurementFields } from "./MeasurementFields";
 import { ModelField, type ModelOption } from "./ModelField";
+import { draftForModel, type MeasurementDraft } from "./measurement-draft";
 
 export type ExperimentDraft = Pick<
   Experiment,
@@ -17,7 +19,7 @@ export type ExperimentDraft = Pick<
   | "notes"
   | "inoculatedOn"
   | "countsUnclear"
->;
+> & { measurement: MeasurementDraft };
 
 export function ExperimentFields({
   disabled,
@@ -31,6 +33,7 @@ export function ExperimentFields({
   defaultCultureOpen = false,
   defaultAnalysisOpen = false,
   designSlot,
+  measurementNote,
 }: {
   disabled: boolean;
   draft: ExperimentDraft;
@@ -43,7 +46,12 @@ export function ExperimentFields({
   defaultCultureOpen?: boolean;
   defaultAnalysisOpen?: boolean;
   designSlot?: ReactNode;
+  /** What the drafted measurement would do to existing records. */
+  measurementNote?: ReactNode;
 }) {
+  const model = models.find((option) => option.id === modelId);
+  const measure = (patch: Partial<MeasurementDraft>) =>
+    onChange({ measurement: { ...draft.measurement, ...patch } });
   return (
     <>
       <Form.Field
@@ -69,7 +77,15 @@ export function ExperimentFields({
           hint={modelFixed ? m.experiment_model_fixed() : undefined}
           models={models}
           value={modelId}
-          onChange={onModelChange}
+          onChange={(next) => {
+            onModelChange(next);
+            measure(
+              draftForModel(
+                models.find((option) => option.id === next)!,
+                draft.measurement,
+              ),
+            );
+          }}
           disabled={disabled || modelFixed}
         />
         <DayField
@@ -80,6 +96,15 @@ export function ExperimentFields({
         />
       </div>
       {designSlot}
+      {model ? (
+        <MeasurementFields
+          disabled={disabled}
+          model={model}
+          value={draft.measurement}
+          onChange={measure}
+        />
+      ) : null}
+      {measurementNote}
       <Form.Group
         collapsible
         defaultOpen={defaultCultureOpen}
@@ -147,6 +172,7 @@ export function ExperimentFields({
 
 export function initialExperimentDraft(
   inoculatedOn: CalendarDay,
+  measurement: MeasurementDraft,
 ): ExperimentDraft {
   return {
     name: "",
@@ -156,5 +182,6 @@ export function initialExperimentDraft(
     notes: "",
     inoculatedOn,
     countsUnclear: false,
+    measurement,
   };
 }

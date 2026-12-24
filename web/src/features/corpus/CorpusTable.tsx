@@ -319,9 +319,15 @@ export function CorpusTable({
                       {
                         key: "split",
                         icon: ArrowLeftRight,
-                        label: m.corpus_split_to({
-                          split: splitLabel(otherSplit),
-                        }),
+                        label:
+                          image.dishSamples > 1
+                            ? m.corpus_split_dish_to({
+                                split: splitLabel(otherSplit),
+                                count: image.dishSamples,
+                              })
+                            : m.corpus_split_to({
+                                split: splitLabel(otherSplit),
+                              }),
                         disabled: image.splitLocked || splitAction.busy,
                         onClick: () => {
                           setBusyDigest(image.digest);

@@ -1,41 +1,28 @@
-import { cellReading } from "../../domain/experiments/cell-reading";
 import type { ArchiveGaps } from "../../domain/experiments/read-model";
-import { listManualReadings } from "../experiments/public";
-import { snapshot } from "../infra/db/client";
-import { experimentDesign } from "./experiment-design";
-import { listImageCells } from "./experiment-records";
+import { readResult } from "./read-result";
 
-/** What archiving the experiment now would freeze unfinished. Null when it does not exist. */
-export function experimentArchiveGaps(
+/** What keeping the experiment's result now would leave unfinished. Null when it does not exist. */
+export async function experimentArchiveGaps(
   experimentId: string,
 ): Promise<ArchiveGaps | null> {
-  return snapshot(async (db) => {
-    const design = await experimentDesign(experimentId, db);
-    if (!design) return null;
-    const [cells, manualReadings] = await Promise.all([
-      listImageCells(design.experiment, db, { units: "all" }),
-      listManualReadings(experimentId, db),
-    ]);
-    const days = new Map(design.observations.map((day) => [day.id, day]));
-    const manual = new Map(
-      manualReadings.map((row) => [`${row.unit}:${row.observation}`, row]),
-    );
-    const gaps: ArchiveGaps = { waiting: 0, failed: 0, unread: 0 };
-    for (const image of cells) {
+  const read = await readResult(experimentId, "live");
+  if (!read) return null;
+  const gaps: ArchiveGaps = { waiting: 0, failed: 0, unread: 0 };
+  for (const { cells, baseline } of read.result.rows)
+    for (const { image, observation, reading, denominator } of cells) {
+      if (!image) continue;
       if (image.state === "pending") gaps.waiting++;
       else if (image.state === "failed") gaps.failed++;
+      // A detection that cannot find a class the measurement needs gives no reading either.
       else if (
-        image.state === "unread" &&
-        !cellReading(
-          {
-            image,
-            manual: manual.get(`${image.unit}:${image.observation}`) ?? null,
-          },
-          days.get(image.observation)!,
-        )
+        !reading ||
+        // The day's own denominator: a shared one is read on the unit's baseline day, a proportion's
+        // on every day.
+        (baseline
+          ? baseline.observation === observation && baseline.gap === "unread"
+          : denominator?.gap === "unread")
       )
         gaps.unread++;
     }
-    return gaps;
-  });
+  return gaps;
 }

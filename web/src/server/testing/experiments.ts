@@ -1,11 +1,15 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { filenameStem } from "../../domain/experiments/naming";
 import type { UnitDetail } from "../../domain/experiments/read-model";
 import type {
   Experiment,
   ExperimentObservation,
+  ManualReadingEntry,
+  ManualReadingsRequest,
+  ObservationImageAssignment,
   ObservationImageRef,
+  UnitPhoto,
   UnitRef,
 } from "../../domain/experiments/schema";
 import {
@@ -18,16 +22,99 @@ import { createExperiment as createExperimentRecord } from "../experiments/desig
 import { recordManualReadings } from "../experiments/manual-readings";
 import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
-import { listUnits } from "../experiments/records";
-import { database, snapshot } from "../infra/db/client";
-import { experimentObservationImages } from "../infra/db/schema";
+import { experimentDesign } from "../experiments/read-design";
+import {
+  atImageUnit,
+  listManualReadings,
+  listUnits,
+} from "../experiments/records";
+import { database, type Executor, snapshot } from "../infra/db/client";
+import {
+  experimentObservationImages,
+  experimentUnits,
+  imageDishes,
+} from "../infra/db/schema";
 import { readModel } from "../models/registry";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
+import { experimentRecords } from "../queries/experiment-records";
 import { type UnitView, unitDetail } from "../queries/unit-detail";
 import { countedImageResult, imageDigest, storeTexts } from "./images";
 import { seedDetectionResult } from "./inference";
 import { seedVersion, trainedVersion } from "./models";
 import { ultralyticsWorker as worker } from "./workers";
+
+/** An entry that may leave out what it replaces, for the helper to look up. */
+type Unseen<Entry, Seen extends keyof Entry> = Omit<Entry, Seen> &
+  Partial<Pick<Entry, Seen>>;
+
+export type CountEntry = Unseen<ManualReadingEntry, "expectedRevisionId">;
+
+/** Enters counts as someone who has just read those that stand. */
+export async function enterCounts(
+  {
+    readings,
+    ...day
+  }: Omit<ManualReadingsRequest, "readings"> & { readings: CountEntry[] },
+  executor?: Executor,
+  recordedBy?: string,
+) {
+  const standing = await listManualReadings(
+    day.experiment,
+    executor ?? (await database()),
+  );
+  const seen = new Map(
+    standing
+      .filter(({ observation }) => observation === day.observation)
+      .map(({ unit, revisionId }) => [unit, revisionId]),
+  );
+  return recordManualReadings(
+    {
+      ...day,
+      readings: readings.map((entry) => ({
+        expectedRevisionId: seen.get(entry.unit) ?? null,
+        ...entry,
+      })),
+    },
+    executor,
+    recordedBy,
+  );
+}
+
+/** Gives photographs to units as someone who has just seen those they hold. */
+export async function placePhotos(
+  {
+    images,
+    ...day
+  }: Omit<ObservationImageAssignment, "images"> & {
+    images: Unseen<UnitPhoto, "replaces">[];
+  },
+  executor?: Executor,
+  owner?: string,
+) {
+  const held = await (executor ?? (await database()))
+    .select({
+      unit: experimentObservationImages.unitId,
+      digest: experimentObservationImages.imageId,
+    })
+    .from(experimentObservationImages)
+    .where(
+      and(
+        eq(experimentObservationImages.experimentId, day.experiment),
+        eq(experimentObservationImages.observationId, day.observation),
+      ),
+    );
+  const seen = new Map(held.map(({ unit, digest }) => [unit, digest]));
+  return assignObservationImages(
+    {
+      ...day,
+      images: images.map((photo) => ({
+        replaces: seen.get(photo.unit) ?? null,
+        ...photo,
+      })),
+    },
+    executor,
+    owner,
+  );
+}
 
 interface ObservedExperiment {
   experiment: Experiment;
@@ -73,7 +160,7 @@ export async function observeImagesForModel(
     observedOn: "2026-08-08",
     note: "",
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: observation.id,
     images: contents.map((content, index) => ({
@@ -123,13 +210,38 @@ async function listExperimentObservationImages(
   return new Map(rows.map((row) => [row.unitId, row.id]));
 }
 
-export async function listObservationImageRefs(experimentId: string) {
-  const records = await experimentRecordsDetail(experimentId);
-  if (!records) throw new Error(`missing experiment ${experimentId}`);
+/** What is recorded now, whatever an archived experiment kept. */
+export async function recordsOf(experiment: string) {
+  return snapshot(async (db) => {
+    const design = await experimentDesign(experiment, db);
+    if (!design) throw new Error(`missing experiment ${experiment}`);
+    return experimentRecords(design, db);
+  });
+}
+
+/** Keep missing digest mappings visible alongside the dish of the unit holding each photo. */
+export function placedDishes(db: Executor) {
+  return db
+    .select({
+      experiment: experimentObservationImages.experimentId,
+      digest: experimentObservationImages.imageId,
+      shown: imageDishes.dishId,
+      unit: experimentUnits.dishId,
+    })
+    .from(experimentObservationImages)
+    .innerJoin(experimentUnits, atImageUnit())
+    .leftJoin(
+      imageDishes,
+      eq(imageDishes.imageId, experimentObservationImages.imageId),
+    );
+}
+
+export async function listObservationImageRefs(experiment: string) {
+  const { images } = await recordsOf(experiment);
   return new Map(
-    records.images.map((image) => [
+    images.map((image) => [
       filenameStem(image.filename),
-      { experiment: experimentId, observationImage: image.id },
+      { experiment, observationImage: image.id },
     ]),
   );
 }
@@ -152,8 +264,8 @@ export async function createExperiment(
 export async function unitsOf(
   experiment: string,
 ): Promise<Map<string, string>> {
-  const records = await experimentRecordsDetail(experiment);
-  return new Map(records!.units.map((unit) => [unit.code, unit.id]));
+  const units = await listUnits(experiment, await database());
+  return new Map(units.map((unit) => [unit.code, unit.id]));
 }
 
 export async function assignImages(
@@ -164,7 +276,7 @@ export async function assignImages(
 ) {
   const entries = Object.entries(contents);
   const digests = await storeTexts(entries.map(([, content]) => content));
-  return assignObservationImages({
+  return placePhotos({
     experiment,
     observation,
     images: entries.map(([code], index) => ({
@@ -216,15 +328,13 @@ export async function observedTwice(name: string) {
     observation: first.id,
     type: "discarded",
   });
-  await recordManualReadings({
+  await enterCounts({
     experiment: experiment.id,
     observation: second.id,
     readings: [
       {
         unit: units.get("A-3")!,
-        tally: Object.fromEntries(
-          second.countedClasses.map((name) => [name, 2]),
-        ),
+        tally: Object.fromEntries(version.classes.map((name) => [name, 2])),
       },
     ],
   });

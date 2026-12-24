@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type {
   CultureEventRef,
@@ -19,9 +19,12 @@ import {
 } from "../../domain/experiments/errors";
 import type { Unit } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
+import { corpusSyncChanged } from "../infra/corpus-sync";
 import {
+  among,
   type Executor,
   inTransaction,
+  mapBatches,
   operationTime,
 } from "../infra/db/client";
 import {
@@ -83,23 +86,22 @@ export async function recordCultureEvents(
     const refused = new Set(refusals.map((refusal) => refusal.unit));
     const taking = units.filter((unit) => !refused.has(unit.id));
     const at = await operationTime(db);
-    const rows =
-      taking.length === 0
-        ? []
-        : await db
-            .insert(experimentCultureEvents)
-            .values(
-              taking.map((unit) => ({
-                experimentId,
-                id: randomUUID(),
-                unitId: unit.id,
-                observationId: observation.id,
-                type: value.type,
-                recordedAt: at,
-                recordedBy,
-              })),
-            )
-            .returning();
+    const rows = await mapBatches(taking, (batch) =>
+      db
+        .insert(experimentCultureEvents)
+        .values(
+          batch.map((unit) => ({
+            experimentId,
+            id: randomUUID(),
+            unitId: unit.id,
+            observationId: observation.id,
+            type: value.type,
+            recordedAt: at,
+            recordedBy,
+          })),
+        )
+        .returning(),
+    );
     return {
       recorded: rows.map((row) => ({
         unit: row.unitId,
@@ -122,9 +124,9 @@ async function recordedDays(
   experimentId: string,
   units: UnitScope,
   db: Executor,
-  among?: readonly string[],
+  days?: readonly string[],
 ): Promise<Map<string, string[]>> {
-  if (among?.length === 0) return new Map();
+  if (days?.length === 0) return new Map();
   const scope: RecordScope = { units };
   const recordsOf = (
     table: typeof experimentObservationImages | typeof experimentManualReadings,
@@ -135,19 +137,19 @@ async function recordedDays(
       .where(
         and(
           recordsIn(table, experimentId, scope),
-          among && inArray(table.observationId, [...among]),
+          days && among(table.observationId, days),
         ),
       );
   const rows = await recordsOf(experimentObservationImages).unionAll(
     recordsOf(experimentManualReadings),
   );
-  const days = new Map<string, string[]>();
+  const recorded = new Map<string, string[]>();
   for (const { unit, observation } of rows) {
-    const unitDays = days.get(unit);
+    const unitDays = recorded.get(unit);
     if (unitDays) unitDays.push(observation);
-    else days.set(unit, [observation]);
+    else recorded.set(unit, [observation]);
   }
-  return days;
+  return recorded;
 }
 
 export async function deleteCultureEvent(
@@ -168,6 +170,8 @@ export async function deleteCultureEvent(
     if (!row) {
       throw new CultureEventNotFoundError(`Unknown culture event: ${eventId}`);
     }
+    // Photographs the event excluded count again.
+    corpusSyncChanged(db);
   });
 }
 

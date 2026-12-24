@@ -31,6 +31,10 @@ export const setSampleSplit = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(corpusCommands.setSplit.input)
   .handler(({ data }) => corpus.setSampleSplit(data));
+export const setModelSampleSource = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(corpusCommands.setSource.input)
+  .handler(({ data }) => corpus.setModelSampleSource(data));
 export const createModelTag = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(corpusCommands.createTag.input)

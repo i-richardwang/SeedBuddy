@@ -1,12 +1,8 @@
-import { and, asc, eq, not, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { SampleOverview } from "../../domain/corpus/read-model";
 import type { ModelArea } from "../../domain/models/area";
-import {
-  dishFramingReadySql,
-  imageDishState,
-  resolveDishCoverage,
-} from "../images/public";
+import { dishOf, imageDishState, resolveDishCoverage } from "../images/public";
 import {
   currentTaskStatus,
   currentVersion,
@@ -21,7 +17,8 @@ import {
   modelSampleTagItems,
 } from "../infra/db/schema";
 import { imageDetection, imageReadings } from "../readings/public";
-import { sampleOrder, trainedWith, withTags } from "./samples";
+import { sampleOrder, withTags } from "./samples";
+import { trainedOnDish } from "./splits";
 
 const sampleFields = {
   digest: modelSamples.imageId,
@@ -34,12 +31,14 @@ const geometry = {
   dishAnalysis: images.dishAnalysis,
   dishOverride: images.dishOverride,
 };
-const membershipFields = {
-  splitLocked: trainedWith(modelSamples.modelId, modelSamples.imageId),
-  tags: sql<
-    string[]
-  >`array(select ${modelSampleTagItems.tagId}::text from ${modelSampleTagItems} where ${modelSampleTagItems.modelId}=${modelSamples.modelId} and ${modelSampleTagItems.imageId}=${modelSamples.imageId} order by ${modelSampleTagItems.tagId})`,
-};
+function membershipFields(modelId: string) {
+  return {
+    splitLocked: trainedOnDish(modelId, modelSamples.imageId),
+    tags: sql<
+      string[]
+    >`array(select ${modelSampleTagItems.tagId}::text from ${modelSampleTagItems} where ${modelSampleTagItems.modelId}=${modelSamples.modelId} and ${modelSampleTagItems.imageId}=${modelSamples.imageId} order by ${modelSampleTagItems.tagId})`,
+  };
+}
 const confirmedAnnotation = and(
   eq(annotationHeads.modelId, modelSamples.modelId),
   eq(annotationHeads.imageId, modelSamples.imageId),
@@ -67,7 +66,7 @@ export async function listCorpusSamples(modelId: string, tagIds?: string[]) {
   return db
     .select({
       ...sampleFields,
-      ...membershipFields,
+      ...membershipFields(modelId),
       confirmed: sql<boolean>`${annotationHeads.imageId} is not null`,
     })
     .from(modelSamples)
@@ -113,7 +112,6 @@ export async function listManifestRecords(
 export async function listSampleOverviews(
   modelId: string,
   executor?: Executor,
-  tagIds?: string[],
 ): Promise<SampleOverview[]> {
   const db = executor ?? (await database());
   const readings = imageReadings({
@@ -127,8 +125,12 @@ export async function listSampleOverviews(
         db
           .select({
             ...sampleFields,
-            ...membershipFields,
+            ...membershipFields(modelId),
             ...geometry,
+            dishSamples:
+              sql`count(*) over (partition by ${dishOf(modelSamples.imageId)})`.mapWith(
+                Number,
+              ),
             inferenceStatus: currentTaskStatus(),
             complete: readings.complete,
             annotationCount: sql<
@@ -147,7 +149,7 @@ export async function listSampleOverviews(
           .$dynamic(),
       ),
     )
-    .where(scope(modelId, tagIds))
+    .where(scope(modelId))
     .orderBy(...sampleOrder());
   return rows.map(
     ({
@@ -209,21 +211,6 @@ export async function sampleProgress(
   return row!.digest;
 }
 
-export async function listPendingReviewedDishDigests(
-  modelId: string,
-  db: Executor,
-  tagIds?: string[],
-): Promise<string[]> {
-  const rows = await db
-    .select({ digest: modelSamples.imageId })
-    .from(modelSamples)
-    .innerJoin(images, eq(images.id, modelSamples.imageId))
-    .innerJoin(annotationHeads, confirmedAnnotation)
-    .where(and(scope(modelId, tagIds), not(dishFramingReadySql())))
-    .orderBy(asc(modelSamples.imageId));
-  return rows.map((row) => row.digest);
-}
-
 export async function listReviewedRecords(
   modelId: string,
   db: Executor,
@@ -246,8 +233,8 @@ export async function listReviewedRecords(
   return rows.map(({ digest, split, annotation, revisionId, ...image }) => ({
     digest,
     split,
+    framing: resolveDishCoverage(image),
     annotation,
     revisionId,
-    dish: resolveDishCoverage(image),
   }));
 }

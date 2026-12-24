@@ -10,12 +10,17 @@ import {
   decideImageSuggestions,
   submitChangeset,
 } from "../annotations/public";
-import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
 import { database } from "../infra/db/client";
 import { setCurrentVersion } from "../models/public";
 import { readReadings } from "../readings/public";
-import { createExperiment, INOCULATED, unitsOf } from "../testing/experiments";
+import {
+  createExperiment,
+  INOCULATED,
+  placePhotos,
+  recordsOf,
+  unitsOf,
+} from "../testing/experiments";
 import {
   countedImageResult,
   countedResult,
@@ -28,7 +33,6 @@ import {
   trainedVersion,
 } from "../testing/models";
 import { TEST_RUNTIME, ultralyticsWorker as worker } from "../testing/workers";
-import { experimentRecordsDetail } from "./experiment-records-detail";
 
 test("two experiments analyzing one image with one version share one inference", async () => {
   const version = await trainedVersion("exp-shared");
@@ -47,7 +51,7 @@ test("two experiments analyzing one image with one version share one inference",
       observedOn: "2026-08-08",
       note: "",
     });
-    await assignObservationImages({
+    await placePhotos({
       experiment: experiment.id,
       observation: observation.id,
       images: [
@@ -63,9 +67,7 @@ test("two experiments analyzing one image with one version share one inference",
 
   const states = async () =>
     Promise.all(
-      experimentIds.map(
-        async (id) => (await experimentRecordsDetail(id))?.images[0]?.state,
-      ),
+      experimentIds.map(async (id) => (await recordsOf(id)).images[0]?.state),
     );
   expect(await states()).toEqual(["pending", "pending"]);
 
@@ -92,13 +94,12 @@ test("a photograph read by a version that finds fewer classes than its model nam
     observedOn: INOCULATED,
     note: "",
   });
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: observation.id,
     images: [{ unit: units.get("U-1")!, digest: digest!, filename: "U1.jpg" }],
   });
-  const photograph = async () =>
-    (await experimentRecordsDetail(experiment.id))!.images[0]!;
+  const photograph = async () => (await recordsOf(experiment.id)).images[0]!;
 
   expect(await photograph()).toMatchObject({
     state: "pending",
@@ -131,10 +132,12 @@ test("a photograph read by a version that finds fewer classes than its model nam
   );
   await submitChangeset(batch.id, "agent");
   const pending = await photograph();
+  const over = (...classes: string[]) => ({ classes, answers: classes });
   expect(pending.hasPendingAi).toBe(true);
-  expect(
-    cellReadingFromImage(pending, { countedClasses: ["ungerminated"] }),
-  ).toMatchObject({ count: 6, source: "detection" });
+  expect(cellReadingFromImage(pending, over("ungerminated"))).toMatchObject({
+    count: 6,
+    source: "detection",
+  });
   await decideImageSuggestions(ref, "reviewer", {
     scope: "bulk",
     kind: "apply",
@@ -147,13 +150,14 @@ test("a photograph read by a version that finds fewer classes than its model nam
   });
   const partial = await photograph();
   expect(
-    cellReadingFromImage(partial, { countedClasses: ["dead", "ungerminated"] }),
+    cellReadingFromImage(partial, over("dead", "ungerminated")),
   ).toBeNull();
   expect(partial.annotationTally).toBeNull();
   expect(imageReview(partial)).toBe("unreviewed");
-  expect(
-    cellReadingFromImage(partial, { countedClasses: ["ungerminated"] }),
-  ).toMatchObject({ count: 6, source: "detection" });
+  expect(cellReadingFromImage(partial, over("ungerminated"))).toMatchObject({
+    count: 6,
+    source: "detection",
+  });
 
   const trained = await registerTrainedVersion(baseline.modelId);
   await setCurrentVersion({ model: baseline.modelId, version: trained.id });

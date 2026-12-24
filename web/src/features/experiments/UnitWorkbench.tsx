@@ -4,29 +4,41 @@ import {
   ImageOff,
   ImageUp,
   PencilLine,
+  TrendingDown,
   TriangleAlert,
 } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { sourceInstances } from "../../domain/annotation/readings";
 import type { ModelTag } from "../../domain/corpus/schema";
+import { isDoubtful } from "../../domain/detection/uncertainty";
 import {
   analysisFrame,
-  baselineDays,
-  unitAnalysis,
+  countUncertainty,
+  denominatorDays,
 } from "../../domain/experiments/analysis";
 import {
   cellReadingFromImage,
   imageReview,
 } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
+import {
+  measurementOn,
+  numeratorCounting,
+  rateKind,
+  requiredManualClasses,
+} from "../../domain/experiments/measurement";
 import type {
-  ReviewState,
+  ObservationImageCell,
+  RatedDay,
   UnitDetail,
   UnitNavigationEntry,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
-import type { ObservationImageRef } from "../../domain/experiments/schema";
+import type {
+  ExperimentObservation,
+  ObservationImageRef,
+} from "../../domain/experiments/schema";
 import {
   createImageAnalysisRetry,
   getObservationImageStamp,
@@ -51,7 +63,7 @@ import { Text } from "../../ui/kit/Text";
 import { toast } from "../../ui/kit/Toast";
 import { ToggleGroup } from "../../ui/kit/ToggleGroup";
 import { countedClassesLabel } from "../../ui/model-names";
-import { formatRate } from "../../ui/numbers";
+import { formatCountChange, formatRate } from "../../ui/numbers";
 import { Stepper } from "../../ui/Stepper";
 import { ShellActions } from "../../ui/shell/Shell";
 import {
@@ -82,16 +94,23 @@ import {
 } from "./DayComparison";
 import { EnterManualReadingsDialog } from "./EnterManualReadingsDialog";
 import {
+  countDropNote,
   cultureEventLabel,
   exclusionNote,
   imageReviewLabel,
   imageReviewTone,
   observationLabel,
+  rateLabel,
+  uncertaintyNote,
 } from "./labels";
+import { ManualHistory } from "./ManualHistory";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
-import { UnitBaselineDialog } from "./UnitBaselineDialog";
 import { UnitDayCount } from "./UnitDayCount";
+import {
+  denominatorSetting,
+  UnitDenominatorDialog,
+} from "./UnitDenominatorDialog";
 import { UnitMenu } from "./UnitMenu";
 import { UnitPhotoDialog } from "./UnitPhotoDialog";
 
@@ -121,7 +140,7 @@ export function UnitWorkbench({
   } | null;
   onCompareChange: (observation: string | undefined) => void;
 }) {
-  const { experiment, unit, treatments, navigation, shown } = series;
+  const { experiment, unit, treatments, navigation, shown, analysis } = series;
 
   const active = experiment.archivedAt === null;
   useRefreshOnChange(
@@ -135,7 +154,9 @@ export function UnitWorkbench({
         !shown.review.complete &&
         shown.failure === null) ||
         shown.review.progress !== null ||
-        (shown.model.area === "dish" && shown.dish?.status === "pending")),
+        ("area" in shown.model &&
+          shown.model.area === "dish" &&
+          shown.dish?.status === "pending")),
   );
 
   const treatment = treatments.find((item) => item.id === unit.treatment)!;
@@ -144,31 +165,34 @@ export function UnitWorkbench({
     experiment: experiment.name,
   });
   const observations = series.observations.map((item) => item.observation);
-  const frame = analysisFrame(experiment, observations);
-  const analysis = unitAnalysis(unit, series.observations, frame);
-  const unitBaselineDays = baselineDays(
+  const denominators = denominatorDays(
     unit.events,
     series.observations,
-    frame,
+    analysisFrame(experiment, observations),
   );
+  const denominator = denominatorSetting(experiment.measurement, observations);
   const at = series.observations.findIndex(
     (item) => item.observation.id === series.observation,
   );
   const inView = series.observations[at];
+  const measurement = inView
+    ? measurementOn(experiment.measurement, inView.observation)
+    : experiment.measurement;
   const day = analysis.days[at];
   const editable =
     active &&
     inView &&
     unitIsOnBench(unit.events, observations, inView.observation);
-  const [dialog, setDialog] = useState<"manual" | "photo" | "baseline" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "manual" | "photo" | "denominator" | null
+  >(null);
   const close = () => setDialog(null);
   const manualAction = editable && (
     <Button size="small" onClick={() => setDialog("manual")}>
       {inView.manual ? m.unit_manual_edit() : m.manual_readings_enter()}
     </Button>
   );
+  const uncertainty = day && countUncertainty(day, inView?.image ?? null);
   const manualUnanswered = Boolean(
     inView?.manual && day?.reading?.source !== "manual",
   );
@@ -263,8 +287,7 @@ export function UnitWorkbench({
       {editable ? (
         <>
           <EnterManualReadingsDialog
-            modelId={experiment.modelId}
-            experiment={experiment.id}
+            experiment={experiment}
             observation={inView.observation}
             treatments={[treatment]}
             entry={{
@@ -275,7 +298,7 @@ export function UnitWorkbench({
                   manual: inView.manual,
                   photographed: cellReadingFromImage(
                     inView.image,
-                    inView.observation,
+                    numeratorCounting(experiment.measurement),
                   ),
                 },
               ],
@@ -287,18 +310,19 @@ export function UnitWorkbench({
             experiment={experiment.id}
             observation={inView.observation.id}
             unit={unit.id}
+            photo={null}
             open={dialog === "photo"}
             onClose={close}
           />
         </>
       ) : null}
-      {active && observations.length >= 2 ? (
-        <UnitBaselineDialog
-          experiment={experiment.id}
+      {active ? (
+        <UnitDenominatorDialog
+          experiment={experiment}
           choice={{ units: [unit] }}
           observations={observations}
-          days={unitBaselineDays}
-          open={dialog === "baseline"}
+          days={denominators}
+          open={dialog === "denominator"}
           onClose={close}
           onDone={close}
         />
@@ -329,10 +353,38 @@ export function UnitWorkbench({
             <DescriptionsItem label={m.summary_measure_count()}>
               <UnitDayCount
                 modelId={experiment.modelId}
+                observations={observations}
                 cell={{ ...day, image: inView.image, manual: inView.manual }}
               />
             </DescriptionsItem>
           )}
+        {day?.reading && day.countDrop && (
+          <DescriptionsItem label={m.change_label()}>
+            <Text
+              as="span"
+              type="warning"
+              className="inline-flex items-center gap-1 tabular-nums"
+            >
+              <span>
+                {formatCountChange(
+                  day.reading.count - day.countDrop.previousCount,
+                )}
+              </span>
+              <Icon icon={TrendingDown} size={12} />
+              <span>{countDropNote(day.countDrop, observations)}</span>
+            </Text>
+          </DescriptionsItem>
+        )}
+        {uncertainty && (
+          <DescriptionsItem label={m.unit_confidence_label()}>
+            <Text
+              as="span"
+              type={isDoubtful(uncertainty) ? "warning" : undefined}
+            >
+              {uncertaintyNote(uncertainty)}
+            </Text>
+          </DescriptionsItem>
+        )}
         {series.records.length > 0 && (
           <DescriptionsItem label={m.unit_recorded_by()}>
             <span className="flex flex-col">
@@ -351,7 +403,7 @@ export function UnitWorkbench({
           </DescriptionsItem>
         )}
         {day?.rate != null && (
-          <DescriptionsItem label={m.summary_measure_rate()}>
+          <DescriptionsItem label={rateLabel(rateKind(experiment.measurement))}>
             <Text
               as="span"
               type={day.rate > 1 ? "warning" : undefined}
@@ -367,18 +419,23 @@ export function UnitWorkbench({
             </Text>
           </DescriptionsItem>
         )}
-        <DescriptionsItem label={m.unit_baseline()}>
-          <UnitBaselineValue
-            baseline={analysis.baseline}
-            observations={observations}
-            onClick={
-              active && observations.length >= 2
-                ? () => setDialog("baseline")
-                : undefined
-            }
-          />
-        </DescriptionsItem>
+        {denominator && (
+          <DescriptionsItem label={denominator.label}>
+            <UnitBaselineValue
+              baseline={analysis.baseline}
+              observations={observations}
+              onClick={
+                active && denominator.unavailable === null
+                  ? () => setDialog("denominator")
+                  : undefined
+              }
+            />
+          </DescriptionsItem>
+        )}
       </Descriptions>
+      {series.manualHistory.length > 0 ? (
+        <ManualHistory history={series.manualHistory} experiment={experiment} />
+      ) : null}
       {inspectorNotices.length > 0 ? (
         <div className="flex flex-col items-start gap-2 border-t pt-2">
           {inspectorNotices.map((item) => (
@@ -498,11 +555,11 @@ export function UnitWorkbench({
     <UnitMenu
       disabled={controls?.disabled}
       extraItems={controls?.extraItems}
-      experiment={experiment.id}
+      experiment={experiment}
       unit={unit}
       treatments={treatments}
       observations={observations}
-      baselineDays={unitBaselineDays}
+      denominators={denominators}
       canRemove={series.removable}
       image={shown}
       tags={tags}
@@ -563,12 +620,17 @@ export function UnitWorkbench({
             <ToggleGroup
               aria-label={m.observation_list_label()}
               value={series.observation ?? undefined}
-              options={days.map(({ observation, image }) => ({
-                value: observation.id,
-                label: observationLabel(observation),
+              options={days.map((item) => ({
+                value: item.observation.id,
+                label: observationLabel(item.observation),
                 // Status transitions animate within a single unit.
-                mark: image ? (
-                  <ReviewDot key={unit.id} review={imageReview(image)} />
+                mark: item.image ? (
+                  <ReviewDot
+                    key={unit.id}
+                    image={item.image}
+                    day={analysis.days[series.observations.indexOf(item)]!}
+                    observations={observations}
+                  />
                 ) : undefined,
               }))}
               onChange={(observation) => void toDay(observation)?.()}
@@ -598,7 +660,8 @@ export function UnitWorkbench({
         {active ? <ShellActions>{unitMenu()}</ShellActions> : null}
         <WorkbenchInspector>
           <DayCountsSection
-            modelId={experiment.modelId}
+            experiment={experiment}
+            observations={observations}
             reference={reference}
             inView={inView}
             analysis={(day) => analysis.days[series.observations.indexOf(day)]!}
@@ -620,7 +683,7 @@ export function UnitWorkbench({
     );
   }
 
-  if (!shown?.dish) {
+  if (!shown?.dish || !("area" in shown.model)) {
     const image = inView?.image;
     return (
       <Workbench title={title}>
@@ -722,7 +785,8 @@ export function UnitWorkbench({
         context={{
           queue: !!pendingQueue,
           menu: unitMenu,
-          counted: shown.observation.countedClasses,
+          counted: measurement.numeratorClasses,
+          used: requiredManualClasses(measurement, shown.observation),
           alert,
           sections: unitSection,
           facts: technicalFacts,
@@ -780,11 +844,33 @@ function framedPictures(
   );
 }
 
-function ReviewDot({ review }: { review: ReviewState }) {
+/** Marks each day's review, and among the unreviewed ones those worth checking first. */
+function ReviewDot({
+  image,
+  day,
+  observations,
+}: {
+  image: ObservationImageCell;
+  day: RatedDay;
+  observations: readonly ExperimentObservation[];
+}) {
+  const review = imageReview(image);
+  const uncertainty = countUncertainty(day, image);
+  const doubts =
+    review === "reviewed"
+      ? []
+      : [
+          ...(day.countDrop
+            ? [countDropNote(day.countDrop, observations)]
+            : []),
+          ...(uncertainty && isDoubtful(uncertainty)
+            ? [uncertaintyNote(uncertainty)]
+            : []),
+        ];
   return (
     <StatusDot
-      tone={imageReviewTone(review)}
-      label={imageReviewLabel(review)}
+      tone={doubts.length ? "warning" : imageReviewTone(review)}
+      label={[imageReviewLabel(review), ...doubts].join(" · ")}
     />
   );
 }

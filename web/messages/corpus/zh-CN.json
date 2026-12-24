@@ -93,6 +93,7 @@
     }
   ],
   "corpus_linked_count": "进行中实验 · {count}",
+  "corpus_manage_sources": "管理样本来源",
   "corpus_manage_tags": "管理标签",
   "corpus_new_count": "上次训练后新增确认样本 · {count}",
   "corpus_new_tag": "新建标签",
@@ -123,13 +124,25 @@
   "corpus_select_matching": "选择全部 {count} 个匹配样本",
   "corpus_selection": "已选样本",
   "corpus_selection_count": "已选样本（{count}）",
-  "corpus_split_all_locked": "所选样本都已用于训练，划分无法调整。",
-  "corpus_split_locked": "此样本已用于训练，无法加入验证集。",
+  "corpus_sources_description": "实验开启后，其中的照片在标注确认后自动加入模型样本库；不清晰的照片和因培养情况不计入统计的照片除外。手动移除的样本不会再自动加入。关闭后，已加入的样本保留。",
+  "corpus_split_all_locked": "所选样本的培养皿都包含已参与训练的照片，划分无法调整。",
+  "corpus_split_dish": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "同一培养皿的 {formattedCount} 个样本一起调整"
+      }
+    }
+  ],
+  "corpus_split_dish_to": "训练划分：{split}（同一培养皿的 {count} 个样本）",
+  "corpus_split_locked": "该培养皿包含已参与训练的照片，无法移至验证集。",
   "corpus_split_result": "已更新 {updated} 个样本的训练划分，跳过 {skipped} 个已锁定或已移除的样本",
+  "corpus_split_result_dishes": "已更新 {updated} 个样本的训练划分，其中 {along} 个是同一培养皿的其他样本；跳过 {skipped} 个已锁定或已移除的样本",
   "corpus_split_to": "训练划分：{split}",
   "corpus_state_all": "全部状态",
   "corpus_state_filter": "按状态筛选",
   "corpus_state_pending_ai": "有 AI 建议",
+  "corpus_syncing_experiments": "自动同步的实验 · {count}",
   "corpus_tag_deleted": "已删除标签，样本已保留",
   "corpus_tag_empty": "还没有样本标签",
   "corpus_tag_placeholder": "输入标签名称",

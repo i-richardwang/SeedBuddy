@@ -34,3 +34,32 @@ export function createSingleFlight<T>() {
     return result;
   };
 }
+
+/**
+ * Runs `pass` one at a time. A call made meanwhile, or a pass that answers there is more to do,
+ * runs it once more. A failed pass is reported and waits for the next call.
+ */
+export function createDrain(
+  pass: () => Promise<boolean>,
+  report: (error: unknown) => void,
+) {
+  let draining = false;
+  let requested = false;
+  async function drain(): Promise<void> {
+    draining = true;
+    try {
+      do {
+        requested = false;
+        if (await pass()) requested = true;
+      } while (requested);
+    } catch (error) {
+      report(error);
+    } finally {
+      draining = false;
+    }
+  }
+  return function kick(): void {
+    requested = true;
+    if (!draining) void drain();
+  };
+}

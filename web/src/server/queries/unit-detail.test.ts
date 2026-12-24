@@ -2,25 +2,40 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test } from "bun:test";
 
+import { requiredManualClasses } from "../../domain/experiments/measurement";
 import { SEED_DETECTOR } from "../../domain/models/builtins";
+import { storeAnnotation } from "../annotations/public";
 import { createObservation } from "../experiments/observations";
 import {
+  archiveExperiment,
   recordCultureEvents,
-  recordManualReadings,
+  unarchiveExperiment,
   updateExperiment,
 } from "../experiments/public";
-import { markImageUnclear } from "../images/public";
+import { markImageUnclear, setImageDishOverride } from "../images/public";
+import { database } from "../infra/db/client";
+import { registerModel } from "../models/registry";
 import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
+  enterCounts,
   INOCULATED,
   observedTwice,
+  recordsOf,
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
-import { imageDigest } from "../testing/images";
+import {
+  analyzedWithDish,
+  countedResult,
+  FIXTURE_DISH,
+  imageDigest,
+} from "../testing/images";
+import { seedDetectionResult } from "../testing/inference";
 import { trainedVersion } from "../testing/models";
+import { TEST_RUNTIME } from "../testing/workers";
+import { experimentPage } from "./experiment-page";
 import { unitWorkbench } from "./unit-workbench";
 
 test("a unit page shows its newest image or the day asked, its place among the units, and whether it may go", async () => {
@@ -110,6 +125,61 @@ test("a unit page shows its newest image or the day asked, its place among the u
   ).toBeNull();
 });
 
+test("each day's photo tells where its dish is, to a model that reads dishes", async () => {
+  const dishes = async (name: string, model: string) => {
+    const experiment = await createExperiment({
+      model,
+      name,
+      inoculatedOn: INOCULATED,
+      treatments: [{ name: "S", replicates: 1 }],
+    });
+    const units = await unitsOf(experiment.id);
+    for (const [observedOn, content] of [
+      ["2026-08-08", "framed-found"],
+      ["2026-08-15", "framed-drawn"],
+      ["2026-08-22", "framed-whole"],
+      ["2026-08-29", "framed-waiting"],
+    ] as const) {
+      const day = await createObservation({
+        experiment: experiment.id,
+        observedOn,
+        note: "",
+      });
+      await assignImages(experiment.id, day.id, units, { "S-1": content });
+    }
+    await analyzedWithDish(await imageDigest("framed-found"));
+    await setImageDishOverride({
+      digest: await imageDigest("framed-drawn"),
+      override: { kind: "dish", circle: { x: 30, y: 31, radius: 20 } },
+    });
+    await setImageDishOverride({
+      digest: await imageDigest("framed-whole"),
+      override: { kind: "full" },
+    });
+    const detail = await unitSeries({
+      experiment: experiment.id,
+      unit: units.get("S-1")!,
+    });
+    return detail?.observations.map((day) => day.image?.dish);
+  };
+  expect(await dishes("Dishes", SEED_DETECTOR.id)).toEqual([
+    FIXTURE_DISH,
+    { x: 30, y: 31, radius: 20 },
+    null,
+    null,
+  ]);
+  await registerModel(
+    { ...SEED_DETECTOR, id: "whole-photos", area: "image" },
+    await database(),
+  );
+  expect(await dishes("Whole photos", "whole-photos")).toEqual([
+    null,
+    null,
+    null,
+    null,
+  ]);
+});
+
 test("the next unit to review is the first after this one, then around again", async () => {
   const version = await trainedVersion("exp-review-queue");
   const experiment = await createExperiment({
@@ -154,12 +224,17 @@ test("the next unit to review is the first after this one, then around again", a
     units: [units.get("Q-1")!],
     type: "contaminated",
   });
-  await recordManualReadings({
+  await enterCounts({
     ...ref,
     readings: [
       {
         unit: units.get("Q-2")!,
-        tally: Object.fromEntries(day.countedClasses.map((name) => [name, 0])),
+        tally: Object.fromEntries(
+          requiredManualClasses(experiment.measurement, day).map((name) => [
+            name,
+            0,
+          ]),
+        ),
       },
     ],
   });
@@ -174,6 +249,7 @@ test("the next unit to review is the first after this one, then around again", a
     explantType: "",
     plantMaterial: "",
     countsUnclear: true,
+    measurement: experiment.measurement,
   });
   expect(await queue("Q-3")).toMatchObject({
     toReview: 1,
@@ -219,7 +295,7 @@ test("the day on show names who recorded its count and events, where that is kno
   const ref = { experiment: experiment.id, unit: units.get("A-3")! };
   const records = async (observation: string) =>
     (await unitSeries(ref, { observation }))?.records;
-  await recordManualReadings(
+  await enterCounts(
     {
       experiment: experiment.id,
       observation: first.id,
@@ -227,7 +303,10 @@ test("the day on show names who recorded its count and events, where that is kno
         {
           unit: ref.unit,
           tally: Object.fromEntries(
-            first.countedClasses.map((name) => [name, 2]),
+            requiredManualClasses(experiment.measurement, first).map((name) => [
+              name,
+              2,
+            ]),
           ),
         },
       ],
@@ -251,4 +330,75 @@ test("the day on show names who recorded its count and events, where that is kno
   ]);
   // The fixture counted this day without an account.
   expect(await records(second.id)).toEqual([]);
+});
+
+test("box scores are summarized for the units on show until the photo is reviewed, and kept from its archive", async () => {
+  const version = await trainedVersion("exp-box-scores");
+  const experiment = await createExperiment({
+    model: version.modelId,
+    name: "Box scores",
+    inoculatedOn: INOCULATED,
+    treatments: [{ name: "S", replicates: 2 }],
+  });
+  const units = await unitsOf(experiment.id);
+  const day = await createObservation({
+    experiment: experiment.id,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  await assignImages(experiment.id, day.id, units, {
+    "S-1": "scores-s1",
+    "S-2": "scores-s2",
+  });
+  const detect = async (content: string, scores: readonly number[]) => {
+    const result = await countedResult(version, content, {
+      germinated: scores.length,
+    });
+    await seedDetectionResult(
+      { versionId: version.id, digest: await imageDigest(content) },
+      {
+        ...result,
+        instances: result.instances.map((instance, index) => ({
+          ...instance,
+          score: scores[index]!,
+        })),
+      },
+      { runtime: TEST_RUNTIME },
+    );
+  };
+  await detect("scores-s1", [0.9, 0.5, 0.45, 0.3]);
+  await detect("scores-s2", []);
+
+  const ref = { experiment: experiment.id, unit: units.get("S-1")! };
+  const summary = { boxes: 4, lowConfidenceCount: 2, minScore: 0.3 };
+  const onUnit = async () =>
+    (await unitSeries(ref))?.observations[0]?.image?.uncertainty;
+  const onPage = async () => {
+    const page = await experimentPage(experiment.id, {
+      tab: "units",
+      units: { treatment: null, page: 1, pageSize: 50 },
+    });
+    if (!page || "instead" in page || page.view.tab !== "units")
+      throw new Error("No page of units");
+    return page.view.units.rows.map((row) => row.cells[0]!.image!.uncertainty);
+  };
+  expect(await onUnit()).toEqual(summary);
+  expect(await onPage()).toEqual([summary, null]);
+  const whole = await recordsOf(experiment.id);
+  expect(whole.images.map((image) => image.uncertainty)).toEqual([null, null]);
+
+  await archiveExperiment({ experiment: experiment.id });
+  expect(await onPage()).toEqual([summary, null]);
+  await unarchiveExperiment({ experiment: experiment.id, followDefault: true });
+
+  await storeAnnotation(
+    { modelId: version.modelId, digest: await imageDigest("scores-s1") },
+    [],
+    null,
+    "reviewer",
+    { kind: "save", complete: true },
+  );
+  expect(await onUnit()).toBeNull();
+  await archiveExperiment({ experiment: experiment.id });
+  expect(await onPage()).toEqual([null, null]);
 });

@@ -1,4 +1,4 @@
-import { Calendar, TriangleAlert } from "lucide-react";
+import { Calendar, Pencil, TriangleAlert } from "lucide-react";
 
 import type { UnitBaseline } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
@@ -23,7 +23,7 @@ export function UnitBaselineValue({
   observations: readonly ExperimentObservation[];
   /** Single-line presentation for dense table cells; moves date & gap detail to Tooltip. */
   compact?: boolean;
-  /** Makes the baseline clickable (e.g. opens UnitBaselineDialog) with a hover affordance and tooltip. */
+  /** Makes the value a control that opens the unit's denominator setting. */
   onClick?: () => void;
 }) {
   const absent =
@@ -35,22 +35,28 @@ export function UnitBaselineValue({
   const day = observation ? observationLabel(observation) : "";
   const named = baseline?.named ?? false;
   const wanted = baseline?.wanted ?? false;
-  const byPerson =
-    baseline?.source === "review" || baseline?.source === "manual";
+  const fixed = baseline?.source === "fixed";
+  // A person's own work on this unit stands out from what a model or the experiment supplies.
+  const byPerson = fixed
+    ? named
+    : baseline?.source === "review" || baseline?.source === "manual";
+  const setLabel = fixed
+    ? m.unit_initial_count_set_tooltip()
+    : m.unit_baseline_set_tooltip();
   const caption =
     !absent && baseline.gap !== null
       ? m.unit_baseline_gap_on({ day, gap: baselineGapLabel(baseline.gap) })
       : !absent && named
-        ? day
+        ? fixed
+          ? m.unit_initial_count_named()
+          : day
         : null;
   const notes = absent
     ? []
     : [
         ...(compact && caption ? [caption] : []),
-        ...(wanted && baseline.gap !== "zero"
-          ? [m.unit_baseline_wanted()]
-          : []),
-        ...(named ? [m.unit_baseline_named({ day })] : []),
+        ...(wanted ? [m.unit_baseline_wanted()] : []),
+        ...(named && !fixed ? [m.unit_baseline_named({ day })] : []),
       ];
   const value = absent ? (
     <Absent />
@@ -78,7 +84,7 @@ export function UnitBaselineValue({
         </Text>
       ) : named ? (
         <Text as="span" type="tertiary" className="inline-flex items-center">
-          <Icon icon={Calendar} size={12} />
+          <Icon icon={fixed ? Pencil : Calendar} size={12} />
         </Text>
       ) : null}
     </span>
@@ -108,9 +114,7 @@ export function UnitBaselineValue({
     </span>
   );
   // The value stays the control's name; the hidden suffix says what pressing it does.
-  const action = (
-    <span className="sr-only"> {m.unit_baseline_set_tooltip()}</span>
-  );
+  const action = <span className="sr-only"> {setLabel}</span>;
   const content = onClick ? (
     compact ? (
       <TextLink
@@ -138,8 +142,7 @@ export function UnitBaselineValue({
   ) : (
     value
   );
-  const tooltipNotes =
-    notes.length > 0 ? notes : onClick ? [m.unit_baseline_set_tooltip()] : [];
+  const tooltipNotes = notes.length > 0 ? notes : onClick ? [setLabel] : [];
   if (tooltipNotes.length === 0) return content;
   return (
     <Tooltip

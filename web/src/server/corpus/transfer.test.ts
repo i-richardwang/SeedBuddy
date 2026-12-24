@@ -385,7 +385,8 @@ describe("dish corpora", () => {
     );
     const settings = {
       model: version.modelId,
-      countedClasses: SEED_DETECTOR.classes,
+      numeratorClasses: SEED_DETECTOR.classes,
+      denominatorClasses: SEED_DETECTOR.classes,
       annotation: DEFAULT_MODEL_ANNOTATION,
     };
     await setModelSettings({ ...settings, area: "dish" });

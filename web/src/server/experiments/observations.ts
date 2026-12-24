@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq } from "drizzle-orm";
 
-import { resolveCountedClasses } from "../../domain/experiments/cell-reading";
 import { ObservationConflictError } from "../../domain/experiments/errors";
 import type {
   Experiment,
@@ -11,14 +10,15 @@ import type {
   ObservationRequest,
   ObservationUpdate,
 } from "../../domain/experiments/schema";
+import { corpusSyncChanged } from "../infra/corpus-sync";
 import {
   type Executor,
   inTransaction,
   operationTime,
   single,
 } from "../infra/db/client";
+import { lockUnitRows } from "../infra/db/locks";
 import { experimentObservations, experimentUnits } from "../infra/db/schema";
-import { requireModel } from "../models/public";
 import { assertRecordsEndOffBench } from "./culture-events";
 import {
   assertExperimentActive,
@@ -66,12 +66,11 @@ export async function createObservation(
   value: ObservationRequest,
   db?: Executor,
 ): Promise<ExperimentObservation> {
-  const { experiment: experimentId, observedOn, note, countedClasses } = value;
+  const { experiment: experimentId, observedOn, note } = value;
   return inTransaction(db, async (db) => {
     const experiment = await assertExperimentActive(experimentId, db);
     rejectBeforeInoculation(experiment, observedOn);
     await rejectSameDay(experimentId, observedOn, null, db);
-    const model = await requireModel(experiment.modelId, db);
     const row = single(
       await db
         .insert(experimentObservations)
@@ -81,7 +80,6 @@ export async function createObservation(
           inoculatedOn: experiment.inoculatedOn,
           observedOn,
           note,
-          countedClasses: resolveCountedClasses(model, countedClasses),
           createdAt: await operationTime(db),
         })
         .returning(),
@@ -100,7 +98,6 @@ export async function updateObservation(
     observation: observationId,
     observedOn,
     note,
-    countedClasses,
   } = value;
   return inTransaction(db, async (db) => {
     const experiment = await assertExperimentActive(experimentId, db);
@@ -110,15 +107,10 @@ export async function updateObservation(
     );
     rejectBeforeInoculation(experiment, observedOn);
     await rejectSameDay(experimentId, observedOn, observationId, db);
-    const model = await requireModel(experiment.modelId, db);
     const row = single(
       await db
         .update(experimentObservations)
-        .set({
-          observedOn,
-          note,
-          countedClasses: resolveCountedClasses(model, countedClasses),
-        })
+        .set({ observedOn, note })
         .where(atObservation(experimentId, observationId))
         .returning(),
       "experimentObservations",
@@ -135,6 +127,8 @@ export async function updateObservation(
         observations,
         db,
       );
+      // The day decides which culture events exclude its photographs.
+      corpusSyncChanged(db);
     }
     return requireObservation(observations, row.id);
   });
@@ -156,6 +150,7 @@ export async function deleteObservation(
         "An observation with images, counts or culture events cannot be deleted",
       );
     }
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ baselineObservationId: null })

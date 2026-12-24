@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { corpusCommands } from "../../domain/corpus/commands";
-import { tagSchema } from "../../domain/corpus/schema";
+import { sampleSourceStateSchema, tagSchema } from "../../domain/corpus/schema";
 import { resourceIdSchema } from "../../domain/identifiers/schema";
 import { imageDigestSchema } from "../../domain/images/schema";
 import { modelRefSchema } from "../../domain/models/schema";
@@ -10,9 +10,11 @@ import {
   createModelTag,
   deleteModelTag,
   listCorpusSamples,
+  listModelSampleSources,
   listModelTags,
   removeModelSamples,
   renameModelTag,
+  setModelSampleSource,
   setSampleSplit,
   tagModelSamples,
 } from "../corpus/public";
@@ -66,7 +68,7 @@ export const corpusOperations = [
     scopes: ["models", "annotation"],
     name: "list-model-samples",
     description:
-      "List sample filenames, confirmed annotations, splits, historical locks and tag IDs.",
+      "List sample filenames, confirmed annotations, splits, historical locks and tag IDs. `splitLocked` means the model has trained on the sample's culture dish.",
     input: modelRefSchema.extend({ tagId: z.uuid().optional() }),
     output: z.array(
       z.strictObject({
@@ -80,6 +82,15 @@ export const corpusOperations = [
     ),
     handler: ({ model, tagId }) =>
       listCorpusSamples(model, tagId ? [tagId] : []),
+  }),
+  query({
+    scopes: ["models"],
+    name: "list-model-sample-sources",
+    description:
+      "List the model's experiments, each with whether it is a source: its confirmed, counted photos then join the corpus by themselves.",
+    input: modelRefSchema,
+    output: z.array(sampleSourceStateSchema),
+    handler: ({ model }) => listModelSampleSources(model),
   }),
   command({
     ...corpusCommands.addSamples,
@@ -98,8 +109,15 @@ export const corpusOperations = [
     ...corpusCommands.setSplit,
     transaction: "operation",
     description:
-      "Assign train or validation. Images used for training can never enter validation.",
+      "Assign train or validation to a sample and every other sample of its culture dish. A dish with a photo used for training can never enter validation.",
     handler: (data, db) => setSampleSplit(data, db),
+  }),
+  command({
+    ...corpusCommands.setSource,
+    transaction: "operation",
+    description:
+      "Make an experiment a source of its model's samples, or no longer one. The confirmed, counted photos of a source join the corpus by themselves. `added` counts those that joined at once; stopping removes none.",
+    handler: (data, db) => setModelSampleSource(data, db),
   }),
   command({
     ...corpusCommands.createTag,

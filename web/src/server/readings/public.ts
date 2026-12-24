@@ -1,4 +1,5 @@
 export {
+  detectionUncertainty,
   hasConfirmedAnnotation,
   imageDetection,
   imageReadings,

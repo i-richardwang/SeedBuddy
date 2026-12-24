@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
 
@@ -18,14 +18,19 @@ import { createImageAnalysisRefresher } from "../images/analysis-maintenance";
 import { DISH_RECIPE_ID } from "../images/dish-recipe";
 import { setImageDishOverride } from "../images/framing";
 import { database, transaction } from "../infra/db/client";
-import { images, inferenceTasks, workerSessions } from "../infra/db/schema";
+import {
+  images,
+  inferenceTasks,
+  modelSamples,
+  workerSessions,
+} from "../infra/db/schema";
+import { inferenceDemandRevision } from "../infra/demand";
 import {
   createModel,
   retireModelVersion,
   setCurrentVersion,
 } from "../models/registry";
-import { listImageCells } from "../queries/experiment-records";
-import { workerPresenceDetail } from "../queries/public";
+import { readResult, workerPresenceDetail } from "../queries/public";
 import { readReadings } from "../readings/public";
 import {
   contendedTest,
@@ -55,7 +60,9 @@ import {
   failInferenceTask,
 } from "./attempts";
 import { lockDetection } from "./lock";
+import { INFERENCE_MAX_ATTEMPTS } from "./policy";
 import {
+  expireLapsedInferenceAttempts,
   maintainInferenceTasks,
   readInferenceTask,
   retryInferenceTask,
@@ -655,9 +662,7 @@ test("a new framing expires dish detections and leaves whole-image and archived 
     expect(a.manifest.modelVersionId).toBe(version.id);
     await completeInferenceTask(target(a), result(a, w), owner(a, w), start);
   }
-  const archivedExperiment = await archiveExperiment({
-    experiment: frozen.experiment.id,
-  });
+  await archiveExperiment({ experiment: frozen.experiment.id });
   await setExperimentVersionPin({
     experiment: following.experiment.id,
     versionId: active.id,
@@ -667,10 +672,11 @@ test("a new framing expires dish detections and leaves whole-image and archived 
 
   expect(await detected(digest, model, active.id)).toBeNull();
   expect(await detected(digest, model, whole.id)).not.toBeNull();
+  const kept = (await readResult(frozen.experiment.id, "live"))!;
   expect(
-    await listImageCells(archivedExperiment, await database(), {
-      units: "all",
-    }),
+    kept.result.rows.flatMap(({ cells }) =>
+      cells.flatMap(({ image }) => image ?? []),
+    ),
   ).toMatchObject([{ digest, state: "analyzed" }]);
   await maintainInferenceTasks();
   const queued = await readInferenceTask({ versionId: active.id, digest });
@@ -806,6 +812,66 @@ test("a failure under an older framing starts over", async () => {
   });
 });
 
+describe("an attempt that fails after the framing changed counts for nothing", () => {
+  type Claimed = Awaited<ReturnType<typeof claimDishPhoto>>;
+  const report =
+    (code: "invalid_input" | "execution") =>
+    ({ w, claim }: Claimed) =>
+      failInferenceTask(
+        target(claim),
+        { code, message: "corrupt" },
+        owner(claim, w),
+        later(1),
+      );
+  const slug = (ending: string) => `reframed-${ending.replaceAll(" ", "-")}`;
+  const lapsed = later(WORKER_SESSION_LEASE_SECONDS + 1);
+  const endings: [string, (claimed: Claimed) => Promise<unknown>, Date][] = [
+    ["a permanent failure", report("invalid_input"), later(1)],
+    ["a failure of its last try", report("execution"), later(1)],
+    ["a lost worker", () => expireLapsedInferenceAttempts(lapsed), lapsed],
+  ];
+  for (const [ending, end, at] of endings) {
+    test(`${ending} leaves the image queued for its new framing at once`, async () => {
+      const claimed = await claimDishPhoto(slug(ending));
+      const { claim, digest, selectFullImage } = claimed;
+      const db = await database();
+      await db
+        .update(inferenceTasks)
+        .set({
+          attempt: INFERENCE_MAX_ATTEMPTS,
+          attemptsInCycle: INFERENCE_MAX_ATTEMPTS,
+        })
+        .where(eq(inferenceTasks.imageId, digest));
+      await selectFullImage();
+      const demand = inferenceDemandRevision();
+      await end(claimed);
+
+      expect(await readInferenceTask(target(claim))).toMatchObject({
+        status: "queued",
+        attemptsInCycle: 0,
+        availableAt: at.toISOString(),
+        error: null,
+        attempts: [{ status: "failed" }],
+      });
+      expect(inferenceDemandRevision()).toBeGreaterThan(demand);
+      // No scan and no backoff in between: the next free worker reads the new framing.
+      const other = await worker(`${slug(ending)}-other`, at);
+      const next = await claimImage(other, digest, at);
+      expect(next.attempt).toBeGreaterThan(claim.attempt);
+      expect(next.coverage).toBeNull();
+    });
+  }
+
+  test("while one under the current framing still ends the task", async () => {
+    const claimed = await claimDishPhoto("same-framing");
+    await report("invalid_input")(claimed);
+    expect(await readInferenceTask(target(claimed.claim))).toMatchObject({
+      status: "failed",
+      error: "corrupt",
+    });
+  });
+});
+
 test("a new analysis recipe expires the detections of the old one", async () => {
   const { w, digest, claim, detection } =
     await claimDishPhoto("recipe-upgrade");
@@ -918,4 +984,82 @@ test("retrying a failed task on a retired version fails explicitly instead of si
     InferenceAttemptConflictError,
   );
   expect((await readInferenceTask(t))?.status).toBe("failed");
+});
+
+test("a queued retry claimed after the framing changed starts a new attempt budget", async () => {
+  const { w, digest, claim, selectFullImage } =
+    await claimDishPhoto("reframed-retry");
+  await failInferenceTask(
+    target(claim),
+    { code: "execution", message: "GPU failed" },
+    owner(claim, w),
+    later(1),
+  );
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    status: "queued",
+    attemptsInCycle: 1,
+  });
+  await selectFullImage();
+  const next = await claimImage(
+    await worker("reframed-retry-other"),
+    digest,
+    later(62),
+  );
+  expect(next.coverage).toBeNull();
+  expect(await readInferenceTask(target(claim))).toMatchObject({
+    attempt: claim.attempt + 1,
+    attemptsInCycle: 1,
+  });
+});
+
+test("an idle worker finds committed demand at once but does not scan for it on every claim", async () => {
+  const w = await worker("idle-claims", later(90_000));
+  const at = (seconds: number) => later(100_000 + seconds);
+  const drain = async (when: Date) => {
+    await recordTestHeartbeat({ ...w, hardware: TEST_HARDWARE }, when);
+    let a = await claimInferenceTask(w, when);
+    while (a) {
+      await completeInferenceTask(target(a), result(a, w), owner(a, w), when);
+      a = await claimInferenceTask(w, when);
+    }
+  };
+  // The first pass requeues what earlier tests left running, for a retry within a minute.
+  await drain(at(-100));
+  await drain(at(0));
+
+  const version = await singleClassVersion("idle-claims", "idle-v1");
+  const [unnoticed, noticed] = await storeTexts(["idle-1", "idle-2"]);
+  await drain(at(0));
+  // Written behind the services' back, as another process would.
+  await (await database()).insert(modelSamples).values({
+    modelId: version.modelId,
+    imageId: unnoticed!,
+    filename: "idle-1.jpg",
+    addedAt: start,
+    split: "train",
+  });
+  for (const seconds of [0, 5, 10, 29])
+    expect(await claimInferenceTask(w, at(seconds))).toBeNull();
+  const late = await claimInferenceTask(w, at(30));
+  expect(late?.image).toBe(unnoticed!);
+  await completeInferenceTask(
+    target(late!),
+    result(late!, w),
+    owner(late!, w),
+    at(30),
+  );
+  expect(await claimInferenceTask(w, at(31))).toBeNull();
+
+  await addModelSamples({
+    model: version.modelId,
+    images: [{ digest: noticed!, filename: "idle-2.jpg" }],
+  });
+  const next = await claimInferenceTask(w, at(32));
+  expect(next?.image).toBe(noticed!);
+  await completeInferenceTask(
+    target(next!),
+    result(next!, w),
+    owner(next!, w),
+    at(32),
+  );
 });

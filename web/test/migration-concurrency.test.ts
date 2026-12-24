@@ -2,6 +2,8 @@ import { expect } from "bun:test";
 import postgres from "postgres";
 
 import journal from "../drizzle/meta/_journal.json";
+import { DEFAULT_MODEL_ANNOTATION } from "../src/domain/models/schema";
+import { upgradeLegacyResults } from "../src/server/experiments/public";
 import { connect } from "../src/server/infra/db/connection";
 import { prepareDatabase } from "../src/server/models/bootstrap";
 import {
@@ -58,7 +60,7 @@ contendedTest(
 );
 
 contendedTest(
-  "concurrent PostgreSQL startups serialize a 0024 to 0027 Drizzle upgrade transaction",
+  "concurrent PostgreSQL startups serialize a Drizzle upgrade transaction from 0024 to the latest",
   async () => {
     await withTempDatabase(async (databaseUrl) => {
       const setup = postgres(databaseUrl, { max: 1, onnotice: () => {} });
@@ -90,10 +92,10 @@ contendedTest(
             values(${entry.tag}, ${entry.when})
           `;
         }
-        // Seed representative pre-0025 rows exercised by 0025, 0026, and 0027 in one transaction.
+        // Seed representative pre-0025 rows exercised by 0025 to 0028 in one transaction.
         await setup.unsafe(`
           insert into models(id,name,classes,counted_classes,area,annotation)
-            values('m','Model','["seed"]','["seed"]','dish','{}');
+            values('m','Model','["seed"]','["seed"]','dish','${JSON.stringify(DEFAULT_MODEL_ANNOTATION)}');
           insert into images(id,width,height,bytes,received_at,dish_analysis,dish_analysis_attempted_at)
             values('${digest}',1000,1000,1,now(),
               '{"recipe":"e1f614dbf29c61d8d11e925cb9c205a0954f90dcb547337aa49e05175268e783","circle":{"x":500,"y":500,"radius":400}}'::jsonb,
@@ -143,7 +145,9 @@ contendedTest(
         connect(databaseUrl),
       ]);
       try {
-        await Promise.all(connections.map((c) => prepareDatabase(c)));
+        await Promise.all(
+          connections.map((c) => prepareDatabase(c, [upgradeLegacyResults])),
+        );
         const verify = postgres(databaseUrl, { max: 1, onnotice: () => {} });
         try {
           const [applied] = await verify<{ count: number }[]>`
@@ -158,17 +162,42 @@ contendedTest(
             select decided_by from annotation_changeset_ops where id = ${opId}
           `;
           expect(op).toEqual({ decided_by: "alice" });
-          const [pin] = await verify<
-            { detection_tally: Record<string, number> | null }[]
-          >`
-            select detection_tally from experiment_archived_image_pins where experiment_id = ${expId}
+          // Of the servers that started together, one turned the pin into the archived result.
+          const kept = await verify<Record<string, unknown>[]>`
+            select r.version, r.kind, i.detection_tally, i.annotation_revision_id
+            from experiments e
+            join experiment_result_releases r on r.experiment_id = e.id
+            join experiment_result_release_images i on i.release_id = r.id
+            where e.id = ${expId} and e.archived_release_id = r.id
           `;
-          expect(pin).toEqual({ detection_tally: { seed: 1 } });
+          expect([...kept]).toEqual([
+            {
+              version: 1,
+              kind: "upgraded",
+              detection_tally: { seed: 1 },
+              annotation_revision_id: revId,
+            },
+          ]);
+          const [left] = await verify<Record<string, unknown>[]>`
+            select (select count(*)::int from legacy_archived_image_pins) as pins,
+              (select count(*)::int from experiment_observations where legacy_counted_classes is not null) as days
+          `;
+          expect(left).toEqual({ pins: 0, days: 0 });
           const [session] = await verify<{ leased: boolean; slot: unknown }[]>`
             select lease_expires_at = last_seen_at + interval '180 seconds' as leased, slot
             from worker_sessions where worker_id = 'w'
           `;
           expect(session).toEqual({ leased: true, slot: null });
+          const [measurement] = await verify<Record<string, unknown>[]>`
+            select baseline_mode, numerator_classes, denominator_classes, default_initial_count
+            from experiments where id = ${expId}
+          `;
+          expect(measurement).toEqual({
+            baseline_mode: "measured_day",
+            numerator_classes: ["seed"],
+            denominator_classes: ["seed"],
+            default_initial_count: null,
+          });
         } finally {
           await verify.end();
         }

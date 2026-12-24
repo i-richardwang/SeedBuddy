@@ -1,5 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "dropzone_batch_hint": "可连同 seedbuddy 生成的 plates.json 一起添加，每个培养皿只保留选定的照片",
   "dropzone_retry": "重试 {file}",
   "image_file_empty": "文件为空",
   "image_file_too_large": [

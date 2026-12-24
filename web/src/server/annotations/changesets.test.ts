@@ -460,6 +460,16 @@ test("bulk adoption leaves a move into an occupied site pending", async () => {
 
 test("training includes a new human draft only after whole-image confirmation", async () => {
   const { ref, tag, digests, db } = await fixture("training-coverage");
+  // The two confirmed images need both sides between them.
+  for (const [index, split] of [
+    [1, "train"],
+    [2, "val"],
+  ] as const)
+    await setSampleSplit({
+      model: ref.modelId,
+      digest: digests[index]!,
+      split,
+    });
   for (const digest of digests.slice(1))
     await storeAnnotation({ ...ref, digest }, [], null, "reviewer", {
       kind: "save",
@@ -934,7 +944,7 @@ test.each([
 });
 
 test("empty scans count as pending with zero operations and can confirm an unchanged empty draft", async () => {
-  const { ref, db, scan, tag } = await fixture("auto-empty-scan");
+  const { ref, db, scan } = await fixture("auto-empty-scan");
   await storeAnnotation(ref, [], null);
   const current = (await readHead(ref, db))!;
   const proposal = await scan([]);
@@ -950,7 +960,7 @@ test("empty scans count as pending with zero operations and can confirm an uncha
       needsCheck: 0,
     },
   ]);
-  const row = (await listSampleOverviews(ref.modelId, db, [tag.id])).find(
+  const row = (await listSampleOverviews(ref.modelId, db)).find(
     ({ digest }) => digest === ref.digest,
   );
   expect(row).toMatchObject({

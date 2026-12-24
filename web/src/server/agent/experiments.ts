@@ -13,6 +13,17 @@ import {
   unitRowOverviewSchema,
 } from "../../domain/experiments/read-model";
 import {
+  LISTED_CELL_CHANGES,
+  releaseComparisonRequestSchema,
+  releaseSheetRequestSchema,
+  releaseSheetSchema,
+  resultReleaseSchema,
+} from "../../domain/experiments/releases";
+import {
+  isSameResult,
+  resultDiffSchema,
+} from "../../domain/experiments/result";
+import {
   experimentRefSchema,
   unitRefSchema,
 } from "../../domain/experiments/schema";
@@ -29,12 +40,14 @@ import {
   deleteTreatment,
   deleteUnit,
   moveUnits,
+  publishRelease,
   recordCultureEvents,
   recordManualReadings,
   recordObservation,
   retryObservationImageAnalysis,
   setExperimentVersionPin,
   setUnitBaselines,
+  setUnitInitialCounts,
   unarchiveExperiment,
   unassignObservationImage,
   updateExperiment,
@@ -44,9 +57,12 @@ import {
 } from "../experiments/public";
 import { clearImageUnclear, markImageUnclear } from "../images/public";
 import {
+  experimentReleases,
   experimentSheetDetail,
   experimentSummaryDetail,
   listExperimentOverviews,
+  releaseSheetDetail,
+  resultComparison,
   unitRowOverview,
 } from "../queries/public";
 import { command, query } from "./definition";
@@ -63,15 +79,15 @@ export const experimentOperations = [
     ...experimentCommands.unarchive,
     transaction: "operation",
     description:
-      "Reopen an experiment, retaining its pin unless followDefault is true.",
+      "Reopen an experiment, retaining its pin unless followDefault is true. It reads its records again; the release that archiving kept stays.",
     handler: (input, db) => unarchiveExperiment(input, db),
   }),
   command({
     ...experimentCommands.archive,
     transaction: "operation",
     description:
-      "Archive an experiment and pin its effective version when available.",
-    handler: (input, db) => archiveExperiment(input, db),
+      "Archive an experiment. One with recorded data keeps its result as the next release (`kind` `archived`) and pins its effective version; it reads that release until it is reopened.",
+    handler: (input, db, user) => archiveExperiment(input, db, user),
   }),
   query({
     scopes: ["experiments"],
@@ -86,7 +102,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-experiment",
     description:
-      "Read an experiment's design and a paginated sheet of resolved unit rows (counts, rates, exclusions, baselines, and sources). Filter optionally by treatment; unknown treatments return not_found, and pages past the end return empty rows.",
+      "Read an experiment's design and a paginated sheet of resolved unit rows (counts, rates, what each rate divides by, exclusions and sources). `experiment.measurement` states what is counted. For an archived experiment with a kept result, `model` contains only the model's `id`, `name` and `classes` as archived. For an experiment archived without records, `model` still includes the full settings. `rateKind` says what every `rate` means: `rate` is relative to the unit's baseline or initial count, `visible_proportion` only to what is visible that same day and is not a germination rate. Filter optionally by treatment; unknown treatments return not_found, and pages past the end return empty rows.",
     input: experimentRefSchema.extend(unitPageRequestSchema.shape),
     output: experimentSheetSchema,
     handler: async ({ experiment, ...page }) => {
@@ -101,7 +117,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-experiment-summary",
     description:
-      "Read full-experiment treatment statistics (n, mean, SD, SE for counts and rates) across all units, plus units missing a usable rate baseline (`unrated`).",
+      "Read full-experiment treatment statistics (n, mean, SD, SE for counts and rates) across all units, plus units with a valid count but no usable denominator (`unrated`). `rateKind` distinguishes a `rate` from a same-day `visible_proportion`.",
     input: experimentRefSchema,
     output: experimentSummarySchema,
     handler: async ({ experiment }) => {
@@ -116,7 +132,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "get-unit",
     description:
-      "Read a single unit's resolved row (treatment, culture events, observation cells, and rate baseline).",
+      "Read a single unit's resolved row (treatment, culture events, observation cells with their denominators, and the unit's baseline).",
     input: unitRefSchema,
     output: unitRowOverviewSchema,
     handler: async (ref) => {
@@ -129,24 +145,74 @@ export const experimentOperations = [
       return row;
     },
   }),
+  query({
+    scopes: ["experiments"],
+    name: "list-experiment-releases",
+    description:
+      "List an experiment's released results, newest first, with version, `kind` (`published` by someone, `archived` with the experiment, `upgraded` from an earlier way of counting), label, note, author and model version.",
+    input: experimentRefSchema,
+    output: z.array(resultReleaseSchema),
+    handler: ({ experiment }) => experimentReleases(experiment),
+  }),
+  query({
+    scopes: ["experiments"],
+    name: "get-experiment-release",
+    description:
+      "Read a released result exactly as it was frozen: `release`, the design and `measurement` of that moment, the whole `summary`, and a paginated sheet of unit rows shaped like `get-experiment`. `model` holds the ID, name and classes kept then. Later edits, reviews, model settings, model versions and photo changes never alter it.",
+    input: releaseSheetRequestSchema,
+    output: releaseSheetSchema,
+    handler: (request) => releaseSheetDetail(request),
+  }),
+  query({
+    scopes: ["experiments"],
+    name: "compare-experiment-results",
+    description: `Compare a release (\`before\`) with another release or, when \`after\` is null, with what the experiment reads now. \`same\` is true exactly when both export the same table. \`conditions\` are changed settings by exported column, \`subjects\` treatments, units and observations only one side has, \`statistics\` changed treatment means, \`cells\` changed readings or rates, and \`evidence\` cells whose numbers stand but were read again. At most ${LISTED_CELL_CHANGES} cells are listed under each; \`totals\` counts them all.`,
+    input: releaseComparisonRequestSchema,
+    output: resultDiffSchema.extend({
+      same: z.boolean(),
+      totals: z.strictObject({
+        cells: z.int().min(0),
+        evidence: z.int().min(0),
+      }),
+    }),
+    handler: async (request) => {
+      const diff = await resultComparison(request);
+      const { cells, evidence } = diff;
+      return {
+        same: isSameResult(diff),
+        totals: { cells: cells.length, evidence: evidence.length },
+        ...diff,
+        cells: cells.slice(0, LISTED_CELL_CHANGES),
+        evidence: evidence.slice(0, LISTED_CELL_CHANGES),
+      };
+    },
+  }),
+  command({
+    ...experimentCommands.createRelease,
+    transaction: "operation",
+    description:
+      "Freeze what an experiment reads now, active or archived, as its next numbered result (`version`). A release is permanent: it cannot be changed or deleted, its photos and annotations are kept, and the experiment can no longer be deleted. Photos without a reading are frozen as they are, so check the sheet first. Rejected when the experiment has no recorded data.",
+    handler: (input, db, user) => publishRelease(input, db, user),
+  }),
   command({
     ...experimentCommands.create,
     transaction: "operation",
     description:
-      "Create an experiment and its initial design. `countsUnclear` controls whether unclear photos stay in statistics (default false).",
+      "Create an experiment and its initial design. `measurement` states what every observation counts (`numeratorClasses`) and what rates divide by. `baselineMode` `measured_day` divides by `denominatorClasses` counted on the unit's first or chosen observation, so only later days have a rate. `fixed_count` divides by `defaultInitialCount`, such as seeds sown per dish, so every day has a rate. `same_day` divides by `denominatorClasses` counted that same day and gives a visible proportion, not a germination rate. Omit it to use the model's default classes with `measured_day`. `countsUnclear` controls whether unclear photos stay in statistics (default false).",
     handler: (input, db) => createExperiment(input, db),
   }),
   command({
     ...experimentCommands.update,
     transaction: "operation",
     description:
-      "Update experiment metadata, inoculation date and countsUnclear. Set model before the first observation. Changing countsUnclear preserves existing inference results.",
+      "Update experiment metadata, start date, `measurement` and `countsUnclear`. Set `model` before the first observation, together with a `measurement` in its classes; an experiment that supplies its model's samples must first be removed from the sources with `set-model-sample-source`. Changing `measurement` or `countsUnclear` recounts existing records without re-running inference.",
     handler: (input, db) => updateExperiment(input, db),
   }),
   command({
     ...experimentCommands.delete,
     transaction: "operation",
-    description: "Delete an experiment that has no recorded data.",
+    description:
+      "Delete an experiment that has no recorded data and no released result. One that supplies its model's samples must first be removed from the sources with `set-model-sample-source`.",
     handler: (input, db) => deleteExperiment(input, db),
   }),
   command({
@@ -192,8 +258,15 @@ export const experimentOperations = [
     ...experimentCommands.setUnitBaselines,
     transaction: "operation",
     description:
-      "Set a custom baseline observation for units' rate denominator (evaluated over the first observation's counted classes), or null to revert to the first observation. Accepts explicit unit IDs or a `{treatment, expected}` selection; does not re-run inference.",
+      "Under `baselineMode` `measured_day`, choose the observation that supplies units' rate denominator, or null to revert to the first observation. Rejected under other modes. Accepts explicit unit IDs or a `{treatment, expected}` selection; does not re-run inference.",
     handler: (input, db) => setUnitBaselines(input, db),
+  }),
+  command({
+    ...experimentCommands.setUnitInitialCounts,
+    transaction: "operation",
+    description:
+      "Under `baselineMode` `fixed_count`, set what units started with where it differs from the experiment's `defaultInitialCount`, or null to revert to it. Rejected under other modes. Accepts explicit unit IDs or a `{treatment, expected}` selection.",
+    handler: (input, db) => setUnitInitialCounts(input, db),
   }),
   command({
     ...experimentCommands.deleteUnit,
@@ -206,14 +279,13 @@ export const experimentOperations = [
     ...experimentCommands.createObservation,
     transaction: "operation",
     description:
-      "Create an observation for a date, optionally assigning uploaded photos atomically. `countedClasses` defaults to the model's default counted classes.",
+      "Create an observation for a date, optionally assigning uploaded photos atomically. What it counts comes from the experiment's `measurement`.",
     handler: (input, db, user) => recordObservation(input, db, user),
   }),
   command({
     ...experimentCommands.updateObservation,
     transaction: "operation",
-    description:
-      "Update an observation's date, note, or `countedClasses`. Changing `countedClasses` recounts existing tallies only.",
+    description: "Update an observation's date or note.",
     handler: (input, db) => updateObservation(input, db),
   }),
   command({
@@ -226,7 +298,7 @@ export const experimentOperations = [
     ...experimentCommands.assignImages,
     transaction: "operation",
     description:
-      "Assign uploaded image digests to units in an observation (replacing any existing photo for that unit). Upload bytes via `POST /api/images` first. Setting `unclear: true` marks the image unclear without clearing existing flags.",
+      "Assign uploaded image digests to units in an observation. Upload bytes via `POST /api/images` first. `replaces` is required: the digest of the photo you last read on that unit and day, or null when it had none. If any unit holds another photo by now, nothing is assigned and the conflict names those units by code and ID; read them again before replacing anything. A replaced photo returns to your photo inbox. Setting `unclear: true` marks the image unclear without clearing existing flags.",
     handler: (input, db, user) => assignObservationImages(input, db, user),
   }),
   command({
@@ -260,7 +332,7 @@ export const experimentOperations = [
     ...experimentCommands.enterManualReadings,
     transaction: "operation",
     description:
-      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover every counted class and take precedence over photo readings; rejected for units that already exited the bench.",
+      "Submit per-unit manual class tallies for an observation (pass `null` to withdraw). Tallies must cover the experiment's `numeratorClasses`, and its `denominatorClasses` too under `same_day` or on an observation that serves any unit as its baseline. They take precedence over photo readings; rejected for units that already exited the bench. Every count and withdrawal stays in the unit's history. `expectedRevisionId` is required: the `revisionId` you last read, or null when there was no count. If anyone changed one of those counts since, nothing is entered and the conflict names the units by code and ID; read them again before replacing anything. An unchanged tally adds nothing.",
     handler: (input, db, user) => recordManualReadings(input, db, user),
   }),
   command({

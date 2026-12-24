@@ -110,6 +110,16 @@ export function dishFramingReadySql(
   return sql<boolean>`(${image.dishOverride} is not null or ${image.dishAnalysis}->>'recipe' is not distinct from ${DISH_RECIPE_ID})`;
 }
 
+/** The circle `imageDishState` gives, for reads that copy it without leaving the database. */
+export function dishCircleSql(
+  image: { dishOverride: SQLWrapper; dishAnalysis: SQLWrapper } = images,
+) {
+  // An analysis stores only circles that fit its image, so none is checked again here.
+  return sql<DishCircle | null>`nullif(case
+    when ${image.dishOverride} is not null then ${image.dishOverride}->'circle'
+    when ${image.dishAnalysis}->>'recipe' is not distinct from ${DISH_RECIPE_ID} then ${image.dishAnalysis}->'circle' end, 'null'::jsonb)`;
+}
+
 /**
  * The framing key a model version should read an image under now, or null while the dish
  * awaits analysis. A detection is fresh when it was recorded under this key.

@@ -307,6 +307,7 @@ export function ImageSubject({
           classes={model.classes}
           title={context.counted ? m.unit_canvas_count() : undefined}
           counted={context.counted ?? model.classes}
+          used={context.used}
           counts={tally(instances)}
         >
           {detections ? (

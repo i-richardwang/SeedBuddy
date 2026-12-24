@@ -3,10 +3,7 @@ import { expect, test } from "bun:test";
 import { ImageNotFoundError } from "../../domain/images/errors";
 import { discardCancelledRuns } from "../annotation-runs/public";
 import { addModelSamples } from "../corpus/public";
-import {
-  assignObservationImages,
-  unassignObservationImage,
-} from "../experiments/observation-images";
+import { unassignObservationImage } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
 import { collectImages } from "../images/collection";
 import { lockImage } from "../images/public";
@@ -22,6 +19,7 @@ import {
   createExperiment,
   INOCULATED,
   observeImages,
+  placePhotos,
   unitsOf,
 } from "../testing/experiments";
 import { storeTexts } from "../testing/images";
@@ -77,7 +75,7 @@ test("experiment and corpus placement release only the acting owner's entries", 
   }));
   for (const user of [owner, other])
     for (const photo of photos) await addInboxPhoto(user, photo);
-  await assignObservationImages(
+  await placePhotos(
     {
       experiment: experiment.id,
       observation: day.id,

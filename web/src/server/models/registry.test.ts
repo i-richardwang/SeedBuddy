@@ -67,7 +67,8 @@ test("a version is registered once and its contents may not change", async () =>
       id: "registry-detector",
       name: "Registry detector",
       classes: ["seed"],
-      countedClasses: ["seed"],
+      numeratorClasses: ["seed"],
+      denominatorClasses: ["seed"],
       area: "image",
       annotation: DEFAULT_MODEL_ANNOTATION,
     },
@@ -119,7 +120,8 @@ test("a version finds only classes its model declares, in the model's order", as
       id: "class-bound-detector",
       name: "Class-bound detector",
       classes: ["seed", "germinated", "dead"],
-      countedClasses: ["seed", "germinated", "dead"],
+      numeratorClasses: ["seed", "germinated", "dead"],
+      denominatorClasses: ["seed", "germinated", "dead"],
       area: "image",
       annotation: DEFAULT_MODEL_ANNOTATION,
     },
@@ -159,7 +161,8 @@ test("every registered version is listed newest first", async () => {
       id: "listing-detector",
       name: "Listing detector",
       classes: ["seed"],
-      countedClasses: ["seed"],
+      numeratorClasses: ["seed"],
+      denominatorClasses: ["seed"],
       area: "image",
       annotation: DEFAULT_MODEL_ANNOTATION,
     },
@@ -192,13 +195,15 @@ test("a task exists as soon as it is named, before anything can answer it", asyn
     id: "germination-detector",
     name: "Germination detector",
     classes: ["germinated"],
-    countedClasses: ["germinated"],
+    numeratorClasses: ["germinated"],
+    denominatorClasses: ["germinated"],
     area: "image",
     annotation: DEFAULT_MODEL_ANNOTATION,
   });
   const framed = await setModelSettings({
     model: model.id,
-    countedClasses: model.countedClasses,
+    numeratorClasses: model.numeratorClasses,
+    denominatorClasses: model.denominatorClasses,
     area: "dish",
     annotation: { ...DEFAULT_MODEL_ANNOTATION, instructions: "Box seeds" },
   });
@@ -227,35 +232,43 @@ test("a task exists as soon as it is named, before anything can answer it", asyn
   ).rejects.toBeInstanceOf(ModelNameTakenError);
 });
 
-test("a task counts every class by default unless it names fewer, and the default is a setting", async () => {
+test("a task suggests every class for both counts unless it names fewer, and the suggestion is a setting", async () => {
   const request = {
     id: "state-detector",
     name: "State detector",
     classes: ["seed", "germinated", "empty"],
   };
-  await expect(
-    createModel({ ...request, countedClasses: ["seed", "shoot"] }),
-  ).rejects.toBeInstanceOf(ClassInvalidError);
+  for (const classes of [
+    { numeratorClasses: ["seed", "shoot"] },
+    { denominatorClasses: ["seed", "shoot"] },
+  ])
+    await expect(
+      createModel({ ...request, ...classes }),
+    ).rejects.toBeInstanceOf(ClassInvalidError);
   const model = await createModel({
     ...request,
-    countedClasses: ["germinated", "seed"],
+    denominatorClasses: ["germinated", "seed"],
   });
-  expect(model.countedClasses).toEqual(["seed", "germinated"]);
+  expect(model.numeratorClasses).toEqual(request.classes);
+  expect(model.denominatorClasses).toEqual(["seed", "germinated"]);
 
   const settings = {
     model: model.id,
     area: model.area,
     annotation: model.annotation,
+    numeratorClasses: ["germinated"],
+    denominatorClasses: ["empty", "germinated", "seed"],
   };
   await expect(
-    setModelSettings({ ...settings, countedClasses: ["shoot"] }),
+    setModelSettings({ ...settings, numeratorClasses: ["shoot"] }),
   ).rejects.toBeInstanceOf(ClassInvalidError);
-  const every = await setModelSettings({
-    ...settings,
-    countedClasses: ["empty", "germinated", "seed"],
-  });
-  expect(every.countedClasses).toEqual(model.classes);
-  expect(await registerModel(model, await database())).toEqual(every);
+  await expect(
+    setModelSettings({ ...settings, denominatorClasses: ["shoot"] }),
+  ).rejects.toBeInstanceOf(ClassInvalidError);
+  const changed = await setModelSettings(settings);
+  expect(changed.numeratorClasses).toEqual(["germinated"]);
+  expect(changed.denominatorClasses).toEqual(model.classes);
+  expect(await registerModel(model, await database())).toEqual(changed);
 });
 
 test("a task nothing records against can be withdrawn", async () => {
@@ -309,7 +322,8 @@ contendedTest(
         id: "contended-detector",
         name: "Contended detector",
         classes: ["seed"],
-        countedClasses: ["seed"],
+        numeratorClasses: ["seed"],
+        denominatorClasses: ["seed"],
         area: "image",
         annotation: DEFAULT_MODEL_ANNOTATION,
       },
@@ -419,7 +433,8 @@ test.each(["revision", "changeset", "annotation run", "dataset snapshot"])(
       const ref = { digest: digest!, modelId: model.id };
       await setModelSettings({
         model: model.id,
-        countedClasses: model.classes,
+        numeratorClasses: model.classes,
+        denominatorClasses: model.classes,
         area: "image",
         annotation: { ...model.annotation, instructions: "Box seeds" },
       });

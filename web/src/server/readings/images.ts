@@ -13,6 +13,10 @@ import type {
 } from "../../domain/annotation/schema";
 import type { AnnotationProgress } from "../../domain/annotation-runs/schema";
 import type { DetectionResult } from "../../domain/detection/schema";
+import {
+  type DetectionUncertainty,
+  LOW_CONFIDENCE_SCORE,
+} from "../../domain/detection/uncertainty";
 import { ImageNotFoundError } from "../../domain/images/errors";
 import type { Tally } from "../../domain/models/classes";
 import {
@@ -78,6 +82,14 @@ export function imageReadings({
 
 export type JoinedReadings = ReturnType<typeof imageReadings>;
 
+/** Summarizes a stored detection's box scores; null without any. Opens the whole document, so read few at a time. */
+export function detectionUncertainty(document: SQLWrapper) {
+  return sql<DetectionUncertainty | null>`(
+    select jsonb_build_object('boxes', count(*), 'lowConfidenceCount', count(*) filter (where scored.score < ${sql.raw(String(LOW_CONFIDENCE_SCORE))}), 'minScore', min(scored.score))
+    from (select (instance->>'score')::float8 as score from jsonb_array_elements(${document}->'instances') instance) scored
+    having count(scored.score) > 0)`;
+}
+
 /** The fresh detection, if any. Uses a fixed table alias; join at most once per query. */
 export function imageDetection({
   imageId,
@@ -91,6 +103,8 @@ export function imageDetection({
     detected: sql<boolean>`${detection.imageId} is not null`,
     detection: sql<DetectionResult | null>`${detection.document}`,
     detectionTally: sql<Tally | null>`${detection.tally}`,
+    framingDigest: sql<string | null>`${detection.framingDigest}`,
+    uncertainty: detectionUncertainty(detection.document),
     join<Query extends PgSelect>(query: Query) {
       return query.leftJoin(
         detection,

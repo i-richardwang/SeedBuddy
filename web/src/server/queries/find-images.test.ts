@@ -3,10 +3,12 @@ import { expect, test } from "bun:test";
 import { listModelTags } from "../corpus/public";
 import { addModelSamples } from "../corpus/samples";
 import { createObservation } from "../experiments/observations";
-import { assignObservationImages } from "../experiments/public";
 import { createModel } from "../models/public";
-import { experimentRecordsDetail } from "../queries/public";
-import { observeImagesForModel } from "../testing/experiments";
+import {
+  observeImagesForModel,
+  placePhotos,
+  recordsOf,
+} from "../testing/experiments";
 import { storeTexts } from "../testing/images";
 import { findImages } from "./find-images";
 
@@ -22,7 +24,7 @@ test("a person's filename or page link finds the image, once per model, with eve
     model.id,
   );
   const { experiment } = observed;
-  const records = (await experimentRecordsDetail(experiment.id))!;
+  const records = await recordsOf(experiment.id);
   const unit = records.units.find((item) => item.code === "Test-1")!.id;
   const later = await createObservation({
     experiment: experiment.id,
@@ -30,7 +32,7 @@ test("a person's filename or page link finds the image, once per model, with eve
     note: "",
   });
   const [laterDigest] = await storeTexts(["find-image-c"]);
-  await assignObservationImages({
+  await placePhotos({
     experiment: experiment.id,
     observation: later.id,
     images: [{ unit, digest: laterDigest!, filename: "FIND-IMAGE-C.JPG" }],

@@ -32,12 +32,8 @@ import { freezeSamples, recipe } from "../testing/training";
 import { testHeartbeat } from "../testing/workers";
 import { importTrainingRecord } from "../training/import";
 import { listCorpusSamples } from "./records";
-import {
-  addModelSamples,
-  removeModelSamples,
-  setSampleSplit,
-  setSamplesSplit,
-} from "./samples";
+import { addModelSamples, removeModelSamples } from "./samples";
+import { setSampleSplit, setSamplesSplit } from "./splits";
 import { createModelTag, deleteModelTag, renameModelTag } from "./tags";
 
 const worker = testHeartbeat("corpus-worker");

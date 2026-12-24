@@ -2,75 +2,63 @@ import { Link } from "@tanstack/react-router";
 import { Divide } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { firstObservation } from "../../domain/experiments/analysis";
 import type {
+  DesignObservation,
   ExperimentSummary,
-  Statistic,
-  TreatmentDaySummary,
 } from "../../domain/experiments/read-model";
 import type {
+  Experiment,
   ExperimentObservation,
   Treatment,
 } from "../../domain/experiments/schema";
-import {
-  type SummaryMeasure,
-  summaryCell,
-  summaryMeasure,
-} from "../../domain/experiments/summary";
+import type { SummaryMeasure } from "../../domain/experiments/statistic";
+import { summaryCell, summaryMeasure } from "../../domain/experiments/summary";
 import { m } from "../../paraglide/messages";
-import { Absent } from "../../ui/Absent";
-import { formatDay } from "../../ui/Day";
 import { Alert } from "../../ui/kit/Alert";
 import { BarChart, type BarChartItem } from "../../ui/kit/BarChart";
 import { Button } from "../../ui/kit/Button";
 import { Card } from "../../ui/kit/Card";
 import { Empty } from "../../ui/kit/Empty";
-import { HelpTip } from "../../ui/kit/HelpTip";
 import { chartColor } from "../../ui/kit/Legend";
 import { LineChart } from "../../ui/kit/LineChart";
 import { Select } from "../../ui/kit/Select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../../ui/kit/Table";
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
-import { ToggleGroup } from "../../ui/kit/ToggleGroup";
-import { countedClassesLabel } from "../../ui/model-names";
-import {
-  formatCount,
-  formatDecimal,
-  formatPercent,
-  formatRate,
-} from "../../ui/numbers";
+import { formatDecimal, formatPercent } from "../../ui/numbers";
 import {
   baselineGapLabel,
+  countsByDay,
+  formatMeasure,
+  formatStatistic,
   observationLabel,
   summaryMeasureLabel,
 } from "./labels";
 import { buildRateScale } from "./rate-scale";
-import { TreatmentName } from "./TreatmentName";
+import { SummaryMeasures, SummaryTable } from "./SummaryTable";
 
 const INLINE_UNRATED_LIMIT = 4;
 
 export function TreatmentSummary({
-  experiment,
-  modelId,
+  experiment: subject,
   treatments,
   observations,
   summary,
+  fingerprint,
+  extra,
   empty,
 }: {
-  experiment: string;
-  modelId: string;
+  experiment: Experiment;
   treatments: readonly Treatment[];
-  observations: readonly ExperimentObservation[];
+  observations: readonly DesignObservation[];
   summary: ExperimentSummary;
+  /** Identifies the summary, to tell whether what is read later still agrees with it. */
+  fingerprint: string;
+  /** Shown beside the measurement. */
+  extra?: ReactNode;
   empty: ReactNode;
 }) {
+  const { id: experiment, measurement } = subject;
   const last = observations.at(-1);
   const [measure, setMeasure] = useState<SummaryMeasure>(() =>
     last ? summaryMeasure(summary, last.id) : "count",
@@ -79,26 +67,17 @@ export function TreatmentSummary({
   const [unratedExpanded, setUnratedExpanded] = useState(false);
   const inView =
     observations.find((observation) => observation.id === chosen) ?? last;
-  const first = observations.find(
-    (observation) => observation.id === summary.first,
-  );
   const hasNumbers = summary.cells.some((cell) => cell.count !== null);
   if (!inView || !hasNumbers) {
     return empty;
   }
-  const cellOf = (treatment: Treatment, observation: ExperimentObservation) =>
-    summaryCell(summary, treatment.id, observation.id);
+  // A line through days that counted different classes would show a trend nobody measured.
   const showLongitudinal =
     observations.length >= 2 &&
+    !countsByDay(observations, measurement) &&
     summary.cells.some((cell) => cell[measure] !== null);
-  const classLabels = observations.map((observation) =>
-    countedClassesLabel(observation.countedClasses, modelId),
-  );
-  const sharedClasses =
-    classLabels.length > 0 &&
-    classLabels.every((label) => label === classLabels[0])
-      ? classLabels[0]
-      : null;
+  // Named by what the value is, since a visible proportion does not mean what a rate does.
+  const measureLabel = summaryMeasureLabel(measure, summary.rateKind);
   const shownUnrated = unratedExpanded
     ? summary.unrated
     : summary.unrated.slice(0, INLINE_UNRATED_LIMIT);
@@ -115,38 +94,13 @@ export function TreatmentSummary({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <ToggleGroup
-            aria-label={m.experiment_summary()}
-            variant="outlined"
-            options={(["rate", "count"] as const).map((value) => ({
-              value,
-              label: summaryMeasureLabel(value),
-            }))}
-            value={measure}
-            onChange={setMeasure}
-          />
-          <HelpTip
-            label={m.summary_notes_label()}
-            title={
-              <span className="flex max-w-xs flex-col gap-2">
-                {measure === "rate" && first ? (
-                  <span>
-                    {m.summary_note_rate({ day: formatDay(first.observedOn) })}
-                  </span>
-                ) : null}
-                <span>{m.summary_note_statistics()}</span>
-              </span>
-            }
-          />
-        </div>
-        {sharedClasses ? (
-          <Text as="span" size="xs" type="secondary">
-            {m.observation_counted_classes_value({ classes: sharedClasses })}
-          </Text>
-        ) : null}
-      </div>
+      <SummaryMeasures
+        experiment={subject}
+        observations={observations}
+        measure={measure}
+        onChange={setMeasure}
+        extra={extra}
+      />
 
       {measure === "rate" && summary.unrated.length > 0 ? (
         <Alert
@@ -197,6 +151,7 @@ export function TreatmentSummary({
               observations={observations}
               summary={summary}
               measure={measure}
+              measureLabel={measureLabel}
               rateScale={rateScale}
             />
           </Card>
@@ -206,7 +161,12 @@ export function TreatmentSummary({
             treatments={treatments}
             observations={observations}
             inView={inView}
+            baselineDay={
+              measurement.baselineMode === "measured_day" &&
+              inView.id === firstObservation(observations)?.id
+            }
             measure={measure}
+            measureLabel={measureLabel}
             rateScale={rateScale}
             summary={summary}
             onChange={setChosen}
@@ -214,118 +174,15 @@ export function TreatmentSummary({
         </Card>
       </div>
 
-      <Table aria-label={m.experiment_summary()} size="small">
-        <TableHeader>
-          <tr>
-            <TableHead fixed="start" rowSpan={2} className="min-w-36">
-              {m.treatment_label()}
-            </TableHead>
-            {observations.map((observation, index) => {
-              const classes = classLabels[index]!;
-              return (
-                <TableHead
-                  key={observation.id}
-                  colSpan={2}
-                  className="border-s"
-                >
-                  <span className="inline-flex items-center justify-center gap-1">
-                    <span>{observationLabel(observation)}</span>
-                    {!sharedClasses ? (
-                      <HelpTip
-                        size={12}
-                        label={m.observation_counted_classes_label()}
-                        title={m.observation_counted_classes_value({ classes })}
-                      />
-                    ) : null}
-                  </span>
-                </TableHead>
-              );
-            })}
-          </tr>
-          <tr>
-            {observations.map((observation) => (
-              <MeasureHeads key={observation.id} measure={measure} />
-            ))}
-          </tr>
-        </TableHeader>
-        <TableBody>
-          {treatments.map((treatment) => (
-            <TableRow key={treatment.id}>
-              <TableCell fixed="start" cellSlot="title">
-                <TreatmentName treatment={treatment} />
-              </TableCell>
-              {observations.map((observation) => (
-                <SummaryCells
-                  key={observation.id}
-                  statistic={statisticOf(
-                    cellOf(treatment, observation),
-                    measure,
-                  )}
-                  measure={measure}
-                />
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <SummaryTable
+        source={{ experiment, release: null, fingerprint }}
+        experiment={subject}
+        treatments={treatments}
+        observations={observations}
+        summary={summary}
+        measure={measure}
+      />
     </div>
-  );
-}
-
-function MeasureHeads({ measure }: { measure: SummaryMeasure }) {
-  return (
-    <>
-      <TableHead numeric className="min-w-28 border-s">
-        {summaryMeasureLabel(measure)}
-      </TableHead>
-      <TableHead numeric className="w-14">
-        {m.summary_column_n()}
-      </TableHead>
-    </>
-  );
-}
-
-function statisticOf(
-  cell: TreatmentDaySummary | undefined,
-  measure: SummaryMeasure,
-): Statistic | null {
-  if (!cell) return null;
-  return measure === "rate" ? cell.rate : cell.count;
-}
-
-function formatMeasure(value: number, measure: SummaryMeasure): string {
-  return measure === "rate" ? formatRate(value) : formatDecimal(value, 1);
-}
-
-function formatStatistic(statistic: Statistic, measure: SummaryMeasure) {
-  const mean = formatMeasure(statistic.mean, measure);
-  return statistic.sd === null
-    ? mean
-    : m.summary_mean_sd({ mean, sd: formatMeasure(statistic.sd, measure) });
-}
-
-function SummaryCells({
-  statistic,
-  measure,
-}: {
-  statistic: Statistic | null;
-  measure: SummaryMeasure;
-}) {
-  return (
-    <>
-      <TableCell numeric className="border-s whitespace-nowrap">
-        {statistic ? formatStatistic(statistic, measure) : <Absent />}
-      </TableCell>
-      <TableCell numeric className="whitespace-nowrap">
-        {statistic ? (
-          <Text as="span" type="tertiary">
-            {formatCount(statistic.n)}
-          </Text>
-        ) : (
-          <Absent />
-        )}
-      </TableCell>
-    </>
   );
 }
 
@@ -337,7 +194,9 @@ function SummaryChart({
   treatments,
   observations,
   inView,
+  baselineDay,
   measure,
+  measureLabel,
   rateScale,
   summary,
   onChange,
@@ -345,7 +204,10 @@ function SummaryChart({
   treatments: readonly Treatment[];
   observations: readonly ExperimentObservation[];
   inView: ExperimentObservation;
+  /** Whether the day in view supplies the denominator, and so has no rate of its own. */
+  baselineDay: boolean;
   measure: SummaryMeasure;
+  measureLabel: string;
   rateScale: RateScale;
   summary: ExperimentSummary;
   onChange: (observation: string) => void;
@@ -353,7 +215,7 @@ function SummaryChart({
   const statistics = new Map(
     treatments.map((treatment) => [
       treatment.id,
-      statisticOf(summaryCell(summary, treatment.id, inView.id), measure),
+      summaryCell(summary, treatment.id, inView.id)?.[measure] ?? null,
     ]),
   );
   const items: BarChartItem[] = treatments.map((treatment) => {
@@ -372,7 +234,7 @@ function SummaryChart({
 
   return (
     <BarChart
-      title={m.summary_chart_title({ measure: summaryMeasureLabel(measure) })}
+      title={m.summary_chart_title({ measure: measureLabel })}
       extra={
         observations.length > 1 ? (
           <Select
@@ -401,7 +263,7 @@ function SummaryChart({
           <Empty
             icon={Divide}
             title={
-              inView.id === summary.first
+              baselineDay
                 ? m.summary_rate_baseline_day()
                 : m.summary_rate_none_on_day()
             }
@@ -438,11 +300,16 @@ function LongitudinalChart({
   observations,
   summary,
   measure,
+  measureLabel,
   rateScale,
 }: Pick<
   Parameters<typeof TreatmentSummary>[0],
   "treatments" | "observations" | "summary"
-> & { measure: SummaryMeasure; rateScale: RateScale }) {
+> & {
+  measure: SummaryMeasure;
+  measureLabel: string;
+  rateScale: RateScale;
+}) {
   const labels = new Map(
     observations.map((day) => [
       Date.parse(day.observedOn),
@@ -484,7 +351,7 @@ function LongitudinalChart({
       categories={treatments.map((t) => t.id)}
       labels={Object.fromEntries(treatments.map((t) => [t.id, t.name]))}
       errorKey={(key) => `${key}-sd`}
-      title={m.summary_longitudinal({ measure: summaryMeasureLabel(measure) })}
+      title={m.summary_longitudinal({ measure: measureLabel })}
       data={data}
       height={CHART_HEIGHT}
       index="day"

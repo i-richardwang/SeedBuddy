@@ -202,7 +202,11 @@
 
   &.ui-button-variant-default,
   &.ui-button-variant-dashed {
-    border-color: color-mix(in srgb, var(--color-error) 36%, var(--color-border));
+    border-color: color-mix(
+      in srgb,
+      var(--color-error) 36%,
+      var(--color-border)
+    );
 
     &:hover:not(:disabled, [aria-disabled="true"]) {
       border-color: var(--color-error);

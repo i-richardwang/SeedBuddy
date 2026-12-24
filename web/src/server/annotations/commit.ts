@@ -13,8 +13,10 @@ import {
   annotationSchema,
 } from "../../domain/annotation/schema";
 import { lockImage, requireStoredImage } from "../images/public";
+import { corpusSyncChanged } from "../infra/corpus-sync";
 import { type Executor, queryBatches } from "../infra/db/client";
 import { changesetImages, changesetOps } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import { requireModel } from "../models/public";
 import { pendingImageOps, pendingImageScans } from "./pending";
 import { appendRevision, type Head, readHead } from "./revisions";
@@ -160,6 +162,8 @@ export async function commitImageAnnotation(
       db,
       at,
     );
+    inferenceDemandChanged(db);
+    if (revision.complete) corpusSyncChanged(db);
   }
   const revisionId = decision.revision && next ? next.revisionId : null;
   await writeOps(decision, revisionId, actor, db);

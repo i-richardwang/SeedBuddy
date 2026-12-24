@@ -11,21 +11,12 @@ import {
   trainingSnapshotSchema,
 } from "../../domain/training/schema";
 import type { AttemptOwner } from "../../domain/workers/schema";
-import {
-  listPendingReviewedDishDigests,
-  listReviewedRecords,
-} from "../corpus/public";
-import { ensureImageDishAnalyzed } from "../images/public";
-import {
-  database,
-  type Executor,
-  queryBatches,
-  snapshot,
-} from "../infra/db/client";
+import { type listReviewedRecords, straySamples } from "../corpus/public";
+import { type Executor, queryBatches, snapshot } from "../infra/db/client";
 import {
   annotationRevisions,
   images,
-  models,
+  modelSamples,
   trainingSnapshotImages,
   trainingSnapshots,
 } from "../infra/db/schema";
@@ -86,28 +77,36 @@ export async function readSnapshotTask(
   return row;
 }
 
-export async function settleTrainingSnapshotDishAnalysis(
-  modelId: string,
-  tagIds: string[] = [],
-): Promise<void> {
-  const db = await database();
-  const [model] = await db
-    .select({ area: models.area })
-    .from(models)
-    .where(eq(models.id, modelId));
-  if (model?.area !== "dish") return;
-  const pending = await listPendingReviewedDishDigests(modelId, db, tagIds);
-  for (const digest of pending) await ensureImageDishAnalyzed(digest);
+type SnapshotModel = Pick<Model, "id" | "classes" | "area">;
+export type ReviewedRecords = Awaited<ReturnType<typeof listReviewedRecords>>;
+
+const awaitsDish = ({ framing }: ReviewedRecords[number]) =>
+  framing.fallback === "pending" || framing.fallback === "obsolete";
+
+/** The samples a dish model would read in full only because nobody has looked for their dish yet. */
+export function awaitingDishAnalysis(
+  { area }: Pick<Model, "area">,
+  records: ReviewedRecords,
+): string[] {
+  return area === "dish"
+    ? records.filter(awaitsDish).map(({ digest }) => digest)
+    : [];
 }
 
-/** Creates or reuses a content-addressed snapshot; snapshot rows reference images directly to root their blobs against GC. */
+/**
+ * Freezes the samples read under the model's lock as a content-addressed snapshot, or answers with
+ * the one that has the same content. Its rows reference images directly, so their blobs stay.
+ * Nothing may validate on a dish that some run of the model has trained on, or this one would. The
+ * caller has seen to that and holds the units' lock, so finding one here is a fault.
+ */
 export async function createTrainingSnapshot(
-  { id: modelId, classes, area }: Pick<Model, "id" | "classes" | "area">,
-  tagIds: string[],
+  { id: modelId, classes, area }: SnapshotModel,
+  reviewed: ReviewedRecords,
   at: Date,
   db: Executor,
 ): Promise<TrainingSnapshot> {
-  const reviewed = await listReviewedRecords(modelId, db, tagIds);
+  if (await db.$count(modelSamples, straySamples(modelId)))
+    throw new Error(`${modelId} would validate on dishes it has trained on`);
   if (reviewed.length < MIN_SNAPSHOT_IMAGES) {
     throw new TrainingRunConflictError(
       `Training requires at least ${MIN_SNAPSHOT_IMAGES} reviewed images`,
@@ -121,12 +120,12 @@ export async function createTrainingSnapshot(
   }
   // Identity follows the frozen content, even when a later revision has identical boxes.
   const entries = reviewed
-    .map(({ digest, split, annotation, revisionId, dish }) => ({
+    .map(({ digest, split, annotation, revisionId, framing }) => ({
       digest,
       split,
       annotation,
       revisionId,
-      coverage: area === "dish" ? dish.coverage : null,
+      coverage: area === "dish" ? framing.coverage : null,
     }))
     .sort((a, b) => a.digest.localeCompare(b.digest));
   const members = entries.map(
@@ -155,8 +154,10 @@ export async function createTrainingSnapshot(
     );
   const fallbacks =
     area === "dish"
-      ? reviewed.flatMap(({ digest, dish }) =>
-          dish.fallback ? [{ imageId: digest, reason: dish.fallback }] : [],
+      ? reviewed.flatMap(({ digest, framing }) =>
+          framing.fallback
+            ? [{ imageId: digest, reason: framing.fallback }]
+            : [],
         )
       : [];
   if (fallbacks.length)

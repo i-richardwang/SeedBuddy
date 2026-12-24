@@ -1,8 +1,10 @@
 import { SEED_DETECTOR } from "../models/builtins";
 import { cellReading, type ObservationCells, unitDays } from "./cell-reading";
 import type { CultureEvent } from "./culture-events";
+import { type Measurement, numeratorCounting } from "./measurement";
 import type {
   CellReading,
+  DesignObservation,
   ExperimentRecords,
   ObservationImageCell,
   SheetCell,
@@ -10,19 +12,37 @@ import type {
 } from "./read-model";
 import type { ExperimentObservation, ManualReading } from "./schema";
 
-export function observation(
-  ordinal: number,
-  counted = ["ungerminated", "germinated"],
-): ExperimentObservation {
+/** `records` gives each day its experiment's own numerator classes. */
+export function observation(ordinal: number): DesignObservation {
   return {
     id: `day-${ordinal}`,
     ordinal,
     observedOn: `2026-09-0${ordinal}`,
     note: "",
-
-    countedClasses: counted,
     hasRecords: true,
+    baselineDay: ordinal === 1,
+    numeratorClasses: ["germinated"],
   };
+}
+
+/** Germinated seeds over the seeds of the first day, unless told otherwise. */
+export function measuredDay(
+  numeratorClasses = ["germinated"],
+  denominatorClasses = ["ungerminated", "germinated"],
+): Measurement {
+  return { baselineMode: "measured_day", numeratorClasses, denominatorClasses };
+}
+export function fixedCount(
+  defaultInitialCount: number,
+  numeratorClasses = ["germinated"],
+): Measurement {
+  return { baselineMode: "fixed_count", numeratorClasses, defaultInitialCount };
+}
+export function sameDay(
+  numeratorClasses = ["germinated"],
+  denominatorClasses = ["ungerminated", "germinated"],
+): Measurement {
+  return { baselineMode: "same_day", numeratorClasses, denominatorClasses };
 }
 export function photograph(
   unit: string,
@@ -39,10 +59,15 @@ export function photograph(
     state: "analyzed",
     detectionTally: null,
     detectionClasses: SEED_DETECTOR.classes,
+    detectionVersionId: null,
+    framingDigest: null,
+    uncertainty: null,
     hasPendingAi: false,
     annotationTally: null,
+    annotationRevisionId: null,
     error: null,
     unclear: false,
+    dish: null,
     ...overrides,
   };
 }
@@ -56,6 +81,9 @@ export function counted(
     observation: typeof day === "string" ? day : day.id,
     tally,
     recordedAt: "2026-09-08T00:00:00.000Z",
+    revisionId: "5f0c7a52-9a3e-4c1e-8f0b-0a7d3c0e9b11",
+    number: 1,
+    recordedBy: null,
   };
 }
 export function event(
@@ -72,7 +100,7 @@ export function event(
 export function records(
   overrides: Partial<ExperimentRecords> = {},
 ): ExperimentRecords {
-  return {
+  const made: ExperimentRecords = {
     model: SEED_DETECTOR,
     defaultVersionId: null,
     effectiveVersionId: null,
@@ -88,6 +116,7 @@ export function records(
       notes: "",
       inoculatedOn: "2026-08-01",
       countsUnclear: false,
+      measurement: measuredDay(),
       createdAt: "2026-08-01T00:00:00.000Z",
     },
     treatments: [],
@@ -97,15 +126,24 @@ export function records(
     manualReadings: [],
     ...overrides,
   };
+  const { numeratorClasses } = made.experiment.measurement;
+  return {
+    ...made,
+    observations: made.observations.map((day) => ({
+      ...day,
+      numeratorClasses,
+    })),
+  };
 }
 
 export function unitReading(
   cells: ObservationCells,
   unit: string,
   observation: ExperimentObservation,
+  measurement: Measurement = measuredDay(),
 ): CellReading | null {
   const [day] = unitDays(cells, unit, [observation]);
-  return cellReading(day, observation);
+  return cellReading(day, numeratorCounting(measurement));
 }
 
 export function rowCell(

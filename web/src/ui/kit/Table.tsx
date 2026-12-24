@@ -148,17 +148,18 @@ export function TableBody({ className, ...props }: ComponentProps<"tbody">) {
 const CONTROLS =
   "a, button, input, select, textarea, label, [role='button'], [role='checkbox'], [role='combobox'], [role='switch'], [role='menuitem'], .ui-table-selection-column";
 
-// Forward row clicks to the title anchor with modifiers intact, keeping a single keyboard tab stop.
-function clickTitleLink(event: MouseEvent<HTMLTableRowElement>) {
+// Forward row clicks to the title's link, or the button that unfolds the row, with modifiers intact,
+// keeping a single keyboard tab stop.
+function clickTitle(event: MouseEvent<HTMLTableRowElement>) {
   const row = event.currentTarget;
   const control = (event.target as Element).closest(CONTROLS);
   if (control !== null && row.contains(control)) return;
   // Ignore clicks after a text-selection drag.
   if (window.getSelection()?.toString()) return;
-  const link = row.querySelector<HTMLAnchorElement>(
-    ':scope > [data-slot="title"] a[href]',
+  const title = row.querySelector<HTMLElement>(
+    ':scope > [data-slot="title"] :is(a[href], button[aria-expanded])',
   );
-  link?.dispatchEvent(
+  title?.dispatchEvent(
     new globalThis.MouseEvent(event.type, {
       altKey: event.altKey,
       bubbles: true,
@@ -182,9 +183,9 @@ export function TableRow({
       {...(clickable && {
         "data-clickable": "",
         onAuxClick: (event: MouseEvent<HTMLTableRowElement>) => {
-          if (event.button === 1) clickTitleLink(event);
+          if (event.button === 1) clickTitle(event);
         },
-        onClick: clickTitleLink,
+        onClick: clickTitle,
       })}
       {...props}
     />

@@ -31,7 +31,7 @@ export const revertChangeset = createServerFn({ method: "POST" })
 export const updateImageSuggestions = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(suggestionDecisionSchema)
-  .handler(async ({ data, context }) =>
+  .handler(({ data, context }) =>
     decideImageSuggestions(data.ref, context.user.id, data),
   );
 
@@ -50,7 +50,6 @@ export const rejectScan = createServerFn({ method: "POST" })
 export const acceptClearSuggestions = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(clearSuggestionsAdoptionSchema)
-  .handler(async ({ data, context }) => {
-    const actor = context.user.id;
-    return adoptClearSuggestions(data.modelId, actor);
-  });
+  .handler(({ data, context }) =>
+    adoptClearSuggestions(data.modelId, context.user.id),
+  );

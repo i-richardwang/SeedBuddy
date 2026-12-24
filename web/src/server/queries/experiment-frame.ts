@@ -3,6 +3,7 @@ import { and, count, eq, exists, lt, or, sql } from "drizzle-orm";
 import type {
   ExperimentDesign,
   ExperimentFrame,
+  ShownDesign,
 } from "../../domain/experiments/read-model";
 import { pendingImageStats } from "../annotations/public";
 import {
@@ -10,6 +11,7 @@ import {
   atImageUnit,
   atUnitTreatment,
   benchExits,
+  countReleases,
   countUnitsByTreatment,
   UNIT_ORDER,
 } from "../experiments/public";
@@ -21,23 +23,32 @@ import {
   experimentObservations,
   experimentTreatments,
   experimentUnits,
+  manualReadingHeads,
 } from "../infra/db/schema";
 import { countPhotographs } from "./experiment-records";
 
 export async function experimentFrame(
-  design: ExperimentDesign,
+  design: ShownDesign,
   db: Executor,
 ): Promise<ExperimentFrame> {
   const { experiment, treatments, observations } = design;
-  const [sizes, photographs, left, [pending], recorded, manualCoverage] =
-    await Promise.all([
-      countUnitsByTreatment(experiment.id, db),
-      countPhotographs(experiment.id, db),
-      countLeftBefore(experiment.id, db),
-      pendingExperimentPhotos(experiment, db).limit(1),
-      recordedTreatments(experiment.id, db),
-      manualClassCoverage(experiment.id, db),
-    ]);
+  const [
+    sizes,
+    photographs,
+    left,
+    [pending],
+    recorded,
+    manualCoverage,
+    releases,
+  ] = await Promise.all([
+    countUnitsByTreatment(experiment.id, db),
+    countPhotographs(experiment.id, db),
+    countLeftBefore(experiment.id, db),
+    pendingExperimentPhotos(experiment, db).limit(1),
+    recordedTreatments(experiment.id, db),
+    manualClassCoverage(experiment.id, db),
+    countReleases(experiment.id, db),
+  ]);
   const units = [...sizes.values()].reduce((sum, size) => sum + size, 0);
   return {
     experiment,
@@ -64,6 +75,7 @@ export async function experimentFrame(
       };
     }),
     hasRecords: observations.some((observation) => observation.hasRecords),
+    releases,
     progress: photographs.progress,
   };
 }
@@ -94,7 +106,7 @@ async function recordedTreatments(experiment: string, db: Executor) {
 }
 
 async function manualClassCoverage(experiment: string, db: Executor) {
-  const manual = experimentManualReadings;
+  const manual = manualReadingHeads;
   const rows = await db
     .selectDistinct({
       day: manual.observationId,
@@ -148,7 +160,7 @@ export function pendingExperimentPhotos(
     .where(
       and(
         eq(experimentObservationImages.experimentId, experiment.id),
-        // An archived experiment reads its pins, so nothing in it awaits review.
+        // An archived experiment reads the result it kept, so nothing in it awaits review.
         experiment.archivedAt === null ? undefined : sql`false`,
         or(
           pendingImageStats(

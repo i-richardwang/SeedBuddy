@@ -77,6 +77,7 @@ export function PhotoSourceTabs<Extra extends string = never>({
   multiple,
   disabled,
   inbox,
+  batchRecords,
   annotate,
   extraTabs = [],
   tab,
@@ -88,6 +89,8 @@ export function PhotoSourceTabs<Extra extends string = never>({
   disabled: boolean;
   /** Inbox photos the dialog already loaded. */
   inbox?: readonly InboxPhoto[];
+  /** Whether `onHand` takes the record of a sorted batch with its uploads. */
+  batchRecords?: boolean;
   annotate?: (photo: PhotoOnHand) => ReactNode;
   extraTabs?: readonly ExtraSource<Extra>[];
 } & (
@@ -154,6 +157,7 @@ export function PhotoSourceTabs<Extra extends string = never>({
               onRemove={onHand.remove}
               disabled={disabled}
               multiple={multiple}
+              batchRecords={batchRecords}
             />
           ) : (
             <InboxPanel

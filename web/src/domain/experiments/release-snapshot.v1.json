@@ -1,0 +1,571 @@
+{
+  "schemaVersion": 1,
+  "design": {
+    "experiment": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Germination",
+      "modelId": "seed-detector",
+      "pinnedVersionId": "seeds.v3",
+      "archivedAt": "2026-10-01T08:00:00.000Z",
+      "plantMaterial": "Arabidopsis Col-0",
+      "explantType": "Seeds",
+      "baseMedium": "MS",
+      "notes": "",
+      "inoculatedOn": "2026-09-01",
+      "countsUnclear": false,
+      "measurement": {
+        "baselineMode": "measured_day",
+        "numeratorClasses": ["germinated"],
+        "denominatorClasses": ["ungerminated", "germinated", "dead"]
+      },
+      "createdAt": "2026-09-01T08:00:00.000Z"
+    },
+    "model": {
+      "id": "seed-detector",
+      "name": "Seed germination",
+      "classes": ["ungerminated", "germinated", "empty", "dead"]
+    },
+    "effectiveVersionId": "seeds.v3",
+    "treatments": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "GA",
+        "factor": {
+          "name": "GA₃",
+          "level": "1.0",
+          "unit": "mg/L"
+        },
+        "note": "",
+        "position": 1
+      }
+    ],
+    "observations": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "ordinal": 1,
+        "observedOn": "2026-09-01",
+        "note": "",
+        "hasRecords": true,
+        "baselineDay": true,
+        "numeratorClasses": ["germinated"]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "ordinal": 2,
+        "observedOn": "2026-09-08",
+        "note": "",
+        "hasRecords": true,
+        "baselineDay": false,
+        "numeratorClasses": ["germinated"]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000008",
+        "ordinal": 3,
+        "observedOn": "2026-09-15",
+        "note": "Lid fogged",
+        "hasRecords": true,
+        "baselineDay": false,
+        "numeratorClasses": ["germinated"]
+      }
+    ]
+  },
+  "rows": [
+    {
+      "unit": {
+        "id": "00000000-0000-4000-8000-000000000011",
+        "code": "A-1",
+        "treatment": "00000000-0000-4000-8000-000000000002",
+        "events": [],
+        "baseline": null,
+        "initialCount": null
+      },
+      "cells": [
+        {
+          "observation": "00000000-0000-4000-8000-000000000003",
+          "reading": {
+            "count": 10,
+            "source": "detection"
+          },
+          "unfoundClasses": [],
+          "exclusion": null,
+          "denominator": null,
+          "rate": null,
+          "countDrop": null,
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000021",
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "filename": "IMG_21.jpg",
+            "state": "analyzed",
+            "detectionTally": {
+              "ungerminated": 40,
+              "germinated": 10
+            },
+            "detectionClasses": ["ungerminated", "germinated", "empty", "dead"],
+            "detectionVersionId": "seeds.v3",
+            "framingDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "uncertainty": {
+              "boxes": 50,
+              "lowConfidenceCount": 6,
+              "minScore": 0.31
+            },
+            "hasPendingAi": false,
+            "annotationTally": null,
+            "annotationRevisionId": null,
+            "error": null,
+            "unclear": false,
+            "dish": {
+              "x": 512,
+              "y": 498.5,
+              "radius": 420
+            }
+          },
+          "manual": null
+        },
+        {
+          "observation": "00000000-0000-4000-8000-000000000004",
+          "reading": {
+            "count": 40,
+            "source": "review"
+          },
+          "unfoundClasses": [],
+          "exclusion": null,
+          "denominator": {
+            "observation": "00000000-0000-4000-8000-000000000003",
+            "count": 50,
+            "source": "detection",
+            "gap": null
+          },
+          "rate": 0.8,
+          "countDrop": null,
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000024",
+            "digest": "4444444444444444444444444444444444444444444444444444444444444444",
+            "filename": "IMG_24.jpg",
+            "state": "reviewed",
+            "detectionTally": {
+              "ungerminated": 40,
+              "germinated": 10
+            },
+            "detectionClasses": ["ungerminated", "germinated", "empty", "dead"],
+            "detectionVersionId": "seeds.v3",
+            "framingDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "uncertainty": null,
+            "hasPendingAi": false,
+            "annotationTally": {
+              "ungerminated": 10,
+              "germinated": 40
+            },
+            "annotationRevisionId": "00000000-0000-4000-8000-000000000005",
+            "error": null,
+            "unclear": false,
+            "dish": {
+              "x": 512,
+              "y": 498.5,
+              "radius": 420
+            }
+          },
+          "manual": null
+        },
+        {
+          "observation": "00000000-0000-4000-8000-000000000008",
+          "reading": {
+            "count": 35,
+            "source": "detection"
+          },
+          "unfoundClasses": [],
+          "exclusion": null,
+          "denominator": {
+            "observation": "00000000-0000-4000-8000-000000000003",
+            "count": 50,
+            "source": "detection",
+            "gap": null
+          },
+          "rate": 0.7,
+          "countDrop": {
+            "previousCount": 40,
+            "previousObservation": "00000000-0000-4000-8000-000000000004"
+          },
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000027",
+            "digest": "7777777777777777777777777777777777777777777777777777777777777777",
+            "filename": "IMG_27.jpg",
+            "state": "analyzed",
+            "detectionTally": {
+              "ungerminated": 15,
+              "germinated": 35
+            },
+            "detectionClasses": ["ungerminated", "germinated", "empty", "dead"],
+            "detectionVersionId": "seeds.v3",
+            "framingDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "uncertainty": {
+              "boxes": 50,
+              "lowConfidenceCount": 6,
+              "minScore": 0.31
+            },
+            "hasPendingAi": false,
+            "annotationTally": null,
+            "annotationRevisionId": null,
+            "error": null,
+            "unclear": false,
+            "dish": {
+              "x": 512,
+              "y": 498.5,
+              "radius": 420
+            }
+          },
+          "manual": null
+        }
+      ],
+      "baseline": {
+        "observation": "00000000-0000-4000-8000-000000000003",
+        "count": 50,
+        "source": "detection",
+        "gap": null,
+        "named": false,
+        "wanted": false
+      }
+    },
+    {
+      "unit": {
+        "id": "00000000-0000-4000-8000-000000000012",
+        "code": "A-2",
+        "treatment": "00000000-0000-4000-8000-000000000002",
+        "events": [],
+        "baseline": "00000000-0000-4000-8000-000000000003",
+        "initialCount": 50
+      },
+      "cells": [
+        {
+          "observation": "00000000-0000-4000-8000-000000000003",
+          "reading": {
+            "count": 10,
+            "source": "detection"
+          },
+          "unfoundClasses": [],
+          "exclusion": null,
+          "denominator": null,
+          "rate": null,
+          "countDrop": null,
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000022",
+            "digest": "2222222222222222222222222222222222222222222222222222222222222222",
+            "filename": "IMG_22.jpg",
+            "state": "analyzed",
+            "detectionTally": {
+              "ungerminated": 40,
+              "germinated": 10
+            },
+            "detectionClasses": ["ungerminated", "germinated", "empty", "dead"],
+            "detectionVersionId": "seeds.v3",
+            "framingDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "uncertainty": {
+              "boxes": 50,
+              "lowConfidenceCount": 6,
+              "minScore": 0.31
+            },
+            "hasPendingAi": false,
+            "annotationTally": null,
+            "annotationRevisionId": null,
+            "error": null,
+            "unclear": false,
+            "dish": {
+              "x": 512,
+              "y": 498.5,
+              "radius": 420
+            }
+          },
+          "manual": null
+        },
+        {
+          "observation": "00000000-0000-4000-8000-000000000004",
+          "reading": {
+            "count": 30,
+            "source": "manual"
+          },
+          "unfoundClasses": [],
+          "exclusion": null,
+          "denominator": {
+            "observation": "00000000-0000-4000-8000-000000000003",
+            "count": 50,
+            "source": "detection",
+            "gap": null
+          },
+          "rate": 0.6,
+          "countDrop": null,
+          "image": null,
+          "manual": {
+            "tally": {
+              "ungerminated": 20,
+              "germinated": 30
+            },
+            "revisionId": "00000000-0000-4000-8000-000000000007",
+            "number": 2,
+            "recordedAt": "2026-09-08T10:00:00.000Z",
+            "recordedBy": "Lin"
+          }
+        },
+        {
+          "observation": "00000000-0000-4000-8000-000000000008",
+          "reading": null,
+          "unfoundClasses": [],
+          "exclusion": {
+            "reason": "unclear"
+          },
+          "denominator": {
+            "observation": "00000000-0000-4000-8000-000000000003",
+            "count": 50,
+            "source": "detection",
+            "gap": null
+          },
+          "rate": null,
+          "countDrop": null,
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000028",
+            "digest": "8888888888888888888888888888888888888888888888888888888888888888",
+            "filename": "IMG_28.jpg",
+            "state": "unread",
+            "detectionTally": null,
+            "detectionClasses": [],
+            "detectionVersionId": null,
+            "framingDigest": null,
+            "uncertainty": null,
+            "hasPendingAi": false,
+            "annotationTally": null,
+            "annotationRevisionId": null,
+            "error": null,
+            "unclear": true,
+            "dish": null
+          },
+          "manual": null
+        }
+      ],
+      "baseline": {
+        "observation": "00000000-0000-4000-8000-000000000003",
+        "count": 50,
+        "source": "detection",
+        "gap": null,
+        "named": true,
+        "wanted": false
+      }
+    },
+    {
+      "unit": {
+        "id": "00000000-0000-4000-8000-000000000013",
+        "code": "A-3",
+        "treatment": "00000000-0000-4000-8000-000000000002",
+        "events": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "type": "contaminated",
+            "observation": "00000000-0000-4000-8000-000000000004",
+            "recordedAt": "2026-09-08T09:00:00.000Z"
+          }
+        ],
+        "baseline": null,
+        "initialCount": null
+      },
+      "cells": [
+        {
+          "observation": "00000000-0000-4000-8000-000000000003",
+          "reading": {
+            "count": 10,
+            "source": "detection"
+          },
+          "unfoundClasses": [],
+          "exclusion": null,
+          "denominator": null,
+          "rate": null,
+          "countDrop": null,
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000023",
+            "digest": "3333333333333333333333333333333333333333333333333333333333333333",
+            "filename": "IMG_23.jpg",
+            "state": "analyzed",
+            "detectionTally": {
+              "ungerminated": 40,
+              "germinated": 10
+            },
+            "detectionClasses": ["ungerminated", "germinated", "empty", "dead"],
+            "detectionVersionId": "seeds.v3",
+            "framingDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "uncertainty": {
+              "boxes": 50,
+              "lowConfidenceCount": 6,
+              "minScore": 0.31
+            },
+            "hasPendingAi": false,
+            "annotationTally": null,
+            "annotationRevisionId": null,
+            "error": null,
+            "unclear": false,
+            "dish": {
+              "x": 512,
+              "y": 498.5,
+              "radius": 420
+            }
+          },
+          "manual": null
+        },
+        {
+          "observation": "00000000-0000-4000-8000-000000000004",
+          "reading": {
+            "count": 10,
+            "source": "detection"
+          },
+          "unfoundClasses": [],
+          "exclusion": {
+            "reason": "event",
+            "event": {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "type": "contaminated",
+              "observation": "00000000-0000-4000-8000-000000000004",
+              "recordedAt": "2026-09-08T09:00:00.000Z"
+            }
+          },
+          "denominator": {
+            "observation": "00000000-0000-4000-8000-000000000003",
+            "count": 50,
+            "source": "detection",
+            "gap": null
+          },
+          "rate": null,
+          "countDrop": null,
+          "image": {
+            "id": "00000000-0000-4000-8000-000000000026",
+            "digest": "6666666666666666666666666666666666666666666666666666666666666666",
+            "filename": "IMG_26.jpg",
+            "state": "analyzed",
+            "detectionTally": {
+              "ungerminated": 40,
+              "germinated": 10
+            },
+            "detectionClasses": ["ungerminated", "germinated", "empty", "dead"],
+            "detectionVersionId": "seeds.v3",
+            "framingDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "uncertainty": {
+              "boxes": 50,
+              "lowConfidenceCount": 6,
+              "minScore": 0.31
+            },
+            "hasPendingAi": false,
+            "annotationTally": null,
+            "annotationRevisionId": null,
+            "error": null,
+            "unclear": false,
+            "dish": {
+              "x": 512,
+              "y": 498.5,
+              "radius": 420
+            }
+          },
+          "manual": null
+        },
+        {
+          "observation": "00000000-0000-4000-8000-000000000008",
+          "reading": null,
+          "unfoundClasses": [],
+          "exclusion": {
+            "reason": "event",
+            "event": {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "type": "contaminated",
+              "observation": "00000000-0000-4000-8000-000000000004",
+              "recordedAt": "2026-09-08T09:00:00.000Z"
+            }
+          },
+          "denominator": {
+            "observation": "00000000-0000-4000-8000-000000000003",
+            "count": 50,
+            "source": "detection",
+            "gap": null
+          },
+          "rate": null,
+          "countDrop": null,
+          "image": null,
+          "manual": null
+        }
+      ],
+      "baseline": {
+        "observation": "00000000-0000-4000-8000-000000000003",
+        "count": 50,
+        "source": "detection",
+        "gap": null,
+        "named": false,
+        "wanted": false
+      }
+    }
+  ],
+  "summary": {
+    "rateKind": "rate",
+    "unrated": [],
+    "cells": [
+      {
+        "treatment": "00000000-0000-4000-8000-000000000002",
+        "observation": "00000000-0000-4000-8000-000000000003",
+        "count": {
+          "n": 3,
+          "mean": 10,
+          "sd": 0,
+          "se": 0
+        },
+        "rate": null,
+        "compositionChange": {
+          "count": null,
+          "rate": null
+        }
+      },
+      {
+        "treatment": "00000000-0000-4000-8000-000000000002",
+        "observation": "00000000-0000-4000-8000-000000000004",
+        "count": {
+          "n": 2,
+          "mean": 35,
+          "sd": 7.0710678118654755,
+          "se": 5
+        },
+        "rate": {
+          "n": 2,
+          "mean": 0.7,
+          "sd": 0.14142135623730953,
+          "se": 0.1
+        },
+        "compositionChange": {
+          "count": {
+            "previousObservation": "00000000-0000-4000-8000-000000000003",
+            "left": 1,
+            "joined": 0
+          },
+          "rate": null
+        }
+      },
+      {
+        "treatment": "00000000-0000-4000-8000-000000000002",
+        "observation": "00000000-0000-4000-8000-000000000008",
+        "count": {
+          "n": 1,
+          "mean": 35,
+          "sd": null,
+          "se": null
+        },
+        "rate": {
+          "n": 1,
+          "mean": 0.7,
+          "sd": null,
+          "se": null
+        },
+        "compositionChange": {
+          "count": {
+            "previousObservation": "00000000-0000-4000-8000-000000000004",
+            "left": 1,
+            "joined": 0
+          },
+          "rate": {
+            "previousObservation": "00000000-0000-4000-8000-000000000004",
+            "left": 1,
+            "joined": 0
+          }
+        }
+      }
+    ]
+  }
+}

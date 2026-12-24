@@ -1,5 +1,5 @@
 import { Images, Search, SearchX, Trash2 } from "lucide-react";
-import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import { removePhotos } from "../../functions/photos";
@@ -29,16 +29,20 @@ import { Timestamp } from "../../ui/Timestamp";
 import { previewSrc } from "../../ui/viewport/picture";
 import { DishStatusTag } from "../images/dish-status";
 
-export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
+export function InboxPhotosTable({
+  photos,
+  selected,
+  setSelected,
+}: {
+  photos: InboxPhoto[];
+  selected: ReadonlySet<string>;
+  setSelected: Dispatch<SetStateAction<ReadonlySet<string>>>;
+}) {
   const confirm = useConfirmDestructive();
   const { query, setQuery, shown, pagination } = usePagedSearch(photos, {
     text: (photo) => photo.filename,
   });
-  const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
   const digests = new Set(photos.map((photo) => photo.digest));
-  const activeSelected = [...selected].filter((digest) => digests.has(digest));
   const shownSelectedCount = shown.filter((photo) =>
     selected.has(photo.digest),
   ).length;
@@ -66,49 +70,16 @@ export function InboxPhotosTable({ photos }: { photos: InboxPhoto[] }) {
       narrow="cards"
       toolbar={
         photos.length > 0 ? (
-          <Flexbox
-            horizontal
-            align="center"
-            justify="space-between"
-            gap={8}
-            wrap="wrap"
-            className="w-full"
-          >
-            <Input
-              aria-label={m.inbox_search()}
-              className="min-w-44 max-w-72 flex-1"
-              placeholder={m.inbox_search()}
-              prefix={<Icon icon={Search} size={14} />}
-              size="small"
-              type="search"
-              value={query}
-              onValueChange={setQuery}
-            />
-            {activeSelected.length > 0 ? (
-              <Button
-                danger
-                icon={Trash2}
-                size="small"
-                onClick={() =>
-                  confirm({
-                    title: m.inbox_remove_selected_confirm({
-                      count: activeSelected.length,
-                    }),
-                    content: m.inbox_clear_description(),
-                    confirmLabel: m.inbox_remove_selected({
-                      count: activeSelected.length,
-                    }),
-                    failure: m.inbox_remove_failed(),
-                    onConfirm: () =>
-                      removePhotos({ data: { digests: activeSelected } }),
-                    onSuccess: () => setSelected(new Set()),
-                  })
-                }
-              >
-                {m.inbox_remove_selected({ count: activeSelected.length })}
-              </Button>
-            ) : null}
-          </Flexbox>
+          <Input
+            aria-label={m.inbox_search()}
+            className="min-w-44 max-w-72 flex-1"
+            placeholder={m.inbox_search()}
+            prefix={<Icon icon={Search} size={14} />}
+            size="small"
+            type="search"
+            value={query}
+            onValueChange={setQuery}
+          />
         ) : undefined
       }
       footer={pagination ? <Pagination {...pagination} /> : undefined}

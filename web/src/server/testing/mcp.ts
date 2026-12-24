@@ -65,7 +65,7 @@ export const requestEras = [
 export async function rpcMessage(response: Response): Promise<{
   // biome-ignore lint/suspicious/noExplicitAny: a result has the shape of whichever method was called; tests read it directly
   result?: any;
-  error?: { message: string };
+  error?: { code: number; message: string };
 }> {
   const body = await response.text();
   const payloads = body

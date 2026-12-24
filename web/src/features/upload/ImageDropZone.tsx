@@ -7,6 +7,7 @@ import {
   SOURCE_IMAGE_EXTENSIONS,
   sourceImageFileError,
 } from "../../domain/images/canonical";
+import { isBatchRecord } from "../../domain/photos/batch";
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
@@ -43,6 +44,7 @@ export function ImageDropZone({
   onRemove,
   disabled,
   multiple = true,
+  batchRecords = false,
   children,
 }: {
   photos: readonly PhotoOnHand[];
@@ -50,6 +52,8 @@ export function ImageDropZone({
   onRemove: (id: number) => void;
   disabled: boolean;
   multiple?: boolean;
+  /** Also passes on the record seedbuddy keeps of a sorted batch. */
+  batchRecords?: boolean;
   children?: ReactNode;
 }) {
   const [rejectedNotice, setRejectedNotice] = useState<{
@@ -59,6 +63,7 @@ export function ImageDropZone({
 
   const addFiles = (incoming: File[]) => {
     const rejected = incoming.flatMap((file) => {
+      if (batchRecords && isBatchRecord(file.name)) return [];
       const error = sourceImageFileError(file);
       return error ? [{ file, error }] : [];
     });
@@ -88,15 +93,25 @@ export function ImageDropZone({
 
   return (
     <DropZone
-      accept={SOURCE_IMAGE_EXTENSIONS.join(",")}
+      accept={[
+        ...SOURCE_IMAGE_EXTENSIONS,
+        ...(batchRecords ? [".json"] : []),
+      ].join(",")}
       disabled={disabled}
       icon={ImageUp}
       multiple={multiple}
       title={m.dropzone_label()}
-      description={m.dropzone_limits({
-        megabytes: MAX_IMAGE_BYTES / (1024 * 1024),
-        megapixels: MAX_UPLOADED_IMAGE_PIXELS / 1_000_000,
-      })}
+      description={
+        <>
+          {m.dropzone_limits({
+            megabytes: MAX_IMAGE_BYTES / (1024 * 1024),
+            megapixels: MAX_UPLOADED_IMAGE_PIXELS / 1_000_000,
+          })}
+          {batchRecords ? (
+            <span className="block">{m.dropzone_batch_hint()}</span>
+          ) : null}
+        </>
+      }
       selectText={m.dropzone_select()}
       onFiles={addFiles}
     >

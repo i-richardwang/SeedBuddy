@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { firstObservation } from "../../domain/experiments/analysis";
-import type { BaselineDay } from "../../domain/experiments/read-model";
+import type { Denominator } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
 import { updateUnitBaselines } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
@@ -30,7 +30,7 @@ export function UnitBaselineDialog(props: {
   choice: UnitChoice;
   /** Non-empty; must be in experiment order. */
   observations: ExperimentObservation[];
-  days?: ReadonlyMap<string, BaselineDay>;
+  days?: ReadonlyMap<string, Denominator>;
   open: boolean;
   onClose: () => void;
   onDone: () => void;
@@ -57,7 +57,7 @@ function UnitBaselineDialogSession({
   experiment: string;
   choice: UnitChoice;
   observations: ExperimentObservation[];
-  days?: ReadonlyMap<string, BaselineDay>;
+  days?: ReadonlyMap<string, Denominator>;
   open: boolean;
   onClose: () => void;
   onDone: () => void;
@@ -92,7 +92,7 @@ function UnitBaselineDialogSession({
 export function optionLabel(
   observation: ExperimentObservation,
   first: ExperimentObservation,
-  days: ReadonlyMap<string, BaselineDay> | undefined,
+  days: ReadonlyMap<string, Denominator> | undefined,
 ): string {
   const day =
     observation.id === first.id
@@ -118,7 +118,7 @@ function BaselineForm({
   experiment: string;
   choice: UnitChoice;
   observations: ExperimentObservation[];
-  days: ReadonlyMap<string, BaselineDay> | undefined;
+  days: ReadonlyMap<string, Denominator> | undefined;
   action: AsyncAction;
   onDone: () => void;
 }) {

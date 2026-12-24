@@ -8,17 +8,20 @@ export {
   deleteUnit,
   moveUnits,
   setUnitBaselines,
+  setUnitInitialCounts,
   unitDeletionRefusal,
   updateExperiment,
   updateTreatment,
   updateUnit,
 } from "./design";
+export { readKeptPhotograph } from "./kept-evidence";
+export { upgradeLegacyResults } from "./legacy-results";
 export {
   archiveExperiment,
   setExperimentVersionPin,
   unarchiveExperiment,
 } from "./lifecycle";
-export { recordManualReadings } from "./manual-readings";
+export { manualReadingHistory, recordManualReadings } from "./manual-readings";
 export {
   assignObservationImages,
   recordObservation,
@@ -26,8 +29,8 @@ export {
   unassignObservationImage,
 } from "./observation-images";
 export { deleteObservation, updateObservation } from "./observations";
+export { experimentDesign } from "./read-design";
 export {
-  atArchivedPin,
   atImageObservation,
   atImageUnit,
   atObservation,
@@ -38,7 +41,6 @@ export {
   countUnitsByTreatment,
   listManualReadings,
   listObservations,
-  listTreatments,
   listUnits,
   type RecordScope,
   readExperimentRecord,
@@ -50,3 +52,11 @@ export {
   type UnitScope,
   type UnitWindow,
 } from "./records";
+export {
+  countReleases,
+  type KeptResult,
+  listReleases,
+  publishRelease,
+  readArchivedResult,
+  readKeptResult,
+} from "./releases";

@@ -169,6 +169,9 @@ test("the database compares experiment, treatment and unit names without case", 
             baseMedium: "",
             notes: "",
             inoculatedOn: experiment.inoculatedOn,
+            baselineMode: "fixed_count",
+            numeratorClasses: ["germinated"],
+            defaultInitialCount: 50,
             createdAt: new Date(),
           })
           .execute(),
@@ -204,6 +207,7 @@ test("the database compares experiment, treatment and unit names without case", 
           .values({
             experimentId: experiment.id,
             id: randomUUID(),
+            dishId: randomUUID(),
             code: "control-1",
             treatmentId: treatment!.id,
           })

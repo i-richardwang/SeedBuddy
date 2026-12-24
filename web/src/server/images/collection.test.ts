@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import {
   cancelAnnotationRun,
@@ -10,9 +10,11 @@ import {
 import { savePreview } from "../annotation-runs/tasks";
 import { addModelSamples, removeModelSamples } from "../corpus/public";
 import { createObservation } from "../experiments/observations";
+import { unassignObservationImage } from "../experiments/public";
 import { blobExists, listBlobs, putImmutableBlob } from "../infra/blobs/store";
-import { database } from "../infra/db/client";
-import { annotationPreviews } from "../infra/db/schema";
+import { database, transaction } from "../infra/db/client";
+import { annotationPreviews, imageDishes } from "../infra/db/schema";
+import { createModel } from "../models/public";
 import {
   assignImages,
   createExperiment,
@@ -22,6 +24,8 @@ import {
 } from "../testing/experiments";
 import { imageBytes, imageDigest, storeTexts } from "../testing/images";
 import { trainedVersion } from "../testing/models";
+import { recipe } from "../testing/training";
+import { importTrainingRecord } from "../training/import";
 import { collectImages } from "./collection";
 import { canonicalize } from "./ingest";
 import { imageBlobKey, imagePreviewKey, imageRegionsPrefix } from "./keys";
@@ -149,6 +153,55 @@ test("a directly uploaded sample roots its image until removed from the model co
   );
   await removeModelSamples({ model, digests: [digest!] });
   expect(await collectImages(discardCancelledRuns, later)).toContain(digest!);
+});
+
+test("a photograph some run trained on stays, and the dish it shows is known of the others too", async () => {
+  const { digests, images: placed } = await observeImages("trained and gone", [
+    "gc-trained",
+    "gc-untrained",
+  ]);
+  const [trained, untrained] = digests as [string, string];
+  const { id: model } = await createModel({
+    id: "gc-offline",
+    name: "Trained offline",
+    classes: ["seed"],
+  });
+  await transaction((db) =>
+    importTrainingRecord(
+      {
+        model,
+        epochs: [],
+        target: {
+          kind: "record",
+          runId: "gc-offline-run",
+          inputs: {
+            recipe,
+            corpus: {
+              description: "Offline training",
+              fingerprint: null,
+              snapshotId: null,
+              trainDigests: [trained],
+            },
+          },
+        },
+      },
+      db,
+    ),
+  );
+  for (const ref of placed) await unassignObservationImage(ref);
+  const later = new Date(Date.now() + 25 * 60 * 60 * 1000);
+  const collected = await collectImages(discardCancelledRuns, later);
+  expect(collected).toContain(untrained);
+  expect(collected).not.toContain(trained);
+  const shown = await (
+    await database()
+  )
+    .select({ digest: imageDishes.imageId })
+    .from(imageDishes)
+    .where(inArray(imageDishes.imageId, [trained, untrained]));
+  expect(shown.map(({ digest }) => digest).sort()).toEqual(
+    [trained, untrained].sort(),
+  );
 });
 
 test("a running annotation pins the image and cancels its previews before collection", async () => {

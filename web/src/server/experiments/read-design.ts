@@ -1,15 +1,11 @@
 import { eq } from "drizzle-orm";
 
 import type { ExperimentDesign } from "../../domain/experiments/read-model";
-import {
-  listObservations,
-  listTreatments,
-  toExperiment,
-} from "../experiments/public";
 import { effectiveExperimentVersion } from "../inference/public";
 import type { Executor } from "../infra/db/client";
 import { experiments, models } from "../infra/db/schema";
 import { toModel } from "../models/public";
+import { listObservations, listTreatments, toExperiment } from "./records";
 
 export async function experimentDesign(
   experimentId: string,
@@ -29,12 +25,14 @@ export async function experimentDesign(
     listTreatments(experimentId, db),
     listObservations(experimentId, db),
   ]);
+  const experiment = toExperiment(row.experiment);
+  const { numeratorClasses } = experiment.measurement;
   return {
-    experiment: toExperiment(row.experiment),
+    experiment,
     model: toModel(row.model),
     defaultVersionId: row.model.currentVersionId,
     effectiveVersionId: row.effectiveVersionId,
     treatments,
-    observations,
+    observations: observations.map((day) => ({ ...day, numeratorClasses })),
   };
 }

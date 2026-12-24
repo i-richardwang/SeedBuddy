@@ -15,6 +15,7 @@ import {
 
 import type { Point } from "../../domain/annotation/geometry";
 import type { ImageSize } from "../../domain/annotation/schema";
+import type { DishCircle } from "../../domain/images/coverage";
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "../kit/ActionIcon";
 import { Text } from "../kit/Text";
@@ -170,6 +171,7 @@ export function ImageViewport({
   focus,
   pending = false,
   link,
+  circle = null,
   controls,
   showZoom = true,
   children,
@@ -179,6 +181,8 @@ export function ImageViewport({
   focus?: ViewportFocus | null;
   pending?: boolean;
   link?: ViewportLink;
+  /** Frames this circle in place of the whole image, so that linked viewports line up on theirs. */
+  circle?: DishCircle | null;
   controls?: ReactNode;
   showZoom?: boolean;
   children?: ReactNode;
@@ -190,7 +194,10 @@ export function ImageViewport({
   const onRelativeChange = link?.onChange ?? setOwnView;
   const { width, height } = image;
   const arrived = usePictureArrived(image.digest);
-  const size = useMemo(() => ({ width, height }), [width, height]);
+  const size = useMemo(
+    () => ({ width, height, circle }),
+    [width, height, circle],
+  );
   const view = useMemo(
     () => placedView(relative, frame, size),
     [relative, frame, size],

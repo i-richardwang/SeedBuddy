@@ -15,9 +15,12 @@ import {
   annotations,
   changesetImages,
   experimentObservationImages,
+  experimentResultReleaseImages,
   images,
+  legacyArchivedImagePins,
   modelSamples,
   photoInbox,
+  trainingRecordTrainImages,
   trainingSnapshotImages,
 } from "../infra/db/schema";
 import { DISH_RECIPE_ID } from "./dish-recipe";
@@ -29,9 +32,12 @@ const GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
 
 function unclaimed() {
   return sql`not exists (select 1 from ${experimentObservationImages} where ${experimentObservationImages.imageId} = ${images.id})
+    and not exists (select 1 from ${experimentResultReleaseImages} where ${experimentResultReleaseImages.imageId} = ${images.id})
+    and not exists (select 1 from ${legacyArchivedImagePins} where ${legacyArchivedImagePins.imageId} = ${images.id})
     and not exists (select 1 from ${photoInbox} where ${photoInbox.imageId} = ${images.id})
     and not exists (select 1 from ${modelSamples} where ${modelSamples.imageId} = ${images.id})
     and not exists (select 1 from ${trainingSnapshotImages} where ${trainingSnapshotImages.imageId} = ${images.id})
+    and not exists (select 1 from ${trainingRecordTrainImages} where ${trainingRecordTrainImages.imageId} = ${images.id})
     and not exists (select 1 from ${changesetImages} where ${changesetImages.imageId} = ${images.id})
     and not exists (select 1 from ${annotationRuns} where ${annotationRuns.imageId} = ${images.id} and ${annotationRuns.status} <> 'cancelled')
     and not exists (select 1 from ${annotationRevisions} where ${annotationRevisions.imageId} = ${images.id})

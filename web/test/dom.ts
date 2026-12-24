@@ -98,6 +98,18 @@ export async function press(element: DomElement | null | undefined) {
   });
 }
 
+/** Answers a file input as its chooser would. */
+export async function chooseFiles(
+  input: DomElement | null | undefined,
+  files: readonly File[],
+) {
+  assert.ok(input, "the file input exists");
+  Object.defineProperty(input, "files", { configurable: true, value: files });
+  await act(async () => {
+    input.dispatchEvent(new browser.Event("change", { bubbles: true }));
+  });
+}
+
 export async function pressKey(key: string) {
   const target = browser.document.activeElement ?? browser.document;
   await act(async () => {

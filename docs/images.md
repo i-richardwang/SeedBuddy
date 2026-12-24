@@ -16,9 +16,10 @@ Hough parameters and coverage margin live in `src/seedctl/contracts/dish-recipe.
 
 ## Maintenance
 
-`web/scripts/maintenance.ts` runs four independent loops (1 min backoff on infra errors without stopping siblings):
+`web/scripts/maintenance.ts` runs five independent loops (1 min backoff on infra errors without stopping siblings):
 - Inference reconciliation (10 s)
 - Dish analysis (10 s, up to 5 batches of 20 images per pass)
+- Model samples (60 s): photos of [sample sources](domain.md#sample-sync) that have not joined yet, and dishes on both sides of a split
 - Blob collection (1 h)
 - Idle annotation run cancellation (5 min, after 2 h idle)
 

@@ -1,14 +1,19 @@
+import { useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
+  Bookmark,
+  Camera,
   Download,
+  Images,
   Pencil,
   Pin,
+  Rows3,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
 
-import type { ArchiveGaps } from "../../domain/experiments/read-model";
+import type { ObservationFrame } from "../../domain/experiments/read-model";
 import type { Experiment } from "../../domain/experiments/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
@@ -30,6 +35,8 @@ import { Form } from "../../ui/kit/Form";
 import { confirmModal } from "../../ui/kit/Modal";
 import { Select } from "../../ui/kit/Select";
 import { toast } from "../../ui/kit/Toast";
+import { ArchiveGapsNote, hasGaps } from "./ArchiveGapsNote";
+import { CaptureDayDialog } from "./CaptureDayDialog";
 import { ExperimentDialog } from "./ExperimentDialog";
 import type { ModelOption } from "./ModelField";
 
@@ -54,24 +61,30 @@ function describeVersion(
 
 export function ExperimentMenu({
   experiment,
-  modelFixed,
+  observations,
   hasRecords,
+  releases,
   models,
   versions,
   defaultVersionId,
+  onReleases,
 }: {
   experiment: Experiment;
-  modelFixed: boolean;
+  observations: readonly ObservationFrame[];
   hasRecords: boolean;
+  /** How many results are published. An experiment with one stays. */
+  releases: number;
   models: ModelOption[];
   versions: { id: string }[];
   defaultVersionId: string | null;
+  onReleases: () => void;
 }) {
   const confirmDestructive = useConfirmDestructive();
+  const navigate = useNavigate();
   const navigateAfterWrite = useNavigateAfterWrite();
-  const [dialog, setDialog] = useState<"edit" | "version" | "reopen" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "capture" | "edit" | "version" | "reopen" | null
+  >(null);
   const closeDialog = () => setDialog(null);
   const action = useAsyncAction();
   const archived = experiment.archivedAt !== null;
@@ -80,11 +93,9 @@ export function ExperimentMenu({
       () => archiveExperiment({ data: { experiment: experiment.id } }),
       m.experiment_not_saved(),
       {
-        onSuccess: (updated) =>
+        onSuccess: () =>
           toast.success(
-            updated.pinnedVersionId
-              ? m.exp_archived_toast()
-              : m.exp_archived_plain_toast(),
+            hasRecords ? m.exp_archived_toast() : m.exp_archived_plain_toast(),
           ),
       },
     );
@@ -97,13 +108,18 @@ export function ExperimentMenu({
     );
     if (!checked.ok) return;
     const gaps = checked.value;
-    if (!gaps || gaps.waiting + gaps.failed + gaps.unread === 0) {
+    if (!gaps || !hasGaps(gaps)) {
       await archive();
       return;
     }
     confirmModal({
       title: m.exp_archive_gaps_title(),
-      content: <ArchiveGapsNote gaps={gaps} />,
+      content: (
+        <ArchiveGapsNote
+          gaps={gaps}
+          description={m.exp_archive_gaps_description()}
+        />
+      ),
       okText: m.exp_archive_anyway(),
       onOk: async () => {
         const result = await archive();
@@ -119,6 +135,29 @@ export function ExperimentMenu({
       icon: Download,
       label: m.experiment_export(),
       href: `/experiments/${experiment.id}/workbook`,
+    },
+    {
+      key: "export-long",
+      icon: Rows3,
+      label: m.experiment_export_long(),
+      href: `/experiments/${experiment.id}/records.csv`,
+    },
+    {
+      key: "releases",
+      icon: Bookmark,
+      label: m.release_menu(),
+      onClick: onReleases,
+    },
+    {
+      key: "sources",
+      icon: Images,
+      label: m.corpus_manage_sources(),
+      onClick: () =>
+        void navigate({
+          to: "/models/$model",
+          params: { model: experiment.modelId },
+          search: { tab: "samples", sources: true },
+        }),
     },
     {
       key: "archive",
@@ -148,6 +187,12 @@ export function ExperimentMenu({
     },
   ];
   if (!archived) {
+    items.unshift({
+      key: "capture",
+      icon: Camera,
+      label: m.capture_menu(),
+      onClick: () => setDialog("capture"),
+    });
     items.push(
       {
         key: "version",
@@ -166,7 +211,7 @@ export function ExperimentMenu({
         key: "delete",
         icon: Trash2,
         danger: true,
-        disabled: hasRecords,
+        disabled: hasRecords || releases > 0,
         label: m.experiment_menu_delete(),
         onClick: () =>
           confirmDestructive({
@@ -206,32 +251,20 @@ export function ExperimentMenu({
         open={dialog === "version" && !archived}
         onClose={closeDialog}
       />
+      <CaptureDayDialog
+        experiment={experiment}
+        observations={observations}
+        open={dialog === "capture" && !archived}
+        onClose={closeDialog}
+      />
       <ExperimentDialog
-        modelFixed={modelFixed}
+        observations={observations}
         models={models}
         experiment={experiment}
         open={dialog === "edit"}
         onClose={closeDialog}
       />
     </>
-  );
-}
-
-function ArchiveGapsNote({ gaps }: { gaps: ArchiveGaps }) {
-  const lines = [
-    gaps.waiting > 0 && m.exp_archive_gaps_waiting({ count: gaps.waiting }),
-    gaps.failed > 0 && m.exp_archive_gaps_failed({ count: gaps.failed }),
-    gaps.unread > 0 && m.exp_archive_gaps_unread({ count: gaps.unread }),
-  ].filter((line) => line !== false);
-  return (
-    <div className="flex flex-col gap-2">
-      <ul className="list-disc ps-5">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      <p>{m.exp_archive_gaps_description()}</p>
-    </div>
   );
 }
 

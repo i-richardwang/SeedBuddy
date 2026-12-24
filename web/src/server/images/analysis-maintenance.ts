@@ -1,10 +1,11 @@
 import { and, asc, eq, isNull, lt, not, or, sql } from "drizzle-orm";
 
 import type { DishAnalysis } from "../../domain/images/coverage";
-import { createSingleFlight } from "../../lib/async/work";
+import { createDrain, createSingleFlight } from "../../lib/async/work";
 import { readBlob } from "../infra/blobs/store";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
+import { inferenceDemandChanged } from "../infra/demand";
 import {
   analyzeImage,
   dishFramingDigest,
@@ -75,9 +76,8 @@ async function analyzeClaim(
     return "failed";
   }
   if (!analysis) return "failed";
-  const updated = await (
-    await database()
-  )
+  const db = await database();
+  const updated = await db
     .update(images)
     .set({
       dishAnalysis: analysis,
@@ -94,7 +94,9 @@ async function analyzeClaim(
       ),
     )
     .returning({ id: images.id });
-  return updated.length ? "completed" : "skipped";
+  if (!updated.length) return "skipped";
+  inferenceDemandChanged(db);
+  return "completed";
 }
 
 // Preserve attempt timestamps on failure so retries stay fair across restarts.
@@ -135,31 +137,17 @@ export function ensureImageDishAnalyzed(digest: string): Promise<void> {
   });
 }
 
+const drainImageAnalysis = createDrain(
+  async () => (await refreshImageAnalysis({ limit: 20 })).examined === 20,
+  (error) => console.error("Background image analysis failed", error),
+);
+
 let backgroundEnabled = false;
-let draining = false;
-let requested = false;
 
 export function enableBackgroundImageAnalysis(): void {
   backgroundEnabled = true;
 }
 
 export function kickImageAnalysis(): void {
-  if (!backgroundEnabled) return;
-  requested = true;
-  if (!draining) void drainBackgroundImageAnalysis();
-}
-
-async function drainBackgroundImageAnalysis(): Promise<void> {
-  draining = true;
-  try {
-    do {
-      requested = false;
-      const { examined } = await refreshImageAnalysis({ limit: 20 });
-      if (examined === 20) requested = true;
-    } while (requested);
-  } catch (error) {
-    console.error("Background image analysis failed", error);
-  } finally {
-    draining = false;
-  }
+  if (backgroundEnabled) drainImageAnalysis();
 }

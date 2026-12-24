@@ -4,7 +4,10 @@ import { Form } from "../../ui/kit/Form";
 import { Select } from "../../ui/kit/Select";
 import { modelName } from "../../ui/model-names";
 
-export type ModelOption = Pick<Model, "id" | "name"> & {
+export type ModelOption = Pick<
+  Model,
+  "id" | "name" | "classes" | "numeratorClasses" | "denominatorClasses"
+> & {
   currentVersionId: string | null;
 };
 

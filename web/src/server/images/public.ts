@@ -1,5 +1,5 @@
 export {
-  dishFramingReadySql,
+  dishCircleSql,
   expectedFraming,
   imageDishState,
   outcomeIsFresh,
@@ -11,6 +11,13 @@ export {
   refreshImageAnalysis,
 } from "./analysis-maintenance";
 export { collectImages } from "./collection";
+export {
+  dishOf,
+  type JoinedDish,
+  joinedDishes,
+  showDishes,
+  wholeDishes,
+} from "./dishes";
 export { assertDocumentImage } from "./documents";
 export { resetImageDishOverride, setImageDishOverride } from "./framing";
 export { imageBlobKey } from "./keys";

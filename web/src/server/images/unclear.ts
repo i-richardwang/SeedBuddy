@@ -5,7 +5,8 @@ import type {
   UnclearCleared,
   UnclearMarked,
 } from "../../domain/images/unclear";
-import { type Executor, inTransaction } from "../infra/db/client";
+import { corpusSyncChanged } from "../infra/corpus-sync";
+import { type Executor, inTransaction, queryBatches } from "../infra/db/client";
 import { images } from "../infra/db/schema";
 import { lockImage } from "./lock";
 import { requireStoredImage } from "./records";
@@ -31,11 +32,11 @@ export async function markImagesUnclear(
   digests: readonly string[],
   db: Executor,
 ): Promise<void> {
-  if (!digests.length) return;
-  await db
-    .update(images)
-    .set({ unclear: true })
-    .where(inArray(images.id, digests));
+  for (const batch of queryBatches(digests))
+    await db
+      .update(images)
+      .set({ unclear: true })
+      .where(inArray(images.id, batch));
 }
 
 export async function clearImageUnclear(
@@ -50,6 +51,8 @@ export async function clearImageUnclear(
       .set({ unclear: false })
       .where(and(eq(images.id, digest), eq(images.unclear, true)))
       .returning({ imageId: images.id });
+    // A clear photograph may join the samples it was kept out of.
+    if (removed.length) corpusSyncChanged(db);
     return { digest, cleared: removed.length > 0 };
   });
 }

@@ -10,10 +10,14 @@ import { database } from "../infra/db/client";
 import { requireModel, setModelSettings } from "../models/public";
 
 export async function agentProposal(ref: AnnotationRef) {
-  const { countedClasses } = await requireModel(ref.modelId, await database());
+  const { numeratorClasses, denominatorClasses } = await requireModel(
+    ref.modelId,
+    await database(),
+  );
   await setModelSettings({
     model: ref.modelId,
-    countedClasses,
+    numeratorClasses,
+    denominatorClasses,
     area: DEFAULT_MODEL_AREA,
     annotation: {
       ...DEFAULT_MODEL_ANNOTATION,

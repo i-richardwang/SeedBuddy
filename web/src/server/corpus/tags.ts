@@ -17,6 +17,7 @@ import {
   type Executor,
   inTransaction,
   operationTime,
+  queryBatches,
   single,
 } from "../infra/db/client";
 import { refusingUnique } from "../infra/db/errors";
@@ -109,38 +110,33 @@ export function tagModelSamples(
   return inTransaction(db, async (db) => {
     await lockCorpus(model, db);
     await resolveTags(model, [tagId], db);
-    if (
-      attach &&
-      (await db.$count(
+    for (const batch of queryBatches([...new Set(digests)])) {
+      if (!attach) {
+        await db
+          .delete(items)
+          .where(
+            and(
+              eq(items.tagId, tagId),
+              eq(items.modelId, model),
+              inArray(items.imageId, batch),
+            ),
+          );
+        continue;
+      }
+      const known = await db.$count(
         modelSamples,
         and(
           eq(modelSamples.modelId, model),
-          inArray(modelSamples.imageId, digests),
+          inArray(modelSamples.imageId, batch),
         ),
-      )) !== new Set(digests).size
-    )
-      throw new CorpusNotFoundError("Unknown model sample");
-    if (attach)
+      );
+      if (known !== batch.length)
+        throw new CorpusNotFoundError("Unknown model sample");
       await db
         .insert(items)
-        .values(
-          [...new Set(digests)].map((imageId) => ({
-            modelId: model,
-            tagId,
-            imageId,
-          })),
-        )
+        .values(batch.map((imageId) => ({ modelId: model, tagId, imageId })))
         .onConflictDoNothing();
-    else
-      await db
-        .delete(items)
-        .where(
-          and(
-            eq(items.tagId, tagId),
-            eq(items.modelId, model),
-            inArray(items.imageId, digests),
-          ),
-        );
+    }
     return null;
   });
 }

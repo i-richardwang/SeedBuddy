@@ -1,5 +1,75 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "capture_choose_day": "选择观测日",
+  "capture_confirm": "你拍的 {unit} 照片还未保存，请先对照最新照片再决定是否使用。",
+  "capture_day_new": "将为这一天新建观测日。",
+  "capture_day_recorded": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "这一天已有观测日，已放入 {formattedCount} 张照片。"
+      }
+    }
+  ],
+  "capture_description": "逐个试验单元拍照，照片直接归入对应的试验单元。",
+  "capture_done": "试验单元已全部拍完",
+  "capture_finish": "返回实验",
+  "capture_left": "当日结束培养",
+  "capture_menu": "引导拍照…",
+  "capture_no_day": "先选择要拍照的观测日",
+  "capture_no_units": "没有需要拍照的试验单元",
+  "capture_not_saved": "无法保存 {unit} 的照片",
+  "capture_previous": "上次照片 · {day}",
+  "capture_retake": "重拍或替换",
+  "capture_skip": "跳过",
+  "capture_start": "开始拍照",
+  "capture_take": "拍照或选择照片",
+  "capture_taken": "已拍照",
+  "capture_title": "引导拍照",
+  "capture_unit_taken": "{unit} · 已拍照",
+  "capture_use_mine": "使用本张照片",
+  "change_from_to": "{before} → {after}",
+  "class_count": "{class} {count}",
+  "composition_absent_unit": "{unit}（{reason}）",
+  "composition_changed": "计入的试验单元较 {day}：退出 {left} 个，新计入 {joined} 个",
+  "composition_everyone": "各日全部计入的试验单元",
+  "composition_joined": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "新计入（{formattedCount}）"
+      }
+    }
+  ],
+  "composition_label": "与 {day} 相比",
+  "composition_left": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "退出统计（{formattedCount}）"
+      }
+    }
+  ],
+  "composition_matched": "仅两日均计入的同一批试验单元",
+  "composition_none_matched": "没有两日均计入的试验单元，两个均值无法直接比较。",
+  "composition_note": "第二行只比较同一批试验单元。两行变化之差来自试验单元的退出或新计入，而非这批试验单元自身的变化。",
+  "composition_points": "{value} 个百分点",
+  "composition_same": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "两日计入的是同样 {formattedCount} 个试验单元。"
+      }
+    }
+  ],
+  "composition_stayed": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "持续计入（{formattedCount}）"
+      }
+    }
+  ],
   "corpus_add_menu": "加入模型样本库",
   "corpus_add_menu_item": "加入模型样本库…",
   "culture_desc_contaminated": "从当天起排除统计，试验单元仍在培养。",
@@ -43,6 +113,48 @@
   "culture_event_remove": "移除培养状态",
   "culture_event_removed": "已移除 {event}",
   "culture_event_units_changed": "选择之后试验单元有变动，表格已更新，请重新选择。",
+  "evidence_absent_before_baseline": "基数日及之前不计算比率",
+  "evidence_absent_no_baseline": "无可用基数：{gap}",
+  "evidence_absent_unread": "尚无读数",
+  "evidence_absent_unrecorded": "没有照片和手工计数",
+  "evidence_annotation": "已确认标注",
+  "evidence_baseline_from": "基数：{source}",
+  "evidence_column_fraction": "分子 / 分母",
+  "evidence_column_source": "读数来源",
+  "evidence_dish": "培养皿",
+  "evidence_dish_circle": "圆心 {x}, {y} · 半径 {radius} 像素",
+  "evidence_dish_none": "无记录",
+  "evidence_excluded": "不计入统计",
+  "evidence_mean_label": "处理均值",
+  "evidence_mean_note": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 个计入试验单元的算术平均值 ± 样本标准差（少于两个时不计算标准差）"
+      }
+    }
+  ],
+  "evidence_not_loaded": "无法加载读数依据",
+  "evidence_nothing_counts": "当日没有计入统计的试验单元",
+  "evidence_open": "查看 {treatment} 在 {day} 的读数依据",
+  "evidence_open_photo": "查看 {unit} 的原图",
+  "evidence_per_unit": "每个试验单元",
+  "evidence_photo": "照片",
+  "evidence_revision": "修订号 {id}",
+  "evidence_source_manual": "手工计数 #{number}",
+  "evidence_stale_description": "此处是最新的读数。刷新页面后，汇总中的数值才会与之一致。",
+  "evidence_stale_refresh": "刷新页面",
+  "evidence_stale_title": "页面加载后，结果已有更新",
+  "evidence_unconfirmed": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "其中 {formattedCount} 个读数来自未经人工确认的检测。此版本保存了当时的检测框和培养皿范围，可以重新计数，但没有人核对过。"
+      }
+    }
+  ],
+  "evidence_units": "该处理的试验单元",
+  "evidence_version": "模型版本 {id}",
   "exp_active": "进行中",
   "exp_all_models": "全部模型",
   "exp_archive": "归档实验",
@@ -76,7 +188,7 @@
   "exp_archived": "已归档",
   "exp_archived_empty": "暂无已归档实验",
   "exp_archived_plain_toast": "实验已归档",
-  "exp_archived_toast": "实验已归档并固定当前版本",
+  "exp_archived_toast": "实验已归档，当前结果已存为结果版本",
   "exp_follow": "跟随模型默认版本",
   "exp_follow_version": "跟随模型默认（{version}）",
   "exp_keep_pin": "继续固定为 {version}",
@@ -106,7 +218,7 @@
   "experiment_cell_excluded_event": "{event}，本次观测不计入统计",
   "experiment_cell_excluded_unclear": "照片不清晰，本次观测不计入统计",
   "experiment_cell_manual": "手工录入",
-  "experiment_cell_manual_unanswered": "录入的计数缺少本观测日的计数类别，请重新录入",
+  "experiment_cell_manual_unanswered": "录入的计数缺少实验所需的计数类别，请重新录入",
   "experiment_cell_queued_short": "计数中…",
   "experiment_cell_unfound": "当前版本不识别 {classes}",
   "experiment_cell_waiting": "等待模型计数",
@@ -114,7 +226,6 @@
   "experiment_column_last_observed": "最近观测",
   "experiment_column_observations": "观测日",
   "experiment_column_unit": "试验单元",
-  "experiment_counts_unclear_enabled": "不清晰照片已计入统计",
   "experiment_delete": "删除实验",
   "experiment_design_add_factors": "添加因子水平",
   "experiment_design_add_treatment": "添加处理",
@@ -125,21 +236,22 @@
   "experiment_design_required": "请至少填写一个处理名称",
   "experiment_edit_heading": "编辑实验",
   "experiment_export": "导出表格",
+  "experiment_export_long": "导出长表 CSV（R / Prism）",
   "experiment_facts_joined": "{first} · {second}",
-  "experiment_field_base_medium_placeholder": "MS + 3% 蔗糖，pH 5.8",
+  "experiment_field_base_medium_placeholder": "湿润滤纸，25 °C，16 h 光照",
   "experiment_field_counts_unclear": "不清晰照片计入统计",
   "experiment_field_counts_unclear_description": "关闭时，标记为不清晰的照片不计入统计；手工录入的计数不受影响。",
-  "experiment_field_explant_type_placeholder": "茎段",
+  "experiment_field_explant_type_placeholder": "2026 年采收的种子",
   "experiment_field_name_placeholder": "九月萌发试验",
   "experiment_field_name_required": "请填写实验名称",
   "experiment_field_notes": "备注",
-  "experiment_field_plant_material": "植物材料",
-  "experiment_field_plant_material_placeholder": "菊花‘金杯’",
+  "experiment_field_plant_material": "材料或品种",
+  "experiment_field_plant_material_placeholder": "拟南芥 Col-0",
   "experiment_group_analysis": "统计",
   "experiment_group_culture": "培养与备注",
   "experiment_menu_delete": "删除实验…",
   "experiment_menu_edit": "编辑详情…",
-  "experiment_meta_inoculated": "{day} 接种",
+  "experiment_meta_inoculated": "{day} 开始",
   "experiment_model_fixed": "记录观测后，实验模型即固定。",
   "experiment_model_no_version_hint": "现在仍可上传照片，待模型发布生效版本后会自动计数。",
   "experiment_move_units": "更改处理",
@@ -197,34 +309,66 @@
   "experiments_empty": "还没有实验",
   "experiments_empty_description": "新建实验，布置处理与试验单元。",
   "experiments_no_matches": "没有符合条件的实验",
-  "experiments_no_matches_description": "换个名称、材料或培养基试试。",
+  "experiments_no_matches_description": "换个名称、材料或基质试试。",
   "experiments_search": "搜索实验",
   "factor_incomplete": "请同时填写因子与水平，或清空因子字段。",
   "history_review_action": "开始审阅",
-  "manual_readings_column_photograph": "照片读数",
-  "manual_readings_description": "此处录入的计数优先于当日照片读数；留空则不保留手工计数。",
+  "manual_history_label": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "手工计数历史（{formattedCount}）"
+      }
+    }
+  ],
+  "manual_history_number": "#{number}",
+  "manual_history_withdrawn": "已清除",
+  "manual_readings_changed": "{units} 的计数已被他人修改",
+  "manual_readings_changed_description": "你在这些试验单元的录入基于修改前的计数，无法覆盖新的计数。载入最新计数后，这些单元需要重新录入，其他录入会保留。",
+  "manual_readings_changed_tag": "已被他人修改",
+  "manual_readings_clear": "清除 {unit} 的手工计数",
+  "manual_readings_clearing": "保存后清除",
+  "manual_readings_column_photograph": "照片读数（{classes}）",
+  "manual_readings_description": "此处录入的计数优先于当日照片读数；未改动的试验单元保持原有计数。",
   "manual_readings_enter": "录入计数",
   "manual_readings_field": "{unit}：{class}",
-  "manual_readings_from_photo": "照片读数：{count}",
-  "manual_readings_incomplete": "{units} 要么填全所有类别，要么整行留空",
+  "manual_readings_from_photo": "照片读数（{classes}）：{count}",
+  "manual_readings_incomplete": "请填全 {units} 的所有类别。尚无计数的可以整行留空；要去掉已保存的计数，请使用“清除手工计数”。",
+  "manual_readings_keep": "保留 {unit} 的手工计数",
   "manual_readings_label": "手工计数",
+  "manual_readings_load_latest": "载入最新计数",
   "manual_readings_not_saved": "无法保存计数",
   "manual_readings_save": "保存计数",
   "manual_readings_title": "录入 {observation} 的计数",
+  "measurement_by_day": "按观测日各自口径（升级前结果）",
+  "measurement_classes_group": "自定义类别",
+  "measurement_counted_classes": "计数类别：{classes}",
+  "measurement_day_classes": "当日计数类别",
+  "measurement_denominator_classes_label": "基数类别",
+  "measurement_denominator_label": "计算方式",
+  "measurement_formula_fixed_count": "{numerator} ÷ 初始数 {count}",
+  "measurement_formula_measured_day": "{numerator} ÷ 首日（{denominator}）",
+  "measurement_formula_same_day": "{numerator} ÷ 当日可见（{denominator}）",
+  "measurement_initial_count": "每个试验单元的初始数",
+  "measurement_initial_count_required": "请填写每个试验单元的初始数",
+  "measurement_label": "测量口径",
+  "measurement_manual_incomplete": "部分手工计数缺少新口径需要的类别。补全前，这些试验单元将采用可用的照片读数。",
+  "measurement_mode_fixed_count": "固定初始数",
+  "measurement_mode_fixed_count_description": "以每个试验单元最初放入的数量为基数，例如每皿 50 粒。首次观测即可得到比率。",
+  "measurement_mode_measured_day": "首日实测总数",
+  "measurement_mode_measured_day_description": "以每个试验单元首次观测的计数为基数，之后的观测日计算比率。",
+  "measurement_mode_same_day_description": "以当日可见总数为基数，适合只在终点拍一次照片。幼苗长大后可能遮挡未萌发的种子，因此不等于萌发率。",
+  "measurement_numerator_description": "每个观测日的计数为所选类别的数量之和。",
+  "measurement_numerator_label": "计数类别",
   "model_label": "识别模型",
-  "observation_before_inoculation": "观测日不能早于接种日",
-  "observation_counted_classes_description": "每个单元格显示所选类别的数量之和",
-  "observation_counted_classes_label": "计数类别",
-  "observation_counted_classes_value": "计数类别：{classes}",
+  "observation_before_inoculation": "观测日不能早于起始日期",
   "observation_date_label": "观测日",
   "observation_day_taken": "这一天已经有观测日了",
   "observation_delete": "删除观测日",
   "observation_detail_label": "观测日详情",
   "observation_edit": "编辑观测日",
-  "observation_heading": "{day} · {question}",
   "observation_label": "观测日",
   "observation_list_label": "观测日",
-  "observation_manual_incomplete": "部分手工计数未填写新选类别。补全前，这些试验单元将采用可用的照片读数。",
   "observation_menu_add_photos": "补传照片…",
   "observation_menu_delete": "删除空观测日…",
   "observation_menu_edit": "编辑观测日…",
@@ -235,7 +379,6 @@
   "observation_not_loaded": "无法加载观测日",
   "observation_not_recorded": "无法记录观测日",
   "observation_not_saved": "无法保存观测日",
-  "observation_options_summary": "更多选项 · 计数：{classes}",
   "observation_photos_already_used_short": "已使用",
   "observation_photos_check_failed": "未能核对照片是否已在本实验中",
   "observation_photos_choose_units": "请为剩余 {count} 张照片选择试验单元，或按顺序填入。",
@@ -250,6 +393,8 @@
   "observation_photos_duplicate_short": "重复",
   "observation_photos_fill_in_order": "按顺序对应",
   "observation_photos_heading": "{observation} 的照片",
+  "observation_photos_leave_blank": "{unit} 没有照片，后面的照片依次顺延",
+  "observation_photos_left_blank": "已留空：{units}",
   "observation_photos_match_count": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -260,11 +405,14 @@
   ],
   "observation_photos_not_matched": "无法对应照片",
   "observation_photos_placed": "已用作 {unit} · {day}",
+  "observation_photos_previous": "{unit} · {day}",
   "observation_photos_remaining": "将跳过 {count} 张未匹配照片。可提交已匹配的 {matched} 张，或按顺序填入空余试验单元。",
   "observation_photos_repeated": "与 {file} 相同",
+  "observation_photos_this_photo": "本张照片",
   "observation_photos_unit_label": "{file} 对应的试验单元",
   "observation_photos_unmatched": "未对应",
   "observation_photos_uploading": "上传中…",
+  "observation_photos_use_blank": "恢复填入",
   "observation_record": "记录观测日",
   "observation_record_count": [
     {
@@ -280,7 +428,94 @@
     }
   ],
   "observation_replace_unit": "{code}（已分配，可替换）",
+  "place_photos_choose_units": "选择试验单元",
+  "place_photos_heading": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "将 {formattedCount} 张照片放入实验观测"
+      }
+    }
+  ],
+  "place_photos_new_day": "新的观测日",
   "rate_anomaly": "超过 100%",
+  "release_compare_after": "对比的结果",
+  "release_compare_before": "基准结果",
+  "release_compare_current": "与当前结果对比",
+  "release_compare_title": "对比结果",
+  "release_comparison_not_loaded": "无法加载对比",
+  "release_current": "当前结果",
+  "release_description": "结果版本永久保存发布时的测量口径、读数和统计，之后的任何修改都不会改变它。",
+  "release_field_label": "版本说明",
+  "release_field_label_placeholder": "投稿版",
+  "release_field_label_required": "请填写版本说明",
+  "release_gaps_description": "此版本会按未完成的状态保存它们，读数完成后可再发布新的版本。",
+  "release_gaps_title": "部分照片尚未完成读数",
+  "release_label": "结果版本",
+  "release_label_archived": "归档时保存",
+  "release_label_upgraded": "升级前",
+  "release_menu": "结果版本…",
+  "release_not_loaded": "无法加载此结果版本",
+  "release_not_published": "无法发布结果版本",
+  "release_number": "v{number}",
+  "release_publish": "发布结果版本",
+  "release_publish_anyway": "仍要发布",
+  "release_published_label": "发布时间",
+  "release_same": "两个结果完全一致",
+  "release_same_description": "测量口径、读数、不计入统计的情况和汇总均无变化。",
+  "release_view": "查看结果",
+  "releases_empty": "还没有结果版本",
+  "releases_label": "结果版本",
+  "releases_not_loaded": "无法加载结果版本",
+  "result_change_annotation": "重新确认标注",
+  "result_change_classes": "各类别数量变化",
+  "result_change_count": "计数变化",
+  "result_change_denominator": "基数变化",
+  "result_change_detection": "检测结果更换",
+  "result_change_dish": "培养皿范围变化",
+  "result_change_events": "培养状态变化",
+  "result_change_excluded": "新增不计入统计",
+  "result_change_exclusion": "不计入统计的原因变化",
+  "result_change_included": "恢复计入统计",
+  "result_change_manual": "重新录入手工计数",
+  "result_change_photograph": "照片变化",
+  "result_change_rate": "比值变化",
+  "result_change_source": "读数来源变化",
+  "result_change_unclear": "不清晰标记变化",
+  "result_changed_cells": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "读数变化（{formattedCount}）"
+      }
+    }
+  ],
+  "result_changed_column": "变化内容",
+  "result_changed_conditions": "实验设置变化",
+  "result_changed_evidence": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "数值不变，仅读数依据更新（{formattedCount}）"
+      }
+    }
+  ],
+  "result_changed_statistics": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "汇总变化（{formattedCount}）"
+      }
+    }
+  ],
+  "result_condition_empty": "（空）",
+  "result_condition_experiment_name": "实验名称",
+  "result_condition_model_classes": "模型类别",
+  "result_condition_observation_note": "观测备注",
+  "result_condition_treatment_name": "处理名称",
+  "result_subjects": "{scope}：{names}",
+  "result_subjects_added": "新增",
+  "result_subjects_removed": "已删除",
   "summary_chart_day": "观测日",
   "summary_chart_title": "各处理 {measure}（均值 ± 标准差）",
   "summary_column_mean": "均值",
@@ -301,17 +536,19 @@
       }
     }
   ],
-  "summary_note_rate": "比率 = 当日计数 ÷ 该试验单元的基数。分母按首次观测（{day}）的计数类别计算，仅对基数之后的观测日计算比率。",
+  "summary_note_fixed_count": "比率 = 当日计数 ÷ 该试验单元的初始数。",
+  "summary_note_measured_day": "比率 = 当日计数 ÷ 该试验单元的基数。基数默认取首次观测，也可为试验单元另选观测日；仅对基数之后的观测日计算比率。",
+  "summary_note_same_day": "当日可见占比 = 当日计数 ÷ 当日可见总数。幼苗可能遮挡未萌发的种子，因此不等于萌发率。",
   "summary_note_statistics": "均值为参与统计的 n 个试验单元读数的算术平均值。SD 为样本标准差，仅有一个试验单元时留空。",
   "summary_notes_label": "统计说明",
   "summary_rate_baseline_day": "基线日不计算相对比率",
-  "summary_rate_none_on_day": "当天没有可计算比率的处理组",
+  "summary_rate_none_on_day": "当天没有可计算的处理",
   "summary_tooltip_mean": "均值 ± 标准差",
   "summary_unrated_count": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
       "match": {
-        "count=*": "{formattedCount} 个试验单元因缺少基数未计入比率"
+        "count=*": "{formattedCount} 个试验单元有计数，但缺少可用基数"
       }
     }
   ],
@@ -323,7 +560,7 @@
       }
     }
   ],
-  "summary_unrated_title": "以下试验单元无法计算比率",
+  "summary_unrated_title": "以下试验单元缺少可用基数",
   "summary_waiting": "有 {count} 张照片等待分析。读数可用后将显示统计结果。",
   "treatment_add_replicates": "为 {name} 添加重复",
   "treatment_add_replicates_action": [
@@ -339,7 +576,7 @@
   "treatment_delete_note": "它的试验单元会一并删除。",
   "treatment_edit": "编辑 {name}",
   "treatment_factor_label": "因子",
-  "treatment_factor_placeholder": "6-BA",
+  "treatment_factor_placeholder": "GA₃",
   "treatment_level_label": "水平",
   "treatment_level_placeholder": "1.0",
   "treatment_menu_add_replicates": "添加重复…",
@@ -358,13 +595,13 @@
   "unit_add_photo": "添加照片",
   "unit_baseline": "比率基数",
   "unit_baseline_column": "基数",
-  "unit_baseline_description": "比率按当日计数除以所选观测日计数（采用首次观测的计数类别）。",
+  "unit_baseline_description": "之后各观测日的计数除以所选观测日的计数，得到比率。",
   "unit_baseline_first": "{day}（首次观测）",
   "unit_baseline_gap_event": "不计入统计",
   "unit_baseline_gap_on": "{day} {gap}",
   "unit_baseline_gap_unclear": "照片不清晰",
   "unit_baseline_gap_unread": "没有计数",
-  "unit_baseline_gap_zero": "基数为 0，无法计算比率",
+  "unit_baseline_gap_zero": "基数为 0",
   "unit_baseline_menu": "比率基数…",
   "unit_baseline_missing": "未定",
   "unit_baseline_named": "比率基数取自 {day}",
@@ -386,7 +623,21 @@
   "unit_code_label": "编号",
   "unit_code_required": "请填写试验单元编号",
   "unit_compare": "与另一天并排对比",
+  "unit_compare_align_dish": "按培养皿对齐",
   "unit_compare_reference": "对照的观测日",
+  "unit_confidence_label": "检测置信度",
+  "unit_count_drop": [
+    {
+      "declarations": [
+        "input count",
+        "input day",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "count=*": "低于 {day}的计数 {formattedCount}"
+      }
+    }
+  ],
   "unit_counted_on_day": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -401,9 +652,41 @@
   "unit_edit": "编辑试验单元",
   "unit_go_to_experiment": "前往实验",
   "unit_image_not_replaced": "无法更换照片",
+  "unit_initial_count": "初始数",
+  "unit_initial_count_description": "留空则使用实验设定的 {count}。",
+  "unit_initial_count_menu": "初始数…",
+  "unit_initial_count_named": "为该试验单元单独设置",
+  "unit_initial_count_not_saved": "无法保存初始数",
+  "unit_initial_count_save": "更新初始数",
+  "unit_initial_count_saved": "初始数已更新",
+  "unit_initial_count_set_tooltip": "设置初始数",
+  "unit_initial_count_units_title": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "为 {formattedCount} 个试验单元设置初始数"
+      }
+    }
+  ],
+  "unit_low_confidence": [
+    {
+      "declarations": [
+        "input low",
+        "input boxes",
+        "input threshold",
+        "input lowest",
+        "local formattedLow = low: number",
+        "local formattedBoxes = boxes: number"
+      ],
+      "match": {
+        "boxes=*": "{formattedBoxes} 个检测框中有 {formattedLow} 个置信度低于 {threshold}，最低 {lowest}"
+      }
+    }
+  ],
   "unit_manual_clear": "清除手工计数",
   "unit_manual_edit": "编辑手工计数",
   "unit_manual_edit_menu": "编辑手工计数…",
+  "unit_manual_keep": "保留手工计数",
   "unit_manual_override": "本观测日采用手工计数 {count}。编辑标注框不会改变实验计数。",
   "unit_menu_delete": "删除试验单元…",
   "unit_menu_edit": "编辑试验单元…",
@@ -418,14 +701,18 @@
   "unit_not_deleted": "无法删除试验单元",
   "unit_not_saved": "无法保存试验单元",
   "unit_photo_count_queued": "照片计数已排队",
+  "unit_photo_load_latest": "载入最新照片",
   "unit_photo_not_recounted": "无法重新计数",
   "unit_photo_not_unmatched": "无法撤下照片",
+  "unit_photo_now": "该试验单元现在使用下面这张照片，更换后将改用你选择的照片。",
+  "unit_photo_removed": "该试验单元现在没有照片，将添加你选择的照片。",
   "unit_photo_unmatched": "已撤下照片",
   "unit_previous": "上一个试验单元",
   "unit_recorded_by": "录入者",
   "unit_recorded_by_value": "{name}（{record}）",
   "unit_replace": "更换",
   "unit_replace_heading": "更换 {file}",
+  "unit_replace_latest": "更换照片",
   "unit_retry": "重新计数",
   "unit_return_inbox": "将照片放回我的照片收件箱",
   "unit_selection_need_observation": "请先记录观测日",
@@ -446,6 +733,7 @@
   ],
   "unit_unreviewed_tooltip": "本观测日其余待标注的试验单元",
   "unit_unreviewed_tooltip_treatment": "当前处理在本观测日其余待标注的试验单元",
+  "visible_proportion_label": "当日可见占比",
   "workbook_archived_on": "已归档（{day}）",
   "workbook_custom_baseline": "自定义基数日期",
   "workbook_detection": "检测结果（待标注）",

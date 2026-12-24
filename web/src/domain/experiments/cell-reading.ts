@@ -1,20 +1,12 @@
-import { chosenClasses, countClasses, sameClasses } from "../models/classes";
-import type { Model } from "../models/schema";
+import { countClasses, sameClasses, type Tally } from "../models/classes";
+import type { Counting } from "./measurement";
 import type {
   CellReading,
+  DesignObservation,
   ObservationImageCell,
   ReviewState,
 } from "./read-model";
 import type { ExperimentObservation, ManualReading } from "./schema";
-
-export function resolveCountedClasses(
-  model: Pick<Model, "classes" | "countedClasses">,
-  requested: readonly string[] | undefined,
-): string[] {
-  return requested
-    ? chosenClasses(model.classes, requested)
-    : [...model.countedClasses];
-}
 
 function cellKey(unit: string, observation: string): string {
   return `${unit}:${observation}`;
@@ -64,52 +56,49 @@ export function imageReview(image: ObservationImageCell): ReviewState {
 
 export function unfoundClasses(
   image: PhotographEvidence | null | undefined,
-  observation: Pick<ExperimentObservation, "countedClasses">,
+  { answers }: Pick<Counting, "answers">,
 ): string[] {
   if (!image?.detectionTally || image.annotationTally) return [];
-  return observation.countedClasses.filter(
-    (name) => !image.detectionClasses.includes(name),
-  );
+  return answers.filter((name) => !image.detectionClasses.includes(name));
 }
 
 export function cellReadingFromImage(
   image: PhotographEvidence | null | undefined,
-  observation: Pick<ExperimentObservation, "countedClasses">,
+  counting: Counting,
 ): CellReading | null {
   if (!image) return null;
   const tally = image.annotationTally ?? image.detectionTally;
-  if (!tally || unfoundClasses(image, observation).length) return null;
+  if (!tally || unfoundClasses(image, counting).length) return null;
   return {
-    count: countClasses(tally, observation.countedClasses),
+    count: countClasses(tally, counting.classes),
     source: image.annotationTally ? "review" : "detection",
   };
 }
 
-// Missing keys in a manual tally mean unanswered (not zero), so all countedClasses must be present.
+/** A class missing from a manual tally was not answered, which is not the same as zero. */
+export function unansweredClasses(
+  tally: Tally,
+  answers: readonly string[],
+): string[] {
+  return answers.filter((name) => !Object.hasOwn(tally, name));
+}
+
 function manualReading(
   manual: Pick<ManualReading, "tally"> | null,
-  observation: Pick<ExperimentObservation, "countedClasses">,
+  { classes, answers }: Counting,
 ): CellReading | null {
-  if (!manual) return null;
-  const answered = observation.countedClasses.every((name) =>
-    Object.hasOwn(manual.tally, name),
-  );
-  return answered
-    ? {
-        count: countClasses(manual.tally, observation.countedClasses),
-        source: "manual",
-      }
-    : null;
+  if (!manual || unansweredClasses(manual.tally, answers).length) return null;
+  return { count: countClasses(manual.tally, classes), source: "manual" };
 }
 
 export function cellReading(
   cell: DayEvidence | null | undefined,
-  observation: Pick<ExperimentObservation, "countedClasses">,
+  counting: Counting,
 ): CellReading | null {
   if (!cell) return null;
   return (
-    manualReading(cell.manual, observation) ??
-    cellReadingFromImage(cell.image, observation)
+    manualReading(cell.manual, counting) ??
+    cellReadingFromImage(cell.image, counting)
   );
 }
 
@@ -128,13 +117,27 @@ export function unitDays(
   }));
 }
 
-export function countChange(from: UnitDay, to: UnitDay): number | null {
-  const alike = sameClasses(
-    from.observation.countedClasses,
-    to.observation.countedClasses,
-  );
-  if (!alike) return null;
-  const before = cellReading(from, from.observation);
-  const after = cellReading(to, to.observation);
-  return before && after ? after.count - before.count : null;
+export interface CountedDay {
+  observation: Pick<DesignObservation, "numeratorClasses">;
+  reading: CellReading | null;
+}
+
+/** Two counts can be told apart by a difference only when both are of the same classes. */
+export function countsAlike(
+  a: CountedDay["observation"],
+  b: CountedDay["observation"],
+): boolean {
+  return sameClasses(a.numeratorClasses, b.numeratorClasses);
+}
+
+/**
+ * How the count moved from one day to another, whether or not either is excluded. Null between days
+ * that count different classes, which only results kept from before one measurement have.
+ */
+export function countChange(from: CountedDay, to: CountedDay): number | null {
+  return from.reading &&
+    to.reading &&
+    countsAlike(from.observation, to.observation)
+    ? to.reading.count - from.reading.count
+    : null;
 }

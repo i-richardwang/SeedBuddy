@@ -1,11 +1,9 @@
 import { useState } from "react";
 
-import type { ObservationFrame } from "../../domain/experiments/read-model";
 import type {
   CalendarDay,
   ExperimentObservation,
 } from "../../domain/experiments/schema";
-import type { Model } from "../../domain/models/schema";
 import { updateObservation } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
@@ -22,8 +20,7 @@ const FORM_ID = "observation";
 export function ObservationDialog(props: {
   experiment: string;
   inoculatedOn: CalendarDay;
-  model: Model;
-  observation: ObservationFrame;
+  observation: ExperimentObservation;
   observations: readonly ExperimentObservation[];
   open: boolean;
   onClose: () => void;
@@ -40,7 +37,6 @@ export function ObservationDialog(props: {
 function ObservationDialogSession({
   experiment,
   inoculatedOn,
-  model,
   observation,
   observations,
   open,
@@ -49,8 +45,7 @@ function ObservationDialogSession({
 }: {
   experiment: string;
   inoculatedOn: CalendarDay;
-  model: Model;
-  observation: ObservationFrame;
+  observation: ExperimentObservation;
   observations: readonly ExperimentObservation[];
   open: boolean;
   onClose: () => void;
@@ -70,7 +65,6 @@ function ObservationDialogSession({
       <EditObservationForm
         experiment={experiment}
         inoculatedOn={inoculatedOn}
-        model={model}
         observation={observation}
         observations={observations}
         action={action}
@@ -83,7 +77,6 @@ function ObservationDialogSession({
 function EditObservationForm({
   experiment,
   inoculatedOn,
-  model,
   observation,
   observations,
   action,
@@ -91,15 +84,13 @@ function EditObservationForm({
 }: {
   experiment: string;
   inoculatedOn: CalendarDay;
-  model: Model;
-  observation: ObservationFrame;
+  observation: ExperimentObservation;
   observations: readonly ExperimentObservation[];
   action: AsyncAction;
   onDone: () => void;
 }) {
   const [value, setValue] = useState<ObservationValue>(() => ({
     observedOn: observation.observedOn,
-    countedClasses: observation.countedClasses,
     note: observation.note,
   }));
   return (
@@ -127,15 +118,8 @@ function EditObservationForm({
         taken={observations
           .filter((other) => other.id !== observation.id)
           .map((other) => other.observedOn)}
-        model={model}
         disabled={action.busy}
       />
-      {observation.manualCoverage &&
-        value.countedClasses.some(
-          (name) =>
-            !observation.countedClasses.includes(name) &&
-            !observation.manualCoverage!.includes(name),
-        ) && <Alert type="warning" title={m.observation_manual_incomplete()} />}
     </Form>
   );
 }

@@ -12,6 +12,7 @@ import {
   type Executor,
   inTransaction,
   operationTime,
+  queryBatches,
 } from "../infra/db/client";
 import { images, photoInbox } from "../infra/db/schema";
 
@@ -44,14 +45,11 @@ export async function releasePlacedPhotos(
   digests: string[],
   db: Executor,
 ) {
-  if (digests.length)
+  for (const batch of queryBatches(digests))
     await db
       .delete(photoInbox)
       .where(
-        and(
-          eq(photoInbox.ownerId, owner),
-          inArray(photoInbox.imageId, digests),
-        ),
+        and(eq(photoInbox.ownerId, owner), inArray(photoInbox.imageId, batch)),
       );
 }
 

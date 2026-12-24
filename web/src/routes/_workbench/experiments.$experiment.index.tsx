@@ -6,28 +6,43 @@ import {
   redirect,
   stripSearchParams,
 } from "@tanstack/react-router";
-import { Beaker, ChevronDown, ChevronUp, Pin, Plus } from "lucide-react";
+import {
+  Beaker,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  Pin,
+  Plus,
+} from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
 import {
+  type DesignObservation,
   EXPERIMENT_TABS,
   type ExperimentFrame,
   type ExperimentView,
 } from "../../domain/experiments/read-model";
+import type { ResultRelease } from "../../domain/experiments/releases";
 import {
   DEFAULT_UNIT_PAGE_SIZE,
+  type Experiment,
   experimentIdSchema,
   MAX_UNIT_QUERY_LENGTH,
   treatmentIdSchema,
 } from "../../domain/experiments/schema";
 import { bindingLabel } from "../../features/experiments/copy";
 import { ExperimentMenu } from "../../features/experiments/ExperimentMenu";
+import { measureFormula } from "../../features/experiments/labels";
 import {
   type PhotoPlacing,
   readPhotoPlacing,
 } from "../../features/experiments/observation-photos";
 import { RecordObservationDialog } from "../../features/experiments/RecordObservationDialog";
+import {
+  ReleasesDrawer,
+  readReleases,
+} from "../../features/experiments/ReleasesDrawer";
 import { useReadingProgress } from "../../features/experiments/reading-progress";
 import { TreatmentSummary } from "../../features/experiments/TreatmentSummary";
 import { TreatmentsTable } from "../../features/experiments/TreatmentsTable";
@@ -156,6 +171,13 @@ function ExperimentPage() {
       () => readPhotoPlacing({ experiment: experiment.id }),
       m.experiment_units_not_loaded(),
     );
+  const releases = useLoadedDialog<{ releases: ResultRelease[] }>();
+  const showReleases = () =>
+    releases.show(
+      "releases",
+      () => readReleases(experiment.id),
+      m.releases_not_loaded(),
+    );
   useReadingProgress(frame);
   const active = experiment.archivedAt === null;
   const { status } = workbench.useLoaderData();
@@ -171,11 +193,6 @@ function ExperimentPage() {
     frame.effectiveVersionId,
   );
   const isPinned = experiment.pinnedVersionId !== null;
-  const hasCultureExtras = Boolean(
-    experiment.explantType || experiment.baseMedium || experiment.countsUnclear,
-  );
-  const hasNotes = experiment.notes.trim().length > 0;
-  const showDetailsBar = hasNotes || hasCultureExtras;
 
   const topBanner = !active ? (
     <Alert type="info" title={m.exp_readonly()} />
@@ -287,27 +304,25 @@ function ExperimentPage() {
             </Button>
           ) : null}
           <ExperimentMenu
-            modelFixed={frame.observations.length > 0}
+            observations={observations}
             experiment={experiment}
             models={models}
             versions={versions}
             defaultVersionId={frame.defaultVersionId}
             hasRecords={frame.hasRecords}
+            releases={frame.releases}
+            onReleases={showReleases}
           />
         </>
       }
     >
-      {showDetailsBar ? (
-        <ExperimentDetailsDisclosure
-          notes={experiment.notes}
-          explantType={experiment.explantType}
-          baseMedium={experiment.baseMedium}
-          countsUnclear={experiment.countsUnclear}
-          versionSummary={versionSummary}
-          open={notesOpen}
-          onToggle={() => setNotesOpen((current) => !current)}
-        />
-      ) : null}
+      <ExperimentDetailsDisclosure
+        experiment={experiment}
+        observations={observations}
+        versionSummary={versionSummary}
+        open={notesOpen}
+        onToggle={() => setNotesOpen((current) => !current)}
+      />
       {topBanner}
       <Tabs
         aria-label={experiment.name}
@@ -358,11 +373,24 @@ function ExperimentPage() {
       ) : view.tab === "summary" ? (
         <TreatmentSummary
           key={experiment.id}
-          experiment={experiment.id}
-          modelId={frame.model.id}
+          experiment={experiment}
           treatments={treatments}
           observations={observations}
           summary={view.summary}
+          fingerprint={view.fingerprint}
+          extra={
+            <Button
+              size="small"
+              icon={Bookmark}
+              loading={releases.loading}
+              onClick={showReleases}
+            >
+              {m.releases_label()}
+              {frame.releases > 0 ? (
+                <Tag size="small">{formatCount(frame.releases)}</Tag>
+              ) : null}
+            </Button>
+          }
           empty={
             <EmptyPlace variant="outlined">
               <Empty
@@ -398,13 +426,20 @@ function ExperimentPage() {
 
       {active && recording.last ? (
         <RecordObservationDialog
-          experiment={experiment.id}
-          inoculatedOn={experiment.inoculatedOn}
-          model={frame.model}
+          experiment={experiment}
           observations={observations}
           placing={recording.last.value}
           open={recording.open}
           onClose={recording.close}
+        />
+      ) : null}
+      {releases.last ? (
+        <ReleasesDrawer
+          experiment={experiment}
+          hasRecords={frame.hasRecords}
+          initial={releases.last.value}
+          open={releases.open}
+          onClose={releases.close}
         />
       ) : null}
     </Page>
@@ -412,27 +447,29 @@ function ExperimentPage() {
 }
 
 function ExperimentDetailsDisclosure({
-  notes,
-  explantType,
-  baseMedium,
-  countsUnclear,
+  experiment,
+  observations,
   versionSummary,
   open,
   onToggle,
 }: {
-  notes: string;
-  explantType: string;
-  baseMedium: string;
-  countsUnclear: boolean;
+  experiment: Experiment;
+  observations: readonly DesignObservation[];
   versionSummary: string;
   open: boolean;
   onToggle: () => void;
 }) {
+  const { notes, explantType, baseMedium, countsUnclear } = experiment;
   const trimmedNotes = notes.trim();
-  const preview =
-    trimmedNotes.split(/\r?\n/)[0] ||
-    [explantType, baseMedium].filter(Boolean).join(" · ") ||
-    m.experiment_counts_unclear_enabled();
+  const formula = measureFormula("rate", experiment, observations);
+  const preview = [
+    formula,
+    ...(trimmedNotes
+      ? [trimmedNotes.split(/\r?\n/)[0]]
+      : [explantType, baseMedium]),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Block variant="filled" className="px-3 py-2" gap={8}>
       <button
@@ -473,6 +510,9 @@ function ExperimentDetailsDisclosure({
             </Text>
           ) : null}
           <Descriptions>
+            <DescriptionsItem label={m.measurement_label()}>
+              {formula}
+            </DescriptionsItem>
             <DescriptionsItem label={m.exp_version_column()}>
               {versionSummary}
             </DescriptionsItem>

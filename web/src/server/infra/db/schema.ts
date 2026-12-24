@@ -37,9 +37,16 @@ import {
 import type { RegionProposal } from "../../../domain/annotation-runs/tasks";
 import type { DetectionResult } from "../../../domain/detection/schema";
 import { CULTURE_EVENT_TYPES } from "../../../domain/experiments/culture-events";
+import {
+  BASELINE_MODES,
+  MAX_INITIAL_COUNT,
+} from "../../../domain/experiments/measurement";
+import type { ReleaseSnapshot } from "../../../domain/experiments/release-snapshot";
+import { RELEASE_KINDS } from "../../../domain/experiments/releases";
 import type { TreatmentFactor } from "../../../domain/experiments/schema";
 import type {
   DishAnalysis,
+  DishCircle,
   DishOverride,
   ImageCoverage,
 } from "../../../domain/images/coverage";
@@ -73,13 +80,24 @@ import { instant } from "./columns";
 
 export * from "./auth-schema";
 
+const namesClasses = (column: AnyPgColumn) =>
+  sql`jsonb_typeof(${column}) = 'array' and jsonb_array_length(${column}) > 0`;
+
+const isDigest = (column: AnyPgColumn) => sql`${column} ~ '^[0-9a-f]{64}$'`;
+
+const isInitialCount = (column: AnyPgColumn) =>
+  sql`${column} between 1 and ${sql.raw(String(MAX_INITIAL_COUNT))}`;
+
 export const models = pgTable(
   "models",
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     classes: jsonb("classes").$type<string[]>().notNull(),
-    countedClasses: jsonb("counted_classes").$type<string[]>().notNull(),
+    numeratorClasses: jsonb("numerator_classes").$type<string[]>().notNull(),
+    denominatorClasses: jsonb("denominator_classes")
+      .$type<string[]>()
+      .notNull(),
     area: text("area", { enum: MODEL_AREAS }).notNull(),
     annotation: jsonb("annotation").$type<ModelAnnotation>().notNull(),
     currentVersionId: text("current_version_id"),
@@ -95,8 +113,12 @@ export const models = pgTable(
       sql`jsonb_typeof(${table.classes}) = 'array' and jsonb_array_length(${table.classes}) between 1 and ${sql.raw(String(MAX_CLASSES))}`,
     ),
     check(
-      "models_counted_classes_check",
-      sql`jsonb_typeof(${table.countedClasses}) = 'array' and jsonb_array_length(${table.countedClasses}) > 0`,
+      "models_numerator_classes_check",
+      namesClasses(table.numeratorClasses),
+    ),
+    check(
+      "models_denominator_classes_check",
+      namesClasses(table.denominatorClasses),
     ),
   ],
 );
@@ -219,7 +241,7 @@ export const images = pgTable(
     receivedAt: instant("received_at"),
   },
   (table) => [
-    check("images_id_check", sql`${table.id} ~ '^[0-9a-f]{64}$'`),
+    check("images_id_check", isDigest(table.id)),
     check("images_bytes_check", sql`${table.bytes} > 0`),
     check(
       "images_analysis_check",
@@ -253,6 +275,24 @@ export const images = pgTable(
       table.dishAnalysisAttemptedAt.asc().nullsFirst(),
       table.id,
     ),
+  ],
+);
+
+/**
+ * The culture dish a photograph shows: that of the first unit it was given to. `images` says which bytes
+ * are stored, and forgets them once nothing refers to them. This is a fact about the content, so it
+ * names a digest without referring to the image, and holds when the same photograph is uploaded again.
+ * One that was never on a unit has no row.
+ */
+export const imageDishes = pgTable(
+  "image_dishes",
+  {
+    imageId: text("image_id").primaryKey(),
+    dishId: uuid("dish_id").notNull(),
+  },
+  (table) => [
+    check("image_dishes_image_id_check", isDigest(table.imageId)),
+    index("image_dishes_dish_idx").on(table.dishId),
   ],
 );
 
@@ -297,6 +337,45 @@ export const modelSampleTagItems = pgTable(
       foreignColumns: [modelSamples.modelId, modelSamples.imageId],
     }).onDelete("cascade"),
     index("tag_items_sample_idx").on(table.modelId, table.imageId),
+  ],
+);
+
+/**
+ * The experiments a model draws samples from: every photograph they count, once confirmed.
+ * An experiment cannot be deleted while it is one, nor change model, since the key holds the model too.
+ */
+export const modelSampleSources = pgTable(
+  "model_sample_sources",
+  {
+    modelId: text("model_id").notNull(),
+    experimentId: uuid("experiment_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.modelId, table.experimentId] }),
+    foreignKey({
+      name: "model_sample_sources_experiment_fk",
+      columns: [table.experimentId, table.modelId],
+      foreignColumns: [experiments.id, experiments.modelId],
+    }).onDelete("restrict"),
+    index("model_sample_sources_experiment_idx").on(table.experimentId),
+  ],
+);
+
+/**
+ * Photographs taken out of a model's samples by hand. No source ever puts one back, not even one that
+ * was collected and uploaded again: like `imageDishes`, this names a digest and not a stored image.
+ */
+export const modelSampleRemovals = pgTable(
+  "model_sample_removals",
+  {
+    modelId: text("model_id")
+      .notNull()
+      .references(() => models.id, { onDelete: "cascade" }),
+    imageId: text("image_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.modelId, table.imageId] }),
+    check("model_sample_removals_image_id_check", isDigest(table.imageId)),
   ],
 );
 
@@ -541,26 +620,37 @@ export const experiments = pgTable(
       .references(() => models.id),
     pinnedVersionId: text("pinned_version_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
-    archived: boolean("archived")
-      .notNull()
-      .generatedAlwaysAs(sql`archived_at is not null`),
+    // The result an archived experiment reads until it is reopened. Null when it had no records.
+    archivedReleaseId: uuid("archived_release_id"),
     countsUnclear: boolean("counts_unclear").notNull().default(false),
+    numeratorClasses: jsonb("numerator_classes").$type<string[]>().notNull(),
+    baselineMode: text("baseline_mode", { enum: BASELINE_MODES }).notNull(),
+    denominatorClasses: jsonb("denominator_classes").$type<string[]>(),
+    defaultInitialCount: integer("default_initial_count"),
     createdAt: instant("created_at"),
   },
-  (table) => [
+  (table): PgTableExtraConfigValue[] => [
     foreignKey({
       name: "experiments_pinned_version_fk",
       columns: [table.pinnedVersionId, table.modelId],
       foreignColumns: [modelVersions.id, modelVersions.modelId],
     }),
+    foreignKey({
+      name: "experiments_archived_release_fk",
+      columns: [table.archivedReleaseId, table.id],
+      foreignColumns: [
+        experimentResultReleases.id,
+        experimentResultReleases.experimentId,
+      ],
+    }),
+    check(
+      "experiments_archived_release_check",
+      sql`${table.archivedReleaseId} is null or ${table.archivedAt} is not null`,
+    ),
     index("experiments_model_idx").on(table.modelId),
     index("experiments_archived_idx").on(table.archivedAt),
     unique("experiments_id_inoculated").on(table.id, table.inoculatedOn),
-    unique("experiments_id_model_archived").on(
-      table.id,
-      table.modelId,
-      table.archived,
-    ),
+    unique("experiments_id_model").on(table.id, table.modelId),
     uniqueIndex("experiments_name").on(sql`lower(${table.name})`),
     check(
       "experiments_name_check",
@@ -581,6 +671,20 @@ export const experiments = pgTable(
     check(
       "experiments_notes_check",
       sql`${table.notes} = btrim(${table.notes}) and length(${table.notes}) <= 2000`,
+    ),
+    check(
+      "experiments_numerator_classes_check",
+      namesClasses(table.numeratorClasses),
+    ),
+    // One shape per baseline mode. A visible proportion is part of its own denominator.
+    check(
+      "experiments_measurement_check",
+      sql`case ${table.baselineMode}
+        when 'measured_day' then ${table.denominatorClasses} is not null and ${namesClasses(table.denominatorClasses)} and ${table.defaultInitialCount} is null
+        when 'fixed_count' then ${table.denominatorClasses} is null and ${table.defaultInitialCount} is not null and ${isInitialCount(table.defaultInitialCount)}
+        when 'same_day' then ${table.denominatorClasses} is not null and ${namesClasses(table.denominatorClasses)} and ${table.denominatorClasses} @> ${table.numeratorClasses} and ${table.defaultInitialCount} is null
+        else false
+      end`,
     ),
   ],
 );
@@ -636,7 +740,9 @@ export const experimentObservations = pgTable(
     inoculatedOn: date("inoculated_on", { mode: "string" }).notNull(),
     observedOn: date("observed_on", { mode: "string" }).notNull(),
     note: text("note").notNull(),
-    countedClasses: jsonb("counted_classes").$type<string[]>().notNull(),
+    // What the day counted while days could differ. Only `upgradeLegacyResults` reads it, once, and
+    // clears it; every day recorded since leaves it null.
+    legacyCountedClasses: jsonb("legacy_counted_classes").$type<string[]>(),
     createdAt: instant("created_at"),
   },
   (table) => [
@@ -656,12 +762,12 @@ export const experimentObservations = pgTable(
       sql`${table.note} = btrim(${table.note}) and length(${table.note}) <= 500`,
     ),
     check(
-      "experiment_observations_date_check",
-      sql`${table.observedOn} >= ${table.inoculatedOn}`,
+      "experiment_observations_legacy_classes_check",
+      sql`${table.legacyCountedClasses} is null or (${namesClasses(table.legacyCountedClasses)})`,
     ),
     check(
-      "experiment_observations_counted_classes_check",
-      sql`jsonb_typeof(${table.countedClasses}) = 'array' and jsonb_array_length(${table.countedClasses}) > 0`,
+      "experiment_observations_date_check",
+      sql`${table.observedOn} >= ${table.inoculatedOn}`,
     ),
   ],
 );
@@ -679,8 +785,13 @@ export const experimentUnits = pgTable(
       .notNull()
       .generatedAlwaysAs(sql`unit_code_order(code)`),
     treatmentId: uuid("treatment_id").notNull(),
-    // Null falls back to the experiment's first observation.
+    // Read under `measured_day`; null falls back to the experiment's first observation.
     baselineObservationId: uuid("baseline_observation_id"),
+    // Read under `fixed_count`; null falls back to the experiment's default initial count.
+    initialCount: integer("initial_count"),
+    // The culture dish the unit is: its own id, until one photograph shows it to be another unit's
+    // dish too. Units then share the smallest id, across experiments, and never part again.
+    dishId: uuid("dish_id").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.experimentId, table.id] }),
@@ -707,9 +818,14 @@ export const experimentUnits = pgTable(
       table.experimentId,
       table.treatmentId,
     ),
+    index("experiment_units_dish_idx").on(table.dishId),
     check(
       "experiment_units_code_check",
       sql`${table.code} = btrim(${table.code}) and length(${table.code}) between 1 and 60`,
+    ),
+    check(
+      "experiment_units_initial_count_check",
+      sql`${table.initialCount} is null or ${isInitialCount(table.initialCount)}`,
     ),
   ],
 );
@@ -803,15 +919,14 @@ export const experimentObservationImages = pgTable(
 );
 
 /**
- * What each photograph of an archived experiment read when it was archived. An active
- * experiment follows live evidence and holds no pins; the `archived` key enforces that.
+ * What archived experiments pinned before archiving published a release. `upgradeLegacyResults` turns
+ * it into releases before the application first starts and empties it. Nothing else reads it.
  */
-export const experimentArchivedImagePins = pgTable(
-  "experiment_archived_image_pins",
+export const legacyArchivedImagePins = pgTable(
+  "legacy_archived_image_pins",
   {
     experimentId: uuid("experiment_id").notNull(),
     observationImageId: uuid("observation_image_id").notNull(),
-    archived: boolean("archived").notNull().default(true),
     modelId: text("model_id").notNull(),
     imageId: text("image_id").notNull(),
     // The confirmed annotation, or null when the image had none.
@@ -823,22 +938,16 @@ export const experimentArchivedImagePins = pgTable(
     unclear: boolean("unclear").notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.experimentId, table.observationImageId] }),
+    primaryKey({
+      name: "legacy_archived_pins_pk",
+      columns: [table.experimentId, table.observationImageId],
+    }),
     foreignKey({
       name: "archived_pins_observation_image_fk",
       columns: [table.experimentId, table.observationImageId],
       foreignColumns: [
         experimentObservationImages.experimentId,
         experimentObservationImages.id,
-      ],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "archived_pins_experiment_fk",
-      columns: [table.experimentId, table.modelId, table.archived],
-      foreignColumns: [
-        experiments.id,
-        experiments.modelId,
-        experiments.archived,
       ],
     }).onDelete("cascade"),
     foreignKey({
@@ -850,7 +959,7 @@ export const experimentArchivedImagePins = pgTable(
         annotationRevisions.modelId,
       ],
     }),
-    check("archived_pins_archived_check", sql`${table.archived}`),
+    index("legacy_archived_image_pins_image_idx").on(table.imageId),
     check(
       "archived_pins_detection_check",
       sql`${table.detection} is null or detection->'image'->>'digest' = ${table.imageId}`,
@@ -858,17 +967,95 @@ export const experimentArchivedImagePins = pgTable(
   ],
 );
 
+/**
+ * Every count someone entered by hand for a unit on a day, and every time one was withdrawn (a null
+ * tally). Immutable: a correction adds a revision whose parent is the one it replaces. A trigger asks
+ * for a unit and a day that exist, and nothing refers to them afterwards: the history outlives both, and
+ * goes only with an experiment that can be deleted.
+ */
+export const experimentManualReadingRevisions = pgTable(
+  "experiment_manual_reading_revisions",
+  {
+    id: uuid("id").primaryKey(),
+    sequence: serial("sequence").notNull(),
+    parentRevisionId: uuid("parent_revision_id"),
+    experimentId: uuid("experiment_id").notNull(),
+    unitId: uuid("unit_id").notNull(),
+    observationId: uuid("observation_id").notNull(),
+    tally: jsonb("tally").$type<Tally>(),
+    recordedAt: instant("recorded_at"),
+    // The author's name when it was recorded, so deleting the account changes no history.
+    recordedBy: text("recorded_by"),
+  },
+  (table) => [
+    unique("manual_revision_one_child").on(table.parentRevisionId),
+    unique("manual_revision_subject").on(
+      table.id,
+      table.experimentId,
+      table.unitId,
+      table.observationId,
+    ),
+    // With one root and at most one child each, a cell's revisions form a single line.
+    uniqueIndex("manual_revision_one_root")
+      .on(table.experimentId, table.unitId, table.observationId)
+      .where(sql`${table.parentRevisionId} is null`),
+    index("manual_revision_history").on(
+      table.experimentId,
+      table.unitId,
+      table.observationId,
+      table.sequence,
+    ),
+    // Whole cells here too, so that a planner without statistics finds one through either index.
+    index("manual_revision_observation_idx").on(
+      table.experimentId,
+      table.observationId,
+      table.unitId,
+      table.sequence,
+    ),
+    foreignKey({
+      name: "manual_revision_parent_subject_fk",
+      columns: [
+        table.parentRevisionId,
+        table.experimentId,
+        table.unitId,
+        table.observationId,
+      ],
+      foreignColumns: [
+        table.id,
+        table.experimentId,
+        table.unitId,
+        table.observationId,
+      ],
+    }),
+    foreignKey({
+      name: "manual_revision_experiment_fk",
+      columns: [table.experimentId],
+      foreignColumns: [experiments.id],
+    }).onDelete("cascade"),
+    // A trigger also refuses a parent that is not older.
+    check(
+      "manual_revision_parent_check",
+      sql`${table.parentRevisionId} is distinct from ${table.id}`,
+    ),
+    check(
+      "manual_revision_tally_check",
+      sql`${table.tally} is null or jsonb_typeof(${table.tally}) = 'object'`,
+    ),
+  ],
+);
+
+/**
+ * Which revision counts for a unit on a day: always the last one, unless that withdrew the count. Then
+ * there is no row, and the unit and the day can be deleted again. A trigger on the revisions keeps this,
+ * and another refuses every other write.
+ */
 export const experimentManualReadings = pgTable(
   "experiment_manual_readings",
   {
     experimentId: uuid("experiment_id").notNull(),
     unitId: uuid("unit_id").notNull(),
     observationId: uuid("observation_id").notNull(),
-    tally: jsonb("tally").$type<Tally>().notNull(),
-    recordedAt: instant("recorded_at"),
-    recordedBy: text("recorded_by").references(() => users.id, {
-      onDelete: "set null",
-    }),
+    revisionId: uuid("revision_id").notNull(),
   },
   (table) => [
     primaryKey({
@@ -885,13 +1072,159 @@ export const experimentManualReadings = pgTable(
         experimentObservations.id,
       ],
     }),
+    foreignKey({
+      name: "manual_reading_revision_fk",
+      columns: [
+        table.revisionId,
+        table.experimentId,
+        table.unitId,
+        table.observationId,
+      ],
+      foreignColumns: [
+        experimentManualReadingRevisions.id,
+        experimentManualReadingRevisions.experimentId,
+        experimentManualReadingRevisions.unitId,
+        experimentManualReadingRevisions.observationId,
+      ],
+    }),
     index("experiment_manual_readings_observation_idx").on(
       table.experimentId,
       table.observationId,
     ),
+  ],
+);
+
+/** The count that stands for each unit on each day it was counted by hand. */
+export const manualReadingHeads = pgView("manual_reading_heads").as((db) =>
+  db
+    .select({
+      experimentId: experimentManualReadings.experimentId,
+      unitId: experimentManualReadings.unitId,
+      observationId: experimentManualReadings.observationId,
+      revisionId: experimentManualReadings.revisionId,
+      tally: experimentManualReadingRevisions.tally,
+      recordedAt: experimentManualReadingRevisions.recordedAt,
+      recordedBy: experimentManualReadingRevisions.recordedBy,
+    })
+    .from(experimentManualReadings)
+    .innerJoin(
+      experimentManualReadingRevisions,
+      eq(
+        experimentManualReadingRevisions.id,
+        experimentManualReadings.revisionId,
+      ),
+    ),
+);
+
+/**
+ * One result kept for good: published by someone, by archiving the experiment, or by the upgrade that
+ * ended per-day classes. Rows are only ever added, and an experiment with a release cannot be deleted.
+ */
+export const experimentResultReleases = pgTable(
+  "experiment_result_releases",
+  {
+    id: uuid("id").primaryKey(),
+    experimentId: uuid("experiment_id").notNull(),
+    version: integer("version").notNull(),
+    kind: text("kind", { enum: RELEASE_KINDS }).notNull(),
+    label: text("label").notNull(),
+    note: text("note").notNull().default(""),
+    createdAt: instant("created_at"),
+    // The author's name when it was published.
+    createdBy: text("created_by"),
+    effectiveVersionId: text("effective_version_id"),
+    snapshot: jsonb("snapshot").$type<ReleaseSnapshot>().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "result_release_experiment_fk",
+      columns: [table.experimentId],
+      foreignColumns: [experiments.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "result_release_model_version_fk",
+      columns: [table.effectiveVersionId],
+      foreignColumns: [modelVersions.id],
+    }),
+    unique("experiment_result_releases_version").on(
+      table.experimentId,
+      table.version,
+    ),
+    unique("experiment_result_releases_subject").on(
+      table.id,
+      table.experimentId,
+    ),
     check(
-      "experiment_manual_readings_tally_check",
-      sql`jsonb_typeof(${table.tally}) = 'object'`,
+      "experiment_result_releases_kind_check",
+      sql`${table.kind} in ('published', 'archived', 'upgraded')`,
+    ),
+    check(
+      "experiment_result_releases_version_check",
+      sql`${table.version} >= 1`,
+    ),
+    check(
+      "experiment_result_releases_label_check",
+      sql`${table.label} = btrim(${table.label}) and length(${table.label}) between 1 and 120`,
+    ),
+    check(
+      "experiment_result_releases_note_check",
+      sql`${table.note} = btrim(${table.note}) and length(${table.note}) <= 2000`,
+    ),
+    check(
+      "experiment_result_releases_snapshot_check",
+      sql`coalesce(${table.snapshot}->'design'->'experiment'->>'id' = ${table.experimentId}::text, false)`,
+    ),
+  ],
+);
+
+/** Each photograph as a release read it. Keeps the image and the annotation for good. */
+export const experimentResultReleaseImages = pgTable(
+  "experiment_result_release_images",
+  {
+    releaseId: uuid("release_id").notNull(),
+    imageId: text("image_id").notNull(),
+    // The confirmed annotation, or null when the image had none.
+    annotationRevisionId: uuid("annotation_revision_id"),
+    // The effective version's detection, whose boxes can still be counted again.
+    detection: jsonb("detection").$type<DetectionResult>(),
+    detectionTally: jsonb("detection_tally")
+      .$type<Tally>()
+      .generatedAlwaysAs(sql`document_tally(detection)`),
+    // The part of the photograph the detection read.
+    framingDigest: text("framing_digest"),
+    // Null for a model that reads whole photographs, and where no dish was found.
+    dish: jsonb("dish").$type<DishCircle>(),
+    unclear: boolean("unclear").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "result_release_images_pk",
+      columns: [table.releaseId, table.imageId],
+    }),
+    // Deferred in the migration: photographs are kept before the snapshot worked out from them.
+    foreignKey({
+      name: "result_release_images_release_fk",
+      columns: [table.releaseId],
+      foreignColumns: [experimentResultReleases.id],
+    }),
+    foreignKey({
+      name: "result_release_images_image_fk",
+      columns: [table.imageId],
+      foreignColumns: [images.id],
+    }),
+    foreignKey({
+      name: "result_release_images_revision_fk",
+      columns: [table.annotationRevisionId],
+      foreignColumns: [annotationRevisions.id],
+    }),
+    index("experiment_result_release_images_image_idx").on(table.imageId),
+    check(
+      "result_release_images_detection_check",
+      sql`${table.detection} is null or detection->'image'->>'digest' = ${table.imageId}`,
+    ),
+    check(
+      "result_release_images_dish_check",
+      sql`${table.dish} is null or (${table.dish}->'x' is not null and ${table.dish}->'y' is not null and ${table.dish}->'radius' is not null)`,
     ),
   ],
 );

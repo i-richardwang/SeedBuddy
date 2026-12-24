@@ -2,8 +2,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { experimentCommands } from "../domain/experiments/commands";
+import { treatmentEvidenceRequestSchema } from "../domain/experiments/evidence";
 import { placedPhotosRequestSchema } from "../domain/experiments/photos";
 import { experimentPageRequestSchema } from "../domain/experiments/read-model";
+import {
+  releaseComparisonRequestSchema,
+  releaseRefSchema,
+} from "../domain/experiments/releases";
 import {
   experimentRefSchema,
   manualEntryRequestSchema,
@@ -24,12 +29,14 @@ import {
   deleteTreatment,
   deleteUnit,
   moveUnits,
+  publishRelease,
   recordCultureEvents,
   recordManualReadings,
   recordObservation,
   retryObservationImageAnalysis,
   setExperimentVersionPin as setExperimentVersionPinService,
   setUnitBaselines,
+  setUnitInitialCounts,
   unarchiveExperiment as unarchiveExperimentService,
   unassignObservationImage,
   updateExperiment as updateExperimentService,
@@ -41,12 +48,16 @@ import {
   experimentArchiveGaps,
   experimentPage,
   experimentProgressDetail,
+  experimentReleases,
   findExperimentNames,
   findPlacedPhotos,
   listExperimentOverviews,
   manualEntryDetail,
   observationImageStamp,
   photoSlotsDetail,
+  releaseSummaryDetail,
+  resultComparison,
+  treatmentEvidence,
   unitWorkbench,
 } from "../server/queries/public";
 import { signedIn } from "./access";
@@ -73,6 +84,33 @@ export const getExperimentArchiveGaps = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .validator(experimentRefSchema)
   .handler(({ data }) => experimentArchiveGaps(data.experiment));
+
+export const getTreatmentEvidence = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(treatmentEvidenceRequestSchema)
+  .handler(({ data }) => treatmentEvidence(data));
+
+export const getExperimentReleases = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(experimentRefSchema)
+  .handler(({ data }) => experimentReleases(data.experiment));
+
+export const getReleaseSummary = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(releaseRefSchema)
+  .handler(({ data }) => releaseSummaryDetail(data));
+
+export const getReleaseComparison = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(releaseComparisonRequestSchema)
+  .handler(({ data }) => resultComparison(data));
+
+export const createExperimentRelease = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(experimentCommands.createRelease.input)
+  .handler(({ data, context }) =>
+    publishRelease(data, undefined, context.user.id),
+  );
 
 export const getObservationImageStamp = createServerFn({ method: "GET" })
   .middleware([signedIn])
@@ -154,6 +192,11 @@ export const updateUnitBaselines = createServerFn({ method: "POST" })
   .validator(experimentCommands.setUnitBaselines.input)
   .handler(({ data }) => setUnitBaselines(data));
 
+export const updateUnitInitialCounts = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(experimentCommands.setUnitInitialCounts.input)
+  .handler(({ data }) => setUnitInitialCounts(data));
+
 export const removeUnit = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(experimentCommands.deleteUnit.input)
@@ -223,7 +266,9 @@ export const createImageAnalysisRetry = createServerFn({ method: "POST" })
 export const archiveExperiment = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(experimentCommands.archive.input)
-  .handler(({ data }) => archiveExperimentService(data));
+  .handler(({ data, context }) =>
+    archiveExperimentService(data, undefined, context.user.id),
+  );
 
 export const unarchiveExperiment = createServerFn({ method: "POST" })
   .middleware([signedIn])

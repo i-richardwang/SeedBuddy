@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import { classColor } from "../../domain/models/classes";
 import { storeAnnotation } from "../annotations/documents";
 import {
   appendChanges,
@@ -9,8 +11,11 @@ import {
 import {
   archiveExperiment,
   setExperimentVersionPin,
+  unarchiveExperiment,
 } from "../experiments/lifecycle";
 import { createObservation } from "../experiments/observations";
+import { database } from "../infra/db/client";
+import { models } from "../infra/db/schema";
 import {
   createModel,
   retireModelVersion,
@@ -18,12 +23,15 @@ import {
 } from "../models/registry";
 import { experimentObservationImageDetail } from "../queries/experiment-observation-image-detail";
 import { experimentProgressDetail } from "../queries/experiment-progress-detail";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { listExperimentOverviews } from "../queries/list-experiment-overviews";
+import { readResult } from "../queries/read-result";
 import {
   assignImages,
   createExperiment,
   INOCULATED,
+  observeImagesForModel,
+  recordsOf,
+  unitSeries,
   unitsOf,
 } from "../testing/experiments";
 import { countedImageResult, imageDigest } from "../testing/images";
@@ -52,7 +60,7 @@ test("a trained version reads only once it is made current, and the one left beh
   });
   const digest = await imageDigest("retrained-d7");
   const imageOf = async () =>
-    (await experimentRecordsDetail(experiment.id))!.images.find(
+    (await recordsOf(experiment.id)).images.find(
       (image) => image.digest === digest,
     )!;
   const ref = {
@@ -114,7 +122,7 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
   });
   const digest = await imageDigest("untrained-d14");
   const cell = async () =>
-    (await experimentRecordsDetail(experiment.id))!.images.find(
+    (await recordsOf(experiment.id)).images.find(
       (image) => image.digest === digest,
     )!;
 
@@ -149,6 +157,49 @@ test("an untrained model is observed and read by a reviewer alone", async () => 
   expect((await cell()).annotationTally).toEqual({ rooted: 2 });
 });
 
+test("archived boxes keep their colors when the model's class order changes", async () => {
+  const model = await createModel({
+    id: "exp-box-colors",
+    name: "Box colors",
+    classes: ["seed", "root"],
+  });
+  const { experiment, digests, images } = await observeImagesForModel(
+    "Box colors",
+    ["box-colors"],
+    model.id,
+  );
+  await storeAnnotation(
+    { digest: digests[0]!, modelId: model.id },
+    [{ id: "a", class: "root", bbox: { x: 2, y: 3, width: 4, height: 5 } }],
+    null,
+    "reviewer",
+    { kind: "save", complete: true },
+  );
+  const ref = { experiment: experiment.id };
+  await archiveExperiment(ref);
+  const classes = ["root", "seed"];
+  const db = await database();
+  await db
+    .update(models)
+    .set({ classes, numeratorClasses: classes, denominatorClasses: classes })
+    .where(eq(models.id, model.id));
+
+  const photo = (await experimentObservationImageDetail(images[0]!))!;
+  expect(photo.model).toEqual({
+    id: model.id,
+    name: model.name,
+    classes: model.classes,
+  });
+  const unit = { ...ref, unit: photo.unit.id };
+  const color = async () => {
+    const { model, review } = (await unitSeries(unit))!.shown!;
+    return classColor(model.classes, review.annotation!.instances[0]!.class);
+  };
+  expect(await color()).toEqual(classColor(model.classes, "root"));
+  await unarchiveExperiment(ref);
+  expect(await color()).toEqual(classColor(classes, "root"));
+});
+
 test("retired versions suppress failed task alerts, and archived experiments freeze progress and pending AI badges", async () => {
   const version = await trainedVersion("exp-retired-freeze");
   const experiment = await createExperiment({
@@ -166,8 +217,7 @@ test("retired versions suppress failed task alerts, and archived experiments fre
     "A-1": "retired-freeze-photo",
   });
   const digest = await imageDigest("retired-freeze-photo");
-  const cell = async () =>
-    (await experimentRecordsDetail(experiment.id))!.images[0]!;
+  const cell = async () => (await recordsOf(experiment.id)).images[0]!;
   const ref = {
     experiment: experiment.id,
     observationImage: (await cell()).id,
@@ -228,7 +278,11 @@ test("retired versions suppress failed task alerts, and archived experiments fre
 
   await archiveExperiment({ experiment: experiment.id });
   expect((await experimentProgressDetail(experiment.id))?.waiting).toBe(0);
-  expect((await cell()).state).toBe("unread");
+  const archived = (await readResult(experiment.id, "live"))!;
+  expect(archived.result.rows[0]!.cells[0]!.image).toMatchObject({
+    state: "unread",
+    hasPendingAi: false,
+  });
   expect(
     (await listExperimentOverviews()).find(
       (item) => item.experiment.id === experiment.id,

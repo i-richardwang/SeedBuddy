@@ -3,10 +3,10 @@ import { useState } from "react";
 
 import {
   type CalendarDay,
+  type Experiment,
   type ExperimentObservation,
   today,
 } from "../../domain/experiments/schema";
-import type { Model } from "../../domain/models/schema";
 import { createObservation } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
@@ -40,9 +40,7 @@ export function unusedObservationDate(
 }
 
 export function RecordObservationDialog(props: {
-  experiment: string;
-  inoculatedOn: CalendarDay;
-  model: Model;
+  experiment: Experiment;
   observations: readonly ExperimentObservation[];
   placing: PhotoPlacing;
   open: boolean;
@@ -58,9 +56,7 @@ export function RecordObservationDialog(props: {
 }
 
 function RecordObservationSession({
-  experiment,
-  inoculatedOn,
-  model,
+  experiment: { id: experiment, inoculatedOn, measurement },
   observations,
   placing,
   open,
@@ -70,13 +66,11 @@ function RecordObservationSession({
   afterClose: () => void;
 }) {
   const action = useAsyncAction({ report: "inline" });
-  const previous = observations.at(-1);
   const [initialDay] = useState(() =>
     unusedObservationDate(inoculatedOn, observations, today()),
   );
   const [value, setValue] = useState<ObservationValue>(() => ({
     observedOn: initialDay ?? inoculatedOn,
-    countedClasses: previous?.countedClasses ?? model.countedClasses,
     note: "",
   }));
   const photos = useObservationPhotos({
@@ -127,16 +121,15 @@ function RecordObservationSession({
       >
         {action.error ? <Alert type="error" {...action.error} /> : null}
         <ObservationFields
-          collapsibleOptions
           value={value}
           onChange={setValue}
           inoculatedOn={inoculatedOn}
           taken={observations.map((observation) => observation.observedOn)}
-          model={model}
           disabled={action.busy}
           afterDate={
             <>
-              {observations[0] &&
+              {measurement.baselineMode === "measured_day" &&
+                observations[0] &&
                 value.observedOn < observations[0].observedOn && (
                   <Alert type="warning" title={m.observation_new_baseline()} />
                 )}
@@ -146,7 +139,11 @@ function RecordObservationSession({
                   title={m.observation_no_available_date()}
                 />
               )}
-              <ObservationPhotosField photos={photos} disabled={action.busy} />
+              <ObservationPhotosField
+                photos={photos}
+                day={value.observedOn}
+                disabled={action.busy}
+              />
             </>
           }
         />

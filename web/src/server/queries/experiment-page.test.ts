@@ -4,18 +4,18 @@ import type {
   UnitPage,
   UnitPageRequest,
 } from "../../domain/experiments/read-model";
-import { recordsSummary } from "../../domain/experiments/summary";
+import { experimentResult } from "../../domain/experiments/result";
 import { updateUnit } from "../experiments/design";
 import { database } from "../infra/db/client";
 import {
   createExperiment,
   INOCULATED,
   observedTwice,
+  recordsOf,
   unitsOf,
 } from "../testing/experiments";
 import { registerTrainedVersion, trainedVersion } from "../testing/models";
 import { experimentPage } from "./experiment-page";
-import { experimentRecordsDetail } from "./experiment-records-detail";
 import { versionOptions } from "./model-options";
 
 const PAGE = { treatment: null, page: 1, pageSize: 50 };
@@ -43,7 +43,8 @@ async function unitsPage(
 
 describe("the experiment's page", () => {
   test("frames the design and every observation by their counts alone", async () => {
-    const { experiment, first, second } = await observedTwice("Page frame");
+    const { experiment, first, second, version } =
+      await observedTwice("Page frame");
     const page = await experimentPage(experiment.id, { tab: "treatments" });
     expect(shown(page).view).toEqual({ tab: "treatments" });
     const frame = shown(page).frame;
@@ -63,7 +64,7 @@ describe("the experiment's page", () => {
       vacant: 2,
     });
     expect(day(second.id)).toMatchObject({
-      manualCoverage: [...second.countedClasses].sort(),
+      manualCoverage: [...version.classes].sort(),
       photographed: 0,
       available: 4,
       vacant: 4,
@@ -113,8 +114,7 @@ describe("the experiment's page", () => {
       treatments: [{ name: "T1", replicates: 3 }],
     });
     const units = await unitsOf(experiment.id);
-    const [treatment] = (await experimentRecordsDetail(experiment.id))!
-      .treatments;
+    const [treatment] = (await recordsOf(experiment.id)).treatments;
     await updateUnit({
       experiment: experiment.id,
       unit: units.get("T1-2")!,
@@ -133,8 +133,8 @@ describe("the experiment's page", () => {
 
   test("narrows to one treatment", async () => {
     const { experiment } = await observedTwice("Page narrowed");
-    const records = await experimentRecordsDetail(experiment.id);
-    const b = records!.treatments.find((item) => item.name === "B")!.id;
+    const records = await recordsOf(experiment.id);
+    const b = records.treatments.find((item) => item.name === "B")!.id;
     const page = await unitsPage(experiment.id, {
       treatment: b,
       page: 2,
@@ -190,10 +190,11 @@ describe("the experiment's page", () => {
   test("the summary tab holds the summary of every unit's records", async () => {
     const { experiment } = await observedTwice("Page summary");
     const page = await experimentPage(experiment.id, { tab: "summary" });
-    const records = await experimentRecordsDetail(experiment.id);
+    const records = await recordsOf(experiment.id);
     expect(shown(page).view).toEqual({
       tab: "summary",
-      summary: recordsSummary(records!),
+      summary: experimentResult(records).summary,
+      fingerprint: expect.any(String),
     });
   });
 

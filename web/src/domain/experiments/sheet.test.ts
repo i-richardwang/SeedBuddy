@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ExperimentRecords } from "./read-model";
+import { experimentResult, unitRow } from "./result";
 import type { Experiment } from "./schema";
-import { sheetRows, unitRow } from "./sheet";
+import { sheetRows } from "./sheet";
 import {
   counted,
   event,
+  measuredDay,
   observation,
   photograph,
   records,
@@ -24,11 +26,12 @@ const experiment: Experiment = {
   notes: "",
   inoculatedOn: "2026-08-01",
   countsUnclear: false,
+  measurement: measuredDay(),
   createdAt: "2026-08-01T00:00:00.000Z",
 };
 
-const day1 = observation(1, ["ungerminated", "germinated"]);
-const day2 = observation(2, ["germinated"]);
+const day1 = observation(1);
+const day2 = observation(2);
 
 function scenario(
   overrides: Partial<ExperimentRecords> = {},
@@ -46,6 +49,7 @@ function scenario(
         treatment: "control",
         events: [],
         baseline: null,
+        initialCount: null,
       },
       {
         id: "t1",
@@ -53,6 +57,7 @@ function scenario(
         treatment: "treated",
         events: [],
         baseline: null,
+        initialCount: null,
       },
     ],
     observations: [day1, day2],
@@ -75,7 +80,9 @@ describe("the sheet an agent reads", () => {
       unfoundClasses: [],
       reading: null,
       exclusion: null,
+      denominator: null,
       rate: null,
+      countDrop: null,
       image: null,
       manual: null,
     });
@@ -97,7 +104,7 @@ describe("the sheet an agent reads", () => {
     );
     const first = rowCell(sheet, "c1", day1);
     expect(first.reading).toEqual({
-      count: 10,
+      count: 4,
       source: "detection",
     });
     expect(first.image).toMatchObject({
@@ -134,11 +141,11 @@ describe("the sheet an agent reads", () => {
 
   test("a count that leaves a counted class unanswered reads nothing by itself", () => {
     const sheet = sheetRows(
-      scenario({ manualReadings: [counted("t1", day1, { germinated: 7 })] }),
+      scenario({ manualReadings: [counted("t1", day1, { ungerminated: 7 })] }),
     );
     expect(rowCell(sheet, "t1", day1)).toMatchObject({
       reading: null,
-      manual: { tally: { germinated: 7 } },
+      manual: { tally: { ungerminated: 7 } },
     });
   });
 
@@ -153,6 +160,7 @@ describe("the sheet an agent reads", () => {
             treatment: "control",
             events: [],
             baseline: null,
+            initialCount: null,
           },
           {
             id: "t1",
@@ -160,6 +168,7 @@ describe("the sheet an agent reads", () => {
             treatment: "treated",
             events: [contaminated],
             baseline: null,
+            initialCount: null,
           },
         ],
         images: [
@@ -174,7 +183,7 @@ describe("the sheet an agent reads", () => {
       }),
     );
     expect(rowCell(sheet, "t1", day1)).toMatchObject({
-      reading: { count: 10, source: "detection" },
+      reading: { count: 4, source: "detection" },
       exclusion: { reason: "event", event: contaminated },
     });
     expect(rowCell(sheet, "t1", day2)).toMatchObject({
@@ -208,7 +217,7 @@ describe("the sheet an agent reads", () => {
       }),
     );
     expect(rowCell(sheet, "c1", day1)).toMatchObject({
-      reading: { count: 10, source: "detection" },
+      reading: { count: 4, source: "detection" },
       exclusion: null,
     });
   });
@@ -226,7 +235,7 @@ describe("a unit's row of the sheet", () => {
         }),
       ],
     });
-    const row = unitRow(source, "t1");
+    const row = unitRow(experimentResult(source), "t1");
     expect(row).toMatchObject({
       experiment,
       treatment: { id: "treated" },
@@ -237,13 +246,14 @@ describe("a unit's row of the sheet", () => {
       "day-1",
       "day-2",
     ]);
+    expect(row!.rateKind).toBe("rate");
     expect(row!.cells[0]!.reading).toEqual({
-      count: 10,
+      count: 4,
       source: "detection",
     });
   });
 
   test("is nothing for a unit the experiment does not have", () => {
-    expect(unitRow(scenario(), "stranger")).toBeNull();
+    expect(unitRow(experimentResult(scenario()), "stranger")).toBeNull();
   });
 });

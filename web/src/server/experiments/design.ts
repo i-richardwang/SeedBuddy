@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, eq, lt, ne, sql } from "drizzle-orm";
 
 import {
+  ExperimentMeasurementConflictError,
   ExperimentModelConflictError,
   ExperimentNameTakenError,
   ExperimentRecordsConflictError,
+  ExperimentReleasedError,
+  ExperimentSampleSourceError,
   ObservationConflictError,
   TreatmentConflictError,
   TreatmentNameTakenError,
@@ -13,6 +16,11 @@ import {
   UnitConflictError,
   UnitNameTakenError,
 } from "../../domain/experiments/errors";
+import {
+  type BaselineMode,
+  measurementOver,
+  modelMeasurement,
+} from "../../domain/experiments/measurement";
 import { replicateCodes } from "../../domain/experiments/naming";
 import type { Unit } from "../../domain/experiments/read-model";
 import type {
@@ -27,6 +35,7 @@ import type {
   TreatmentRequest,
   TreatmentUpdate,
   UnitBaselinesUpdate,
+  UnitInitialCountsUpdate,
   UnitRef,
   UnitsReached,
   UnitsTreatmentUpdate,
@@ -35,15 +44,18 @@ import type {
 import {
   type Executor,
   inTransaction,
+  mapBatches,
   operationTime,
   single,
 } from "../infra/db/client";
 import { refusingUnique } from "../infra/db/errors";
+import { lockUnitRows } from "../infra/db/locks";
 import {
   experimentObservations,
   experiments,
   experimentTreatments,
   experimentUnits,
+  modelSampleSources,
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import {
@@ -55,6 +67,7 @@ import {
   hasRecords,
   listObservations,
   listTreatments,
+  measurementColumns,
   requireObservation,
   requireTreatment,
   requireUnit,
@@ -65,14 +78,15 @@ import {
   toUnit,
   unitRowsIn,
 } from "./records";
+import { countReleases } from "./releases";
 
 export async function createExperiment(
   value: ExperimentRequest,
   db?: Executor,
 ): Promise<Experiment> {
-  const { treatments, model, ...page } = value;
+  const { treatments, model: modelId, measurement, ...page } = value;
   return inTransaction(db, async (db) => {
-    await requireModel(model, db);
+    const model = await requireModel(modelId, db);
     const at = await operationTime(db);
     const row = single(
       await refuseTakenName(page.name, () =>
@@ -80,7 +94,12 @@ export async function createExperiment(
           .insert(experiments)
           .values({
             ...page,
-            modelId: model,
+            ...measurementColumns(
+              measurement
+                ? measurementOver(model, measurement)
+                : modelMeasurement(model),
+            ),
+            modelId,
             id: randomUUID(),
             createdAt: at,
           })
@@ -113,7 +132,7 @@ export async function updateExperiment(
   value: ExperimentUpdate,
   db?: Executor,
 ): Promise<Experiment> {
-  const { experiment: experimentId, model, ...page } = value;
+  const { experiment: experimentId, model, measurement, ...page } = value;
   return inTransaction(db, async (db) => {
     const current = await assertExperimentActive(experimentId, db);
     const newModel = model === current.modelId ? undefined : model;
@@ -127,8 +146,13 @@ export async function updateExperiment(
         throw new ExperimentModelConflictError(
           "An experiment with observations must retain its model",
         );
-      await requireModel(newModel, db);
+      if ((await countReleases(experimentId, db)) > 0)
+        throw new ExperimentModelConflictError(
+          "An experiment with a released result must retain its model",
+        );
+      await refuseSampleSource(experimentId, "changing its model", db);
     }
+    const boundModel = await requireModel(newModel ?? current.modelId, db);
     if (page.inoculatedOn !== current.inoculatedOn) {
       const [early] = await db
         .select({ observedOn: experimentObservations.observedOn })
@@ -152,6 +176,7 @@ export async function updateExperiment(
           .update(experiments)
           .set({
             ...page,
+            ...measurementColumns(measurementOver(boundModel, measurement)),
             ...(newModel !== undefined && {
               modelId: newModel,
               pinnedVersionId: null,
@@ -166,6 +191,23 @@ export async function updateExperiment(
   });
 }
 
+/** What a model's samples come from is decided about the model, so a write here never ends it. */
+async function refuseSampleSource(
+  experimentId: string,
+  change: string,
+  db: Executor,
+): Promise<void> {
+  if (
+    await db.$count(
+      modelSampleSources,
+      eq(modelSampleSources.experimentId, experimentId),
+    )
+  )
+    throw new ExperimentSampleSourceError(
+      `This experiment supplies the samples of its model; ask someone who can edit models to stop that before ${change}`,
+    );
+}
+
 export async function deleteExperiment(
   value: ExperimentRef,
   db?: Executor,
@@ -178,6 +220,13 @@ export async function deleteExperiment(
         "An experiment with images, counts or culture events cannot be deleted",
       );
     }
+    if ((await countReleases(experiment, db)) > 0) {
+      throw new ExperimentReleasedError(
+        "An experiment with a released result cannot be deleted",
+      );
+    }
+    await refuseSampleSource(experiment, "deleting it", db);
+    await lockUnitRows(db);
     await db.delete(experiments).where(eq(experiments.id, experiment));
   });
 }
@@ -219,17 +268,25 @@ async function insertReplicates(
       .from(experimentUnits)
       .where(eq(experimentUnits.experimentId, experimentId))
   ).map((row) => row.code);
-  const rows = await db
-    .insert(experimentUnits)
-    .values(
-      replicateCodes(treatment.name, replicates, taken).map((code) => ({
-        experimentId,
-        id: randomUUID(),
-        code,
-        treatmentId: treatment.id,
-      })),
-    )
-    .returning();
+  const rows = await mapBatches(
+    replicateCodes(treatment.name, replicates, taken),
+    (codes) =>
+      db
+        .insert(experimentUnits)
+        .values(
+          codes.map((code) => {
+            const id = randomUUID();
+            return {
+              experimentId,
+              id,
+              code,
+              treatmentId: treatment.id,
+              dishId: id,
+            };
+          }),
+        )
+        .returning(),
+  );
   return rows.map((row) => toUnit(row));
 }
 
@@ -315,6 +372,7 @@ export async function deleteTreatment(
         "A treatment whose units have images, counts or culture events cannot be deleted",
       );
     }
+    await lockUnitRows(db);
     const [row] = await db
       .delete(experimentTreatments)
       .where(atTreatment(experimentId, treatmentId))
@@ -371,15 +429,11 @@ export async function moveUnits(
     await requireTreatment(experimentId, treatment, db);
     const units = await requireUnits(experimentId, value.units, db);
     await keepEveryTreatment(experimentId, units, treatment, db);
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ treatmentId: treatment })
-      .where(
-        and(
-          eq(experimentUnits.experimentId, experimentId),
-          inArray(experimentUnits.id, [...value.units]),
-        ),
-      );
+      .where(unitRowsIn(experimentId, { units: value.units }));
     return units.map((unit) => ({ ...unit, treatment }));
   });
 }
@@ -390,17 +444,49 @@ export async function setUnitBaselines(
 ): Promise<UnitsReached> {
   const { experiment: experimentId, observation } = value;
   return inTransaction(db, async (db) => {
-    await assertExperimentActive(experimentId, db);
+    const experiment = await assertExperimentActive(experimentId, db);
+    requireBaselineMode(experiment, "measured_day");
     if (observation !== null) {
       requireObservation(await listObservations(experimentId, db), observation);
     }
     const { units, scope } = await selectedUnits(experimentId, value.units, db);
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ baselineObservationId: observation })
       .where(unitRowsIn(experimentId, scope));
     return { units: units.length };
   });
+}
+
+export async function setUnitInitialCounts(
+  value: UnitInitialCountsUpdate,
+  db?: Executor,
+): Promise<UnitsReached> {
+  const { experiment: experimentId, initialCount } = value;
+  return inTransaction(db, async (db) => {
+    const experiment = await assertExperimentActive(experimentId, db);
+    requireBaselineMode(experiment, "fixed_count");
+    const { units, scope } = await selectedUnits(experimentId, value.units, db);
+    await lockUnitRows(db);
+    await db
+      .update(experimentUnits)
+      .set({ initialCount })
+      .where(unitRowsIn(experimentId, scope));
+    return { units: units.length };
+  });
+}
+
+/** Units keep the setting of a mode the experiment left, but nobody sets one that has no effect. */
+function requireBaselineMode(
+  { measurement: { baselineMode } }: Experiment,
+  mode: BaselineMode,
+): void {
+  if (baselineMode !== mode) {
+    throw new ExperimentMeasurementConflictError(
+      `This setting applies when the experiment's baselineMode is ${mode}; it is ${baselineMode}`,
+    );
+  }
 }
 
 export async function deleteUnit(value: UnitRef, db?: Executor): Promise<void> {

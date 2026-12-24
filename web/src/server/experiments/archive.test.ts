@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
-import { observedTwice } from "../testing/experiments";
+import { observedTwice, recordsOf } from "../testing/experiments";
 import { createObservation } from "./observations";
 import * as writes from "./public";
 
@@ -10,7 +9,7 @@ test("archived experiment refuses all record, design, baseline and version write
     "Archive write protection",
   );
   const ref = { experiment: experiment.id };
-  const before = (await experimentRecordsDetail(experiment.id))!;
+  const before = await recordsOf(experiment.id);
   const treatment = before.treatments[0]!;
   const unit = units.get("A-1")!;
   const design = { name: treatment.name, note: "other", factor: null };
@@ -21,6 +20,7 @@ test("archived experiment refuses all record, design, baseline and version write
     unit,
     digest: before.images[0]!.digest,
     filename: "new.jpg",
+    replaces: null,
     unclear: false,
   };
   const event = before.units.flatMap((row) => row.events)[0]!;
@@ -37,6 +37,7 @@ test("archived experiment refuses all record, design, baseline and version write
         plantMaterial: "",
         baseMedium: "",
         countsUnclear: false,
+        measurement: experiment.measurement,
       }),
     () => writes.deleteExperiment(ref),
     () => writes.addTreatment({ ...ref, ...design, replicates: 1 }),
@@ -50,6 +51,8 @@ test("archived experiment refuses all record, design, baseline and version write
     () => writes.moveUnits({ ...ref, units: [unit], treatment: treatment.id }),
     () => writes.deleteUnit({ ...ref, unit }),
     () => writes.setUnitBaselines({ ...day, units: [unit] }),
+    () =>
+      writes.setUnitInitialCounts({ ...ref, units: [unit], initialCount: 48 }),
     () => createObservation(newDay),
     () => writes.recordObservation({ ...newDay, images: [imageAssignment] }),
     () =>
@@ -57,7 +60,6 @@ test("archived experiment refuses all record, design, baseline and version write
         ...day,
         observedOn: first.observedOn,
         note: "Changed",
-        countedClasses: first.countedClasses,
       }),
     () => writes.deleteObservation(day),
     () => writes.assignObservationImages({ ...day, images: [imageAssignment] }),
@@ -66,7 +68,7 @@ test("archived experiment refuses all record, design, baseline and version write
     () =>
       writes.recordManualReadings({
         ...day,
-        readings: [{ unit, tally: null }],
+        readings: [{ unit, tally: null, expectedRevisionId: null }],
       }),
     () =>
       writes.recordCultureEvents({ ...day, units: [unit], type: "nonviable" }),
@@ -78,8 +80,8 @@ test("archived experiment refuses all record, design, baseline and version write
     await expect(write()).rejects.toMatchObject({
       code: "experiment_archived",
     });
-  const after = await experimentRecordsDetail(experiment.id);
-  expect(after!.observations).toEqual(before.observations);
-  expect(after!.units).toEqual(before.units);
-  expect(after!.manualReadings).toEqual(before.manualReadings);
+  const after = await recordsOf(experiment.id);
+  expect(after.observations).toEqual(before.observations);
+  expect(after.units).toEqual(before.units);
+  expect(after.manualReadings).toEqual(before.manualReadings);
 });

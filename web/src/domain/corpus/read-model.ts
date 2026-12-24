@@ -12,7 +12,10 @@ export type SampleState = "reviewed" | "draft" | "detected" | "unread";
 export interface SampleOverview {
   digest: string;
   split: ImageSplit;
+  /** The model has trained on this dish, so it stays in training. */
   splitLocked: boolean;
+  /** Samples of the same culture dish, this one included. They change sides together. */
+  dishSamples: number;
   tags: string[];
   dishStatus: DishState["status"];
   filename: string;

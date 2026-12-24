@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 
 import type { Connection, Executor } from "./connection";
 
@@ -44,11 +44,26 @@ export async function closeDatabase(): Promise<void> {
   }
 }
 
+const commitCallbacks = new WeakMap<Executor, (() => void)[]>();
+
 export async function transaction<T>(
   work: (db: Executor) => Promise<T>,
 ): Promise<T> {
   const db = await database();
-  return db.transaction((db) => work(db));
+  const callbacks: (() => void)[] = [];
+  const result = await db.transaction((db) => {
+    commitCallbacks.set(db, callbacks);
+    return work(db);
+  });
+  for (const run of callbacks) run();
+  return result;
+}
+
+/** Runs once the transaction behind `db` commits, never if it rolls back; at once outside a transaction. */
+export function afterCommit(db: Executor, run: () => void): void {
+  const callbacks = commitCallbacks.get(db);
+  if (callbacks) callbacks.push(run);
+  else run();
 }
 
 export function inTransaction<T>(
@@ -99,4 +114,20 @@ export function* queryBatches<T>(rows: readonly T[]) {
   const size = 500;
   for (let offset = 0; offset < rows.length; offset += size)
     yield rows.slice(offset, offset + size);
+}
+
+/** Whether a column is one of a list, which goes as one parameter however long it is. */
+export function among(column: SQLWrapper, values: readonly string[]): SQL {
+  return sql`${column} = any(${sql.param(values)})`;
+}
+
+/** Reads or writes by a list of any length, a batch at a time, and answers with every row. */
+export async function mapBatches<T, R>(
+  values: readonly T[],
+  run: (batch: T[]) => PromiseLike<R[]>,
+): Promise<R[]> {
+  const rows: R[] = [];
+  for (const batch of queryBatches(values))
+    for (const row of await run(batch)) rows.push(row);
+  return rows;
 }

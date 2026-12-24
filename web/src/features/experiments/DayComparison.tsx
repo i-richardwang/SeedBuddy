@@ -1,13 +1,19 @@
-import { ImageOff } from "lucide-react";
+import { CircleDot, ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import type { DayAnalysis } from "../../domain/experiments/analysis";
 import { countChange } from "../../domain/experiments/cell-reading";
-import type { UnitDetail } from "../../domain/experiments/read-model";
+import type {
+  DesignObservation,
+  RatedDay,
+  UnitDetail,
+} from "../../domain/experiments/read-model";
+import type { Experiment } from "../../domain/experiments/schema";
 import { m } from "../../paraglide/messages";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Select } from "../../ui/kit/Select";
 import { Skeleton } from "../../ui/kit/Skeleton";
+import { ToolbarButton } from "../../ui/kit/Toolbar";
 import { formatCountChange } from "../../ui/numbers";
 import { WorkbenchEmpty, WorkbenchSection } from "../../ui/shell/Workbench";
 import {
@@ -16,6 +22,7 @@ import {
 } from "../../ui/viewport/ImageViewport";
 import { FILL, type RelativeView } from "../../ui/viewport/viewport";
 import { UnclearTag } from "../images/unclear";
+import { DayClasses } from "./DayClasses";
 import { observationLabel } from "./labels";
 import { UnitDayCount } from "./UnitDayCount";
 
@@ -49,6 +56,17 @@ export function DayComparison({
   onInViewChange: (observation: string) => void;
 }) {
   const [view, setView] = useState<RelativeView>(FILL);
+  const [aligning, setAligning] = useState(true);
+  // The dish sits elsewhere in each photo, so both have to know theirs.
+  const alignable = Boolean(reference.image?.dish && inView?.image?.dish);
+  const aligned = alignable && aligning;
+  // A place in the dish and one in the whole photo are not the same coordinates, so a view of one
+  // means nothing in the other, whether the toggle or another day brought the change.
+  const [viewed, setViewed] = useState(aligned);
+  if (viewed !== aligned) {
+    setViewed(aligned);
+    setView(FILL);
+  }
   const link: ViewportLink = { view, onChange: setView };
   const options = (
     days: readonly UnitObservation[],
@@ -65,6 +83,7 @@ export function DayComparison({
         <ComparedDay
           day={reference}
           link={link}
+          aligned={aligned}
           pending={pending}
           showZoom={!inView?.image}
         >
@@ -85,7 +104,28 @@ export function DayComparison({
       }
       end={
         inView ? (
-          <ComparedDay day={inView} link={link} pending={pending} alert={alert}>
+          <ComparedDay
+            day={inView}
+            link={link}
+            aligned={aligned}
+            pending={pending}
+            alert={alert}
+            controls={
+              alignable ? (
+                <ToolbarButton
+                  render={
+                    <ActionIcon
+                      icon={CircleDot}
+                      size="small"
+                      title={m.unit_compare_align_dish()}
+                      pressed={aligned}
+                      onClick={() => setAligning(!aligning)}
+                    />
+                  }
+                />
+              ) : undefined
+            }
+          >
             <Select
               aria-label={m.observation_list_label()}
               block={false}
@@ -112,21 +152,27 @@ export function DayComparison({
 }
 
 export function DayCountsSection({
-  modelId,
+  experiment,
+  observations,
   reference,
   inView,
   analysis,
 }: {
-  modelId: string;
+  experiment: Pick<Experiment, "modelId" | "measurement">;
+  observations: readonly DesignObservation[];
   reference: UnitObservation;
   inView: UnitObservation | undefined;
-  analysis: (day: UnitObservation) => DayAnalysis;
+  analysis: (day: UnitObservation) => RatedDay;
 }) {
+  const counted = (day: UnitObservation) => ({
+    observation: day.observation,
+    reading: analysis(day).reading,
+  });
   const change =
     inView &&
     analysis(reference).exclusion === null &&
     analysis(inView).exclusion === null
-      ? countChange(reference, inView)
+      ? countChange(counted(reference), counted(inView))
       : null;
   return (
     <WorkbenchSection title={m.counts_label()}>
@@ -134,10 +180,20 @@ export function DayCountsSection({
         {[reference, ...(inView ? [inView] : [])].map((day) => (
           <DescriptionsItem
             key={day.observation.id}
-            label={observationLabel(day.observation)}
+            label={
+              <>
+                {observationLabel(day.observation)}
+                <DayClasses
+                  observation={day.observation}
+                  observations={observations}
+                  experiment={experiment}
+                />
+              </>
+            }
           >
             <UnitDayCount
-              modelId={modelId}
+              modelId={experiment.modelId}
+              observations={observations}
               cell={{
                 image: day.image,
                 manual: day.manual,
@@ -194,15 +250,19 @@ function ComparisonAlert({ children }: { children: ReactNode }) {
 function ComparedDay({
   day,
   link,
+  aligned,
   pending,
   alert,
+  controls,
   showZoom = true,
   children,
 }: {
   day: UnitObservation;
   link: ViewportLink;
+  aligned: boolean;
   pending: boolean;
   alert?: ReactNode;
+  controls?: ReactNode;
   showZoom?: boolean;
   children: ReactNode;
 }) {
@@ -219,7 +279,9 @@ function ComparedDay({
             image={day.image}
             filename={day.image.filename}
             link={link}
+            circle={aligned ? day.image.dish : null}
             pending={pending}
+            controls={controls}
             showZoom={showZoom}
           />
         ) : (

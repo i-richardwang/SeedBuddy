@@ -25,17 +25,18 @@ See [Backend architecture](backend-architecture.md) for server rules.
 
 ## Models, corpora and experiment versions
 
-The corpus module owns sample membership, tags and archive transfer. Training freezes confirmed samples and their assigned splits into content-addressed snapshots. Inference scheduling and version comparison use the same live validation benchmark.
+The corpus module owns sample membership, splits, tags, archive transfer and which experiments a model draws samples from. The experiments module only refuses to delete such an experiment or change its model. It records which culture dish each unit is and each photo shows, and the corpus reads that to keep each dish on one side of a split. Training freezes confirmed samples and their assigned splits into content-addressed snapshots. Inference scheduling and version comparison use the same live validation benchmark.
 
-Each experiment uses its pinned version when present. An active experiment without a pin follows the model default. Archiving preserves the effective version, including the absence of a version. An archived experiment without a pin therefore stays versionless when a default is later selected. Reopening preserves a pin by default. Reopening with `followDefault` clears the pin and resumes following the model default. Archiving also pins the evidence behind every photo. Archive and model changes serialize with observation creation on the experiment row.
+Each experiment uses its pinned version when present. An active experiment without a pin follows the model default. Archiving preserves the effective version, including the absence of a version. An archived experiment without a pin therefore stays versionless when a default is later selected. Reopening preserves a pin by default. Reopening with `followDefault` clears the pin and resumes following the model default. Archiving an experiment with records also publishes its result. Archive and model changes serialize with observation creation on the experiment row.
 
 ## Evidence and pointers
 
-Three rules govern stored evidence:
+Four rules govern stored evidence:
 
-- **Facts are immutable, pointers move.** An annotation revision holds its complete document and never changes. `annotations` holds only which revision is the head for an image and model. Training snapshots point at the revisions they took.
+- **Facts are immutable, pointers move.** An annotation revision holds its complete document and never changes. `annotations` holds only which revision is the head for an image and model. Training snapshots point at the revisions they took. A manual count works the same way: `experiment_manual_reading_revisions` holds every count and clearing of a cell, and `experiment_manual_readings` only which one stands. The database derives that pointer from the history, and the history stays when its unit or observation is deleted.
+- **Facts about an image are keyed by its content, not by its storage.** Image bytes that nothing refers to are collected. Which dish an image shows, and that somebody removed it from a model’s samples, are kept by digest and hold when the same bytes are uploaded again.
 - **A derived result carries the key of its input.** A detection records the framing it read in `framing_digest`. It is fresh while that key equals the image’s current one. Changing the framing changes the key and touches no detection.
-- **Freezing replaces following with pinning.** An active experiment follows annotation heads, fresh detections and the unclear mark. Archiving stores the confirmed revision ID, detection document and unclear flag in `experiment_archived_image_pins`. Reopening deletes the pins.
+- **Freezing keeps the result with its evidence.** An active experiment follows annotation heads, fresh detections and the unclear mark. A result version stores what they came to in `experiment_result_releases` and, for each photo, the confirmed revision ID, detection document, framing, dish and unclear flag in `experiment_result_release_images`. Neither is ever changed or deleted. Archiving publishes one and points `experiments.archived_release_id` at it; reopening clears that pointer and leaves the version.
 
 ## Compute and storage
 
@@ -65,4 +66,4 @@ A Worker process is one session. The session carries the only lease and names th
 
 ## Database schema
 
-Startup applies forward migrations in `web/drizzle/` via [database bootstrap](backend-architecture.md#persistence-and-startup). Applied migrations are immutable. Managed and offline deliveries reference `training_records`. Managed records link to `training_snapshots` and `training_snapshot_images`. Offline records can also declare image digests in `training_record_train_images` before those images are uploaded. Retired versions retain their detection boxes and remain readable through existing experiment pins.
+Startup applies forward migrations in `web/drizzle/` via [database bootstrap](backend-architecture.md#persistence-and-startup). Applied migrations are immutable. A step that needs the application’s own rules, such as keeping results from before one measurement per experiment, runs right after them and before anything is served. Managed and offline deliveries reference `training_records`. Managed records link to `training_snapshots` and `training_snapshot_images`. Offline records can also declare image digests in `training_record_train_images` before those images are uploaded. Retired versions retain their detection boxes and remain readable through existing experiment pins.

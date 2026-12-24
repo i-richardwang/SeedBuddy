@@ -15,6 +15,11 @@ function formatTimestamp(value: string, timeZone: string): string {
   }).format(new Date(value));
 }
 
+/** A timestamp for a file, which is read far from the browser that asked for it. */
+export function formatUtcTimestamp(value: string): string {
+  return formatTimestamp(value, UTC);
+}
+
 /** Renders in UTC for SSR and initial hydration, then switches to the browser time zone on the client. */
 export function Timestamp({ value }: { value: string }) {
   const timeZone = useClientValue(

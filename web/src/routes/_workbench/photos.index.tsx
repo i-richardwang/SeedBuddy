@@ -1,9 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
+import { useState } from "react";
 
 import type { InboxProgress } from "../../domain/photos/read-model";
 import { InboxPhotosTable } from "../../features/photos/InboxPhotosTable";
+import { InboxSelectionBar } from "../../features/photos/InboxSelectionBar";
 import { InboxUpload } from "../../features/photos/InboxUpload";
+import { getModelOptions } from "../../functions/models";
 import {
   getInboxPhotos,
   getInboxProgress,
@@ -18,7 +21,7 @@ import { PageHeaderSkeleton, TableSkeleton } from "../../ui/kit/PageSkeleton";
 import { Page, PageColumnSkeleton } from "../../ui/Page";
 
 export const Route = createFileRoute("/_workbench/photos/")({
-  loader: () => getInboxPhotos(),
+  loader: () => Promise.all([getInboxPhotos(), getModelOptions()]),
   staticData: { crumbs: () => [{ label: m.photos_label() }] },
   head: () => ({
     meta: [{ title: documentTitle(m.photos_label()) }],
@@ -36,8 +39,14 @@ function progressKey({ photos, waiting }: InboxProgress): string {
   return `${photos}:${waiting.join()}`;
 }
 
+const workbench = getRouteApi("/_workbench");
+
 function PhotosPage() {
-  const photos = Route.useLoaderData();
+  const [photos, models] = Route.useLoaderData();
+  const { experiments } = workbench.useLoaderData();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const confirm = useConfirmDestructive();
   const waiting = photos
     .filter((photo) => photo.dishStatus === "pending")
@@ -76,7 +85,19 @@ function PhotosPage() {
       }
     >
       <InboxUpload />
-      {photos.length > 0 ? <InboxPhotosTable photos={photos} /> : null}
+      {photos.length > 0 ? (
+        <InboxPhotosTable
+          photos={photos}
+          selected={selected}
+          setSelected={setSelected}
+        />
+      ) : null}
+      <InboxSelectionBar
+        photos={photos.filter((photo) => selected.has(photo.digest))}
+        experiments={experiments}
+        models={models}
+        onClear={() => setSelected(new Set())}
+      />
     </Page>
   );
 }

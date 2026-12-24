@@ -197,6 +197,27 @@
       "when": 1797931425845,
       "tag": "0027_worker_session_leases",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798041382863,
+      "tag": "0028_experiment_measurement_protocol",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798044077262,
+      "tag": "0029_experiment_evidence_history_and_releases",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798046429428,
+      "tag": "0030_experiment_sample_sync",
+      "breakpoints": true
     }
   ]
 }

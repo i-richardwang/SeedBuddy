@@ -10,19 +10,31 @@ import type {
   UnitRowOverview,
 } from "../../domain/experiments/read-model";
 import type {
+  ReleaseSheet,
+  ResultRelease,
+} from "../../domain/experiments/releases";
+import type {
   Experiment,
   ExperimentObservation,
   ManualReading,
 } from "../../domain/experiments/schema";
 import { rowCell } from "../../domain/experiments/testing";
+import { SEED_DETECTOR } from "../../domain/models/builtins";
 import type { TrainingRun } from "../../domain/training/schema";
 import type { TrainingWorkerOverview } from "../../domain/workers/read-model";
 import { storeAnnotation } from "../annotations/documents";
 import { createModel } from "../models/public";
 import { signInAs } from "../testing/auth";
-import { observeImagesForModel } from "../testing/experiments";
+import {
+  createExperiment,
+  observeImagesForModel,
+} from "../testing/experiments";
 import { imageDigest, storeTexts } from "../testing/images";
-import { seedVersion } from "../testing/models";
+import {
+  registerTrainedVersion,
+  seedVersion,
+  trainedVersion,
+} from "../testing/models";
 import { recipe, trainer, trainingModel } from "../testing/training";
 import { TEST_HARDWARE } from "../testing/workers";
 import { enrollWorker } from "../workers/public";
@@ -86,7 +98,12 @@ describe("agent operations", () => {
       "get-experiment",
       "get-experiment-summary",
       "get-unit",
+      "list-experiment-releases",
+      "get-experiment-release",
+      "compare-experiment-results",
+      "preview-model-version-impact",
       "list-model-samples",
+      "list-model-sample-sources",
       "find-images",
       "list-model-tags",
       "list-models",
@@ -98,6 +115,7 @@ describe("agent operations", () => {
     ]);
     const additive = new Set([
       "create-experiment",
+      "create-experiment-release",
       "create-treatment",
       "add-replicates",
       "create-observation",
@@ -124,6 +142,7 @@ describe("agent operations", () => {
       "update-unit",
       "move-units",
       "set-unit-baselines",
+      "set-unit-initial-counts",
       "delete-unit",
       "update-observation",
       "delete-observation",
@@ -138,6 +157,7 @@ describe("agent operations", () => {
       "untag-model-samples",
       "set-sample-split",
       "remove-model-samples",
+      "set-model-sample-source",
       "update-model-settings",
       "delete-model",
       "use-model-version",
@@ -219,6 +239,146 @@ describe("agent operations", () => {
     expect(summaries.map((summary) => summary.experiment.id)).toContain(
       experiment.id,
     );
+  });
+
+  test("a release is frozen, listed and read back after the experiment moves on", async () => {
+    const version = await seedVersion();
+    const run = async (name: string, input: Record<string, unknown>) =>
+      output(await executeAgentOperation(name, input, account));
+    const experiment = (await run("create-experiment", {
+      model: version.modelId,
+      name: "Agent release",
+      inoculatedOn: "2026-08-01",
+      treatments: [{ name: "T1", replicates: 2 }],
+    })) as Experiment;
+    const release = (label: string) =>
+      executeAgentOperation(
+        "create-experiment-release",
+        { experiment: experiment.id, label },
+        account,
+      );
+    expect(failure(await release("Too early")).code).toBe("conflict");
+
+    const day = (await run("create-observation", {
+      experiment: experiment.id,
+      observedOn: "2026-08-15",
+    })) as ExperimentObservation;
+    const [unit] = unitsOn(await readSheet(experiment.id));
+    const enter = async (each: number, seen: Record<string, unknown>) =>
+      executeAgentOperation(
+        "enter-manual-readings",
+        {
+          experiment: experiment.id,
+          observation: day.id,
+          readings: [
+            {
+              unit: unit!.id,
+              tally: Object.fromEntries(
+                SEED_DETECTOR.classes.map((name) => [name, each]),
+              ),
+              ...seen,
+            },
+          ],
+        },
+        account,
+      );
+    const [first] = output(
+      await enter(3, { expectedRevisionId: null }),
+    ) as ManualReading[];
+    const published = output(await release("Mid-term")) as ResultRelease;
+    expect(published).toMatchObject({ version: 1, note: "" });
+
+    // An agent has to name the count it replaces, and hears which unit has moved on.
+    const omitted = failure(await enter(4, {}));
+    expect(omitted.code).toBe("invalid_request");
+    expect(omitted.message).toContain("expectedRevisionId");
+    const refused = failure(await enter(4, { expectedRevisionId: null }));
+    expect(refused.code).toBe("conflict");
+    expect(refused.message).toContain(`${unit!.code} (${unit!.id})`);
+    expect((await enter(4, { expectedRevisionId: first!.revisionId })).ok).toBe(
+      true,
+    );
+
+    expect(
+      await run("list-experiment-releases", { experiment: experiment.id }),
+    ).toEqual([published]);
+    const frozen = (await run("get-experiment-release", {
+      experiment: experiment.id,
+      release: published.id,
+      pageSize: 1,
+    })) as ReleaseSheet;
+    expect(frozen.release).toEqual(published);
+    expect(frozen.units).toMatchObject({ total: 2, pages: 2 });
+    expect(frozen.units.rows[0]!.cells[0]!.manual).toMatchObject({
+      revisionId: first!.revisionId,
+    });
+    expect(frozen.summary.cells[0]!.count).toMatchObject({ n: 1, mean: 3 });
+
+    const compare = (after: string | null) =>
+      run("compare-experiment-results", {
+        experiment: experiment.id,
+        before: published.id,
+        after,
+      });
+    expect(await compare(published.id)).toMatchObject({
+      same: true,
+      totals: { cells: 0, evidence: 0 },
+      conditions: [],
+      statistics: [],
+      cells: [],
+    });
+    expect(await compare(null)).toMatchObject({
+      same: false,
+      totals: { cells: 1, evidence: 0 },
+      statistics: [{ before: { count: { mean: 3 } } }],
+      cells: [
+        {
+          unit: { id: unit!.id },
+          kinds: expect.arrayContaining(["count", "manual"]),
+          before: { count: 3 },
+          after: { count: 4 },
+        },
+      ],
+    });
+    expect(
+      failure(
+        await executeAgentOperation(
+          "get-experiment-release",
+          { experiment: experiment.id, release: crypto.randomUUID() },
+          account,
+        ),
+      ).code,
+    ).toBe("not_found");
+  });
+
+  test("a version's effect is previewed before it is chosen, and changes nothing", async () => {
+    const first = await trainedVersion("agent-impact");
+    const candidate = await registerTrainedVersion(first.modelId, "next");
+    const experiment = await createExperiment({
+      model: first.modelId,
+      name: "Agent impact",
+      inoculatedOn: "2026-08-01",
+    });
+    const preview = (version: string) =>
+      executeAgentOperation(
+        "preview-model-version-impact",
+        { model: first.modelId, version },
+        account,
+      );
+    expect(output(await preview(candidate.id))).toEqual({
+      followingExperiments: [
+        {
+          id: experiment.id,
+          name: "Agent impact",
+          coverage: { previewed: 0, total: 0 },
+          missingClasses: [],
+          preview: null,
+        },
+      ],
+      unaffectedExperimentsCount: 0,
+    });
+    expect((await readSheet(experiment.id)).effectiveVersionId).toBe(first.id);
+    expect(failure(await preview("nobody.none")).code).toBe("not_found");
   });
 
   test("culture events are recorded on units together, and the sheet says what they take out", async () => {
@@ -358,6 +518,11 @@ describe("agent operations", () => {
           model: version.modelId,
           name: "Counted at the bench",
           inoculatedOn: "2026-08-01",
+          measurement: {
+            baselineMode: "fixed_count",
+            numeratorClasses: ["germinated"],
+            defaultInitialCount: 50,
+          },
           treatments: [{ name: "T1", replicates: 2 }],
         },
         account,
@@ -372,9 +537,13 @@ describe("agent operations", () => {
         {
           experiment: experiment.id,
           observedOn: "2026-08-15",
-          countedClasses: ["germinated"],
           images: [
-            { unit: photographed!.id, digest: photo, filename: "dish-1.jpg" },
+            {
+              unit: photographed!.id,
+              digest: photo,
+              filename: "dish-1.jpg",
+              replaces: null,
+            },
           ],
         },
         account,
@@ -398,13 +567,22 @@ describe("agent operations", () => {
           experiment: experiment.id,
           observation: observation.id,
           readings: [
-            { unit: photographed!.id, tally: { germinated: 9 } },
-            { unit: counted!.id, tally: { germinated: 7 } },
+            {
+              unit: photographed!.id,
+              tally: { germinated: 9 },
+              expectedRevisionId: null,
+            },
+            {
+              unit: counted!.id,
+              tally: { germinated: 7 },
+              expectedRevisionId: null,
+            },
           ],
         },
         account,
       ),
     ) as ManualReading[];
+    const seen = entered.find(({ unit }) => unit === counted!.id)!.revisionId;
     const byUnit = ({ unit }: { unit: string }, other: { unit: string }) =>
       unit.localeCompare(other.unit);
     expect(
@@ -425,9 +603,37 @@ describe("agent operations", () => {
     expect(cellOf(sheet, counted!.id, observation.id)).toMatchObject({
       reading: { count: 7, source: "manual" },
       exclusion: null,
+      rate: 0.14,
       image: null,
       manual: { tally: { germinated: 7 } },
     });
+    expect(
+      output(
+        await executeAgentOperation(
+          "set-unit-initial-counts",
+          { experiment: experiment.id, units: [counted!.id], initialCount: 35 },
+          account,
+        ),
+      ),
+    ).toEqual({ units: 1 });
+    sheet = await readSheet(experiment.id);
+    expect(cellOf(sheet, counted!.id, observation.id)).toMatchObject({
+      denominator: { observation: null, count: 35, source: "fixed", gap: null },
+      rate: 0.2,
+    });
+    expect(
+      failure(
+        await executeAgentOperation(
+          "set-unit-baselines",
+          {
+            experiment: experiment.id,
+            units: [counted!.id],
+            observation: observation.id,
+          },
+          account,
+        ),
+      ).code,
+    ).toBe("conflict");
 
     const row = output(
       await executeAgentOperation(
@@ -454,7 +660,13 @@ describe("agent operations", () => {
           {
             experiment: experiment.id,
             observation: observation.id,
-            readings: [{ unit: counted!.id, tally: { shoots: 1 } }],
+            readings: [
+              {
+                unit: counted!.id,
+                tally: { shoots: 1 },
+                expectedRevisionId: seen,
+              },
+            ],
           },
           account,
         ),
@@ -467,7 +679,9 @@ describe("agent operations", () => {
         {
           experiment: experiment.id,
           observation: observation.id,
-          readings: [{ unit: counted!.id, tally: null }],
+          readings: [
+            { unit: counted!.id, tally: null, expectedRevisionId: seen },
+          ],
         },
         account,
       ),
@@ -593,7 +807,11 @@ describe("agent operations", () => {
         account,
       ),
     ) as ExperimentSummary;
-    expect(summary).toEqual({ first: null, unrated: [], cells: [] });
+    expect(summary).toEqual({
+      rateKind: "rate",
+      unrated: [],
+      cells: [],
+    });
   });
 
   test("a photograph is marked unclear by digest, or as it is assigned", async () => {
@@ -633,14 +851,40 @@ describe("agent operations", () => {
               unit: units[0]!.id,
               digest: fogged,
               filename: "fogged.jpg",
+              replaces: null,
               unclear: true,
             },
-            { unit: units[1]!.id, digest: blurred, filename: "blurred.jpg" },
+            {
+              unit: units[1]!.id,
+              digest: blurred,
+              filename: "blurred.jpg",
+              replaces: null,
+            },
           ],
         },
         account,
       ),
     );
+    const again = failure(
+      await executeAgentOperation(
+        "assign-images-to-observation",
+        {
+          experiment: experiment.id,
+          observation: observation.id,
+          images: [
+            {
+              unit: units[0]!.id,
+              digest: blurred,
+              filename: "blurred.jpg",
+              replaces: null,
+            },
+          ],
+        },
+        account,
+      ),
+    );
+    expect(again.code).toBe("conflict");
+    expect(again.message).toContain(`${units[0]!.code} (${units[0]!.id})`);
     const cells = async () =>
       new Map(
         cellsOf(await readSheet(experiment.id)).flatMap((cell) =>

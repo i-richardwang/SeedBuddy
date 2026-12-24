@@ -9,6 +9,9 @@ import {
   WorkerSessionConflictError,
 } from "../../domain/workers/errors";
 import { WORKER_SESSION_LEASE_SECONDS } from "../../domain/workers/presence";
+import { storeAnnotation } from "../annotations/public";
+import { setModelSampleSource } from "../corpus/public";
+import { createObservation } from "../experiments/observations";
 import { imageBlobKey } from "../images/keys";
 import { markImageUnclear } from "../images/public";
 import { requireBlob } from "../infra/blobs/store";
@@ -20,6 +23,12 @@ import { readModelVersion } from "../models/registry";
 import { readTrainingHistory } from "../queries/public";
 import { signInAs } from "../testing/auth";
 import { reviewedCorpus as reviewed } from "../testing/corpus";
+import {
+  assignImages,
+  createExperiment,
+  INOCULATED,
+  unitsOf,
+} from "../testing/experiments";
 import { imageDigest } from "../testing/images";
 import { completionFrom, trainingBundle } from "../testing/model-bundle";
 import { singleClassVersion } from "../testing/models";
@@ -129,6 +138,56 @@ test("a model has at most one active training run", async () => {
   expect(next.id).not.toBe(run.id);
   expect((await claimTrainingRun(trainerOwner))?.id).toBe(next.id);
   await failTrainingRun(next.id, "stopped", trainerOwner);
+});
+
+test("a run trains on the photographs its experiments confirmed since the last sync", async () => {
+  const version = await singleClassVersion("syncing-run", "training-v1");
+  const { digests } = await reviewed("syncing-run-samples", CONTENTS, version);
+  const experiment = await createExperiment({
+    model: version.modelId,
+    name: "Syncing run",
+    inoculatedOn: INOCULATED,
+  });
+  await setModelSampleSource({
+    model: version.modelId,
+    experiment: experiment.id,
+    enabled: true,
+  });
+  const observation = await createObservation({
+    experiment: experiment.id,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  await assignImages(
+    experiment.id,
+    observation.id,
+    await unitsOf(experiment.id),
+    { "A-1": "syncing-run-new" },
+  );
+  const digest = await imageDigest("syncing-run-new");
+  await storeAnnotation(
+    { modelId: version.modelId, digest },
+    [],
+    null,
+    account,
+    { kind: "save", complete: true },
+  );
+  const run = await createTrainingRun(
+    version.modelId,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  const snapshot = await readTrainingSnapshot(run.snapshotId, await database());
+  expect(snapshot!.images.map((image) => image.digest).sort()).toEqual(
+    [...digests, digest].sort(),
+  );
+  await controlTrainingRun(
+    version.modelId,
+    run.id,
+    run.attempt,
+    { action: "cancel" },
+    account,
+  );
 });
 
 test("concurrent claims lease a run to exactly one worker", async () => {

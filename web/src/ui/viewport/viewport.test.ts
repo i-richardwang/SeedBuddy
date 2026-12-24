@@ -7,6 +7,8 @@ import {
   placedView,
   relativeView,
   resolveView,
+  scaleBounds,
+  type View,
   zoomedAbout,
 } from "./viewport";
 
@@ -177,4 +179,106 @@ test("a relative view shows the same part of another image alike", () => {
   expect(relativeView(resolveView(FILL, frame, image), frame, image)).toEqual(
     FILL,
   );
+});
+
+describe("views framed by a circle", () => {
+  const frame = { width: 600, height: 400 };
+  // The same dish photographed twice: closer and off to one side, then small and near a corner.
+  const near = {
+    width: 4000,
+    height: 3000,
+    circle: { x: 2300, y: 1400, radius: 1250 },
+  };
+  const far = {
+    width: 1600,
+    height: 1200,
+    circle: { x: 420, y: 700, radius: 330 },
+  };
+  type Dish = typeof near;
+  /** Where a place of the dish, in radii from its center, lies in the frame. */
+  const onScreen = (
+    view: View,
+    { circle }: Dish,
+    across: number,
+    down = 0,
+  ) => ({
+    x: view.x + (circle.x + across * circle.radius) * view.scale,
+    y: view.y + (circle.y + down * circle.radius) * view.scale,
+  });
+  const expectAlike = (one: View, other: View) => {
+    for (const [across, down] of [
+      [0, 0],
+      [1, 0],
+      [0, -1],
+      [-0.6, 0.35],
+    ] as const) {
+      const here = onScreen(one, near, across, down);
+      const there = onScreen(other, far, across, down);
+      expect(there.x).toBeCloseTo(here.x, 6);
+      expect(there.y).toBeCloseTo(here.y, 6);
+    }
+  };
+
+  test("fit the whole circle, centered", () => {
+    const view = resolveView(FILL, frame, near);
+    expect(view.scale).toBeCloseTo(400 / 2500, 10);
+    expect(onScreen(view, near, 0)).toEqual({ x: 300, y: 200 });
+    expectAlike(view, resolveView(FILL, frame, far));
+  });
+
+  test("show the same place of the dish at the same size after zooming and panning", () => {
+    const zoomed = resolveView(
+      zoomedAbout(
+        resolveView(FILL, frame, near),
+        { x: 410, y: 90 },
+        0.9,
+        frame,
+        near,
+      ),
+      frame,
+      near,
+    );
+    const panned = resolveView(
+      pannedTo(zoomed, zoomed.x + 260, zoomed.y - 140),
+      frame,
+      near,
+    );
+    for (const view of [zoomed, panned]) {
+      const linked = placedView(relativeView(view, frame, near), frame, far);
+      expect(linked.scale * far.circle.radius).toBeCloseTo(
+        view.scale * near.circle.radius,
+        8,
+      );
+      expectAlike(view, linked);
+      // And back again.
+      const back = placedView(relativeView(linked, frame, far), frame, near);
+      expect(back.scale).toBeCloseTo(view.scale, 10);
+      expect(back.x).toBeCloseTo(view.x, 6);
+      expect(back.y).toBeCloseTo(view.y, 6);
+    }
+  });
+
+  test("stay alike at the bounds of panning and zooming", () => {
+    // The far dish ends beyond the photo here, and still lines up.
+    const corner = resolveView(
+      { kind: "manual", scale: 0.5, x: 1e6, y: -1e6 },
+      frame,
+      near,
+    );
+    expect(onScreen(corner, near, -1, 1)).toEqual({ x: 300, y: 200 });
+    expectAlike(
+      corner,
+      placedView(relativeView(corner, frame, near), frame, far),
+    );
+    const closest = resolveView(
+      { kind: "manual", scale: 1e6, x: 0, y: 0 },
+      frame,
+      near,
+    );
+    expect(closest.scale).toBe(scaleBounds(frame, near).max);
+    expectAlike(
+      closest,
+      placedView(relativeView(closest, frame, near), frame, far),
+    );
+  });
 });

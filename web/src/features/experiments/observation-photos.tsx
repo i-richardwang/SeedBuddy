@@ -1,3 +1,4 @@
+import { ListEnd } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { onBenchOn } from "../../domain/experiments/culture-events";
@@ -8,27 +9,35 @@ import {
   type PlacedPhoto,
   photoConflicts,
 } from "../../domain/experiments/photos";
-import type {
-  PhotoSlot,
-  PhotoSlots,
-} from "../../domain/experiments/read-model";
+import type { PhotoSlot } from "../../domain/experiments/read-model";
 import type {
   CalendarDay,
   PhotoSlotsRequest,
   UnitPhoto,
 } from "../../domain/experiments/schema";
+import type { DishPhoto } from "../../domain/photos/batch";
 import type { InboxPhoto } from "../../domain/photos/read-model";
 import { getPhotoSlots, getPlacedPhotos } from "../../functions/experiments";
 import { getInboxPhotos } from "../../functions/photos";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import { found } from "../../ui/found";
+import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
+import { HelpTip } from "../../ui/kit/HelpTip";
+import { PreviewThumb } from "../../ui/kit/PreviewThumb";
 import { Select } from "../../ui/kit/Select";
 import { Tag } from "../../ui/kit/Tag";
 import { Tooltip } from "../../ui/kit/Tooltip";
+import { formatList } from "../../ui/lists";
+import { previewSrc } from "../../ui/viewport/picture";
 import { PhotoSourceTabs } from "../photos/PhotoSourceTabs";
+import {
+  PhotoBatchNotice,
+  UnclearPhotoTag,
+  usePhotoBatch,
+} from "../photos/photo-batch";
 import {
   type PhotoOnHand,
   type StoredOnHand,
@@ -40,8 +49,10 @@ import {
 } from "../upload/usePhotosOnHand";
 
 export interface PhotoPlacing {
-  slots: PhotoSlots;
+  slots: PhotoSlot[];
   inbox: InboxPhoto[];
+  /** Inbox photos the dialog opens with. */
+  picked?: InboxPhoto[];
 }
 
 export async function readPhotoPlacing(
@@ -54,17 +65,25 @@ export async function readPhotoPlacing(
   return { slots: found(slots), inbox };
 }
 
-type PhotoUnit = Pick<PhotoSlot, "id" | "code">;
-
 interface ObservationPhotos {
   onHand: PhotosOnHandView;
   inbox: InboxPhoto[];
-  units: readonly PhotoUnit[];
-  assigned: ReadonlySet<string>;
+  batch: ReturnType<typeof usePhotoBatch>;
+  units: readonly PhotoSlot[];
   conflicts: ReadonlyMap<number, PhotoConflict>;
-  chosen: ReadonlyMap<number, string>;
+  chosen: ReadonlyMap<number, PhotoSlot>;
+  /** Units chosen for a photo or named by it, which no other photo can take. */
+  claimed: ReadonlyMap<string, number>;
   choose: (photo: number, unit: string | null) => void;
   fillInOrder: () => void;
+  /** Photos that received the next unit in order. */
+  inOrder: ReadonlySet<number>;
+  /** Units passed over in order, for want of a photo: by choice, or because their dish has none. */
+  blank: readonly PhotoSlot[];
+  leaveBlank: (unit: string) => void;
+  clearBlank: () => void;
+  /** Takes the units as they are now. A photo meant for a unit whose photo has changed needs its unit chosen again. */
+  reload: (slots: PhotoSlot[]) => void;
   ready: UnitPhoto[];
   unmatched: number;
   vacant: number;
@@ -75,57 +94,154 @@ interface ObservationPhotos {
 
 export function useObservationPhotos({
   experiment,
-  placing: { slots, inbox },
+  placing: { slots: opening, inbox, picked },
   day,
 }: {
   experiment: string;
   placing: PhotoPlacing;
   day: CalendarDay;
 }): ObservationPhotos {
-  const units = slots.units.filter((unit) => onBenchOn(unit.leftOn, day));
-  const assigned = new Set(slots.taken);
+  const [slots, setSlots] = useState(opening);
+  const units = slots.filter((unit) => onBenchOn(unit.leftOn, day));
   const placed = usePlacedPhotos(experiment);
-  const onHand = usePhotosOnHand({ onStored: placed.check });
+  const batch = usePhotoBatch(
+    usePhotosOnHand({ initial: picked, onStored: placed.check }),
+  );
+  const { onHand } = batch;
   const [choices, setChoices] = useState<Record<number, string | null>>({});
-  const vacantUnits = units.filter((unit) => !assigned.has(unit.id));
+  const [ordering, setOrdering] = useState(false);
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
+  // Dishes that need no unit while their photo is missing: placed before, or given up by hand.
+  const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  const vacantUnits = units.filter((unit) => unit.photo === null);
   const stored = storedOnHand(onHand.photos);
   const answered = placed.of(stored.map((photo) => photo.digest));
   const conflicts = photoConflicts(stored, answered.photos);
   const free = stored.filter((photo) => !conflicts.has(photo.id));
-  const chosen = matchPhotos(free, choices, vacantUnits, units);
+  const matched = matchPhotos(free, choices, vacantUnits, units);
+  const claimed = new Map([...matched].map(([photo, unit]) => [unit, photo]));
+  const queue = free.filter(
+    (photo) => !(photo.id in choices) && !matched.has(photo.id),
+  );
+  // Every dish still without a unit keeps its place, whether or not its photo is here.
+  const queued = new Set(
+    queue.map(({ filename }) => batch.dishPhoto(filename)),
+  );
+  const seated = new Set(
+    stored
+      .filter(({ id }) => matched.has(id) || placedOn(conflicts.get(id), day))
+      .map(({ filename }) => batch.dishPhoto(filename)),
+  );
+  const dishes = batch.dishes.filter(
+    (dish) => queued.has(dish) || !(seated.has(dish) || settled.has(dish.path)),
+  );
+  const openUnits = vacantUnits.filter(
+    (unit) => !claimed.has(unit.id) && !left.has(unit.id),
+  );
+  const ordered = ordering
+    ? pairInOrder(
+        queue.map((photo) => {
+          const dish = batch.dishPhoto(photo.filename);
+          return {
+            ...photo,
+            order: dish && dishes.indexOf(dish),
+          };
+        }),
+        openUnits.map((unit) => unit.id),
+        dishes.length,
+      )
+    : new Map<number, string>();
+  const expected = new Set(
+    onHand.photos
+      .filter(({ id }) => choices[id] !== null)
+      .map(({ filename }) => batch.dishPhoto(filename)),
+  );
+  const absent = dishes.flatMap((dish, place) => {
+    const unit = openUnits[place];
+    return unit && !expected.has(dish) ? [{ dish, unit: unit.id }] : [];
+  });
+  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const chosen = new Map(
+    [...matched, ...ordered].map(([photo, unit]) => [photo, byId.get(unit)!]),
+  );
   const ready = free.flatMap((photo) => {
     const unit = chosen.get(photo.id);
-    return unit
-      ? [{ unit, digest: photo.digest, filename: photo.filename }]
-      : [];
+    if (!unit) return [];
+    const { digest, filename } = photo;
+    const unclear = batch.dishPhoto(filename)?.unclear;
+    return [
+      {
+        unit: unit.id,
+        digest,
+        filename,
+        replaces: unit.photo,
+        ...(unclear ? { unclear } : {}),
+      },
+    ];
   });
-  const unmatched = free.length - ready.length;
+  const filled = new Set(ready.map((photo) => photo.unit));
+  const open = vacantUnits.filter((unit) => !filled.has(unit.id));
+  const passedOver = new Set([...left, ...absent.map(({ unit }) => unit)]);
+  const blank = ordering ? open.filter((unit) => passedOver.has(unit.id)) : [];
+  const settle = (dish: DishPhoto) =>
+    setSettled((previous) => new Set([...previous, dish.path]));
 
   return {
-    onHand,
+    onHand: {
+      ...onHand,
+      remove: (id) => {
+        // The dish has its unit already, so taking its photo off the list opens no gap.
+        const photo = onHand.photos.find((item) => item.id === id);
+        const dish = photo && batch.dishPhoto(photo.filename);
+        if (dish && placedOn(conflicts.get(id), day)) settle(dish);
+        onHand.remove(id);
+      },
+    },
     inbox,
+    batch,
     units,
-    assigned,
     conflicts,
     chosen,
-    choose: (photo, unit) =>
-      setChoices((current) => ({ ...current, [photo]: unit })),
+    claimed,
+    choose: (photo, unit) => {
+      setChoices((current) => ({ ...current, [photo]: unit }));
+      if (unit !== null) setLeft(without(left, unit));
+    },
     fillInOrder: () => {
-      const claimed = new Set(chosen.values());
-      const waiting = free.filter((photo) => !chosen.has(photo.id));
-      const vacant = vacantUnits
-        .filter((unit) => !claimed.has(unit.id))
-        .map((unit) => unit.id);
-      setChoices({
-        ...choices,
-        ...Object.fromEntries(pairInOrder(waiting, vacant)),
-      });
+      setOrdering(true);
+      // A photo whose unit was cleared takes one again.
+      setChoices((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([, unit]) => unit !== null),
+        ),
+      );
+    },
+    inOrder: new Set(ordered.keys()),
+    blank,
+    leaveBlank: (unit) => setLeft(new Set([...left, unit])),
+    clearBlank: () => {
+      setLeft(new Set());
+      for (const { dish } of absent) settle(dish);
+    },
+    reload: (latest) => {
+      const now = new Map(latest.map(({ id, photo }) => [id, photo]));
+      setSlots(latest);
+      // Pairs stay as they are shown, so that nothing moves to another unit unseen.
+      setOrdering(false);
+      setChoices((current) => ({
+        ...current,
+        ...Object.fromEntries(
+          [...chosen].map(([photo, unit]) => [
+            photo,
+            now.get(unit.id) === unit.photo ? unit.id : null,
+          ]),
+        ),
+      }));
+      placed.check(stored.map((photo) => photo.digest));
     },
     ready,
-    unmatched,
-    vacant: vacantUnits.filter(
-      (unit) => !ready.some((photo) => photo.unit === unit.id),
-    ).length,
+    unmatched: free.length - ready.length,
+    vacant: open.length - blank.length,
     checkFailed: answered.failed,
     recheck: answered.retry,
     pending:
@@ -133,8 +249,20 @@ export function useObservationPhotos({
       onHand.failed ||
       answered.checking ||
       answered.failed ||
-      conflicts.size > 0,
+      conflicts.size > 0 ||
+      batch.sameName.length > 0,
   };
+}
+
+function placedOn(
+  conflict: PhotoConflict | undefined,
+  day: CalendarDay,
+): boolean {
+  return conflict?.kind === "placed" && conflict.placed.observedOn === day;
+}
+
+function without(units: ReadonlySet<string>, unit: string) {
+  return new Set([...units].filter((item) => item !== unit));
 }
 
 type PlacedAnswer = PlacedPhoto | null | "checking" | "failed";
@@ -201,43 +329,51 @@ function usePlacedPhotos(experiment: string) {
 export function ObservationPhotosField({
   allowPartial = false,
   photos,
+  day,
   disabled,
 }: {
   allowPartial?: boolean;
   photos: ObservationPhotos;
+  day: CalendarDay;
   disabled: boolean;
 }) {
-  const { onHand, units, assigned, conflicts, chosen } = photos;
+  const { batch, blank } = photos;
   return (
     <div className="flex flex-col gap-3">
       <PhotoSourceTabs
         label={m.photo_source()}
-        onHand={onHand}
+        onHand={photos.onHand}
         multiple
+        batchRecords
         disabled={disabled}
         inbox={photos.inbox}
-        annotate={(photo) => {
-          const conflict = conflicts.get(photo.id);
-          if (conflict) return <ConflictTag conflict={conflict} />;
-          return (
-            <UnitChoice
-              photo={photo}
-              units={units}
-              assigned={assigned}
-              unavailable={
-                new Set([
-                  ...[...chosen]
-                    .filter(([id]) => id !== photo.id)
-                    .map(([, unit]) => unit),
-                ])
-              }
-              value={chosen.get(photo.id) ?? null}
-              disabled={disabled}
-              onChange={(unit) => photos.choose(photo.id, unit)}
-            />
-          );
-        }}
+        annotate={(photo) => (
+          <PhotoPlace
+            photo={photo}
+            photos={photos}
+            day={day}
+            disabled={disabled}
+          />
+        )}
       />
+      <PhotoBatchNotice batch={batch} />
+      {blank.length > 0 ? (
+        <Alert
+          type="info"
+          title={m.observation_photos_left_blank({
+            units: formatList(blank.map((unit) => unit.code)),
+          })}
+          action={
+            <Button
+              size="small"
+              disabled={disabled}
+              onClick={photos.clearBlank}
+            >
+              {m.observation_photos_use_blank()}
+            </Button>
+          }
+        />
+      ) : null}
       {photos.checkFailed ? (
         <Alert
           type="error"
@@ -281,11 +417,111 @@ export function ObservationPhotosField({
   );
 }
 
+/** Where a stored photo goes, with what helps to check it is the right dish. */
+function PhotoPlace({
+  photo,
+  photos,
+  day,
+  disabled,
+}: {
+  photo: PhotoOnHand;
+  photos: ObservationPhotos;
+  day: CalendarDay;
+  disabled: boolean;
+}) {
+  if (photo.state.status !== "stored") return null;
+  const conflict = photos.conflicts.get(photo.id);
+  if (conflict) return <ConflictTag conflict={conflict} />;
+  const unit = photos.chosen.get(photo.id);
+  const dish = photos.batch.dishPhoto(photo.filename);
+  return (
+    <>
+      {dish?.unclear ? <UnclearPhotoTag reason={dish.reason} /> : null}
+      {unit?.previous && unit.previous.observedOn < day ? (
+        <PreviousPhoto
+          unit={unit.code}
+          digest={photo.state.digest}
+          previous={unit.previous}
+        />
+      ) : null}
+      {unit && photos.inOrder.has(photo.id) ? (
+        <ActionIcon
+          icon={ListEnd}
+          size="small"
+          disabled={disabled}
+          title={m.observation_photos_leave_blank({ unit: unit.code })}
+          onClick={() => photos.leaveBlank(unit.id)}
+        />
+      ) : null}
+      <Select
+        aria-label={m.observation_photos_unit_label({ file: photo.filename })}
+        className="w-28 mobile:w-44"
+        size="small"
+        variant="filled"
+        allowClear
+        disabled={disabled}
+        placeholder={m.observation_photos_unmatched()}
+        options={photos.units.map((option) => ({
+          label:
+            option.photo === null
+              ? option.code
+              : m.observation_replace_unit({ code: option.code }),
+          value: option.id,
+          disabled: (photos.claimed.get(option.id) ?? photo.id) !== photo.id,
+        }))}
+        value={unit?.id ?? null}
+        onChange={(next) => photos.choose(photo.id, next)}
+      />
+    </>
+  );
+}
+
+/** The unit's last photo, enlarged next to the one about to join it. */
+function PreviousPhoto({
+  unit,
+  digest,
+  previous,
+}: {
+  unit: string;
+  digest: string;
+  previous: NonNullable<PhotoSlot["previous"]>;
+}) {
+  const label = m.observation_photos_previous({
+    unit,
+    day: formatDay(previous.observedOn),
+  });
+  return (
+    <span className="max-mobile:hidden">
+      <HelpTip
+        title={
+          <span className="flex gap-2">
+            {[
+              { digest: previous.digest, caption: label },
+              { digest, caption: m.observation_photos_this_photo() },
+            ].map((shown) => (
+              <span key={shown.digest} className="flex w-36 flex-col gap-1">
+                <img
+                  alt=""
+                  className="aspect-square w-full object-cover"
+                  src={previewSrc(shown.digest)}
+                />
+                {shown.caption}
+              </span>
+            ))}
+          </span>
+        }
+      >
+        <PreviewThumb src={previewSrc(previous.digest)} alt={label} />
+      </HelpTip>
+    </span>
+  );
+}
+
 function matchPhotos(
   free: readonly StoredOnHand[],
   choices: Readonly<Record<number, string | null>>,
-  vacantUnits: readonly PhotoUnit[],
-  units: readonly PhotoUnit[],
+  vacantUnits: readonly PhotoSlot[],
+  units: readonly PhotoSlot[],
 ): Map<number, string> {
   const claimed = new Set(free.flatMap((photo) => choices[photo.id] ?? []));
   const codes = vacantUnits.map((unit) => unit.code);
@@ -323,45 +559,5 @@ function ConflictTag({ conflict }: { conflict: PhotoConflict }) {
           : m.observation_photos_duplicate_short()}
       </Tag>
     </Tooltip>
-  );
-}
-
-function UnitChoice({
-  photo,
-  units,
-  assigned,
-  unavailable,
-  value,
-  disabled,
-  onChange,
-}: {
-  photo: PhotoOnHand;
-  units: readonly PhotoUnit[];
-  assigned: ReadonlySet<string>;
-  unavailable: ReadonlySet<string>;
-  value: string | null;
-  disabled: boolean;
-  onChange: (unit: string | null) => void;
-}) {
-  if (photo.state.status !== "stored") return null;
-  return (
-    <Select
-      aria-label={m.observation_photos_unit_label({ file: photo.filename })}
-      className="w-28 mobile:w-44"
-      size="small"
-      variant="filled"
-      allowClear
-      disabled={disabled}
-      placeholder={m.observation_photos_unmatched()}
-      options={units.map((unit) => ({
-        label: assigned.has(unit.id)
-          ? m.observation_replace_unit({ code: unit.code })
-          : unit.code,
-        value: unit.id,
-        disabled: unavailable.has(unit.id),
-      }))}
-      value={value}
-      onChange={onChange}
-    />
   );
 }

@@ -2,8 +2,9 @@ import { z } from "zod";
 
 import { resourceIdSchema } from "../identifiers/schema";
 import { imageDigestSchema, imageFilenameSchema } from "../images/schema";
-import { classListSchema, tallySchema } from "../models/classes";
+import { tallySchema } from "../models/classes";
 import { timestampSchema } from "../time";
+import { initialCountSchema, measurementSchema } from "./measurement";
 
 export const experimentIdSchema = z.uuid();
 export const observationIdSchema = z.uuid();
@@ -31,6 +32,11 @@ export const calendarDaySchema = z
   .refine((day) => calendarParts(day) !== null, "Invalid date");
 
 export type CalendarDay = z.infer<typeof calendarDaySchema>;
+
+/** How many days `later` comes after `day`. Dates without a time are read as UTC, so none is short. */
+export function daysAfter(day: CalendarDay, later: CalendarDay): number {
+  return (Date.parse(later) - Date.parse(day)) / 86_400_000;
+}
 
 export function today(): CalendarDay {
   const now = new Date();
@@ -119,6 +125,7 @@ export const experimentSchema = z.strictObject({
   notes: experimentNotesSchema,
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean(),
+  measurement: measurementSchema,
   createdAt: timestampSchema,
 });
 
@@ -156,6 +163,8 @@ export const experimentRequestSchema = z.strictObject({
   notes: experimentNotesSchema.default(""),
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean().default(false),
+  // Omitted, the model's default classes over each unit's first observation.
+  measurement: measurementSchema.optional(),
   treatments: z
     .array(treatmentDesignSchema)
     .min(1, "An experiment needs at least one treatment")
@@ -176,6 +185,7 @@ export const experimentUpdateSchema = z.strictObject({
   notes: experimentNotesSchema,
   inoculatedOn: calendarDaySchema,
   countsUnclear: z.boolean(),
+  measurement: measurementSchema,
   model: resourceIdSchema.optional(),
 });
 
@@ -287,6 +297,17 @@ export const unitBaselinesUpdateSchema = z.strictObject({
 
 export type UnitBaselinesUpdate = z.infer<typeof unitBaselinesUpdateSchema>;
 
+/** Null returns the units to the experiment's default initial count. */
+export const unitInitialCountsUpdateSchema = z.strictObject({
+  experiment: experimentIdSchema,
+  units: unitSelectionSchema,
+  initialCount: initialCountSchema.nullable(),
+});
+
+export type UnitInitialCountsUpdate = z.infer<
+  typeof unitInitialCountsUpdateSchema
+>;
+
 export const unitsReachedSchema = z.strictObject({
   units: z.int().min(0),
 });
@@ -301,18 +322,42 @@ export const unitsTreatmentUpdateSchema = z.strictObject({
 
 export type UnitsTreatmentUpdate = z.infer<typeof unitsTreatmentUpdateSchema>;
 
+const manualRevisionIdSchema = z.uuid();
+
+const manualRecordFields = {
+  // Counts up from 1 within the unit and the day.
+  number: z.int().min(1),
+  recordedAt: timestampSchema,
+  // The author's name at the time. Null for a count from before counts named their author.
+  recordedBy: z.string().nullable(),
+};
+
 export const manualReadingSchema = z.strictObject({
   unit: unitIdSchema,
   observation: observationIdSchema,
   tally: tallySchema,
-  recordedAt: timestampSchema,
+  revisionId: manualRevisionIdSchema,
+  ...manualRecordFields,
 });
 
 export type ManualReading = z.infer<typeof manualReadingSchema>;
 
+/** One entry in the history of a unit's manual count on a day. Entries are never edited or removed. */
+export const manualRevisionSchema = z.strictObject({
+  id: manualRevisionIdSchema,
+  // Null when the count was withdrawn.
+  tally: tallySchema.nullable(),
+  ...manualRecordFields,
+});
+
+export type ManualRevision = z.infer<typeof manualRevisionSchema>;
+
 const manualReadingEntrySchema = z.strictObject({
   unit: unitIdSchema,
   tally: tallySchema.nullable(),
+  // The `revisionId` this entry replaces, or null when no count stood. The entry is refused once
+  // anything else stands, so nobody's count is replaced unseen.
+  expectedRevisionId: manualRevisionIdSchema.nullable(),
 });
 
 export type ManualReadingEntry = z.infer<typeof manualReadingEntrySchema>;
@@ -336,8 +381,9 @@ export const experimentObservationSchema = z.strictObject({
   ordinal: z.int().min(1),
   observedOn: calendarDaySchema,
   note: observationNoteSchema,
-  countedClasses: classListSchema,
   hasRecords: z.boolean(),
+  // Whether a unit takes its baseline on this day, which matters only under `measured_day`.
+  baselineDay: z.boolean(),
 });
 
 export type ExperimentObservation = z.infer<typeof experimentObservationSchema>;
@@ -363,7 +409,6 @@ const observationRequestSchema = z.strictObject({
   experiment: experimentIdSchema,
   observedOn: calendarDaySchema,
   note: observationNoteSchema.default(""),
-  countedClasses: classListSchema.optional(),
 });
 
 export type ObservationRequest = z.infer<typeof observationRequestSchema>;
@@ -371,7 +416,6 @@ export type ObservationRequest = z.infer<typeof observationRequestSchema>;
 export const observationUpdateSchema = observationRefSchema.extend({
   observedOn: calendarDaySchema,
   note: observationNoteSchema,
-  countedClasses: classListSchema,
 });
 
 export type ObservationUpdate = z.infer<typeof observationUpdateSchema>;
@@ -392,6 +436,9 @@ const unitPhotoSchema = z.strictObject({
   unit: unitIdSchema,
   digest: imageDigestSchema,
   filename: imageFilenameSchema,
+  // The photograph the unit holds that day and this one replaces, or null when it holds none. The
+  // photo is refused once the unit holds anything else, so nobody's photo is replaced unseen.
+  replaces: imageDigestSchema.nullable(),
   // Sets unclear on upload; never clears an existing unclear flag.
   unclear: z.boolean().optional(),
 });

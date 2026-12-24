@@ -74,14 +74,15 @@ export const getAnnotationRevision = createServerFn({ method: "GET" })
 export const restoreAnnotation = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(annotationRestoreSchema)
-  .handler(async ({ data, context }) => ({
-    revisionId: await restoreAnnotationRevision(
+  .handler(async ({ data, context }) => {
+    const revisionId = await restoreAnnotationRevision(
       data,
       data.revisionId,
       data.expectedRevisionId,
       context.user.id,
-    ),
-  }));
+    );
+    return { revisionId };
+  });
 
 export const retrySampleInference = createServerFn({ method: "POST" })
   .middleware([signedIn])

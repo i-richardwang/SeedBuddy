@@ -81,9 +81,13 @@ function tidy(text: string): string {
 }
 
 const UNWRITABLE = /[\\/:*?"<>|\p{Cc}]/gu;
-const EXTENSION = ".xlsx";
 
-export function workbookFilename(name: string, fallback: string): string {
+export function spreadsheetFilename(
+  name: string,
+  fallback: string,
+  extension: "xlsx" | "csv",
+  suffix = "",
+): string {
   const written = tidy(name.replace(UNWRITABLE, " "));
-  return `${written.length > 0 ? written : fallback}${EXTENSION}`;
+  return `${written.length > 0 ? written : fallback}${suffix}.${extension}`;
 }

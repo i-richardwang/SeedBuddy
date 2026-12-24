@@ -6,6 +6,7 @@ import {
   createTagSchema,
   renameTagSchema,
   sampleSelectionSchema,
+  sampleSourceSchema,
   splitSchema,
   tagRefSchema,
   tagSchema,
@@ -32,7 +33,14 @@ export const corpusCommands = {
     scopes: ["models"],
     destructive: true,
     input: splitSchema,
-    output: z.null(),
+    output: z.strictObject({ updated: z.int() }),
+  }),
+  setSource: defineCommand({
+    name: "set-model-sample-source",
+    scopes: ["models"],
+    destructive: true,
+    input: sampleSourceSchema,
+    output: z.strictObject({ added: z.int() }),
   }),
   createTag: defineCommand({
     name: "create-model-tag",
