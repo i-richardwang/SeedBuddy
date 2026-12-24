@@ -13,13 +13,13 @@ import { imageBlobKey } from "../images/keys";
 import { blobExists } from "../infra/blobs/store";
 import { addInboxPhoto, listInboxPhotos } from "../photos/public";
 import { experimentObservationImageDetail } from "../queries/experiment-observation-image-detail";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { signInAs } from "../testing/auth";
 import {
   assignImages,
   createExperiment,
   INOCULATED,
   placePhotos,
+  recordsOf,
   unitsOf,
 } from "../testing/experiments";
 import { countedImageResult, imageDigest, storeTexts } from "../testing/images";
@@ -145,9 +145,7 @@ test("image assignment rejects duplicate units and reused images", async () => {
       },
     ]);
   }
-  expect((await experimentRecordsDetail(experiment.id))?.images).toHaveLength(
-    1,
-  );
+  expect((await recordsOf(experiment.id)).images).toHaveLength(1);
 });
 
 test("a filled cell can be given a different image", async () => {
@@ -213,8 +211,8 @@ test("a filled cell can be given a different image", async () => {
     ).assigned,
   ).toBe(1);
 
-  const records = await experimentRecordsDetail(experiment.id);
-  const byUnit = new Map(records!.images.map((image) => [image.unit, image]));
+  const records = await recordsOf(experiment.id);
+  const byUnit = new Map(records.images.map((image) => [image.unit, image]));
   expect(byUnit.get(units.get("A-1")!)?.digest).toBe(third);
   expect(byUnit.get(units.get("A-1")!)?.filename).toBe("third.jpg");
   expect(byUnit.get(units.get("A-2")!)?.digest).toBe(other);
@@ -231,10 +229,8 @@ test("a filled cell can be given a different image", async () => {
       },
     ],
   });
-  const after = await experimentRecordsDetail(experiment.id);
-  const afterByUnit = new Map(
-    after!.images.map((image) => [image.unit, image]),
-  );
+  const after = await recordsOf(experiment.id);
+  const afterByUnit = new Map(after.images.map((image) => [image.unit, image]));
   expect(afterByUnit.get(units.get("A-1")!)?.digest).toBe(third);
   expect(afterByUnit.get(units.get("A-2")!)?.digest).toBe(first);
 });
@@ -270,7 +266,7 @@ test("an assignment can be unassigned and the image given to another unit", asyn
       },
     ],
   });
-  const after = (await experimentRecordsDetail(experiment.id))!;
+  const after = await recordsOf(experiment.id);
   const unitCodes = new Map(after.units.map((unit) => [unit.id, unit.code]));
   const images = new Map(
     after.images.map((image) => [unitCodes.get(image.unit)!, image.id]),
@@ -310,8 +306,8 @@ test("an assignment can be unassigned and the image given to another unit", asyn
     ],
   });
 
-  const records = await experimentRecordsDetail(experiment.id);
-  expect(records?.images.map((image) => image.unit)).toEqual([
+  const records = await recordsOf(experiment.id);
+  expect(records.images.map((image) => image.unit)).toEqual([
     units.get("A-2")!,
   ]);
   expect(await blobExists(imageBlobKey(await imageDigest("w-a2")))).toBeTrue();
@@ -339,7 +335,7 @@ test("analyzes images for the observation's model and exposes tallies", async ()
   const d2 = await imageDigest("c-d2");
 
   const stateOf = async (digest: string) =>
-    (await experimentRecordsDetail(experiment.id))?.images.find(
+    (await recordsOf(experiment.id)).images.find(
       (image) => image.digest === digest,
     )?.state;
   expect([await stateOf(d1), await stateOf(d2)]).toEqual([
@@ -356,10 +352,10 @@ test("analyzes images for the observation's model and exposes tallies", async ()
     { versionId: version.id, digest: d2 },
     "no unit found",
   );
-  const records = await experimentRecordsDetail(experiment.id);
-  const codes = new Map(records!.units.map((unit) => [unit.id, unit.code]));
+  const records = await recordsOf(experiment.id);
+  const codes = new Map(records.units.map((unit) => [unit.id, unit.code]));
   expect(
-    records?.images
+    records.images
       .map((image) => [
         codes.get(image.unit)!,
         image.state,
@@ -372,7 +368,7 @@ test("analyzes images for the observation's model and exposes tallies", async ()
     ["D-2", "failed", null, "no unit found"],
   ]);
 
-  const after = (await experimentRecordsDetail(experiment.id))!;
+  const after = await recordsOf(experiment.id);
   const unitCodes = new Map(after.units.map((unit) => [unit.id, unit.code]));
   const images = new Map(
     after.images.map((image) => [unitCodes.get(image.unit)!, image.id]),
@@ -431,9 +427,9 @@ test("an observation day is recorded with its photographs, or not at all", async
     ],
   });
   expect(day.hasRecords).toBeTrue();
-  const records = await experimentRecordsDetail(experiment.id);
-  expect(records?.observations.map((item) => item.id)).toEqual([day.id]);
-  expect(records?.images.map((image) => image.observation)).toEqual([
+  const records = await recordsOf(experiment.id);
+  expect(records.observations.map((item) => item.id)).toEqual([day.id]);
+  expect(records.images.map((image) => image.observation)).toEqual([
     day.id,
     day.id,
   ]);
@@ -454,7 +450,7 @@ test("an observation day is recorded with its photographs, or not at all", async
     }),
   ).rejects.toThrow(ExperimentObservationImageConflictError);
   expect(
-    (await experimentRecordsDetail(experiment.id))?.observations,
+    (await recordsOf(experiment.id)).observations,
     "a refused photograph leaves no empty day behind",
   ).toHaveLength(1);
 });
@@ -494,7 +490,7 @@ describe("a photograph names the one it replaces", () => {
           owner,
         ),
       held: async () => {
-        const { images } = (await experimentRecordsDetail(experiment.id))!;
+        const { images } = await recordsOf(experiment.id);
         const codeOf = new Map([...units].map(([code, id]) => [id, code]));
         return Object.fromEntries(
           images.map(({ unit, digest }) => [codeOf.get(unit)!, digest]),

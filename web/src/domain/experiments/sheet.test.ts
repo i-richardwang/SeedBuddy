@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ExperimentRecords } from "./read-model";
+import { experimentResult, unitRow } from "./result";
 import type { Experiment } from "./schema";
-import { sheetRows, unitRow } from "./sheet";
+import { sheetRows } from "./sheet";
 import {
   counted,
   event,
@@ -234,7 +235,7 @@ describe("a unit's row of the sheet", () => {
         }),
       ],
     });
-    const row = unitRow(source, "t1");
+    const row = unitRow(experimentResult(source), "t1");
     expect(row).toMatchObject({
       experiment,
       treatment: { id: "treated" },
@@ -253,6 +254,6 @@ describe("a unit's row of the sheet", () => {
   });
 
   test("is nothing for a unit the experiment does not have", () => {
-    expect(unitRow(scenario(), "stranger")).toBeNull();
+    expect(unitRow(experimentResult(scenario()), "stranger")).toBeNull();
   });
 });

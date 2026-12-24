@@ -21,6 +21,7 @@ import {
   imageAnalysisStateSchema,
   MAX_UNIT_PAGE_SIZE,
   MAX_UNIT_QUERY_LENGTH,
+  type ManualReading,
   manualReadingSchema,
   manualRevisionSchema,
   observationIdSchema,
@@ -55,6 +56,9 @@ const observationImageCellSchema = z.strictObject({
   detectionTally: tallySchema.nullable(),
   // What the version can find: a class outside it is unread, not zero.
   detectionClasses: z.array(classNameSchema),
+  // Which version's detection it is, and the part of the photograph that version read.
+  detectionVersionId: z.string().nullable(),
+  framingDigest: z.string().nullable(),
   // Null unless an unreviewed detection found boxes. Reads of a whole experiment leave it out.
   uncertainty: detectionUncertaintySchema.nullable(),
   hasPendingAi: z.boolean(),
@@ -63,6 +67,8 @@ const observationImageCellSchema = z.strictObject({
   annotationRevisionId: z.uuid().nullable(),
   error: z.string().nullable(),
   unclear: z.boolean(),
+  // Where the dish is, to compare two days by. Null for a model that reads whole photographs.
+  dish: dishCircleSchema.nullable(),
 });
 
 export type ObservationImageCell = z.infer<typeof observationImageCellSchema>;
@@ -72,33 +78,37 @@ const experimentBinding = {
   effectiveVersionId: z.string().nullable(),
 };
 
+const designObservationSchema = experimentObservationSchema.extend({
+  // What the day counts: the measurement's numerator classes, except in a result kept from before
+  // an experiment had one measurement, where days could differ.
+  numeratorClasses: z.array(classNameSchema).min(1),
+});
+
+export type DesignObservation = z.infer<typeof designObservationSchema>;
+
 const experimentDesignSchema = z.strictObject({
   ...experimentBinding,
   defaultVersionId: z.string().nullable(),
   experiment: experimentSchema,
   treatments: z.array(treatmentSchema),
-  observations: z.array(experimentObservationSchema),
+  observations: z.array(designObservationSchema),
 });
 
 export type ExperimentDesign = z.infer<typeof experimentDesignSchema>;
 
 /** Everything an experiment's results are worked out from. */
-export const experimentRecordsSchema = experimentDesignSchema.extend({
-  units: z.array(unitSchema),
-  images: z.array(observationImageCellSchema),
-  manualReadings: z.array(manualReadingSchema),
-});
-
-export type ExperimentRecords = z.infer<typeof experimentRecordsSchema>;
+export interface ExperimentRecords extends ExperimentDesign {
+  units: Unit[];
+  images: ObservationImageCell[];
+  manualReadings: ManualReading[];
+}
 
 const unitObservationSchema = z.strictObject({
-  observation: experimentObservationSchema,
+  observation: designObservationSchema,
   image: observationImageCellSchema
     .extend({
       width: z.int().positive(),
       height: z.int().positive(),
-      // Where the dish is, to compare two days by. Null for a model that reads whole photos, and once archived.
-      dish: dishCircleSchema.nullable(),
     })
     .nullable(),
   manual: manualReadingSchema.nullable(),
@@ -136,7 +146,7 @@ const experimentObservationImageSchema = z.strictObject({
   observation: experimentObservationSchema,
   model: modelSchema,
   review: reviewSchema,
-  // Null once archived: the pinned evidence no longer depends on the framing.
+  // Null once archived, when it can no longer be corrected.
   dish: dishStateSchema.nullable(),
   effectiveVersionId: z.string().nullable(),
   canInfer: z.boolean(),
@@ -154,27 +164,6 @@ const dayRecordSchema = z.strictObject({
 });
 export type DayRecord = z.infer<typeof dayRecordSchema>;
 
-const unitDetailSchema = z.strictObject({
-  experiment: experimentSchema,
-  unit: unitSchema,
-  treatments: z.array(treatmentSchema),
-  navigation: unitNavigationSchema,
-  removable: z.boolean(),
-  observations: z.array(unitObservationSchema),
-  observation: observationIdSchema.nullable(),
-  // Who made the manual count and culture events of that day, where that is known.
-  records: z.array(dayRecordSchema),
-  // Every manual count of that day, newest first, including those withdrawn.
-  manualHistory: z.array(manualRevisionSchema),
-  shown: experimentObservationImageSchema.nullable(),
-});
-
-export type UnitDetail = z.infer<typeof unitDetailSchema>;
-
-// Returns `instead` with a fallback treatment filter (or null for all) when the requested filter excludes this unit.
-export type UnitDetailRead =
-  UnitDetail | { instead: Pick<UnitNavigation, "treatment"> };
-
 export const experimentOverviewSchema = z.strictObject({
   ...experimentBinding,
   pendingAiImages: z.int().nonnegative(),
@@ -187,19 +176,19 @@ export const experimentOverviewSchema = z.strictObject({
 
 export type ExperimentOverview = z.infer<typeof experimentOverviewSchema>;
 
-const cellReadingSchema = z.strictObject({
+export const cellReadingSchema = z.strictObject({
   count: z.int().min(0),
   source: z.enum([...REVIEW_SOURCES, "manual"]),
 });
 export type CellReading = z.infer<typeof cellReadingSchema>;
 
-const exclusionSchema = z.discriminatedUnion("reason", [
+export const exclusionSchema = z.discriminatedUnion("reason", [
   z.strictObject({ reason: z.literal("event"), event: cultureEventSchema }),
   z.strictObject({ reason: z.literal("unclear") }),
 ]);
 export type Exclusion = z.infer<typeof exclusionSchema>;
 
-const statisticSchema = z.strictObject({
+export const statisticSchema = z.strictObject({
   n: z.int().min(1),
   mean: z.number(),
   sd: z.number().nullable(),
@@ -294,15 +283,22 @@ const countDropSchema = z.strictObject({
 
 export type CountDrop = z.infer<typeof countDropSchema>;
 
-const sheetCellSchema = z.strictObject({
-  observation: observationIdSchema,
+/** What a unit reads on one day. */
+const ratedDaySchema = z.strictObject({
   reading: cellReadingSchema.nullable(),
   unfoundClasses: z.array(classNameSchema),
   exclusion: exclusionSchema.nullable(),
   // Null on a day the measurement gives no rate: the baseline day itself and those before it.
   denominator: denominatorSchema.nullable(),
   rate: z.number().nullable(),
+  // A warning only: the day's count and rate stand.
   countDrop: countDropSchema.nullable(),
+});
+
+export type RatedDay = z.infer<typeof ratedDaySchema>;
+
+const sheetCellSchema = ratedDaySchema.extend({
+  observation: observationIdSchema,
   image: cellImageSchema.nullable(),
   manual: cellManualSchema.nullable(),
 });
@@ -316,6 +312,32 @@ const sheetRowSchema = z.strictObject({
 });
 
 export type SheetRow = z.infer<typeof sheetRowSchema>;
+
+const unitDetailSchema = z.strictObject({
+  experiment: experimentSchema,
+  unit: unitSchema,
+  treatments: z.array(treatmentSchema),
+  navigation: unitNavigationSchema,
+  removable: z.boolean(),
+  observations: z.array(unitObservationSchema),
+  // What the unit reads on each of those days, in the same order.
+  analysis: z.strictObject({
+    days: z.array(ratedDaySchema),
+    baseline: unitBaselineSchema.nullable(),
+  }),
+  observation: observationIdSchema.nullable(),
+  // Who made the manual count and culture events of that day, where that is known.
+  records: z.array(dayRecordSchema),
+  // Every manual count of that day, newest first, including those withdrawn.
+  manualHistory: z.array(manualRevisionSchema),
+  shown: experimentObservationImageSchema.nullable(),
+});
+
+export type UnitDetail = z.infer<typeof unitDetailSchema>;
+
+// Returns `instead` with a fallback treatment filter (or null for all) when the requested filter excludes this unit.
+export type UnitDetailRead =
+  UnitDetail | { instead: Pick<UnitNavigation, "treatment"> };
 
 export const unitPageRequestSchema = z.strictObject({
   treatment: treatmentIdSchema.nullable().default(null),
@@ -359,7 +381,8 @@ export type ExperimentView = z.infer<typeof experimentViewSchema>;
 
 export type ExperimentViewRead =
   | { tab: "units"; units: UnitPage }
-  | { tab: "summary"; summary: ExperimentSummary }
+  // The fingerprint tells a later reading of the evidence whether it still shows this summary.
+  | { tab: "summary"; summary: ExperimentSummary; fingerprint: string }
   | { tab: "treatments" };
 
 export const experimentPageRequestSchema = z.strictObject({
@@ -382,7 +405,7 @@ const treatmentFrameSchema = treatmentSchema.extend({
 export type TreatmentFrame = z.infer<typeof treatmentFrameSchema>;
 
 // available: units on bench this day; vacant: available units without a photo.
-const observationFrameSchema = experimentObservationSchema.extend({
+const observationFrameSchema = designObservationSchema.extend({
   // Classes answered by every manual reading, or null when no manual counts exist.
   manualCoverage: z.array(classNameSchema).nullable(),
   photographed: z.int().min(0),
@@ -454,7 +477,7 @@ export const unitRowOverviewSchema = z.strictObject({
   experiment: experimentSchema,
   treatment: treatmentSchema,
   unit: unitSchema,
-  observations: z.array(experimentObservationSchema),
+  observations: z.array(designObservationSchema),
   rateKind: rateKindSchema,
   cells: z.array(sheetCellSchema),
   baseline: unitBaselineSchema.nullable(),

@@ -7,7 +7,7 @@ import { z } from "zod";
 import historicalClaim from "../../tests/fixtures/contracts/training-claim.json";
 import journal from "../drizzle/meta/_journal.json";
 import { detectionResultSchema } from "../src/domain/detection/schema";
-import { sheetRows } from "../src/domain/experiments/sheet";
+import { experimentResult } from "../src/domain/experiments/result";
 import {
   DEFAULT_MODEL_ANNOTATION,
   modelVersionSchema,
@@ -19,10 +19,10 @@ import {
 } from "../src/server/annotations/public";
 import { addModelSamples, setSampleSplit } from "../src/server/corpus/samples";
 import { setExperimentVersionPin } from "../src/server/experiments/lifecycle";
+import { experimentDesign } from "../src/server/experiments/public";
 import type { Executor } from "../src/server/infra/db/client";
 import { connect } from "../src/server/infra/db/connection";
 import { modelVersions as modelVersionsCheck } from "../src/server/infra/db/schema";
-import { experimentDesign } from "../src/server/queries/experiment-design";
 import { experimentRecords } from "../src/server/queries/experiment-records";
 import { versionOptions } from "../src/server/queries/model-options";
 
@@ -334,10 +334,11 @@ test("0022 collapses legacy datasets into non-null model samples, tags, and scop
 
 async function historicalReading(experiment: string, db: Executor) {
   const design = await experimentDesign(experiment, db);
-  const records = await experimentRecords(design!, db);
-  const cell = sheetRows(records)[0]!.cells[0]!;
-  const workbook = experimentWorkbook(records, "2026-01-03");
-  return { reading: cell.reading, workbook };
+  const result = experimentResult(await experimentRecords(design!, db));
+  return {
+    reading: result.rows[0]!.cells[0]!.reading,
+    workbook: experimentWorkbook(result, "2026-01-03", null),
+  };
 }
 
 async function verifyFullUpgrade(url: string, populated: boolean) {
@@ -497,7 +498,7 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
         // Expose 0021's observation binding, counted classes and unclear membership to the
         // production reader. There is no pin, archive or framing state in 0021.
         await tx.execute(sql`create temp view experiments as select e.*,
-        o.model_id, null::text as pinned_version_id, null::timestamptz as archived_at, false as archived,
+        o.model_id, null::text as pinned_version_id, null::timestamptz as archived_at, null::uuid as archived_release_id,
         o.counted_classes as numerator_classes, 'measured_day'::text as baseline_mode,
         o.counted_classes as denominator_classes, null::integer as default_initial_count,
         false as sync_samples
@@ -528,11 +529,15 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
         await tx.execute(
           sql`create temp view manual_reading_heads as select experiment_id, unit_id, observation_id, gen_random_uuid() as revision_id, tally, recorded_at, null::text as recorded_by from public.experiment_manual_readings`,
         );
+        await tx.execute(
+          sql`create temp view experiment_manual_reading_revisions as select revision_id as id, 1 as sequence,
+            experiment_id, unit_id, observation_id from pg_temp.manual_reading_heads`,
+        );
         const reading = await historicalReading(exp, tx);
         await tx.execute(
           sql`drop view pg_temp.experiments, pg_temp.models, pg_temp.experiment_units, pg_temp.images, pg_temp.model_versions,
             pg_temp.annotation_heads, pg_temp.inference_outcomes, pg_temp.inference_attempts,
-            pg_temp.experiment_culture_events, pg_temp.manual_reading_heads`,
+            pg_temp.experiment_culture_events, pg_temp.experiment_manual_reading_revisions, pg_temp.manual_reading_heads`,
         );
         expect(reading.reading).toMatchObject({
           source: "detection",

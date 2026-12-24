@@ -24,7 +24,6 @@ import { ClassInvalidError } from "../../domain/models/errors";
 import { database } from "../infra/db/client";
 import { experimentManualReadingRevisions, users } from "../infra/db/schema";
 import { createModel } from "../models/registry";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { signInAs } from "../testing/auth";
 import {
   assignImages,
@@ -32,6 +31,7 @@ import {
   createExperiment,
   enterCounts,
   INOCULATED,
+  recordsOf,
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
@@ -86,7 +86,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
     ].sort(),
   );
 
-  const records = (await experimentRecordsDetail(experiment.id))!;
+  const records = await recordsOf(experiment.id);
   expect(
     records.observations.map((item) => [item.observedOn, item.hasRecords]),
   ).toEqual([
@@ -118,7 +118,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
       },
     ],
   });
-  const recounted = (await experimentRecordsDetail(experiment.id))!;
+  const recounted = await recordsOf(experiment.id);
   expect(
     unitReading(
       observationCells(recounted.images, recounted.manualReadings),
@@ -149,7 +149,7 @@ test("a unit counted by hand has a number with no photograph, and the count outr
       { unit: units.get("A-2")!, tally: null },
     ],
   });
-  const corrected = (await experimentRecordsDetail(experiment.id))!;
+  const corrected = await recordsOf(experiment.id);
   expect(
     corrected.manualReadings
       .filter((item) => item.observation === day14.id)
@@ -201,9 +201,7 @@ test("a count answers what its experiment measures, in the model's classes", asy
       readings: [{ unit, tally: { ungerminated: 4, germinated: 0 } }],
     }),
   ).rejects.toThrow(ObservationNotFoundError);
-  expect(
-    (await experimentRecordsDetail(experiment.id))!.manualReadings,
-  ).toEqual([]);
+  expect((await recordsOf(experiment.id)).manualReadings).toEqual([]);
 });
 
 test("a count is refused only where it lacks a class the day needs", async () => {
@@ -382,7 +380,7 @@ test("a new model cannot reinterpret existing manual counts", async () => {
   await expect(updateExperiment(update)).rejects.toThrow(
     ExperimentModelConflictError,
   );
-  const records = (await experimentRecordsDetail(experiment.id))!;
+  const records = await recordsOf(experiment.id);
   expect(records.experiment.modelId).toBe(version.modelId);
   expect(records.manualReadings[0]!.tally).toEqual({
     ungerminated: 4,
@@ -473,7 +471,7 @@ test("every count, correction and withdrawal stays in the history, with who made
     [2, { germinated: 8 }, second.name],
     [1, { germinated: 7 }, first.name],
   ]);
-  expect(recounted!.revisionId).toBe(entries[0]!.id);
+  expect(recounted.revisionId).toBe(entries[0]!.id);
   expect(await history("A-2")).toHaveLength(1);
 
   // Each revision follows the one before it, across the withdrawal too.
@@ -488,13 +486,10 @@ test("every count, correction and withdrawal stays in the history, with who made
     ...stored.slice(0, -1).map((row) => row.id),
   ]);
 
-  // Deleting an account forgets the name and nothing else.
+  // The history keeps the names it was written with, whatever becomes of the accounts.
+  await db.update(users).set({ name: "Renamed" }).where(eq(users.id, first.id));
   await db.delete(users).where(eq(users.id, second.id));
-  expect(await history("A-1")).toEqual(
-    entries.map((entry) =>
-      entry.recordedBy === second.name ? { ...entry, recordedBy: null } : entry,
-    ),
-  );
+  expect(await history("A-1")).toEqual(entries);
 });
 
 test("a count that says nothing new adds no revision", async () => {

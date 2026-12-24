@@ -4,12 +4,13 @@ ALTER TABLE "models" ADD COLUMN "numerator_classes" jsonb;
 --> statement-breakpoint
 ALTER TABLE "models" ADD COLUMN "denominator_classes" jsonb;
 --> statement-breakpoint
--- The seed detector counted every viable seed so that a first day gave a denominator. What its
--- experiments ask for is how many germinated.
+-- The seed detector came counting every viable seed, so that a first day gave a denominator. What its
+-- experiments ask for is how many germinated. A default somebody chose for themselves stays.
 UPDATE models SET
   denominator_classes = counted_classes,
   numerator_classes = CASE
-    WHEN id = 'seed-detector' AND classes @> '["germinated"]' THEN '["germinated"]'::jsonb
+    WHEN id = 'seed-detector' AND classes @> '["germinated"]'
+      AND counted_classes = '["ungerminated","germinated","dead"]' THEN '["germinated"]'::jsonb
     ELSE counted_classes
   END;
 --> statement-breakpoint
@@ -35,14 +36,15 @@ ALTER TABLE "experiments" ADD COLUMN "default_initial_count" integer;
 --> statement-breakpoint
 -- Every existing rate divides by the first day's classes, on whichever day a unit takes its
 -- baseline, so that day gives the denominator. The last day shows what the experiment came to
--- measure. A single day served as both; for the seed detector it was the denominator.
+-- measure. A single day served as both; for the seed detector it was the denominator, provided it
+-- counted germinated seeds at all.
 UPDATE experiments e SET
   baseline_mode = 'measured_day',
   denominator_classes = coalesce(days.first_classes, m.denominator_classes),
   numerator_classes = CASE
     WHEN days.total = 0 THEN m.numerator_classes
     WHEN days.total = 1 AND m.id = 'seed-detector' AND m.classes @> '["germinated"]'
-      AND jsonb_array_length(days.first_classes) > 1 THEN '["germinated"]'::jsonb
+      AND days.first_classes @> '["germinated"]' AND jsonb_array_length(days.first_classes) > 1 THEN '["germinated"]'::jsonb
     ELSE days.last_classes
   END
 FROM models m, (
@@ -63,16 +65,23 @@ ALTER TABLE "experiments" ADD CONSTRAINT "experiments_numerator_classes_check" C
 --> statement-breakpoint
 ALTER TABLE "experiments" ADD CONSTRAINT "experiments_measurement_check" CHECK (case "experiments"."baseline_mode"
         when 'measured_day' then "experiments"."denominator_classes" is not null and jsonb_typeof("experiments"."denominator_classes") = 'array' and jsonb_array_length("experiments"."denominator_classes") > 0 and "experiments"."default_initial_count" is null
-        when 'fixed_count' then "experiments"."denominator_classes" is null and "experiments"."default_initial_count" is not null and "experiments"."default_initial_count" >= 1
+        when 'fixed_count' then "experiments"."denominator_classes" is null and "experiments"."default_initial_count" is not null and "experiments"."default_initial_count" between 1 and 100000
         when 'same_day' then "experiments"."denominator_classes" is not null and jsonb_typeof("experiments"."denominator_classes") = 'array' and jsonb_array_length("experiments"."denominator_classes") > 0 and "experiments"."denominator_classes" @> "experiments"."numerator_classes" and "experiments"."default_initial_count" is null
         else false
       end);
 --> statement-breakpoint
+-- One measurement cannot say what days that counted different classes said. Each day keeps its own
+-- list until the application has kept the results it gave as a release, before it first starts
+-- (`upgradeLegacyResults`). Nothing writes the column after that.
 ALTER TABLE "experiment_observations" DROP CONSTRAINT "experiment_observations_counted_classes_check";
 --> statement-breakpoint
-ALTER TABLE "experiment_observations" DROP COLUMN "counted_classes";
+ALTER TABLE "experiment_observations" RENAME COLUMN "counted_classes" TO "legacy_counted_classes";
+--> statement-breakpoint
+ALTER TABLE "experiment_observations" ALTER COLUMN "legacy_counted_classes" DROP NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "experiment_observations" ADD CONSTRAINT "experiment_observations_legacy_classes_check" CHECK ("experiment_observations"."legacy_counted_classes" is null or (jsonb_typeof("experiment_observations"."legacy_counted_classes") = 'array' and jsonb_array_length("experiment_observations"."legacy_counted_classes") > 0));
 --> statement-breakpoint
 -- What one unit started with, where it differs from the experiment's default.
 ALTER TABLE "experiment_units" ADD COLUMN "initial_count" integer;
 --> statement-breakpoint
-ALTER TABLE "experiment_units" ADD CONSTRAINT "experiment_units_initial_count_check" CHECK ("experiment_units"."initial_count" is null or "experiment_units"."initial_count" >= 1);
+ALTER TABLE "experiment_units" ADD CONSTRAINT "experiment_units_initial_count_check" CHECK ("experiment_units"."initial_count" is null or "experiment_units"."initial_count" between 1 and 100000);

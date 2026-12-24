@@ -19,6 +19,8 @@ function held(unit: string, tally: ManualReading["tally"]): ManualReading {
     tally,
     recordedAt: "2026-09-01T00:00:00.000Z",
     revisionId: `revision-of-${unit}`,
+    number: 1,
+    recordedBy: null,
   };
 }
 

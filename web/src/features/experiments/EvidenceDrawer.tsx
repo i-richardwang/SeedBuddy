@@ -14,14 +14,13 @@ import type { Statistic } from "../../domain/experiments/read-model";
 import type {
   Experiment,
   ExperimentObservation,
-  Treatment,
 } from "../../domain/experiments/schema";
 import type { SummaryMeasure } from "../../domain/experiments/statistic";
-import { getTreatmentEvidence } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { Absent } from "../../ui/Absent";
-import { found } from "../../ui/found";
+import { Alert } from "../../ui/kit/Alert";
 import { Block } from "../../ui/kit/Block";
+import { Button } from "../../ui/kit/Button";
 import { Descriptions, DescriptionsItem } from "../../ui/kit/Descriptions";
 import { Drawer } from "../../ui/kit/Drawer";
 import { SectionHeader } from "../../ui/kit/SectionHeader";
@@ -37,58 +36,59 @@ import {
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { formatList } from "../../ui/lists";
-import { countedClassesLabel } from "../../ui/model-names";
 import { formatCount, formatDecimalChange, formatRate } from "../../ui/numbers";
 import {
   absenceNote,
+  countedClasses,
   formatStatistic,
   measurementFormula,
   observationLabel,
   readingNotes,
   readingSourceLabel,
+  releaseLabel,
   summaryMeasureLabel,
 } from "./labels";
 
-export interface ShownEvidence {
-  treatment: Treatment;
-  observation: ExperimentObservation;
-  evidence: TreatmentEvidence;
-}
-
-export async function readEvidence(
-  experiment: string,
-  treatment: Treatment,
-  observation: ExperimentObservation,
-): Promise<ShownEvidence> {
-  const evidence = await getTreatmentEvidence({
-    data: {
-      experiment,
-      treatment: treatment.id,
-      observation: observation.id,
-    },
-  });
-  return { treatment, observation, evidence: found(evidence) };
-}
-
-/** Everything one number in the summary rests on: its units, their readings, and who left or joined. */
+/**
+ * Everything one number in a summary rests on: its units, their readings, and who left or joined. It
+ * shows the evidence by the design it came with, never by that of the page behind it.
+ */
 export function EvidenceDrawer({
-  experiment,
-  observations,
+  evidence: {
+    design: { experiment, observations },
+    release,
+    treatment,
+    observation,
+    summary,
+    units,
+    composition: compositions,
+  },
   measure,
-  shown: { treatment, observation, evidence },
+  linked,
+  onRefresh,
   open,
   onClose,
 }: {
-  experiment: Experiment;
-  observations: readonly ExperimentObservation[];
+  evidence: TreatmentEvidence;
   measure: SummaryMeasure;
-  shown: ShownEvidence;
+  /** Whether the units can be opened. Those of a release may have changed since, or be gone. */
+  linked: boolean;
+  /** Given when the page behind still shows an earlier result. */
+  onRefresh?: () => void;
   open: boolean;
   onClose: () => void;
 }) {
-  const { measurement, modelId } = experiment;
-  const statistic = evidence.summary[measure];
-  const composition = evidence.composition[measure];
+  const { modelId } = experiment;
+  // A result kept from before one measurement counts each day by the day's own classes.
+  const measurement = {
+    ...experiment.measurement,
+    numeratorClasses: observation.numeratorClasses,
+  };
+  const statistic = summary[measure];
+  const composition = compositions[measure];
+  const unconfirmed = units.filter(
+    ({ cell }) => cell.reading?.source === "detection",
+  ).length;
   return (
     <Drawer
       open={open}
@@ -100,6 +100,18 @@ export function EvidenceDrawer({
       onClose={onClose}
     >
       <div className="flex flex-col gap-6">
+        {onRefresh ? (
+          <Alert
+            type="warning"
+            title={m.evidence_stale_title()}
+            description={m.evidence_stale_description()}
+            action={
+              <Button size="small" onClick={onRefresh}>
+                {m.evidence_stale_refresh()}
+              </Button>
+            }
+          />
+        ) : null}
         <section className="flex flex-col gap-3">
           <div className="flex flex-col">
             <Text as="span" size="xs" type="secondary">
@@ -126,15 +138,15 @@ export function EvidenceDrawer({
             )}
           </div>
           <Descriptions>
+            {release ? (
+              <DescriptionsItem label={m.release_label()}>
+                {releaseLabel(release)}
+              </DescriptionsItem>
+            ) : null}
             <DescriptionsItem label={m.evidence_per_unit()}>
               {measure === "rate"
                 ? measurementFormula(measurement, modelId)
-                : m.measurement_counted_classes({
-                    classes: countedClassesLabel(
-                      measurement.numeratorClasses,
-                      modelId,
-                    ),
-                  })}
+                : countedClasses(measurement.numeratorClasses, modelId)}
             </DescriptionsItem>
             {statistic ? (
               <DescriptionsItem label={m.evidence_mean_label()}>
@@ -142,6 +154,11 @@ export function EvidenceDrawer({
               </DescriptionsItem>
             ) : null}
           </Descriptions>
+          {release && unconfirmed > 0 ? (
+            <Text size="xs" type="secondary">
+              {m.evidence_unconfirmed({ count: unconfirmed })}
+            </Text>
+          ) : null}
         </section>
 
         {composition ? (
@@ -159,8 +176,9 @@ export function EvidenceDrawer({
             experiment={experiment}
             observations={observations}
             observation={observation}
-            units={evidence.units}
+            units={units}
             measure={measure}
+            linked={linked}
           />
         </section>
       </div>
@@ -174,12 +192,14 @@ function UnitsBehind({
   observation,
   units,
   measure,
+  linked,
 }: {
   experiment: Experiment;
   observations: readonly ExperimentObservation[];
   observation: ExperimentObservation;
   units: readonly UnitEvidence[];
   measure: SummaryMeasure;
+  linked: boolean;
 }) {
   const rows = units.map((item) => ({
     ...item,
@@ -210,7 +230,7 @@ function UnitsBehind({
         </tr>
       </TableHeader>
       <TableBody>
-        {ordered.map(({ unit, cell, manual, absence }) => {
+        {ordered.map(({ unit, cell, absence }) => {
           const { reading, denominator, rate } = cell;
           const notes = [
             ...(rate !== null && rate > 1 ? [m.rate_anomaly()] : []),
@@ -222,19 +242,23 @@ function UnitsBehind({
           ];
           const type = absence ? "tertiary" : undefined;
           return (
-            <TableRow key={unit.id} clickable>
+            <TableRow key={unit.id} clickable={linked}>
               <TableCell fixed="start" cellSlot="title">
-                <TextLink
-                  render={
-                    <Link
-                      to="/experiments/$experiment/$unit"
-                      params={{ experiment, unit: unit.id }}
-                      search={{ observation: observation.id }}
-                    />
-                  }
-                >
-                  {unit.code}
-                </TextLink>
+                {linked ? (
+                  <TextLink
+                    render={
+                      <Link
+                        to="/experiments/$experiment/$unit"
+                        params={{ experiment, unit: unit.id }}
+                        search={{ observation: observation.id }}
+                      />
+                    }
+                  >
+                    {unit.code}
+                  </TextLink>
+                ) : (
+                  unit.code
+                )}
               </TableCell>
               <TableCell numeric className="whitespace-nowrap">
                 <Text as="span" type={type}>
@@ -257,11 +281,7 @@ function UnitsBehind({
                 )}
               </TableCell>
               <TableCell>
-                <Sources
-                  cell={cell}
-                  manual={manual}
-                  observations={observations}
-                />
+                <Sources cell={cell} observations={observations} />
               </TableCell>
               <TableCell>
                 <span className="flex flex-col">
@@ -295,21 +315,18 @@ function UnitsBehind({
 }
 
 function Sources({
-  cell: { reading, denominator, observation },
-  manual,
+  cell: { reading, manual, denominator, observation },
   observations,
-}: Pick<UnitEvidence, "cell" | "manual"> & {
+}: Pick<UnitEvidence, "cell"> & {
   observations: readonly ExperimentObservation[];
 }) {
   if (!reading) return <Absent />;
   const source =
     reading.source === "manual" && manual
-      ? m.experiment_facts_joined({
-          first: m.evidence_source_manual({
-            number: formatCount(manual.number),
-          }),
-          second: manual.recordedBy ?? m.deleted_user(),
-        })
+      ? [
+          m.evidence_source_manual({ number: formatCount(manual.number) }),
+          ...(manual.recordedBy === null ? [] : [manual.recordedBy]),
+        ].join(" · ")
       : readingSourceLabel(reading.source);
   // The day's own total needs no second line: it was read together with the count.
   const elsewhere =
@@ -353,7 +370,8 @@ function CompositionSection({
   observations: readonly ExperimentObservation[];
   measure: SummaryMeasure;
 }) {
-  const before = observations.find((day) => day.id === previousObservation)!;
+  const before = observations.find((day) => day.id === previousObservation);
+  if (!before) return null;
   const shifted = left.length + joined.length > 0;
   const absent = (
     units: readonly AbsentUnit[],

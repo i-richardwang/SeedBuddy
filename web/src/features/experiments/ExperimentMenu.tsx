@@ -93,11 +93,9 @@ export function ExperimentMenu({
       () => archiveExperiment({ data: { experiment: experiment.id } }),
       m.experiment_not_saved(),
       {
-        onSuccess: (updated) =>
+        onSuccess: () =>
           toast.success(
-            updated.pinnedVersionId
-              ? m.exp_archived_toast()
-              : m.exp_archived_plain_toast(),
+            hasRecords ? m.exp_archived_toast() : m.exp_archived_plain_toast(),
           ),
       },
     );

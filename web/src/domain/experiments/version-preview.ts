@@ -1,80 +1,143 @@
+import { z } from "zod";
+
 import type { Tally } from "../models/classes";
-import { cellValue } from "./composition";
-import { type RateKind, rateKind } from "./measurement";
-import type { ExperimentRecords, SheetRow } from "./read-model";
-import { sheetRows } from "./sheet";
+import { dayCountings, type Measurement, rateKindSchema } from "./measurement";
+import type { ExperimentRecords } from "./read-model";
+import { diffResults, type ExperimentResult } from "./result";
+import { experimentIdSchema, experimentNameSchema } from "./schema";
 import type { SummaryMeasure } from "./statistic";
-import { recordsSummary } from "./summary";
 
 /** What one version counted on photographs, by observation image. */
 export interface VersionReadings {
-  classes: string[];
-  tallies: ReadonlyMap<string, Tally>;
-}
-
-/** What reading an experiment with another version would change in its results. */
-export interface VersionPreview {
-  rateKind: RateKind;
-  /** Only cells that count. `lost` ones need a class the version does not find. */
-  cells: { changed: number; lost: number; gained: number };
-  /** The furthest any treatment's mean moves on one day. Null when no mean stands on both sides. */
-  meanShift: Record<SummaryMeasure, number | null>;
+  version: string;
+  classes: readonly string[];
+  read: ReadonlyMap<string, { tally: Tally; framingDigest: string }>;
 }
 
 /** Confirmed photographs keep their annotation, and those the version has not read keep their reading. */
-function readBy(
+export function readBy(
   records: ExperimentRecords,
-  { classes, tallies }: VersionReadings,
+  { version, classes, read }: VersionReadings,
 ): ExperimentRecords {
   return {
     ...records,
     images: records.images.map((image) => {
-      const tally = tallies.get(image.id);
-      return tally
-        ? { ...image, detectionTally: tally, detectionClasses: classes }
+      const reading = read.get(image.id);
+      return reading
+        ? {
+            ...image,
+            detectionTally: reading.tally,
+            detectionClasses: [...classes],
+            detectionVersionId: version,
+            framingDigest: reading.framingDigest,
+          }
         : image;
     }),
   };
 }
 
-function changedCells(
-  before: readonly SheetRow[],
-  after: readonly SheetRow[],
-): VersionPreview["cells"] {
-  const cells = { changed: 0, lost: 0, gained: 0 };
-  for (const [row, { cells: days }] of before.entries())
-    for (const [day, cell] of days.entries()) {
-      const was = cellValue(cell, "count");
-      const is = cellValue(after[row]!.cells[day]!, "count");
-      if (was === is) continue;
-      if (is === null) cells.lost++;
-      else if (was === null) cells.gained++;
-      else cells.changed++;
-    }
-  return cells;
+/** The classes the measurement needs and the version cannot find, so a photograph it reads gives nothing. */
+export function missingClasses(
+  measurement: Measurement,
+  classes: readonly string[],
+): string[] {
+  const needed = dayCountings(measurement, { baselineDay: true }).flatMap(
+    ({ answers }) => answers,
+  );
+  return [...new Set(needed)].filter((name) => !classes.includes(name));
 }
 
+const measureChangesSchema = z.strictObject({
+  // Units on a day whose value changed, was lost, or appeared.
+  changed: z.int().min(0),
+  lost: z.int().min(0),
+  gained: z.int().min(0),
+  // The furthest any treatment's mean moves on one day. Null when no mean stands on both sides, which
+  // is not the same as no change: see the means lost and gained.
+  meanShift: z.number().min(0).nullable(),
+  meansLost: z.int().min(0),
+  meansGained: z.int().min(0),
+});
+
+export type MeasureChanges = z.infer<typeof measureChangesSchema>;
+
+/** What reading an experiment with another version would change in its results. */
+export const versionPreviewSchema = z.strictObject({
+  rateKind: rateKindSchema,
+  count: measureChangesSchema,
+  rate: measureChangesSchema,
+});
+
+export type VersionPreview = z.infer<typeof versionPreviewSchema>;
+
+/** One experiment that would move to a version were it the model's default. */
+const followingExperimentSchema = z.strictObject({
+  id: experimentIdSchema,
+  name: experimentNameSchema,
+  // Of the photographs whose reading comes from the default version, those the candidate has read.
+  // It reads the others only once it is the default, so the preview leaves them as they are.
+  coverage: z.strictObject({
+    previewed: z.int().min(0),
+    total: z.int().min(0),
+  }),
+  // Known from the version alone, before it has read anything.
+  missingClasses: z.array(z.string()),
+  // Null when the candidate has read none of them.
+  preview: versionPreviewSchema.nullable(),
+});
+
+export type FollowingExperiment = z.infer<typeof followingExperimentSchema>;
+
+export const versionImpactSchema = z.strictObject({
+  followingExperiments: z.array(followingExperimentSchema),
+  // Archived ones and those that keep to a version of their own.
+  unaffectedExperimentsCount: z.int().min(0),
+});
+
+/** What making a version its model's default changes in the experiments that follow the default. */
+export type VersionImpact = z.infer<typeof versionImpactSchema>;
+
+function moved(from: number | null, to: number | null) {
+  if (from === to) return null;
+  return to === null ? "lost" : from === null ? "gained" : "changed";
+}
+
+/** `diffResults` in numbers short enough to decide by. */
 export function versionPreview(
-  before: ExperimentRecords,
-  readings: VersionReadings,
+  current: ExperimentResult,
+  candidate: ExperimentResult,
 ): VersionPreview {
-  const after = readBy(before, readings);
-  const [beforeRows, afterRows] = [sheetRows(before), sheetRows(after)];
-  const [was, is] = [
-    recordsSummary(before, beforeRows).cells,
-    recordsSummary(after, afterRows).cells,
-  ];
-  const furthest = (measure: SummaryMeasure) =>
-    was.reduce<number | null>((furthest, cell, at) => {
-      const from = cell[measure];
-      const to = is[at]![measure];
-      return from && to
-        ? Math.max(furthest ?? 0, Math.abs(to.mean - from.mean))
-        : furthest;
-    }, null);
+  const diff = diffResults(current, candidate);
+  const changes = (measure: SummaryMeasure): MeasureChanges => {
+    const cells = { changed: 0, lost: 0, gained: 0 };
+    for (const { before, after } of diff.cells) {
+      // An excluded count is in no result, so it cannot be lost from one.
+      const value = (state: typeof before) =>
+        state.exclusion ? null : state[measure];
+      const move = moved(value(before), value(after));
+      if (move) cells[move]++;
+    }
+    const means = { changed: 0, lost: 0, gained: 0 };
+    let furthest = 0;
+    for (const { before, after } of diff.statistics) {
+      const from = before[measure]?.mean ?? null;
+      const to = after[measure]?.mean ?? null;
+      const move = moved(from, to);
+      if (move) means[move]++;
+      if (from !== null && to !== null)
+        furthest = Math.max(furthest, Math.abs(to - from));
+    }
+    const standing = current.summary.cells.filter((cell) => cell[measure]);
+    return {
+      ...cells,
+      meanShift: standing.length > means.lost ? furthest : null,
+      meansLost: means.lost,
+      meansGained: means.gained,
+    };
+  };
   return {
-    rateKind: rateKind(before.experiment.measurement),
-    cells: changedCells(beforeRows, afterRows),
-    meanShift: { count: furthest("count"), rate: furthest("rate") },
+    rateKind: diff.rateKind.before,
+    count: changes("count"),
+    rate: changes("rate"),
   };
 }

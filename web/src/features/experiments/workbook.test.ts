@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import type {
+  DesignObservation,
   ExperimentRecords,
   ObservationImageCell,
   Unit,
 } from "../../domain/experiments/read-model";
-import type {
-  Experiment,
-  ExperimentObservation,
-  Treatment,
-} from "../../domain/experiments/schema";
+import type { ReleaseStamp } from "../../domain/experiments/releases";
+import { experimentResult } from "../../domain/experiments/result";
+import type { Experiment, Treatment } from "../../domain/experiments/schema";
 import {
   fixedCount,
   measuredDay,
@@ -47,22 +46,24 @@ const EXPERIMENT: Experiment = {
   createdAt: "2026-09-01T00:00:00.000Z",
 };
 
-const SOWN: ExperimentObservation = {
+const SOWN: DesignObservation = {
   id: "sown",
   ordinal: 1,
   observedOn: "2026-09-01",
   note: "",
   hasRecords: true,
   baselineDay: true,
+  numeratorClasses: ["germinated"],
 };
 
-const ROOTED: ExperimentObservation = {
+const ROOTED: DesignObservation = {
   id: "rooted",
   ordinal: 2,
   observedOn: "2026-09-15",
   note: "",
   hasRecords: true,
   baselineDay: false,
+  numeratorClasses: ["germinated"],
 };
 
 const TREATMENT: Treatment = {
@@ -108,6 +109,9 @@ function image(
     state: "analyzed",
     detectionTally: tally,
     detectionClasses: SEEDS.classes,
+    detectionVersionId: null,
+    framingDigest: null,
+    dish: null,
     uncertainty: null,
     hasPendingAi: false,
     annotationTally: null,
@@ -137,7 +141,8 @@ function source(overrides: Partial<ExperimentRecords> = {}): ExperimentRecords {
   };
 }
 
-const RELEASE = {
+const RELEASE: ReleaseStamp = {
+  kind: "published",
   version: 3,
   label: "Submission",
   createdAt: "2026-09-18T23:30:00.000Z",
@@ -145,7 +150,7 @@ const RELEASE = {
 
 describe("what the file is called", () => {
   test("is named for the experiment", () => {
-    expect(experimentWorkbookFilename(EXPERIMENT)).toBe(
+    expect(experimentWorkbookFilename(EXPERIMENT, null)).toBe(
       "Germination trial.xlsx",
     );
   });
@@ -157,14 +162,18 @@ describe("what the file is called", () => {
   });
 
   test("falls back to what the page is called", () => {
-    expect(experimentWorkbookFilename({ ...EXPERIMENT, name: "//" })).toBe(
-      "Experiments.xlsx",
-    );
+    expect(
+      experimentWorkbookFilename({ ...EXPERIMENT, name: "//" }, null),
+    ).toBe("Experiments.xlsx");
   });
 });
 
 function book(overrides: Partial<ExperimentRecords> = {}) {
-  return experimentWorkbook(source(overrides), "2026-09-20").sheets;
+  return experimentWorkbook(
+    experimentResult(source(overrides)),
+    "2026-09-20",
+    null,
+  ).sheets;
 }
 test.each(["Summary", "汇总", "Rates", "比率"])(
   "fixed sheet names when experiment is %s",
@@ -178,7 +187,11 @@ const texts = (sheet: { rows: readonly (readonly WorkbookCell[])[] }) =>
   sheet.rows.flat().flatMap((cell) => (cell.kind === "text" ? cell.text : []));
 
 test("every sheet of a release says which one it is and when it was published", () => {
-  const released = experimentWorkbook(source(), "2026-09-20", RELEASE).sheets;
+  const released = experimentWorkbook(
+    experimentResult(source()),
+    "2026-09-20",
+    RELEASE,
+  ).sheets;
   const published = formatUtcTimestamp(RELEASE.createdAt);
   expect(published).toEndWith("UTC");
   expect(released).toHaveLength(3);
@@ -191,6 +204,15 @@ test("every sheet of a release says which one it is and when it was published", 
   expect(released[0]!.rows.slice(-3)).toEqual(plain!.rows.slice(-3));
   for (const sheet of book())
     expect(texts(sheet)).not.toContain("Result version");
+});
+
+test("a release the application made itself is named in the reader's language", () => {
+  const [sheet] = experimentWorkbook(experimentResult(source()), "2026-09-20", {
+    ...RELEASE,
+    kind: "upgraded",
+    label: "Pre-upgrade",
+  }).sheets;
+  expect(texts(sheet!)).toContain("v3 · Before the upgrade");
 });
 
 test("every sheet says what the experiment measures", () => {
@@ -334,6 +356,8 @@ test("including unclear, excluded empty days, manual overrides, custom baselines
         tally: { germinated: 3 },
         recordedAt: EXPERIMENT.createdAt,
         revisionId: "5f0c7a52-9a3e-4c1e-8f0b-0a7d3c0e9b11",
+        number: 1,
+        recordedBy: null,
       },
     ],
   });

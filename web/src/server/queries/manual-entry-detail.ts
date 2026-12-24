@@ -3,9 +3,12 @@ import { unitIsOnBench } from "../../domain/experiments/culture-events";
 import { numeratorCounting } from "../../domain/experiments/measurement";
 import type { ManualEntryRow } from "../../domain/experiments/read-model";
 import type { ObservationRef } from "../../domain/experiments/schema";
-import { listManualReadings, listUnits } from "../experiments/public";
+import {
+  experimentDesign,
+  listManualReadings,
+  listUnits,
+} from "../experiments/public";
 import { snapshot } from "../infra/db/client";
-import { experimentDesign } from "./experiment-design";
 import { listImageCells } from "./experiment-records";
 
 export function manualEntryDetail(
@@ -26,7 +29,7 @@ export function manualEntryDetail(
     const scope = { units, observation: observation.id };
     const [listed, images, manualReadings] = await Promise.all([
       listUnits(ref.experiment, db, units),
-      listImageCells(design.experiment, db, scope),
+      listImageCells(ref.experiment, db, scope),
       listManualReadings(ref.experiment, db, scope),
     ]);
     const photographs = new Map(images.map((image) => [image.unit, image]));

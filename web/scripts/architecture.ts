@@ -83,7 +83,7 @@ const dependencies: Record<string, readonly string[]> = {
   ],
   maintenance: ["annotation-runs", "images", "training", "models"],
   infra: [],
-  bootstrap: ["infra", "models"],
+  bootstrap: ["infra", "models", "experiments"],
   entry: ["bootstrap", "images"],
 };
 

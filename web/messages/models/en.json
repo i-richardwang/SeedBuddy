@@ -148,10 +148,15 @@
   "version_failed_reads": "Some validation readings failed.",
   "version_image_inspecting": "Inspecting detections from {version}",
   "version_image_return": "Return to version comparison",
-  "version_impact_changed": "Readings changed: {count}",
+  "version_impact_changed": "{count} changed",
   "version_impact_follow": "Experiments following the new default: {count}",
-  "version_impact_gained": "Readings gained: {count}",
-  "version_impact_lost": "Readings lost, a class is missing: {count}",
+  "version_impact_gained": "{count} gained",
+  "version_impact_lost": "{count} lost",
+  "version_impact_means_gained": "treatment means gained: {count}",
+  "version_impact_means_lost": "treatment means lost: {count}",
+  "version_impact_measure": "{measure}: {changes}",
+  "version_impact_missing_classes": "This version does not find {classes}, which the experiment's measurement needs. Its photos nobody confirmed would lose their counts or rates.",
+  "version_impact_no_mean": "no treatment mean to compare",
   "version_impact_photos": [
     {
       "declarations": [
@@ -168,10 +173,9 @@
     }
   ],
   "version_impact_read": "{read} of them already read by this version, {waiting} to read after the switch",
-  "version_impact_shift": "Largest shift in a treatment mean: {shifts}",
-  "version_impact_shift_value": "{measure} ±{value}",
+  "version_impact_shift": "largest shift in a treatment mean ±{value}",
   "version_impact_unaffected": "Experiments unaffected by this change: {count}",
-  "version_impact_unchanged": "No reading changes on the photos it has read",
+  "version_impact_unchanged": "no change",
   "version_import_action": "Import version",
   "version_import_bundle": "Pre-trained model bundle",
   "version_import_classes": "Bundle classes must follow the model’s class order ({classes}).",

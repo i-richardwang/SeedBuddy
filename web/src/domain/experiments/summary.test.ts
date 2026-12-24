@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ExperimentRecords } from "./read-model";
+import { experimentResult } from "./result";
 import type { Experiment } from "./schema";
 import { statistic } from "./statistic";
-import { recordsSummary, summaryCell } from "./summary";
+import { summaryCell } from "./summary";
 import {
   counted,
   event,
@@ -97,6 +98,9 @@ function scenario(
   });
 }
 
+const summaryOf = (records: ExperimentRecords) =>
+  experimentResult(records).summary;
+
 describe("a statistic", () => {
   test("is nothing over no values", () => {
     expect(statistic([])).toBeNull();
@@ -117,7 +121,7 @@ describe("a statistic", () => {
 
 describe("the summary by treatment", () => {
   test("has a cell for every treatment on every observation, treatments in the design's order", () => {
-    const summary = recordsSummary(scenario());
+    const summary = summaryOf(scenario());
     expect(summary.rateKind).toBe("rate");
     expect(
       summary.cells.map(
@@ -127,13 +131,13 @@ describe("the summary by treatment", () => {
   });
 
   test("summarises the counts of the first observation, which has no rate", () => {
-    const first = summaryCell(recordsSummary(scenario()), "t", sown.id)!;
+    const first = summaryCell(summaryOf(scenario()), "t", sown.id)!;
     expect(first.count).toEqual({ n: 3, mean: 0, sd: 0, se: 0 });
     expect(first.rate).toBeNull();
   });
 
   test("rates a later day against each unit's own first count, then averages the rates", () => {
-    const later = summaryCell(recordsSummary(scenario()), "t", grown.id)!;
+    const later = summaryCell(summaryOf(scenario()), "t", grown.id)!;
     expect(later.count).toEqual({
       n: 3,
       mean: 20,
@@ -146,7 +150,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a treatment with nothing read has an empty cell", () => {
-    const control = summaryCell(recordsSummary(scenario()), "c", grown.id)!;
+    const control = summaryCell(summaryOf(scenario()), "c", grown.id)!;
     expect(control).toEqual({
       treatment: "c",
       observation: grown.id,
@@ -157,7 +161,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a unit out of the analysis does not count toward its treatment that day", () => {
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         units: [
           {
@@ -212,10 +216,10 @@ describe("the summary by treatment", () => {
         ? { ...image, unclear: true }
         : image,
     );
-    const out = recordsSummary(scenario({ images }));
+    const out = summaryOf(scenario({ images }));
     expect(summaryCell(out, "t", sown.id)!.count?.n).toBe(3);
     expect(summaryCell(out, "t", grown.id)!.count?.n).toBe(2);
-    const counted = recordsSummary(
+    const counted = summaryOf(
       scenario({ images, experiment: { ...experiment, countsUnclear: true } }),
     );
     expect(summaryCell(counted, "t", grown.id)!.count?.n).toBe(3);
@@ -227,7 +231,7 @@ describe("the summary by treatment", () => {
         ? { ...image, unclear: true }
         : image,
     );
-    const summary = recordsSummary(scenario({ images }));
+    const summary = summaryOf(scenario({ images }));
     expect(summaryCell(summary, "t", sown.id)!.count?.n).toBe(2);
     expect(summaryCell(summary, "t", grown.id)!.count?.n).toBe(3);
     expect(summaryCell(summary, "t", grown.id)!.rate?.n).toBe(2);
@@ -240,7 +244,7 @@ describe("the summary by treatment", () => {
         ? { ...image, unclear: true }
         : image,
     );
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         images,
         units: [
@@ -285,7 +289,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a single unit has a mean and no spread", () => {
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         images: [
           photograph("k", sown, { detectionTally: { ungerminated: 8 } }),
@@ -302,7 +306,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a count entered by hand counts like a photograph's", () => {
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         images: DISHES.filter((image) => image.observation !== grown.id),
         manualReadings: [
@@ -325,7 +329,7 @@ describe("the summary by treatment", () => {
     const measured = scenario({
       experiment: { ...experiment, measurement: fixedCount(50) },
     });
-    const summary = recordsSummary({
+    const summary = summaryOf({
       ...measured,
       units: measured.units.map((unit) =>
         unit.id === "a" ? { ...unit, initialCount: 25 } : unit,
@@ -345,7 +349,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a visible proportion is named as one, and needs a single observation", () => {
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         experiment: { ...experiment, measurement: sameDay() },
         observations: [grown],
@@ -361,7 +365,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a unit that counted nothing on the first day has no rate", () => {
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         images: [
           photograph("k", sown, { detectionTally: {} }),
@@ -374,7 +378,7 @@ describe("the summary by treatment", () => {
   });
 
   test("a unit not read on the first day has no rate on any day", () => {
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         images: [photograph("k", grown, { detectionTally: { germinated: 2 } })],
       }),
@@ -385,7 +389,7 @@ describe("the summary by treatment", () => {
 
   test("a mean over other units than before is marked, for each measure on its own", () => {
     // T-2 has no baseline once its first photograph is gone, so it never enters the rate.
-    const summary = recordsSummary(
+    const summary = summaryOf(
       scenario({
         images: DISHES.filter(
           (image) =>
@@ -403,14 +407,14 @@ describe("the summary by treatment", () => {
       // The first day has no rate to compare with.
       rate: null,
     });
-    const same = recordsSummary(scenario({ images: DISHES }));
+    const same = summaryOf(scenario({ images: DISHES }));
     expect(
       summaryCell(same, "t", grown.id)!.compositionChange.count,
     ).toBeNull();
   });
 
   test("an experiment without observations has no cells", () => {
-    expect(recordsSummary(scenario({ observations: [], images: [] }))).toEqual({
+    expect(summaryOf(scenario({ observations: [], images: [] }))).toEqual({
       rateKind: "rate",
       unrated: [],
       cells: [],

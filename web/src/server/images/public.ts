@@ -1,4 +1,5 @@
 export {
+  dishCircleSql,
   dishFramingReadySql,
   expectedFraming,
   imageDishState,

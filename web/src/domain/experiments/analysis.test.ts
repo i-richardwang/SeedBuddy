@@ -12,6 +12,7 @@ import {
 import type { UnitDay } from "./cell-reading";
 import type { CultureEvent } from "./culture-events";
 import type { Measurement } from "./measurement";
+import type { DesignObservation } from "./read-model";
 import type { ExperimentObservation } from "./schema";
 import {
   counted,
@@ -27,9 +28,9 @@ const SOWN = ["ungerminated", "germinated", "dead"];
 const GERMINATION = measuredDay(["germinated"], SOWN);
 const days = [observation(1), observation(2), observation(3)];
 const [day1, day2, day3] = days as [
-  ExperimentObservation,
-  ExperimentObservation,
-  ExperimentObservation,
+  DesignObservation,
+  DesignObservation,
+  DesignObservation,
 ];
 const measuring = (measurement: Measurement) =>
   analysisFrame({ countsUnclear: false, measurement }, days);

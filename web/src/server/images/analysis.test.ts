@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import sharp from "sharp";
 
 import { database } from "../infra/db/client";
+import { images } from "../infra/db/schema";
 import { analyzedWithDish, FIXTURE_DISH, storeTexts } from "../testing/images";
 import {
   createImageAnalyzer,
+  dishCircleSql,
+  dishFramingDigest,
   imageDishState,
   resolveDishCoverage,
 } from "./analysis";
@@ -112,4 +116,50 @@ test("framing overrides take precedence over maintenance and reset requests fres
     dishAnalysisAttemptedAt: null,
   });
   expect(imageDishState(await image()).status).toBe("pending");
+});
+
+test("the database reads the same dish off an image as the application", async () => {
+  const [digest] = (await storeTexts(["dish-read-twice"])) as [string];
+  const db = await database();
+  const set = async (
+    dish: Pick<typeof images.$inferInsert, "dishOverride" | "dishAnalysis">,
+  ) => {
+    const image = { ...(await requireStoredImage(digest, db)), ...dish };
+    const known = image.dishOverride ?? image.dishAnalysis;
+    await db
+      .update(images)
+      .set({
+        dishOverride: image.dishOverride,
+        dishAnalysis: image.dishAnalysis,
+        dishFramingDigest: known ? dishFramingDigest(image) : null,
+      })
+      .where(eq(images.id, digest));
+  };
+  const agree = async () => {
+    const [read] = await db
+      .select({ circle: dishCircleSql() })
+      .from(images)
+      .where(eq(images.id, digest));
+    const { circle } = imageDishState(await requireStoredImage(digest, db));
+    expect(read!.circle).toEqual(circle);
+    return circle;
+  };
+  const drawn = { x: 15, y: 21, radius: 10 };
+  const found = { recipe: DISH_RECIPE_ID, circle: FIXTURE_DISH };
+  const none = { dishOverride: null, dishAnalysis: null };
+  await set(none);
+  expect(await agree()).toBeNull();
+  await set({ ...none, dishAnalysis: found });
+  expect(await agree()).toEqual(FIXTURE_DISH);
+  await set({ ...none, dishAnalysis: { ...found, circle: null } });
+  expect(await agree()).toBeNull();
+  await set({ ...none, dishAnalysis: { ...found, recipe: "a".repeat(64) } });
+  expect(await agree()).toBeNull();
+  await set({
+    dishOverride: { kind: "dish", circle: drawn },
+    dishAnalysis: found,
+  });
+  expect(await agree()).toEqual(drawn);
+  await set({ dishOverride: { kind: "full" }, dishAnalysis: found });
+  expect(await agree()).toBeNull();
 });

@@ -10,21 +10,21 @@ import {
   rateKind,
 } from "../../domain/experiments/measurement";
 import type {
-  ExperimentRecords,
-  ExperimentSummary,
   SheetCell,
   SheetRow,
   Statistic,
 } from "../../domain/experiments/read-model";
 import type { ReleaseStamp } from "../../domain/experiments/releases";
+import type {
+  ExperimentResult,
+  ResultDesign,
+} from "../../domain/experiments/result";
 import {
   type CalendarDay,
   type Experiment,
   formatFactor,
 } from "../../domain/experiments/schema";
-import { sheetRows } from "../../domain/experiments/sheet";
 import type { SummaryMeasure } from "../../domain/experiments/statistic";
-import { recordsSummary } from "../../domain/experiments/summary";
 import {
   blankCell,
   type CellStyle,
@@ -54,8 +54,8 @@ import {
 } from "./labels";
 
 export function experimentWorkbookFilename(
-  experiment: Experiment,
-  release: ReleaseStamp | null = null,
+  experiment: Pick<Experiment, "name">,
+  release: ReleaseStamp | null,
 ): string {
   return spreadsheetFilename(
     experiment.name,
@@ -65,26 +65,25 @@ export function experimentWorkbookFilename(
   );
 }
 
-/** The records of an experiment as it reads now, or as one of its releases froze them. */
+/** `release` is what the result was kept in, null when it was worked out for this export. */
 export function experimentWorkbook(
-  source: ExperimentRecords,
+  result: ExperimentResult,
   exportedOn: CalendarDay,
-  release: ReleaseStamp | null = null,
+  release: ReleaseStamp | null,
 ): Workbook {
-  const units = sheetRows(source);
-  const summary = recordsSummary(source, units);
+  const { design } = result;
   const preamble = [
-    [textCell(source.experiment.name, { strong: true })],
-    ...provenance(source, exportedOn, release),
+    [textCell(design.experiment.name, { strong: true })],
+    ...provenance(design, exportedOn, release),
     [],
   ];
   const unitSheet = (measure: SummaryMeasure) =>
-    unitWorkbookSheet(source, units, measure, preamble);
+    unitWorkbookSheet(result, measure, preamble);
   return {
     sheets: [
       unitSheet("count"),
       unitSheet("rate"),
-      summaryWorkbookSheet(source, summary, preamble),
+      summaryWorkbookSheet(result, preamble),
     ],
   };
 }
@@ -139,12 +138,13 @@ function rateGapNote(
 }
 
 function unitWorkbookSheet(
-  source: ExperimentRecords,
-  units: SheetRow[],
+  {
+    design: { experiment, observations, treatments, model },
+    rows: units,
+  }: ExperimentResult,
   measure: SummaryMeasure,
   preamble: WorkbookCell[][],
 ): WorkbookSheet {
-  const { experiment, observations, treatments, model } = source;
   const byTreatment = new Map(
     treatments.map((treatment) => [treatment.id, treatment]),
   );
@@ -154,7 +154,7 @@ function unitWorkbookSheet(
     experiment.measurement.baselineMode,
     byDay,
   );
-  const design = [
+  const leading = [
     m.treatment_label(),
     m.treatment_factor_label(),
     m.workbook_treatment_note(),
@@ -165,7 +165,7 @@ function unitWorkbookSheet(
   const rows = [
     ...preamble,
     [
-      ...design.map(headingCell),
+      ...leading.map(headingCell),
       ...observations.flatMap((day) => [
         calendarCell(day.observedOn, { strong: true }),
         headingCell(m.status_label()),
@@ -174,7 +174,7 @@ function unitWorkbookSheet(
     ...(observations.some((day) => day.note)
       ? [
           [
-            ...design.map(() => blankCell),
+            ...leading.map(() => blankCell),
             ...observations.flatMap((day) => [blankCell, fieldCell(day.note)]),
           ],
         ]
@@ -241,13 +241,12 @@ function unitWorkbookSheet(
 }
 
 function summaryWorkbookSheet(
-  source: ExperimentRecords,
-  summary: ExperimentSummary,
+  { design, summary }: ExperimentResult,
   preamble: WorkbookCell[][],
 ): WorkbookSheet {
-  const { experiment, observations } = source;
+  const { experiment, observations } = design;
   const treatments = new Map(
-    source.treatments.map((treatment) => [treatment.id, treatment]),
+    design.treatments.map((treatment) => [treatment.id, treatment]),
   );
   const days = new Map(observations.map((day) => [day.id, day]));
   const headings = [
@@ -357,7 +356,7 @@ function fieldCell(value: string): WorkbookCell {
 }
 
 function provenance(
-  { experiment, model, effectiveVersionId }: ExperimentRecords,
+  { experiment, model, effectiveVersionId }: ResultDesign,
   exportedOn: CalendarDay,
   release: ReleaseStamp | null,
 ): WorkbookCell[][] {

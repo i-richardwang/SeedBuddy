@@ -12,6 +12,7 @@ import {
   observationOrdinals,
 } from "../../domain/experiments/culture-events";
 import type {
+  DesignObservation,
   ExperimentFrame,
   SheetRow,
   Unit,
@@ -43,7 +44,7 @@ import { Tag } from "../../ui/kit/Tag";
 import { Text } from "../../ui/kit/Text";
 import { TextLink } from "../../ui/kit/TextLink";
 import { OverflowTooltip } from "../../ui/kit/Tooltip";
-import { cultureEventLabel } from "./labels";
+import { cultureEventLabel, dayClasses } from "./labels";
 import { ObservationMenu } from "./ObservationMenu";
 import { TreatmentName } from "./TreatmentName";
 import { UnitBaselineValue } from "./UnitBaseline";
@@ -465,6 +466,7 @@ export function UnitsTable({
                   treatments={treatments}
                   treatment={treatment}
                 />
+                <DayClasses observation={observation} experiment={experiment} />
               </TableHead>
             ))}
           </tr>
@@ -600,6 +602,21 @@ export function UnitsTable({
       )}
     </>
   );
+}
+
+function DayClasses({
+  observation,
+  experiment: { measurement, modelId },
+}: {
+  observation: DesignObservation;
+  experiment: Pick<ExperimentFrame["experiment"], "measurement" | "modelId">;
+}) {
+  const classes = dayClasses(observation, measurement, modelId);
+  return classes ? (
+    <Text as="div" size="xs" type="tertiary">
+      {classes}
+    </Text>
+  ) : null;
 }
 
 function rowDenominators(

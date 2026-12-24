@@ -164,6 +164,23 @@
   "evidence_open": "Show the units behind {treatment} on {day}",
   "evidence_per_unit": "Each unit",
   "evidence_source_manual": "Manual count #{number}",
+  "evidence_stale_description": "These are the readings as they stand now. Refresh the page to bring its numbers up to date.",
+  "evidence_stale_refresh": "Refresh the page",
+  "evidence_stale_title": "The result has changed since this page was loaded",
+  "evidence_unconfirmed": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "countPlural=one": "{formattedCount} count here comes from a detection nobody confirmed. This version keeps its boxes and dish, so it can be counted again, but no person has checked it.",
+        "countPlural=other": "{formattedCount} counts here come from detections nobody confirmed. This version keeps their boxes and dishes, so they can be counted again, but no person has checked them."
+      },
+      "selectors": ["countPlural"]
+    }
+  ],
   "evidence_units": "Units of this treatment",
   "exp_active": "Ongoing",
   "exp_all_models": "All models",
@@ -216,7 +233,7 @@
   "exp_archived": "Archived",
   "exp_archived_empty": "No archived experiments",
   "exp_archived_plain_toast": "Experiment archived",
-  "exp_archived_toast": "Experiment archived and version pinned",
+  "exp_archived_toast": "Experiment archived, and its result kept as a result version",
   "exp_follow": "Follow model default",
   "exp_follow_version": "Following default ({version})",
   "exp_keep_pin": "Keep pinned to {version}",
@@ -515,7 +532,10 @@
   "release_gaps_description": "This version will keep them unfinished. You can publish another once they are read.",
   "release_gaps_title": "Some photos have no finished reading",
   "release_label": "Result version",
+  "release_label_archived": "Kept when archived",
+  "release_label_upgraded": "Before the upgrade",
   "release_menu": "Result versions…",
+  "release_not_loaded": "Result version not loaded",
   "release_not_published": "Result version not published",
   "release_number": "v{number}",
   "release_publish": "Publish result version",
@@ -523,18 +543,24 @@
   "release_published_label": "Published at",
   "release_same": "The two results are the same",
   "release_same_description": "Every setting, reading, exclusion and statistic matches.",
+  "release_view": "View result",
   "releases_empty": "No result versions yet",
   "releases_label": "Result versions",
   "releases_not_loaded": "Result versions not loaded",
+  "result_change_annotation": "Annotation confirmed again",
+  "result_change_classes": "Class counts changed",
   "result_change_count": "Count changed",
   "result_change_denominator": "Baseline changed",
-  "result_change_evidence": "Counted again, same number",
+  "result_change_detection": "Detected again",
+  "result_change_dish": "Dish outline changed",
+  "result_change_events": "Culture status changed",
   "result_change_excluded": "Newly excluded",
   "result_change_exclusion": "Exclusion reason changed",
   "result_change_included": "Included again",
+  "result_change_manual": "Manual count entered again",
   "result_change_photograph": "Photo changed",
   "result_change_source": "Source changed",
-  "result_change_treatment": "Moved from {before} to {after}",
+  "result_change_unclear": "Unclear mark changed",
   "result_changed_cells": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -544,6 +570,15 @@
     }
   ],
   "result_changed_column": "What changed",
+  "result_changed_conditions": "Changed settings",
+  "result_changed_evidence": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Read again, same numbers ({formattedCount})"
+      }
+    }
+  ],
   "result_changed_statistics": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -552,6 +587,13 @@
       }
     }
   ],
+  "result_condition_empty": "(empty)",
+  "result_condition_experiment_name": "Experiment name",
+  "result_condition_observation_note": "Observation note",
+  "result_condition_treatment_name": "Treatment name",
+  "result_subjects": "{scope}: {names}",
+  "result_subjects_added": "Newly added",
+  "result_subjects_removed": "No longer present",
   "summary_chart_day": "Observation day",
   "summary_chart_title": "{measure} by treatment (mean ± SD)",
   "summary_column_mean": "Mean",

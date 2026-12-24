@@ -1,4 +1,5 @@
 import type { DetectionUncertainty } from "../detection/uncertainty";
+import { sameClasses } from "../models/classes";
 import { cellReading, type EvidenceDay, unfoundClasses } from "./cell-reading";
 import {
   type CultureEvent,
@@ -13,40 +14,50 @@ import {
 } from "./measurement";
 import type {
   BaselineGap,
-  CellReading,
   CountDrop,
   Denominator,
-  Exclusion,
   ObservationImageCell,
+  RatedDay,
   Unit,
   UnitBaseline,
 } from "./read-model";
 import type { Experiment, ExperimentObservation } from "./schema";
 
+/** What each day counted before an experiment had one measurement, by observation. */
+export type LegacyDayClasses = ReadonlyMap<string, readonly string[]>;
+
 export interface AnalysisFrame {
   ordinals: ObservationOrdinals;
   experiment: Pick<Experiment, "countsUnclear" | "measurement">;
+  /** Only for keeping results from before one measurement. Its denominator is the first day's. */
+  legacyDayClasses?: LegacyDayClasses;
 }
 
 export function analysisFrame(
   experiment: AnalysisFrame["experiment"],
   observations: readonly ExperimentObservation[],
+  legacyDayClasses?: LegacyDayClasses,
 ): AnalysisFrame {
-  return { ordinals: observationOrdinals(observations), experiment };
+  return {
+    ordinals: observationOrdinals(observations),
+    experiment,
+    ...(legacyDayClasses && { legacyDayClasses }),
+  };
 }
 
-export interface DayAnalysis {
-  unfoundClasses: string[];
-  reading: CellReading | null;
-  exclusion: Exclusion | null;
-}
+export type DayAnalysis = Pick<
+  RatedDay,
+  "reading" | "unfoundClasses" | "exclusion"
+>;
 
-export interface RatedDay extends DayAnalysis {
-  /** What the day's count divides by. Null on a day the measurement gives no rate. */
-  denominator: Denominator | null;
-  rate: number | null;
-  /** A warning only: the day's count and rate stand. */
-  countDrop: CountDrop | null;
+function dayCounting(
+  day: string,
+  { experiment, legacyDayClasses }: AnalysisFrame,
+): Counting {
+  const classes = legacyDayClasses?.get(day);
+  return classes
+    ? { classes, answers: classes }
+    : numeratorCounting(experiment.measurement);
 }
 
 export interface UnitAnalysis {
@@ -70,9 +81,10 @@ export function firstObservation(
 export function dayAnalysis(
   events: readonly CultureEvent[],
   day: EvidenceDay,
-  { ordinals, experiment }: AnalysisFrame,
-  counting: Counting = numeratorCounting(experiment.measurement),
+  frame: AnalysisFrame,
+  counting: Counting = dayCounting(day.observation.id, frame),
 ): DayAnalysis {
+  const { ordinals, experiment } = frame;
   const reading = cellReading(day, counting);
   const evidence = {
     reading,
@@ -126,25 +138,37 @@ export function denominatorDays(
 const fallsNaturally = (classes: readonly string[]) =>
   classes.includes("ungerminated") && !classes.includes("germinated");
 
-/** The valid days that count fewer than the valid day before them. */
+/** The valid days that count fewer than the valid day before them, over the same classes. */
 function countDrops(
   days: readonly {
     observation: ExperimentObservation;
     analysis: DayAnalysis;
   }[],
-  { measurement }: AnalysisFrame["experiment"],
+  frame: AnalysisFrame,
 ): Map<string, CountDrop> {
   const drops = new Map<string, CountDrop>();
-  if (fallsNaturally(measurement.numeratorClasses)) return drops;
-  let previous: CountDrop | null = null;
+  let previous: (CountDrop & { classes: readonly string[] }) | null = null;
   for (const { observation, analysis } of [...days].sort(
     (a, b) => a.observation.ordinal - b.observation.ordinal,
   )) {
     if (!analysis.reading || analysis.exclusion) continue;
     const { count } = analysis.reading;
-    if (previous && count < previous.previousCount)
-      drops.set(observation.id, previous);
-    previous = { previousCount: count, previousObservation: observation.id };
+    const { classes } = dayCounting(observation.id, frame);
+    if (
+      previous &&
+      count < previous.previousCount &&
+      sameClasses(classes, previous.classes) &&
+      !fallsNaturally(classes)
+    )
+      drops.set(observation.id, {
+        previousCount: previous.previousCount,
+        previousObservation: previous.previousObservation,
+      });
+    previous = {
+      previousCount: count,
+      previousObservation: observation.id,
+      classes,
+    };
   }
   return drops;
 }
@@ -222,7 +246,7 @@ export function unitAnalysis(
       : (own?.get(observation.id) ?? null);
     return { observation, analysis, denominator };
   });
-  const drops = countDrops(analysed, frame.experiment);
+  const drops = countDrops(analysed, frame);
   const rated = analysed.map(({ observation, analysis, denominator }) => ({
     ...analysis,
     denominator,

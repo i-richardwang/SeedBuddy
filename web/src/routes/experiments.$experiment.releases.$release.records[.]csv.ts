@@ -6,7 +6,7 @@ import {
   experimentLongTableFilename,
 } from "../features/experiments/long-table";
 import { csv } from "../lib/spreadsheet/csv";
-import { frozenResult } from "../server/queries/public";
+import { readResult } from "../server/queries/public";
 import { attachmentResponse } from "../server/transport/http/attachment";
 
 export const Route = createFileRoute(
@@ -16,13 +16,17 @@ export const Route = createFileRoute(
     handlers: {
       GET: async ({ params }) => {
         const ref = releaseRefSchema.safeParse(params);
-        const result = ref.success ? await frozenResult(ref.data) : null;
-        if (!result) return new Response("Not found", { status: 404 });
-        const { release, records } = result;
+        const read =
+          ref.success &&
+          (await readResult(ref.data.experiment, {
+            releaseId: ref.data.release,
+          }));
+        if (!read) return new Response("Not found", { status: 404 });
+        const { result, release } = read;
         return attachmentResponse(
-          csv(experimentLongTable(records, release)),
+          csv(experimentLongTable(result, release)),
           "text/csv; charset=utf-8",
-          experimentLongTableFilename(records.experiment, release),
+          experimentLongTableFilename(result.design.experiment, release),
         );
       },
     },

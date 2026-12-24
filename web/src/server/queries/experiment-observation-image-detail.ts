@@ -3,10 +3,10 @@ import { and, eq, sql } from "drizzle-orm";
 import type { ExperimentObservationImageDetail } from "../../domain/experiments/read-model";
 import type { ObservationImageRef } from "../../domain/experiments/schema";
 import {
-  atArchivedPin,
   atImageUnit,
   atObservationImage,
   listObservations,
+  readKeptPhotograph,
   requireObservation,
 } from "../experiments/public";
 import { imageDishState } from "../images/public";
@@ -17,8 +17,6 @@ import {
 } from "../inference/public";
 import { type Executor, inSnapshot } from "../infra/db/client";
 import {
-  annotationRevisions,
-  experimentArchivedImagePins,
   experimentObservationImages,
   experiments,
   experimentUnits,
@@ -115,47 +113,35 @@ async function readFollowedEvidence(
   );
 }
 
-/** What the archived experiment pinned; later changes to the shared image do not reach it. */
-async function readPinnedEvidence(
-  ref: ObservationImageRef,
+/** What the archived experiment kept; later changes to the shared image do not reach it. */
+async function readKeptEvidence(
   row: Row,
   db: Executor,
 ): Promise<Evidence | null> {
-  const [pin] = await db
-    .select({
-      revisionId: experimentArchivedImagePins.revisionId,
-      annotation: annotationRevisions.document,
-      detection: experimentArchivedImagePins.detection,
-      unclear: experimentArchivedImagePins.unclear,
-    })
-    .from(experimentObservationImages)
-    .innerJoin(experimentArchivedImagePins, atArchivedPin())
-    .leftJoin(
-      annotationRevisions,
-      eq(annotationRevisions.id, experimentArchivedImagePins.revisionId),
-    )
-    .where(atObservationImage(ref.experiment, ref.observationImage));
-  if (!pin) return null;
-  return {
-    stamp: null,
-    review: {
-      ref: { digest: row.observationImage.imageId, modelId: row.model.id },
-      filename: row.observationImage.filename,
-      width: row.width,
-      height: row.height,
-      revisionId: pin.revisionId,
-      complete: pin.revisionId !== null,
-      annotation: pin.annotation,
-      detection: pin.detection,
-      progress: null,
-      pendingAi: [],
-      pendingScan: null,
-      validation: false,
-    },
-    failure: null,
-    dish: null,
-    unclear: pin.unclear,
-  };
+  const { experimentId, imageId, filename } = row.observationImage;
+  const kept = await readKeptPhotograph(experimentId, imageId, db);
+  return (
+    kept && {
+      stamp: null,
+      review: {
+        ref: { digest: imageId, modelId: row.model.id },
+        filename,
+        width: row.width,
+        height: row.height,
+        revisionId: kept.revisionId,
+        complete: kept.revisionId !== null,
+        annotation: kept.annotation,
+        detection: kept.detection,
+        progress: null,
+        pendingAi: [],
+        pendingScan: null,
+        validation: false,
+      },
+      failure: null,
+      dish: null,
+      unclear: kept.unclear,
+    }
+  );
 }
 
 async function readObservationImage(
@@ -168,9 +154,7 @@ async function readObservationImage(
     listObservations(ref.experiment, db).then((observations) =>
       requireObservation(observations, row.observationImage.observationId),
     ),
-    row.archivedAt
-      ? readPinnedEvidence(ref, row, db)
-      : readFollowedEvidence(row, db),
+    row.archivedAt ? readKeptEvidence(row, db) : readFollowedEvidence(row, db),
   ]);
   if (!evidence) return null;
   return {

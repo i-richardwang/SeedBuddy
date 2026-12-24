@@ -25,9 +25,16 @@ import type { TrainingWorkerOverview } from "../../domain/workers/read-model";
 import { storeAnnotation } from "../annotations/documents";
 import { createModel } from "../models/public";
 import { signInAs } from "../testing/auth";
-import { observeImagesForModel } from "../testing/experiments";
+import {
+  createExperiment,
+  observeImagesForModel,
+} from "../testing/experiments";
 import { imageDigest, storeTexts } from "../testing/images";
-import { seedVersion } from "../testing/models";
+import {
+  registerTrainedVersion,
+  seedVersion,
+  trainedVersion,
+} from "../testing/models";
 import { recipe, trainer, trainingModel } from "../testing/training";
 import { TEST_HARDWARE } from "../testing/workers";
 import { enrollWorker } from "../workers/public";
@@ -93,6 +100,8 @@ describe("agent operations", () => {
       "get-unit",
       "list-experiment-releases",
       "get-experiment-release",
+      "compare-experiment-results",
+      "preview-model-version-impact",
       "list-model-samples",
       "find-images",
       "list-model-tags",
@@ -302,6 +311,33 @@ describe("agent operations", () => {
       revisionId: first!.revisionId,
     });
     expect(frozen.summary.cells[0]!.count).toMatchObject({ n: 1, mean: 3 });
+
+    const compare = (after: string | null) =>
+      run("compare-experiment-results", {
+        experiment: experiment.id,
+        before: published.id,
+        after,
+      });
+    expect(await compare(published.id)).toMatchObject({
+      same: true,
+      totals: { cells: 0, evidence: 0 },
+      conditions: [],
+      statistics: [],
+      cells: [],
+    });
+    expect(await compare(null)).toMatchObject({
+      same: false,
+      totals: { cells: 1, evidence: 0 },
+      statistics: [{ before: { count: { mean: 3 } } }],
+      cells: [
+        {
+          unit: { id: unit!.id },
+          kinds: expect.arrayContaining(["count", "manual"]),
+          before: { count: 3 },
+          after: { count: 4 },
+        },
+      ],
+    });
     expect(
       failure(
         await executeAgentOperation(
@@ -311,6 +347,36 @@ describe("agent operations", () => {
         ),
       ).code,
     ).toBe("not_found");
+  });
+
+  test("a version's effect is previewed before it is chosen, and changes nothing", async () => {
+    const first = await trainedVersion("agent-impact");
+    const candidate = await registerTrainedVersion(first.modelId, "next");
+    const experiment = await createExperiment({
+      model: first.modelId,
+      name: "Agent impact",
+      inoculatedOn: "2026-08-01",
+    });
+    const preview = (version: string) =>
+      executeAgentOperation(
+        "preview-model-version-impact",
+        { model: first.modelId, version },
+        account,
+      );
+    expect(output(await preview(candidate.id))).toEqual({
+      followingExperiments: [
+        {
+          id: experiment.id,
+          name: "Agent impact",
+          coverage: { previewed: 0, total: 0 },
+          missingClasses: [],
+          preview: null,
+        },
+      ],
+      unaffectedExperimentsCount: 0,
+    });
+    expect((await readSheet(experiment.id)).effectiveVersionId).toBe(first.id);
+    expect(failure(await preview("nobody.none")).code).toBe("not_found");
   });
 
   test("culture events are recorded on units together, and the sheet says what they take out", async () => {

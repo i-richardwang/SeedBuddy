@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 
 import { unansweredClasses } from "../../domain/experiments/cell-reading";
 import { unitIsOnBench } from "../../domain/experiments/culture-events";
@@ -26,11 +26,11 @@ import {
 import {
   experimentManualReadingRevisions,
   experimentManualReadings,
-  users,
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
 import {
   assertExperimentActive,
+  authorName,
   listManualReadings,
   listObservations,
   type RecordScope,
@@ -81,7 +81,7 @@ function refuseOvertaken(
 async function appendRevisions(
   day: { experimentId: string; observationId: string },
   entries: readonly ManualReadingEntry[],
-  recordedBy: string | undefined,
+  recordedBy: string | null,
   db: Executor,
 ): Promise<void> {
   const revisions = experimentManualReadingRevisions;
@@ -154,10 +154,9 @@ export async function manualReadingHistory(
           .as("number"),
       tally: revisions.tally,
       recordedAt: revisions.recordedAt,
-      recordedBy: users.name,
+      recordedBy: revisions.recordedBy,
     })
     .from(revisions)
-    .leftJoin(users, eq(users.id, revisions.recordedBy))
     .where(recordsIn(revisions, experimentId, scope))
     .orderBy(revisions.unitId, desc(revisions.sequence));
   const history = new Map<string, ManualRevision[]>();
@@ -223,7 +222,7 @@ export async function recordManualReadings(
       await appendRevisions(
         { experimentId, observationId },
         changed,
-        recordedBy,
+        await authorName(recordedBy, db),
         db,
       );
     }

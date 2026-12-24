@@ -165,7 +165,7 @@ export function pendingExperimentPhotos(
     .where(
       and(
         eq(experimentObservationImages.experimentId, experiment.id),
-        // An archived experiment reads its pins, so nothing in it awaits review.
+        // An archived experiment reads the result it kept, so nothing in it awaits review.
         experiment.archivedAt === null ? undefined : sql`false`,
         or(
           pendingImageStats(

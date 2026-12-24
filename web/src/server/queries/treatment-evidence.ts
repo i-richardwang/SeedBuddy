@@ -1,68 +1,64 @@
-import { composition } from "../../domain/experiments/composition";
-import type { TreatmentEvidence } from "../../domain/experiments/evidence";
-import type { ObservationRef } from "../../domain/experiments/schema";
-import { sheetRows } from "../../domain/experiments/sheet";
-import { treatmentDaySummary } from "../../domain/experiments/summary";
-import { manualReadingHistory } from "../experiments/public";
-import { snapshot } from "../infra/db/client";
-import { experimentDesign } from "./experiment-design";
-import { experimentRecords, listImageCells } from "./experiment-records";
+import {
+  treatmentEvidence as evidenceOf,
+  type TreatmentEvidence,
+  type TreatmentEvidenceRequest,
+} from "../../domain/experiments/evidence";
+import type { ExperimentResult } from "../../domain/experiments/result";
+import { type Executor, snapshot } from "../infra/db/client";
+import { listImageCells } from "./experiment-records";
+import { readResult, resultContext } from "./read-result";
 
-/** Null when the experiment has no such treatment or observation. */
-export function treatmentEvidence(
-  ref: ObservationRef & { treatment: string },
-): Promise<TreatmentEvidence | null> {
+/** Null when the result has no such treatment or observation. */
+export function treatmentEvidence({
+  experiment,
+  release,
+  ...at
+}: TreatmentEvidenceRequest): Promise<TreatmentEvidence | null> {
   return snapshot(async (db) => {
-    const design = await experimentDesign(ref.experiment, db);
-    const observation = design?.observations.find(
-      (day) => day.id === ref.observation,
+    const read = await readResult(
+      experiment,
+      release === null ? "live" : { releaseId: release },
+      db,
     );
-    if (
-      !design ||
-      !observation ||
-      !design.treatments.some((item) => item.id === ref.treatment)
-    )
-      return null;
-    const units = { treatment: ref.treatment };
-    const inDay = { units, observation: observation.id };
-    // Every day is read, for the denominators and the day compared with. Box scores are heavy, so
-    // only the day in view brings them.
-    const [records, scored, history] = await Promise.all([
-      experimentRecords(design, db, units),
-      listImageCells(design.experiment, db, inDay, true),
-      manualReadingHistory(ref.experiment, inDay, db),
-    ]);
-    const { observations } = design;
-    const inView = new Map(scored.map((image) => [image.id, image]));
-    const rows = sheetRows({
-      ...records,
-      images: records.images.map((image) => inView.get(image.id) ?? image),
-    });
-    const at = observations.indexOf(observation);
-    return {
-      summary: treatmentDaySummary(
-        ref.treatment,
-        rows,
-        observations,
-        observation,
-      ),
-      units: rows.map(({ unit, cells }) => {
-        const cell = cells[at]!;
-        const standing = history
-          .get(unit.id)
-          ?.find(({ id }) => id === cell.manual?.revisionId);
-        return {
-          unit: { id: unit.id, code: unit.code },
-          cell,
-          manual: standing
-            ? { number: standing.number, recordedBy: standing.recordedBy }
-            : null,
-        };
-      }),
-      composition: {
-        count: composition(rows, observations, observation, "count"),
-        rate: composition(rows, observations, observation, "rate"),
-      },
-    };
+    if (!read) return null;
+    // A release kept its box scores.
+    const result = read.release
+      ? read.result
+      : await scoredOn(read.result, at, db);
+    return evidenceOf(result, at, resultContext(read));
   });
+}
+
+/** Box scores are heavy, so only the units and the day in view bring them. */
+async function scoredOn(
+  result: ExperimentResult,
+  { treatment, observation }: { treatment: string; observation: string },
+  db: Executor,
+): Promise<ExperimentResult> {
+  const scored = await listImageCells(
+    result.design.experiment.id,
+    db,
+    { units: { treatment }, observation },
+    true,
+  );
+  const uncertainty = new Map(
+    scored.map((cell) => [cell.id, cell.uncertainty]),
+  );
+  return {
+    ...result,
+    rows: result.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) =>
+        cell.image && uncertainty.has(cell.image.id)
+          ? {
+              ...cell,
+              image: {
+                ...cell.image,
+                uncertainty: uncertainty.get(cell.image.id)!,
+              },
+            }
+          : cell,
+      ),
+    })),
+  };
 }

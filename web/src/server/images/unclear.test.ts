@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 
 import { ImageNotFoundError } from "../../domain/images/errors";
 import { createObservation } from "../experiments/observations";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import {
   createExperiment,
   INOCULATED,
   placePhotos,
+  recordsOf,
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
@@ -44,9 +44,7 @@ test("a photograph found unclear is marked on its image, wherever it is shown", 
     ],
   });
   const cellOf = async (id: string, unit: string) =>
-    (await experimentRecordsDetail(id))!.images.find(
-      (image) => image.unit === unit,
-    )!;
+    (await recordsOf(id)).images.find((image) => image.unit === unit)!;
   expect((await cellOf(experiment.id, units.get("A-1")!)).unclear).toBe(true);
   expect((await cellOf(experiment.id, units.get("A-2")!)).unclear).toBe(false);
   const page = await unitSeries({

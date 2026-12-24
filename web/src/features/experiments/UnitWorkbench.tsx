@@ -16,8 +16,6 @@ import {
   analysisFrame,
   countUncertainty,
   denominatorDays,
-  type RatedDay,
-  unitAnalysis,
 } from "../../domain/experiments/analysis";
 import {
   cellReadingFromImage,
@@ -31,6 +29,7 @@ import {
 } from "../../domain/experiments/measurement";
 import type {
   ObservationImageCell,
+  RatedDay,
   UnitDetail,
   UnitNavigationEntry,
   UnitPageRequest,
@@ -140,7 +139,7 @@ export function UnitWorkbench({
   } | null;
   onCompareChange: (observation: string | undefined) => void;
 }) {
-  const { experiment, unit, treatments, navigation, shown } = series;
+  const { experiment, unit, treatments, navigation, shown, analysis } = series;
 
   const active = experiment.archivedAt === null;
   useRefreshOnChange(
@@ -163,9 +162,11 @@ export function UnitWorkbench({
     experiment: experiment.name,
   });
   const observations = series.observations.map((item) => item.observation);
-  const frame = analysisFrame(experiment, observations);
-  const analysis = unitAnalysis(unit, series.observations, frame);
-  const denominators = denominatorDays(unit.events, series.observations, frame);
+  const denominators = denominatorDays(
+    unit.events,
+    series.observations,
+    analysisFrame(experiment, observations),
+  );
   const denominator = denominatorSetting(experiment.measurement, observations);
   const at = series.observations.findIndex(
     (item) => item.observation.id === series.observation,

@@ -1,13 +1,22 @@
 import type { ExperimentSummary } from "../../domain/experiments/read-model";
-import { snapshot } from "../infra/db/client";
-import { experimentDesign } from "./experiment-design";
-import { experimentSummary } from "./experiment-summary";
+import type { ReleaseRef } from "../../domain/experiments/releases";
+import type { ResultOverview } from "../../domain/experiments/result";
+import { readResult, resultContext } from "./read-result";
 
-export function experimentSummaryDetail(
+export async function experimentSummaryDetail(
   experimentId: string,
 ): Promise<ExperimentSummary | null> {
-  return snapshot(async (db) => {
-    const design = await experimentDesign(experimentId, db);
-    return design ? experimentSummary(design, db) : null;
-  });
+  const read = await readResult(experimentId, "live");
+  return read?.result.summary ?? null;
+}
+
+/** A release's statistics, with the design to show them by. */
+export async function releaseSummaryDetail({
+  experiment,
+  release,
+}: ReleaseRef): Promise<ResultOverview | null> {
+  const read = await readResult(experiment, { releaseId: release });
+  if (!read) return null;
+  const { design, summary } = read.result;
+  return { ...resultContext(read), design, summary };
 }

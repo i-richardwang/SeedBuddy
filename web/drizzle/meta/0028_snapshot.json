@@ -1724,6 +1724,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "legacy_counted_classes": {
+          "name": "legacy_counted_classes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1772,6 +1778,10 @@
         "experiment_observations_date_check": {
           "name": "experiment_observations_date_check",
           "value": "\"experiment_observations\".\"observed_on\" >= \"experiment_observations\".\"inoculated_on\""
+        },
+        "experiment_observations_legacy_classes_check": {
+          "name": "experiment_observations_legacy_classes_check",
+          "value": "\"experiment_observations\".\"legacy_counted_classes\" is null or (jsonb_typeof(\"experiment_observations\".\"legacy_counted_classes\") = 'array' and jsonb_array_length(\"experiment_observations\".\"legacy_counted_classes\") > 0)"
         }
       },
       "isRLSEnabled": false
@@ -2053,7 +2063,7 @@
         },
         "experiment_units_initial_count_check": {
           "name": "experiment_units_initial_count_check",
-          "value": "\"experiment_units\".\"initial_count\" is null or \"experiment_units\".\"initial_count\" >= 1"
+          "value": "\"experiment_units\".\"initial_count\" is null or \"experiment_units\".\"initial_count\" between 1 and 100000"
         }
       },
       "isRLSEnabled": false
@@ -2295,7 +2305,7 @@
         },
         "experiments_measurement_check": {
           "name": "experiments_measurement_check",
-          "value": "case \"experiments\".\"baseline_mode\"\n        when 'measured_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"default_initial_count\" is null\n        when 'fixed_count' then \"experiments\".\"denominator_classes\" is null and \"experiments\".\"default_initial_count\" is not null and \"experiments\".\"default_initial_count\" >= 1\n        when 'same_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"denominator_classes\" @> \"experiments\".\"numerator_classes\" and \"experiments\".\"default_initial_count\" is null\n        else false\n      end"
+          "value": "case \"experiments\".\"baseline_mode\"\n        when 'measured_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"default_initial_count\" is null\n        when 'fixed_count' then \"experiments\".\"denominator_classes\" is null and \"experiments\".\"default_initial_count\" is not null and \"experiments\".\"default_initial_count\" between 1 and 100000\n        when 'same_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"denominator_classes\" @> \"experiments\".\"numerator_classes\" and \"experiments\".\"default_initial_count\" is null\n        else false\n      end"
         }
       },
       "isRLSEnabled": false

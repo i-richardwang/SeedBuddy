@@ -375,6 +375,7 @@ function ExperimentPage() {
           treatments={treatments}
           observations={observations}
           summary={view.summary}
+          fingerprint={view.fingerprint}
           extra={
             <Button
               size="small"

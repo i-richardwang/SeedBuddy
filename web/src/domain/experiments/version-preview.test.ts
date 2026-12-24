@@ -2,15 +2,18 @@ import { expect, test } from "bun:test";
 
 import type { Tally } from "../models/classes";
 import type { ExperimentRecords, Unit } from "./read-model";
+import { experimentResult } from "./result";
 import {
   counted,
   event,
+  fixedCount,
+  measuredDay,
   observation,
   photograph,
   records,
   sameDay,
 } from "./testing";
-import { versionPreview } from "./version-preview";
+import { missingClasses, readBy, versionPreview } from "./version-preview";
 
 const [sown, grown] = [observation(1), observation(2)];
 const treatment = {
@@ -50,43 +53,61 @@ const base = records({
 });
 const at = (id: string, day: typeof sown) => photograph(id, day).id;
 
+const CANDIDATE = "seeds.v2";
+
 const preview = (
   tallies: Record<string, Tally>,
   overrides: Partial<ExperimentRecords> = {},
   classes = ["ungerminated", "germinated"],
-) =>
-  versionPreview(
-    { ...base, ...overrides },
-    { classes, tallies: new Map(Object.entries(tallies)) },
+) => {
+  const current = { ...base, ...overrides };
+  const read = new Map(
+    Object.entries(tallies).map(([image, tally]) => [
+      image,
+      { tally, framingDigest: "full" },
+    ]),
   );
+  return versionPreview(
+    experimentResult(current),
+    experimentResult(readBy(current, { version: CANDIDATE, classes, read })),
+  );
+};
+const NOTHING = {
+  changed: 0,
+  lost: 0,
+  gained: 0,
+  meanShift: 0,
+  meansLost: 0,
+  meansGained: 0,
+};
 
 test("only the photographs the version has read are read again", () => {
   expect(preview({ [at("a", grown)]: tally(3, 7) })).toEqual({
     rateKind: "rate",
-    cells: { changed: 1, lost: 0, gained: 0 },
-    meanShift: { count: 1, rate: expect.closeTo(0.1, 6) },
+    count: { ...NOTHING, changed: 1, meanShift: 1 },
+    rate: { ...NOTHING, changed: 1, meanShift: expect.closeTo(0.1, 6) },
   });
-  expect(preview({ [at("a", grown)]: tally(5, 5) })).toMatchObject({
-    cells: { changed: 0, lost: 0, gained: 0 },
-    meanShift: { count: 0, rate: 0 },
+  expect(preview({ [at("a", grown)]: tally(5, 5) })).toEqual({
+    rateKind: "rate",
+    count: NOTHING,
+    rate: NOTHING,
   });
 });
 
 test("a baseline day read differently moves the rates that divide by it", () => {
   expect(preview({ [at("a", sown)]: tally(20, 0) })).toMatchObject({
-    cells: { changed: 0, lost: 0, gained: 0 },
-    meanShift: { count: 0, rate: expect.closeTo(0.125, 6) },
+    count: NOTHING,
+    rate: { ...NOTHING, changed: 1, meanShift: expect.closeTo(0.125, 6) },
   });
 });
 
-test("a version without a counted class loses the readings, and one that adds it gains them", () => {
-  const partial = preview({ [at("a", grown)]: { ungerminated: 5 } }, {}, [
-    "ungerminated",
-  ]);
-  expect(partial).toMatchObject({
-    cells: { changed: 0, lost: 1, gained: 0 },
+test("a version without the counted class loses counts, and one that adds it gains them", () => {
+  expect(
+    preview({ [at("a", grown)]: { ungerminated: 5 } }, {}, ["ungerminated"]),
+  ).toMatchObject({
     // Only B is left in the mean.
-    meanShift: { count: 1 },
+    count: { ...NOTHING, lost: 1, meanShift: 1 },
+    rate: { lost: 1 },
   });
 
   const unread = base.images.map((image) => ({
@@ -97,18 +118,40 @@ test("a version without a counted class loses the readings, and one that adds it
   expect(
     preview({ [at("a", grown)]: tally(5, 5) }, { images: unread }),
   ).toMatchObject({
-    cells: { changed: 0, lost: 0, gained: 1 },
-    // No mean stood before, so none has moved.
-    meanShift: { count: null, rate: null },
+    // No mean stood before, so none has moved. That is not the same as no change.
+    count: { ...NOTHING, gained: 1, meanShift: null, meansGained: 1 },
+    rate: { ...NOTHING, meanShift: null },
   });
+});
+
+test("a version that cannot find a denominator class loses every rate while the counts stand", () => {
+  const all = Object.fromEntries(
+    base.images.map((image) => [
+      image.id,
+      { germinated: image.detectionTally!.germinated! },
+    ]),
+  );
+  const { count, rate } = preview(all, {}, ["germinated"]);
+  expect(count).toEqual(NOTHING);
+  expect(rate).toEqual({
+    changed: 0,
+    lost: 2,
+    gained: 0,
+    meanShift: null,
+    meansLost: 1,
+    meansGained: 0,
+  });
+  // Known from the classes alone, before the version has read anything.
+  expect(missingClasses(measuredDay(), ["germinated"])).toEqual([
+    "ungerminated",
+  ]);
+  expect(missingClasses(sameDay(), ["ungerminated"])).toEqual(["germinated"]);
+  expect(missingClasses(fixedCount(50), ["germinated"])).toEqual([]);
 });
 
 test("confirmed annotations, manual counts and cells left out of the results do not move", () => {
   const tallies = { [at("a", grown)]: tally(0, 10) };
-  const still = {
-    cells: { changed: 0, lost: 0, gained: 0 },
-    meanShift: { count: 0 },
-  };
+  const still = { count: NOTHING, rate: NOTHING };
   expect(
     preview(tallies, {
       images: base.images.map((image) => ({
@@ -135,6 +178,6 @@ test("the preview names the kind of rate it moves", () => {
     ),
   ).toMatchObject({
     rateKind: "visible_proportion",
-    meanShift: { rate: expect.closeTo(0.125, 6) },
+    rate: { meanShift: expect.closeTo(0.125, 6) },
   });
 });

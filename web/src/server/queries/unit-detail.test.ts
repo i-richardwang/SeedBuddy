@@ -22,6 +22,7 @@ import {
   enterCounts,
   INOCULATED,
   observedTwice,
+  recordsOf,
   unitSeries,
   unitsOf,
 } from "../testing/experiments";
@@ -35,7 +36,6 @@ import { seedDetectionResult } from "../testing/inference";
 import { trainedVersion } from "../testing/models";
 import { TEST_RUNTIME } from "../testing/workers";
 import { experimentPage } from "./experiment-page";
-import { experimentRecordsDetail } from "./experiment-records-detail";
 import { unitWorkbench } from "./unit-workbench";
 
 test("a unit page shows its newest image or the day asked, its place among the units, and whether it may go", async () => {
@@ -384,8 +384,8 @@ test("box scores are summarized for the units on show until the photo is reviewe
   };
   expect(await onUnit()).toEqual(summary);
   expect(await onPage()).toEqual([summary, null]);
-  const whole = await experimentRecordsDetail(experiment.id);
-  expect(whole?.images.map((image) => image.uncertainty)).toEqual([null, null]);
+  const whole = await recordsOf(experiment.id);
+  expect(whole.images.map((image) => image.uncertainty)).toEqual([null, null]);
 
   await archiveExperiment({ experiment: experiment.id });
   expect(await onPage()).toEqual([summary, null]);

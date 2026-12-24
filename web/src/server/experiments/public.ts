@@ -14,6 +14,8 @@ export {
   updateTreatment,
   updateUnit,
 } from "./design";
+export { readKeptPhotograph } from "./kept-evidence";
+export { upgradeLegacyResults } from "./legacy-results";
 export {
   archiveExperiment,
   setExperimentVersionPin,
@@ -27,8 +29,8 @@ export {
   unassignObservationImage,
 } from "./observation-images";
 export { deleteObservation, updateObservation } from "./observations";
+export { experimentDesign } from "./read-design";
 export {
-  atArchivedPin,
   atImageObservation,
   atImageUnit,
   atObservation,
@@ -39,7 +41,6 @@ export {
   countUnitsByTreatment,
   listManualReadings,
   listObservations,
-  listTreatments,
   listUnits,
   type RecordScope,
   readExperimentRecord,
@@ -54,8 +55,9 @@ export {
 } from "./records";
 export {
   countReleases,
-  type FrozenResult,
+  type KeptResult,
   listReleases,
   publishRelease,
-  readFrozenResult,
+  readArchivedResult,
+  readKeptResult,
 } from "./releases";

@@ -37,7 +37,6 @@ import {
   listModelVersions,
   setModelSettings,
 } from "../models/registry";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { experimentSummaryDetail } from "../queries/experiment-summary-detail";
 import { listExperimentOverviews } from "../queries/list-experiment-overviews";
 import {
@@ -45,6 +44,7 @@ import {
   createExperiment,
   enterCounts,
   INOCULATED,
+  recordsOf,
   unitsOf,
 } from "../testing/experiments";
 import { imageDigest } from "../testing/images";
@@ -99,12 +99,12 @@ test("have server-owned identities and one name each", async () => {
   expect(first.name).toBe("Germination A");
 
   const invalidUnit = (async () => {
-    const [treatment] = (await experimentRecordsDetail(first.id))!.treatments;
+    const [treatment] = (await recordsOf(first.id)).treatments;
     await (await database()).insert(experimentUnits).values({
       experimentId: first.id,
       id: randomUUID(),
       code: " A1 ",
-      treatmentId: treatment!.id,
+      treatmentId: treatment.id,
     });
   })();
   await expect(invalidUnit).rejects.toThrow();
@@ -133,7 +133,7 @@ test("the design lays out units before any image exists", async () => {
   ]);
   expect(experiment.notes).toBe("");
 
-  const records = (await experimentRecordsDetail(experiment.id))!;
+  const records = await recordsOf(experiment.id);
   const [control, auxin] = records.treatments;
   expect([control?.position, auxin?.position]).toEqual([1, 2]);
   expect(control?.note).toBe("Hormone-free MS");
@@ -168,11 +168,10 @@ test("a treatment can gain replicates after it is designed", async () => {
     inoculatedOn: INOCULATED,
     treatments: [{ name: "T1", replicates: 1 }],
   });
-  const [treatment] = (await experimentRecordsDetail(experiment.id))!
-    .treatments;
+  const [treatment] = (await recordsOf(experiment.id)).treatments;
   const added = await addReplicates({
     experiment: experiment.id,
-    treatment: treatment!.id,
+    treatment: treatment.id,
     replicates: 2,
   });
   expect(added.map((unit) => unit.code)).toEqual(["T1-2", "T1-3"]);
@@ -183,8 +182,8 @@ test("a treatment can gain replicates after it is designed", async () => {
       replicates: 1,
     }),
   ).rejects.toThrow(TreatmentNotFoundError);
-  const records = await experimentRecordsDetail(experiment.id);
-  expect(records?.units.map((unit) => unit.code)).toEqual([
+  const records = await recordsOf(experiment.id);
+  expect(records.units.map((unit) => unit.code)).toEqual([
     "T1-1",
     "T1-2",
     "T1-3",
@@ -200,8 +199,7 @@ test("treatment names and unit codes are unique", async () => {
       { name: "T1", replicates: 1 },
     ],
   });
-  const [control, treated] = (await experimentRecordsDetail(experiment.id))!
-    .treatments;
+  const [control, treated] = (await recordsOf(experiment.id)).treatments;
 
   await expect(
     addTreatment({
@@ -266,9 +264,9 @@ test("treatment names and unit codes are unique", async () => {
     experiment: experiment.id,
     treatment: control!.id,
   });
-  const after = await experimentRecordsDetail(experiment.id);
-  expect(after?.treatments).toEqual([{ ...treated!, position: 1 }]);
-  expect(after?.units.map((unit) => [unit.code, unit.treatment])).toEqual([
+  const after = await recordsOf(experiment.id);
+  expect(after.treatments).toEqual([{ ...treated!, position: 1 }]);
+  expect(after.units.map((unit) => [unit.code, unit.treatment])).toEqual([
     ["CK-1", treated!.id],
     ["T1-1", treated!.id],
   ]);
@@ -283,8 +281,7 @@ test("an experiment keeps a treatment, and a treatment keeps a replicate", async
       { name: "T1", replicates: 2 },
     ],
   });
-  const [control, treated] = (await experimentRecordsDetail(experiment.id))!
-    .treatments;
+  const [control, treated] = (await recordsOf(experiment.id)).treatments;
   const units = await unitsOf(experiment.id);
 
   await expect(
@@ -308,9 +305,7 @@ test("an experiment keeps a treatment, and a treatment keeps a replicate", async
     deleteTreatment({ experiment: experiment.id, treatment: treated!.id }),
   ).rejects.toThrow(TreatmentConflictError);
   expect(
-    (await experimentRecordsDetail(experiment.id))?.units.map(
-      (unit) => unit.code,
-    ),
+    (await recordsOf(experiment.id)).units.map((unit) => unit.code),
   ).toEqual(["T1-1"]);
 });
 
@@ -323,8 +318,7 @@ test("several units can move to another treatment together", async () => {
       { name: "T1", replicates: 1 },
     ],
   });
-  const [control, treated] = (await experimentRecordsDetail(experiment.id))!
-    .treatments;
+  const [control, treated] = (await recordsOf(experiment.id)).treatments;
   const units = await unitsOf(experiment.id);
 
   await expect(
@@ -335,7 +329,7 @@ test("several units can move to another treatment together", async () => {
     }),
   ).rejects.toThrow(UnitConflictError);
   expect(
-    (await experimentRecordsDetail(experiment.id))?.units.filter(
+    (await recordsOf(experiment.id)).units.filter(
       (unit) => unit.treatment === control!.id,
     ),
   ).toHaveLength(3);
@@ -350,7 +344,7 @@ test("several units can move to another treatment together", async () => {
     treated!.id,
   ]);
   expect(
-    (await experimentRecordsDetail(experiment.id))?.units.filter(
+    (await recordsOf(experiment.id)).units.filter(
       (unit) => unit.treatment === control!.id,
     ),
   ).toHaveLength(1);
@@ -367,8 +361,7 @@ test("a treatment leaves with its units unless they have records", async () => {
       { name: "T1", replicates: 1 },
     ],
   });
-  const [control, treated] = (await experimentRecordsDetail(experiment.id))!
-    .treatments;
+  const [control, treated] = (await recordsOf(experiment.id)).treatments;
   const observation = await createObservation({
     experiment: experiment.id,
     observedOn: "2026-08-08",
@@ -390,12 +383,10 @@ test("a treatment leaves with its units unless they have records", async () => {
     experiment: experiment.id,
     treatment: control!.id,
   });
-  const records = await experimentRecordsDetail(experiment.id);
-  expect(records?.treatments.map((treatment) => treatment.name)).toEqual([
-    "T1",
-  ]);
-  expect(records?.units.map((unit) => unit.code)).toEqual(["T1-1"]);
-  expect(records?.images).toHaveLength(1);
+  const records = await recordsOf(experiment.id);
+  expect(records.treatments.map((treatment) => treatment.name)).toEqual(["T1"]);
+  expect(records.units.map((unit) => unit.code)).toEqual(["T1-1"]);
+  expect(records.images).toHaveLength(1);
 });
 
 test("a unit keeps its images when its code is corrected", async () => {
@@ -416,13 +407,12 @@ test("a unit keeps its images when its code is corrected", async () => {
     "A-1": "r-a1",
   });
 
-  const [treatment] = (await experimentRecordsDetail(experiment.id))!
-    .treatments;
+  const [treatment] = (await recordsOf(experiment.id)).treatments;
   const renamed = await updateUnit({
     experiment: experiment.id,
     unit: units.get("A-1")!,
     code: "A-01",
-    treatment: treatment!.id,
+    treatment: treatment.id,
   });
   expect(renamed.code).toBe("A-01");
   await expect(
@@ -430,14 +420,14 @@ test("a unit keeps its images when its code is corrected", async () => {
       experiment: experiment.id,
       unit: units.get("A-2")!,
       code: "A-01",
-      treatment: treatment!.id,
+      treatment: treatment.id,
     }),
   ).rejects.toThrow(UnitNameTakenError);
 
-  const records = await experimentRecordsDetail(experiment.id);
-  expect(records?.units.map((unit) => unit.code)).toEqual(["A-01", "A-2"]);
-  expect(records?.images).toHaveLength(1);
-  expect(records?.images[0]?.unit).toBe(units.get("A-1")!);
+  const records = await recordsOf(experiment.id);
+  expect(records.units.map((unit) => unit.code)).toEqual(["A-01", "A-2"]);
+  expect(records.images).toHaveLength(1);
+  expect(records.images[0]?.unit).toBe(units.get("A-1")!);
 });
 
 test("the notebook stays editable after an observation is added", async () => {
@@ -509,8 +499,7 @@ test("the notebook stays editable after an observation is added", async () => {
     true,
   ]);
 
-  const treatment = (await experimentRecordsDetail(experiment.id))!
-    .treatments[0]!;
+  const treatment = (await recordsOf(experiment.id)).treatments[0]!;
   const described = await updateTreatment({
     experiment: experiment.id,
     treatment: treatment.id,
@@ -531,9 +520,7 @@ test("the notebook stays editable after an observation is added", async () => {
     unit: units.get("A-1")!,
   });
   expect(
-    (await experimentRecordsDetail(experiment.id))?.units.map(
-      (unit) => unit.code,
-    ),
+    (await recordsOf(experiment.id)).units.map((unit) => unit.code),
   ).toEqual(["A-2", "T1-1"]);
 });
 
@@ -574,10 +561,10 @@ test("images keep their units, and experiments without them can be deleted", asy
       unit: units.get("A-2")!,
     }),
   ).rejects.toThrow(UnitConflictError);
-  const records = await experimentRecordsDetail(experiment.id);
-  expect(records?.observations.map((item) => item.id)).toEqual([day7.id]);
-  expect(records?.units.map((unit) => unit.code)).toEqual(["A-1", "A-2"]);
-  expect(records?.images).toHaveLength(2);
+  const records = await recordsOf(experiment.id);
+  expect(records.observations.map((item) => item.id)).toEqual([day7.id]);
+  expect(records.units.map((unit) => unit.code)).toEqual(["A-1", "A-2"]);
+  expect(records.images).toHaveLength(2);
   const first = await imageDigest("m-a1-1");
   expect(await blobExists(imageBlobKey(first))).toBeTrue();
 
@@ -590,7 +577,7 @@ test("images keep their units, and experiments without them can be deleted", asy
     inoculatedOn: INOCULATED,
   });
   await deleteExperiment({ experiment: disposable.id });
-  expect(await experimentRecordsDetail(disposable.id)).toBeNull();
+  await expect(recordsOf(disposable.id)).rejects.toThrow("missing experiment");
   await expect(deleteExperiment({ experiment: disposable.id })).rejects.toThrow(
     ExperimentNotFoundError,
   );
@@ -627,7 +614,7 @@ test("a unit takes its rates against the observation it names, until it names no
     ],
   });
   const baselines = async () => {
-    const records = (await experimentRecordsDetail(experiment.id))!;
+    const records = await recordsOf(experiment.id);
     return new Map(records.units.map((unit) => [unit.code, unit.baseline]));
   };
   const rate = async () =>
@@ -716,9 +703,9 @@ test("an experiment measures what its model suggests, and keeps it when the sugg
     area: model.area,
     annotation: model.annotation,
   });
-  expect(
-    (await experimentRecordsDetail(experiment.id))!.experiment.measurement,
-  ).toEqual(suggested);
+  expect((await recordsOf(experiment.id)).experiment.measurement).toEqual(
+    suggested,
+  );
 });
 
 test("an experiment changes how it measures at any time, in its model's classes", async () => {

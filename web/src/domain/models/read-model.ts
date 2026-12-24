@@ -1,6 +1,6 @@
 import type { SampleOverview, TrainingReadiness } from "../corpus/read-model";
 import type { ModelTag } from "../corpus/schema";
-import type { VersionPreview } from "../experiments/version-preview";
+import type { VersionImpact } from "../experiments/version-preview";
 import type { TrainingRunOverview } from "../training/read-model";
 import type { Tally } from "./classes";
 import type { ModelRecords } from "./contracts";
@@ -123,21 +123,4 @@ export interface VersionComparisonDetail extends VersionComparisonImages {
   /** Held-out images showing a dish that either version trained on in another photograph. */
   sharedUnitLeakageCount: number;
   impact: VersionImpact;
-}
-
-export interface VersionImpact {
-  followingExperiments: FollowingExperiment[];
-  /** Archived ones and those that keep to a version of their own. */
-  unaffectedExperimentsCount: number;
-}
-
-export interface FollowingExperiment {
-  id: string;
-  name: string;
-  /** Photographs whose reading comes from the default version. */
-  unconfirmedPhotos: number;
-  /** Those the candidate has read. It reads the others only once it is the default. */
-  readPhotos: number;
-  /** Null when the candidate has read none of them. */
-  preview: VersionPreview | null;
 }

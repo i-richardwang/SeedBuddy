@@ -23,22 +23,20 @@ import type {
   UnitNavigation,
   UnitNavigationEntry,
 } from "../../domain/experiments/read-model";
+import { experimentResult } from "../../domain/experiments/result";
 import type {
   Experiment,
   ExperimentObservation,
   UnitRef,
 } from "../../domain/experiments/schema";
-import type { DishCircle } from "../../domain/images/coverage";
 import { pendingImageStats } from "../annotations/public";
 import {
   atUnitTreatment,
-  listManualReadings,
-  listUnits,
+  experimentDesign,
   manualReadingHistory,
   UNIT_ORDER,
   unitDeletionRefusal,
 } from "../experiments/public";
-import { imageDishState } from "../images/public";
 import type { Executor } from "../infra/db/client";
 import {
   annotationHeads,
@@ -51,9 +49,9 @@ import {
   images as storedImages,
   users,
 } from "../infra/db/schema";
-import { experimentDesign } from "./experiment-design";
 import { experimentObservationImageDetail } from "./experiment-observation-image-detail";
-import { listImageCells } from "./experiment-records";
+import { experimentRecords } from "./experiment-records";
+import { archivedResult } from "./read-result";
 
 export interface UnitView {
   observation?: string;
@@ -67,32 +65,33 @@ export async function unitDetail(
 ): Promise<UnitDetailRead | null> {
   const design = await experimentDesign(ref.experiment, db);
   if (!design) return null;
-  const [unit] = await listUnits(ref.experiment, db, { units: [ref.unit] });
-  if (!unit) return null;
+  const kept = await archivedResult(design, db);
+  const { rows, design: shownDesign } =
+    kept?.result ??
+    experimentResult(
+      await experimentRecords(design, db, { units: [ref.unit] }),
+    );
+  const row = rows.find(({ unit }) => unit.id === ref.unit);
+  if (!row) return null;
+  const { unit, cells, baseline } = row;
   if (view.treatment !== undefined && view.treatment !== unit.treatment) {
     return { instead: { treatment: null } };
   }
-  const own = { units: { units: [unit.id] } };
-  const [images, manualReadings] = await Promise.all([
-    listImageCells(design.experiment, db, own),
-    listManualReadings(ref.experiment, db, own),
-  ]);
-  const frames = await readImageFrames(
-    images.map((image) => image.digest),
-    // An archive reads frozen evidence, and where the dish is can still be corrected.
-    design.model.area === "dish" && design.experiment.archivedAt === null,
+  const sizes = await readImageSizes(
+    cells.flatMap(({ image }) => image?.digest ?? []),
     db,
   );
-  const imageByDay = new Map(images.map((image) => [image.observation, image]));
-  const manualByDay = new Map(
-    manualReadings.map((reading) => [reading.observation, reading]),
-  );
-  const series = design.observations.map((observation) => {
-    const image = imageByDay.get(observation.id);
+  const { experiment, treatments, observations } = shownDesign;
+  const series = cells.map((cell, index) => {
+    const own = { unit: unit.id, observation: cell.observation };
     return {
-      observation,
-      image: image ? { ...image, ...frames.get(image.digest)! } : null,
-      manual: manualByDay.get(observation.id) ?? null,
+      observation: observations[index]!,
+      image: cell.image && {
+        ...own,
+        ...cell.image,
+        ...sizes.get(cell.image.digest)!,
+      },
+      manual: cell.manual && { ...own, ...cell.manual },
     };
   });
   const latest = [...series].reverse();
@@ -108,7 +107,7 @@ export async function unitDetail(
     await Promise.all([
       readNavigation(
         ref,
-        design.experiment,
+        experiment,
         treatment,
         viewing?.observation ?? null,
         db,
@@ -118,7 +117,10 @@ export async function unitDetail(
       viewing
         ? manualReadingHistory(
             ref.experiment,
-            { ...own, observation: viewing.observation.id },
+            {
+              units: { units: [unit.id] },
+              observation: viewing.observation.id,
+            },
             db,
           )
         : null,
@@ -130,12 +132,18 @@ export async function unitDetail(
         : null,
     ]);
   return {
-    experiment: design.experiment,
+    experiment,
     unit,
-    treatments: design.treatments,
+    treatments,
     navigation,
     removable: deletionRefusal === null,
     observations: series,
+    analysis: {
+      days: cells.map(
+        ({ observation: _, image: _image, manual: _manual, ...day }) => day,
+      ),
+      baseline,
+    },
     observation: viewing?.observation.id ?? null,
     records,
     manualHistory: history?.get(unit.id) ?? [],
@@ -143,7 +151,7 @@ export async function unitDetail(
   };
 }
 
-/** Records from before they named their author, or by an account since deleted, are left out. */
+/** Records from before they named their author, and events by an account since deleted, are left out. */
 async function readDayRecords(
   { experiment, unit }: UnitRef,
   observation: string,
@@ -159,9 +167,8 @@ async function readDayRecords(
     );
   const [counts, events] = await Promise.all([
     db
-      .select({ recordedBy: users.name })
+      .select({ recordedBy: manualReadingHeads.recordedBy })
       .from(manualReadingHeads)
-      .innerJoin(users, eq(users.id, manualReadingHeads.recordedBy))
       .where(onDay(manualReadingHeads)),
     db
       .select({ record: experimentCultureEvents.type, recordedBy: users.name })
@@ -171,7 +178,9 @@ async function readDayRecords(
       .orderBy(experimentCultureEvents.recordedAt, experimentCultureEvents.id),
   ]);
   return [
-    ...counts.map((row) => ({ record: "count" as const, ...row })),
+    ...counts.flatMap(({ recordedBy }) =>
+      recordedBy === null ? [] : [{ record: "count" as const, recordedBy }],
+    ),
     ...events,
   ];
 }
@@ -346,32 +355,18 @@ async function readReviewQueue(
     : { toReview: 0, nextToReview: null };
 }
 
-async function readImageFrames(
+async function readImageSizes(
   digests: readonly string[],
-  withDish: boolean,
   db: Executor,
-): Promise<
-  Map<string, { width: number; height: number; dish: DishCircle | null }>
-> {
+): Promise<Map<string, { width: number; height: number }>> {
   if (digests.length === 0) return new Map();
   const rows = await db
     .select({
       digest: storedImages.id,
       width: storedImages.width,
       height: storedImages.height,
-      dishAnalysis: storedImages.dishAnalysis,
-      dishOverride: storedImages.dishOverride,
     })
     .from(storedImages)
     .where(inArray(storedImages.id, [...digests]));
-  return new Map(
-    rows.map(({ digest, ...image }) => [
-      digest,
-      {
-        width: image.width,
-        height: image.height,
-        dish: withDish ? imageDishState(image).circle : null,
-      },
-    ]),
-  );
+  return new Map(rows.map(({ digest, ...size }) => [digest, size]));
 }

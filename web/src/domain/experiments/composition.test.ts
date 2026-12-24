@@ -8,7 +8,7 @@ import {
 } from "./composition";
 import type { ExperimentRecords, Unit } from "./read-model";
 import { sheetRows } from "./sheet";
-import { recordsSummary } from "./summary";
+import { resultSummary } from "./summary";
 import {
   counted,
   event,
@@ -195,7 +195,7 @@ describe("the changes of a whole summary", () => {
     };
     const sheet = sheetRows(experiment);
     const started = performance.now();
-    const summary = recordsSummary(experiment, sheet);
+    const summary = resultSummary(experiment, sheet);
     const elapsed = performance.now() - started;
 
     // What each day should say, worked out from the counts alone.

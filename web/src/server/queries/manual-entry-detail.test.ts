@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { observedTwice } from "../testing/experiments";
-import { experimentRecordsDetail } from "./experiment-records-detail";
+import { observedTwice, recordsOf } from "../testing/experiments";
 import { manualEntryDetail } from "./manual-entry-detail";
 
 describe("entering a day's counts", () => {
   test("lists one treatment's units on the bench with what each reads", async () => {
     const { experiment, first, second, version } = await observedTwice("Entry");
-    const records = await experimentRecordsDetail(experiment.id);
-    const [a, b] = records!.treatments;
+    const records = await recordsOf(experiment.id);
+    const [a, b] = records.treatments;
     const firstA = await manualEntryDetail({
       experiment: experiment.id,
       observation: first.id,
@@ -47,7 +46,7 @@ describe("entering a day's counts", () => {
 
   test("is nothing for a treatment or observation the experiment does not have", async () => {
     const { experiment, first } = await observedTwice("Entry unknown");
-    const [a] = (await experimentRecordsDetail(experiment.id))!.treatments;
+    const [a] = (await recordsOf(experiment.id)).treatments;
     expect(
       await manualEntryDetail({
         experiment: experiment.id,

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { recordCultureEvents } from "../experiments/public";
+import { publishRelease, recordCultureEvents } from "../experiments/public";
 import { signInAs } from "../testing/auth";
-import { enterCounts, observedTwice } from "../testing/experiments";
-import { experimentRecordsDetail } from "./experiment-records-detail";
+import { enterCounts, observedTwice, recordsOf } from "../testing/experiments";
+import { experimentPage } from "./experiment-page";
 import { experimentSummaryDetail } from "./experiment-summary-detail";
 import { treatmentEvidence } from "./treatment-evidence";
 
@@ -36,14 +36,13 @@ test("a number's evidence is every unit of its treatment, and adds up to the sum
       undefined,
       author.id,
     );
-  const { treatments, units: all } = (await experimentRecordsDetail(
-    experiment.id,
-  ))!;
+  const { treatments, units: all } = await recordsOf(experiment.id);
   const summary = (await experimentSummaryDetail(experiment.id))!;
   for (const treatment of treatments)
     for (const day of [first, second]) {
       const evidence = (await treatmentEvidence({
         experiment: experiment.id,
+        release: null,
         treatment: treatment.id,
         observation: day.id,
       }))!;
@@ -66,17 +65,22 @@ test("a number's evidence is every unit of its treatment, and adds up to the sum
   const home = all.find((unit) => unit.id === counted)!.treatment;
   const evidence = (await treatmentEvidence({
     experiment: experiment.id,
+    release: null,
     treatment: home,
     observation: second.id,
   }))!;
   const of = (id: string) => evidence.units.find(({ unit }) => unit.id === id)!;
   expect(of(counted)).toMatchObject({
-    manual: { number: 2, recordedBy: author.name },
-    cell: { reading: { source: "manual" } },
+    cell: {
+      manual: { number: 2, recordedBy: author.name },
+      reading: { source: "manual" },
+    },
   });
   expect(of(out)).toMatchObject({
-    manual: null,
-    cell: { exclusion: { reason: "event", event: { type: "contaminated" } } },
+    cell: {
+      manual: null,
+      exclusion: { reason: "event", event: { type: "contaminated" } },
+    },
   });
   expect(evidence.composition.count).toMatchObject({
     previousObservation: first.id,
@@ -86,16 +90,60 @@ test("a number's evidence is every unit of its treatment, and adds up to the sum
 
 test("there is no evidence for a treatment or a day the experiment does not have", async () => {
   const { experiment, second } = await observedTwice("Evidence of nothing");
-  const { treatments } = (await experimentRecordsDetail(experiment.id))!;
+  const { treatments } = await recordsOf(experiment.id);
   const ref = {
     experiment: experiment.id,
+    release: null,
     treatment: treatments[0]!.id,
     observation: second.id,
   };
   expect(await treatmentEvidence(ref)).not.toBeNull();
-  for (const key of ["experiment", "treatment", "observation"] as const)
+  for (const key of [
+    "experiment",
+    "release",
+    "treatment",
+    "observation",
+  ] as const)
     expect(
       await treatmentEvidence({ ...ref, [key]: crypto.randomUUID() }),
       key,
     ).toBeNull();
+});
+
+test("evidence says which result it belongs to, so a page can tell that it is behind", async () => {
+  const { experiment, units, second, version } =
+    await observedTwice("Evidence context");
+  const page = await experimentPage(experiment.id, { tab: "summary" });
+  if (!page || "instead" in page || page.view.tab !== "summary")
+    throw new Error("The summary tab was not read");
+  const { fingerprint } = page.view;
+  const { treatments } = await recordsOf(experiment.id);
+  const read = async (release: string | null = null) =>
+    (await treatmentEvidence({
+      experiment: experiment.id,
+      release,
+      treatment: treatments[0]!.id,
+      observation: second.id,
+    }))!;
+  const release = await publishRelease({
+    experiment: experiment.id,
+    label: "Kept",
+    note: "",
+  });
+  expect(await read()).toMatchObject({ release: null, fingerprint });
+  const kept = await read(release.id);
+  expect(kept.release).toEqual(release);
+
+  await enterCounts({
+    experiment: experiment.id,
+    observation: second.id,
+    readings: [
+      {
+        unit: units.get("A-1")!,
+        tally: Object.fromEntries(version.classes.map((name) => [name, 9])),
+      },
+    ],
+  });
+  expect((await read()).fingerprint).not.toBe(fingerprint);
+  expect(await read(release.id)).toEqual(kept);
 });

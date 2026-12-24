@@ -6,6 +6,7 @@ import {
   exists,
   inArray,
   isNull,
+  lte,
   or,
   type SQL,
   sql,
@@ -39,10 +40,10 @@ import {
   treatmentSchema,
   type UnitSelection,
 } from "../../domain/experiments/schema";
-import type { Executor } from "../infra/db/client";
+import { type Executor, single } from "../infra/db/client";
 import {
-  experimentArchivedImagePins,
   experimentCultureEvents,
+  experimentManualReadingRevisions,
   experimentManualReadings,
   experimentObservationImages,
   experimentObservations,
@@ -50,6 +51,8 @@ import {
   experimentTreatments,
   experimentUnits,
   manualReadingHeads,
+  models,
+  users,
 } from "../infra/db/schema";
 
 /** The columns of one baseline mode; the others stay null. */
@@ -137,20 +140,6 @@ export function toCultureEvent(
   });
 }
 
-function toObservation(
-  row: typeof experimentObservations.$inferSelect,
-  ordinal: number,
-  facts: Pick<ExperimentObservation, "hasRecords" | "baselineDay">,
-): ExperimentObservation {
-  return experimentObservationSchema.parse({
-    id: row.id,
-    ordinal,
-    observedOn: row.observedOn,
-    note: row.note,
-    ...facts,
-  });
-}
-
 export async function readExperimentRecord(
   experimentId: string,
   db: Executor,
@@ -175,6 +164,22 @@ export async function lockExperiment(
     throw new ExperimentNotFoundError(`Unknown experiment: ${experimentId}`);
   }
   return toExperimentSetup(locked);
+}
+
+/** The model's default version. Neither it nor another version's standing changes until `db` commits. */
+export async function holdDefaultVersion(
+  modelId: string,
+  db: Executor,
+): Promise<string | null> {
+  const { version } = single(
+    await db
+      .select({ version: models.currentVersionId })
+      .from(models)
+      .where(eq(models.id, modelId))
+      .for("share"),
+    "models",
+  );
+  return version;
 }
 
 export async function assertExperimentActive(
@@ -429,16 +434,35 @@ export function benchExits(experimentId: string, db: Executor) {
     .as("bench_exit");
 }
 
-function toManualReading(
-  row: typeof manualReadingHeads.$inferSelect,
-): ManualReading {
-  return manualReadingSchema.parse({
-    unit: row.unitId,
-    observation: row.observationId,
-    tally: row.tally,
-    recordedAt: row.recordedAt.toISOString(),
-    revisionId: row.revisionId,
-  });
+/** What a record keeps as its author: the name, which stays when the account is deleted. */
+export async function authorName(
+  user: string | undefined,
+  db: Executor,
+): Promise<string | null> {
+  if (user === undefined) return null;
+  const [row] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, user));
+  return row?.name ?? user;
+}
+
+/** How many counts a unit has had on a day, up to and including the one that stands. */
+function standingNumber(db: Executor) {
+  const revision = alias(experimentManualReadingRevisions, "earlier_revision");
+  const standing = alias(experimentManualReadingRevisions, "standing_revision");
+  return db
+    .select({ number: count() })
+    .from(revision)
+    .innerJoin(standing, eq(standing.id, manualReadingHeads.revisionId))
+    .where(
+      and(
+        eq(revision.experimentId, standing.experimentId),
+        eq(revision.unitId, standing.unitId),
+        eq(revision.observationId, standing.observationId),
+        lte(revision.sequence, standing.sequence),
+      ),
+    );
 }
 
 /** The counts that stand; a withdrawn one is only in the history. */
@@ -447,15 +471,26 @@ export async function listManualReadings(
   db: Executor,
   scope: RecordScope = { units: "all" },
 ): Promise<ManualReading[]> {
+  const head = manualReadingHeads;
   const rows = await db
-    .select()
-    .from(manualReadingHeads)
-    .where(recordsIn(manualReadingHeads, experimentId, scope))
-    .orderBy(
-      asc(manualReadingHeads.observationId),
-      asc(manualReadingHeads.unitId),
-    );
-  return rows.map(toManualReading);
+    .select({
+      unit: head.unitId,
+      observation: head.observationId,
+      tally: head.tally,
+      revisionId: head.revisionId,
+      number: sql<number>`(${standingNumber(db)})`.mapWith(Number),
+      recordedAt: head.recordedAt,
+      recordedBy: head.recordedBy,
+    })
+    .from(head)
+    .where(recordsIn(head, experimentId, scope))
+    .orderBy(asc(head.observationId), asc(head.unitId));
+  return rows.map((row) =>
+    manualReadingSchema.parse({
+      ...row,
+      recordedAt: row.recordedAt.toISOString(),
+    }),
+  );
 }
 
 export async function listObservations(
@@ -484,7 +519,9 @@ export async function listObservations(
     );
   const rows = await db
     .select({
-      observation,
+      id: observation.id,
+      observedOn: observation.observedOn,
+      note: observation.note,
       named: sql<boolean>`${unitsTaking(eq(experimentUnits.baselineObservationId, observation.id))}`,
       firstTaken: sql<boolean>`${unitsTaking(isNull(experimentUnits.baselineObservationId))}`,
       hasRecords: sql<boolean>`${recordedOn(experimentObservationImages)} or ${recordedOn(experimentManualReadings)} or ${recordedOn(experimentCultureEvents)}`,
@@ -492,10 +529,11 @@ export async function listObservations(
     .from(observation)
     .where(eq(observation.experimentId, experimentId))
     .orderBy(asc(observation.observedOn));
-  return rows.map((row, index) =>
-    toObservation(row.observation, index + 1, {
-      hasRecords: row.hasRecords,
-      baselineDay: row.named || (index === 0 && row.firstTaken),
+  return rows.map(({ named, firstTaken, ...day }, index) =>
+    experimentObservationSchema.parse({
+      ...day,
+      ordinal: index + 1,
+      baselineDay: named || (index === 0 && firstTaken),
     }),
   );
 }
@@ -600,19 +638,6 @@ export async function selectedUnits(
     );
   }
   return { units, scope };
-}
-
-export function atArchivedPin() {
-  return and(
-    eq(
-      experimentArchivedImagePins.experimentId,
-      experimentObservationImages.experimentId,
-    ),
-    eq(
-      experimentArchivedImagePins.observationImageId,
-      experimentObservationImages.id,
-    ),
-  );
 }
 
 export function atImageUnit() {

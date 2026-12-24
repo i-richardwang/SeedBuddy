@@ -1,20 +1,19 @@
 import { and, eq, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 
 import {
+  missingClasses,
+  type VersionImpact,
   type VersionPreview,
   versionPreview,
 } from "../../domain/experiments/version-preview";
-import type { VersionImpact } from "../../domain/models/read-model";
-import { atFreshOutcome, hasFreshOutcome } from "../inference/public";
-import type { Executor } from "../infra/db/client";
-import {
-  experimentObservationImages,
-  experiments,
-  inferenceOutcomes,
-} from "../infra/db/schema";
+import { ModelVersionNotFoundError } from "../../domain/models/errors";
+import { toExperiment } from "../experiments/public";
+import { hasFreshOutcome } from "../inference/public";
+import { type Executor, snapshot } from "../infra/db/client";
+import { experimentObservationImages, experiments } from "../infra/db/schema";
+import { readModelVersion } from "../models/public";
 import { hasConfirmedAnnotation } from "../readings/public";
-import { experimentDesign } from "./experiment-design";
-import { experimentRecords } from "./experiment-records";
+import { readResult } from "./read-result";
 
 interface Candidate {
   id: string;
@@ -46,10 +45,9 @@ export async function versionImpact(
   const [following, unaffectedExperimentsCount] = await Promise.all([
     db
       .select({
-        id: experiments.id,
-        name: experiments.name,
-        unconfirmedPhotos: photographs(),
-        readPhotos: photographs(
+        experiment: experiments,
+        total: photographs(),
+        previewed: photographs(
           hasFreshOutcome(
             experimentObservationImages.imageId,
             sql`${version.id}::text`,
@@ -78,13 +76,17 @@ export async function versionImpact(
   ]);
   return {
     followingExperiments: await Promise.all(
-      following.map(async (experiment) => ({
-        ...experiment,
-        // Without a photograph the version has read, there is nothing to work out.
-        preview: experiment.readPhotos
-          ? await previewOf(experiment.id, version, db)
-          : null,
-      })),
+      following.map(async ({ experiment: row, previewed, total }) => {
+        const { id, name, measurement } = toExperiment(row);
+        return {
+          id,
+          name,
+          coverage: { previewed, total },
+          missingClasses: missingClasses(measurement, version.classes),
+          // Without a photograph the version has read, there is nothing to work out.
+          preview: previewed ? await previewOf(id, version.id, db) : null,
+        };
+      }),
     ),
     unaffectedExperimentsCount,
   };
@@ -92,29 +94,26 @@ export async function versionImpact(
 
 async function previewOf(
   experiment: string,
-  { id, classes }: Candidate,
+  candidateVersionId: string,
   db: Executor,
 ): Promise<VersionPreview> {
-  const [design, read] = await Promise.all([
-    experimentDesign(experiment, db),
-    db
-      .select({
-        image: experimentObservationImages.id,
-        tally: inferenceOutcomes.tally,
-      })
-      .from(experimentObservationImages)
-      .innerJoin(
-        inferenceOutcomes,
-        atFreshOutcome(
-          inferenceOutcomes,
-          experimentObservationImages.imageId,
-          sql`${id}::text`,
-        ),
-      )
-      .where(eq(experimentObservationImages.experimentId, experiment)),
+  const [current, candidate] = await Promise.all([
+    readResult(experiment, "live", db),
+    readResult(experiment, { candidateVersionId }, db),
   ]);
-  return versionPreview(await experimentRecords(design!, db), {
-    classes,
-    tallies: new Map(read.map(({ image, tally }) => [image, tally])),
+  return versionPreview(current!.result, candidate!.result);
+}
+
+export function versionImpactDetail(
+  modelId: string,
+  versionId: string,
+): Promise<VersionImpact> {
+  return snapshot(async (db) => {
+    const version = await readModelVersion(versionId, db);
+    if (version?.modelId !== modelId)
+      throw new ModelVersionNotFoundError(
+        `Unknown version for ${modelId}: ${versionId}`,
+      );
+    return versionImpact(modelId, version, db);
   });
 }

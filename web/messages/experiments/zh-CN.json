@@ -134,6 +134,17 @@
   "evidence_open": "查看 {treatment} 在 {day} 的读数依据",
   "evidence_per_unit": "每个试验单元",
   "evidence_source_manual": "手工计数 #{number}",
+  "evidence_stale_description": "此处是最新的读数。刷新页面后，汇总中的数值才会与之一致。",
+  "evidence_stale_refresh": "刷新页面",
+  "evidence_stale_title": "页面加载后，结果已有更新",
+  "evidence_unconfirmed": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "其中 {formattedCount} 个读数来自未经人工确认的检测。此版本保存了当时的检测框和培养皿范围，可以重新计数，但没有人核对过。"
+      }
+    }
+  ],
   "evidence_units": "该处理的试验单元",
   "exp_active": "进行中",
   "exp_all_models": "全部模型",
@@ -168,7 +179,7 @@
   "exp_archived": "已归档",
   "exp_archived_empty": "暂无已归档实验",
   "exp_archived_plain_toast": "实验已归档",
-  "exp_archived_toast": "实验已归档并固定当前版本",
+  "exp_archived_toast": "实验已归档，当前结果已存为结果版本",
   "exp_follow": "跟随模型默认版本",
   "exp_follow_version": "跟随模型默认（{version}）",
   "exp_keep_pin": "继续固定为 {version}",
@@ -429,7 +440,10 @@
   "release_gaps_description": "此版本会按未完成的状态保存它们，读数完成后可再发布新的版本。",
   "release_gaps_title": "部分照片尚未完成读数",
   "release_label": "结果版本",
+  "release_label_archived": "归档时保存",
+  "release_label_upgraded": "升级前",
   "release_menu": "结果版本…",
+  "release_not_loaded": "无法加载此结果版本",
   "release_not_published": "无法发布结果版本",
   "release_number": "v{number}",
   "release_publish": "发布结果版本",
@@ -437,18 +451,24 @@
   "release_published_label": "发布时间",
   "release_same": "两个结果完全一致",
   "release_same_description": "测量口径、读数、不计入统计的情况和汇总均无变化。",
+  "release_view": "查看结果",
   "releases_empty": "还没有结果版本",
   "releases_label": "结果版本",
   "releases_not_loaded": "无法加载结果版本",
+  "result_change_annotation": "重新确认标注",
+  "result_change_classes": "各类别数量变化",
   "result_change_count": "计数变化",
   "result_change_denominator": "基数变化",
-  "result_change_evidence": "重新录入或确认，数值不变",
+  "result_change_detection": "检测结果更换",
+  "result_change_dish": "培养皿范围变化",
+  "result_change_events": "培养状态变化",
   "result_change_excluded": "新增不计入统计",
   "result_change_exclusion": "不计入统计的原因变化",
   "result_change_included": "恢复计入统计",
+  "result_change_manual": "重新录入手工计数",
   "result_change_photograph": "照片变化",
   "result_change_source": "读数来源变化",
-  "result_change_treatment": "由 {before} 改为 {after}",
+  "result_change_unclear": "不清晰标记变化",
   "result_changed_cells": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -458,6 +478,15 @@
     }
   ],
   "result_changed_column": "变化内容",
+  "result_changed_conditions": "实验设置变化",
+  "result_changed_evidence": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "数值不变，仅读数依据更新（{formattedCount}）"
+      }
+    }
+  ],
   "result_changed_statistics": [
     {
       "declarations": ["input count", "local formattedCount = count: number"],
@@ -466,6 +495,13 @@
       }
     }
   ],
+  "result_condition_empty": "（空）",
+  "result_condition_experiment_name": "实验名称",
+  "result_condition_observation_note": "观测备注",
+  "result_condition_treatment_name": "处理名称",
+  "result_subjects": "{scope}：{names}",
+  "result_subjects_added": "新增",
+  "result_subjects_removed": "已删除",
   "summary_chart_day": "观测日",
   "summary_chart_title": "各处理 {measure}（均值 ± 标准差）",
   "summary_column_mean": "均值",

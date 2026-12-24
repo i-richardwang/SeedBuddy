@@ -9,7 +9,6 @@ import { Route as ReleaseLongTableRoute } from "../../src/routes/experiments.$ex
 import { Route as ReleaseWorkbookRoute } from "../../src/routes/experiments.$experiment.releases.$release.workbook";
 import { Route as WorkbookRoute } from "../../src/routes/experiments.$experiment.workbook";
 import { publishRelease } from "../../src/server/experiments/public";
-import { releaseRecords } from "../../src/server/queries/public";
 import { observedTwice } from "../../src/server/testing/experiments";
 import { expectIsolatedRun } from "../isolated";
 import { expectNotFound, type RouteLoader } from "./loader";
@@ -75,10 +74,11 @@ test.each(RELEASE_EXPORTS)(
       GET({ params: { experiment, release } });
     const { experiment } = await observedTwice(`Release ${extension}`);
     const other = await observedTwice(`Other release ${extension}`);
-    const release = await publishRelease(
-      { experiment: experiment.id, label: "Submission", note: "" },
-      releaseRecords,
-    );
+    const release = await publishRelease({
+      experiment: experiment.id,
+      label: "Submission",
+      note: "",
+    });
     for (const [of, id] of [
       ["not-a-uuid", release.id],
       [experiment.id, "1"],
@@ -94,7 +94,7 @@ test.each(RELEASE_EXPORTS)(
     );
     if (extension === ".csv")
       expect(await file.text()).toContain(
-        `,1,Submission,${release.createdAt},`,
+        `,1,Submission,${release.createdAt}\r\n`,
       );
   },
 );
@@ -109,7 +109,10 @@ test("the long table is UTF-8 text with a record for every unit on every observa
   const bytes = new Uint8Array(await file.arrayBuffer());
   expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   const lines = new TextDecoder().decode(bytes).trimEnd().split("\r\n");
-  expect(lines[0]).toStartWith("experiment_id,experiment_name,archived,");
+  expect(lines[0]).toStartWith("experiment_id,experiment_name,");
+  expect(lines[0]).toEndWith(
+    ",archived,release_version,release_label,released_at",
+  );
   expect(lines).toHaveLength(1 + units.size * 2);
   expect(
     lines.slice(1).every((line) => line.startsWith(`${experiment.id},`)),

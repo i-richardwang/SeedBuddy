@@ -11,12 +11,16 @@ import {
 } from "../src/domain/images/coverage";
 import { DEFAULT_MODEL_ANNOTATION } from "../src/domain/models/schema";
 import { STANDARD_RECIPE } from "../src/domain/training/recipes";
+import {
+  experimentDesign,
+  upgradeLegacyResults,
+} from "../src/server/experiments/public";
 import { dishFramingDigest } from "../src/server/images/analysis";
 import { DISH_RECIPE_ID } from "../src/server/images/dish-recipe";
 import { materializeInferenceDemand } from "../src/server/inference/demand";
 import { restoreModelVersion } from "../src/server/models/registry";
-import { experimentDesign } from "../src/server/queries/experiment-design";
 import { experimentRecords } from "../src/server/queries/experiment-records";
+import { readResult } from "../src/server/queries/read-result";
 import { readReadings } from "../src/server/readings/images";
 import {
   applyBefore,
@@ -600,8 +604,13 @@ test("0025 does not pass a retired version's detection off as one of a later fra
     const cell = async (experiment: string) =>
       (await experimentRecords((await experimentDesign(experiment, app))!, app))
         .images[0]!;
+    // What the archived experiment pinned is read from the release the upgrade makes of it.
+    await upgradeLegacyResults(app);
+    const kept = async () =>
+      (await readResult(archived, "live", app))!.result.rows[0]!.cells[0]!
+        .image;
     const frozen = { state: "analyzed", detectionTally: { seed: 3 } };
-    expect(await cell(archived)).toMatchObject(frozen);
+    expect(await kept()).toMatchObject(frozen);
     expect((await cell(active)).detectionTally).toBeNull();
 
     await restoreModelVersion({ model: MODEL, version: "dish" }, app);
@@ -628,7 +637,7 @@ test("0025 does not pass a retired version's detection off as one of a later fra
         attempt: 1,
       },
     ]);
-    expect(await cell(archived)).toMatchObject(frozen);
+    expect(await kept()).toMatchObject(frozen);
   } finally {
     await db.close();
   }

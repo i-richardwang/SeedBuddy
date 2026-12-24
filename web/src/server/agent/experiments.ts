@@ -13,10 +13,16 @@ import {
   unitRowOverviewSchema,
 } from "../../domain/experiments/read-model";
 import {
+  LISTED_CELL_CHANGES,
+  releaseComparisonRequestSchema,
   releaseSheetRequestSchema,
   releaseSheetSchema,
   resultReleaseSchema,
 } from "../../domain/experiments/releases";
+import {
+  isSameResult,
+  resultDiffSchema,
+} from "../../domain/experiments/result";
 import {
   experimentRefSchema,
   unitRefSchema,
@@ -56,8 +62,8 @@ import {
   experimentSheetDetail,
   experimentSummaryDetail,
   listExperimentOverviews,
-  releaseRecords,
   releaseSheetDetail,
+  resultComparison,
   unitRowOverview,
 } from "../queries/public";
 import { command, query } from "./definition";
@@ -74,15 +80,15 @@ export const experimentOperations = [
     ...experimentCommands.unarchive,
     transaction: "operation",
     description:
-      "Reopen an experiment, retaining its pin unless followDefault is true.",
+      "Reopen an experiment, retaining its pin unless followDefault is true. It reads its records again; the release that archiving kept stays.",
     handler: (input, db) => unarchiveExperiment(input, db),
   }),
   command({
     ...experimentCommands.archive,
     transaction: "operation",
     description:
-      "Archive an experiment and pin its effective version when available.",
-    handler: (input, db) => archiveExperiment(input, db),
+      "Archive an experiment. One with recorded data keeps its result as the next release (`kind` `archived`) and pins its effective version; it reads that release until it is reopened.",
+    handler: (input, db, user) => archiveExperiment(input, db, user),
   }),
   query({
     scopes: ["experiments"],
@@ -144,7 +150,7 @@ export const experimentOperations = [
     scopes: ["experiments"],
     name: "list-experiment-releases",
     description:
-      "List an experiment's released results, newest first, with version, label, note, author and model version.",
+      "List an experiment's released results, newest first, with version, `kind` (`published` by someone, `archived` with the experiment, `upgraded` from an earlier way of counting), label, note, author and model version.",
     input: experimentRefSchema,
     output: z.array(resultReleaseSchema),
     handler: ({ experiment }) => experimentReleases(experiment),
@@ -158,13 +164,36 @@ export const experimentOperations = [
     output: releaseSheetSchema,
     handler: (request) => releaseSheetDetail(request),
   }),
+  query({
+    scopes: ["experiments"],
+    name: "compare-experiment-results",
+    description: `Compare a release (\`before\`) with another release or, when \`after\` is null, with what the experiment reads now. \`same\` is true exactly when both export the same table. \`conditions\` are changed settings by exported column, \`subjects\` treatments, units and observations only one side has, \`statistics\` changed treatment means, \`cells\` changed readings, and \`evidence\` cells whose numbers stand but were read again. At most ${LISTED_CELL_CHANGES} cells are listed under each; \`totals\` counts them all.`,
+    input: releaseComparisonRequestSchema,
+    output: resultDiffSchema.extend({
+      same: z.boolean(),
+      totals: z.strictObject({
+        cells: z.int().min(0),
+        evidence: z.int().min(0),
+      }),
+    }),
+    handler: async (request) => {
+      const diff = await resultComparison(request);
+      const { cells, evidence } = diff;
+      return {
+        same: isSameResult(diff),
+        totals: { cells: cells.length, evidence: evidence.length },
+        ...diff,
+        cells: cells.slice(0, LISTED_CELL_CHANGES),
+        evidence: evidence.slice(0, LISTED_CELL_CHANGES),
+      };
+    },
+  }),
   command({
     ...experimentCommands.createRelease,
     transaction: "operation",
     description:
       "Freeze what an experiment reads now, active or archived, as its next numbered result (`version`). A release is permanent: it cannot be changed or deleted, its photos and annotations are kept, and the experiment can no longer be deleted. Photos without a reading are frozen as they are, so check the sheet first. Rejected when the experiment has no recorded data.",
-    handler: (input, db, user) =>
-      publishRelease(input, releaseRecords, db, user),
+    handler: (input, db, user) => publishRelease(input, db, user),
   }),
   command({
     ...experimentCommands.create,

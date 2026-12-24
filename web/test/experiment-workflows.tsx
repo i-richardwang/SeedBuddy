@@ -10,8 +10,15 @@ import {
   useState,
 } from "react";
 
-import { composition } from "../src/domain/experiments/composition";
-import type { TreatmentEvidence } from "../src/domain/experiments/evidence";
+import {
+  analysisFrame,
+  unitAnalysis,
+} from "../src/domain/experiments/analysis";
+import {
+  type TreatmentEvidence,
+  type TreatmentEvidenceRequest,
+  treatmentEvidence,
+} from "../src/domain/experiments/evidence";
 import { rateKind } from "../src/domain/experiments/measurement";
 import type {
   ArchiveGaps,
@@ -21,11 +28,13 @@ import type {
   UnitDetail,
   UnitPage,
 } from "../src/domain/experiments/read-model";
-import { releaseDiff } from "../src/domain/experiments/release-diff";
 import type { ResultRelease } from "../src/domain/experiments/releases";
+import {
+  diffResults,
+  experimentResult,
+  type ResultOverview,
+} from "../src/domain/experiments/result";
 import { MAX_UNIT_QUERY_LENGTH } from "../src/domain/experiments/schema";
-import { sheetRows } from "../src/domain/experiments/sheet";
-import { recordsSummary } from "../src/domain/experiments/summary";
 import {
   counted,
   event,
@@ -75,10 +84,12 @@ const emitBeforeNavigate = (event: {
     listener({ toLocation: {}, ...event });
   }
 };
+let invalidations = 0;
 const router = {
   state: { isLoading: false },
   latestLocation: { href: "/experiments/exp-k" },
   invalidate: async () => {
+    invalidations++;
     emitBeforeNavigate({
       hrefChanged: true,
       pathChanged: false,
@@ -132,7 +143,9 @@ let gaps: ArchiveGaps = { waiting: 0, failed: 0, unread: 0 };
 /** What the next save of manual counts is refused with. */
 let refusal: unknown = null;
 let entryRows: ManualEntryRow[] = [];
-let evidence: TreatmentEvidence | null = null;
+let evidence: (
+  request: TreatmentEvidenceRequest,
+) => TreatmentEvidence | null = () => null;
 const functions = await import("../src/functions/experiments");
 mock.module("../src/functions/experiments", () => ({
   ...functions,
@@ -146,9 +159,13 @@ mock.module("../src/functions/experiments", () => ({
     return [];
   },
   getManualEntry: async () => entryRows,
-  getTreatmentEvidence: async ({ data }: { data: unknown }) => {
+  getTreatmentEvidence: async ({
+    data,
+  }: {
+    data: TreatmentEvidenceRequest;
+  }) => {
     calls.push(data);
-    return evidence;
+    return evidence(data);
   },
   createExperimentRelease: async ({
     data,
@@ -160,7 +177,20 @@ mock.module("../src/functions/experiments", () => ({
   },
   getReleaseComparison: async ({ data }: { data: unknown }) => {
     calls.push(data);
-    return releaseDiff(frozenRecords, currentRecords);
+    return diffResults(frozen, current);
+  },
+  getReleaseSummary: async ({
+    data,
+  }: {
+    data: unknown;
+  }): Promise<ResultOverview> => {
+    calls.push(data);
+    return {
+      design: frozen.design,
+      summary: frozen.summary,
+      release: released,
+      fingerprint: "kept",
+    };
   },
   updateExperiment: async ({ data }: { data: unknown }) => {
     calls.push(data);
@@ -258,7 +288,7 @@ const photo = {
   dish: null,
 };
 const manual = counted(unit.id, first, { germinated: 7 });
-const series: UnitDetail = {
+const series: Omit<UnitDetail, "analysis"> = {
   experiment: source.experiment,
   unit,
   treatments: [treatment],
@@ -318,10 +348,20 @@ const queue = {
   next: null,
   nextPending: null,
 };
-const show = (value: UnitDetail) =>
+const show = (value: typeof series) =>
   render(
     <UnitWorkbench
-      series={value}
+      series={{
+        ...value,
+        analysis: unitAnalysis(
+          value.unit,
+          value.observations,
+          analysisFrame(
+            value.experiment,
+            value.observations.map((day) => day.observation),
+          ),
+        ),
+      }}
       tags={[]}
       table={table}
       pendingQueue={queue}
@@ -442,8 +482,12 @@ const history = Array.from(body.querySelectorAll("section ol li")).map(
   (item) => item.textContent,
 );
 assert.equal(history.length, 3);
-assert.ok(history[0]!.startsWith("#3Germinated 9 · Ungerminated 4"));
-assert.ok(history[0]!.includes(m.deleted_user()));
+const unsigned = "#3Germinated 9 · Ungerminated 4";
+assert.ok(history[0]!.startsWith(unsigned));
+assert.ok(
+  !history[0]!.slice(unsigned.length).includes(" · "),
+  "a count whose author is not on record names nobody",
+);
 assert.ok(history[1]!.startsWith(`#2${m.manual_history_withdrawn()}Mei`));
 await show(series);
 assert.ok(
@@ -476,7 +520,7 @@ const doubtful = {
   uncertainty: { boxes: 18, lowConfidenceCount: 6, minScore: 0.31 },
   detectionTally: { germinated: 18 },
 };
-const doubted = (state: "analyzed" | "reviewed"): UnitDetail => ({
+const doubted = (state: "analyzed" | "reviewed"): typeof series => ({
   ...series,
   observation: second.id,
   shown: { ...series.shown!, observation: second },
@@ -675,6 +719,7 @@ await render(
     experiment={source.experiment}
     treatments={[treatment, other]}
     observations={[first, second]}
+    fingerprint="now"
     summary={{
       rateKind: "rate",
       unrated: [{ id: unit.id, code: unit.code, gap: "zero" }],
@@ -714,6 +759,7 @@ const summaryOf = (
     experiment={{ ...source.experiment, measurement }}
     treatments={[treatment]}
     observations={[first, second, observation(3), observation(4)]}
+    fingerprint="now"
     summary={{
       rateKind: rateKind(measurement),
       unrated: [],
@@ -791,6 +837,7 @@ const [kept, lost, late] = dishes.map(({ id }) => id) as [
   string,
   string,
 ];
+const signed = { number: 2, recordedBy: "Mei" };
 const currentRecords = {
   ...source,
   experiment: { ...source.experiment, measurement: fixedCount(50) },
@@ -811,46 +858,42 @@ const currentRecords = {
   manualReadings: [
     counted(kept, first, { germinated: 40 }),
     counted(lost, first, { germinated: 10 }),
-    counted(kept, second, { germinated: 40 }),
+    { ...counted(kept, second, { germinated: 40 }), ...signed },
   ],
 };
-const frozenRecords = {
+const current = experimentResult(currentRecords);
+const frozen = experimentResult({
   ...currentRecords,
   effectiveVersionId: "v1",
   units: dishes,
-};
+});
 const released: ResultRelease = {
   id: "release-1",
   experiment: source.experiment.id,
   version: 1,
+  kind: "published",
   label: "Mid-term",
   note: "For the group meeting",
   createdAt: manual.recordedAt,
   createdBy: "Lin",
   effectiveVersionId: "v1",
 };
-const rows = sheetRows(currentRecords);
-const summary = recordsSummary(currentRecords, rows);
-const days = currentRecords.observations;
-evidence = {
-  summary: summary.cells[1]!,
-  units: rows.map((row) => ({
-    unit: { id: row.unit.id, code: row.unit.code },
-    cell: row.cells[1]!,
-    manual: row.cells[1]!.manual ? { number: 2, recordedBy: "Mei" } : null,
-  })),
-  composition: {
-    count: composition(rows, days, second, "count"),
-    rate: composition(rows, days, second, "rate"),
-  },
-};
+const days = current.design.observations;
+evidence = (request) =>
+  request.release === null
+    ? treatmentEvidence(current, request, { release: null, fingerprint: "now" })
+    : treatmentEvidence(frozen, request, {
+        release: released,
+        fingerprint: "kept",
+      });
 await render(
   <TreatmentSummary
     key="evidence"
     experiment={currentRecords.experiment}
     treatments={[treatment]}
     observations={days}
-    summary={summary}
+    fingerprint="now"
+    summary={current.summary}
     empty={null}
   />,
 );
@@ -875,9 +918,11 @@ const drawer = () => byRole("dialog")[0]?.textContent ?? "";
 await waitFor(() => drawer(), "the evidence opens");
 assert.deepEqual(calls.pop(), {
   experiment: source.experiment.id,
+  release: null,
   treatment: treatment.id,
   observation: second.id,
 });
+assert.ok(!drawer().includes(m.evidence_stale_title()));
 // 40/50 and 45/50 count; the contaminated unit is listed with its reason and its numbers.
 for (const text of [
   "85.0% ± 7.1%",
@@ -908,8 +953,47 @@ assert.deepEqual(
   ["A1", "A3", "A2"],
   "units that count come first, and each opens its workbench",
 );
-await press(byRole("dialog")[0]!.querySelector(".ui-drawer-close"));
+const closeEvidence = async () => {
+  await press(byRole("dialog").at(-1)!.querySelector(".ui-drawer-close"));
+};
+await closeEvidence();
 await waitFor(() => !byRole("dialog").length, "the evidence closes");
+
+// Evidence newer than the page is shown by its own design, and says that the page is behind.
+const openEvidence = (day: string, name = treatment.name) =>
+  press(
+    Array.from(body.querySelectorAll("td button")).find((node) =>
+      node.textContent.includes(m.evidence_open({ treatment: name, day })),
+    ),
+  );
+const renamed = {
+  ...current,
+  design: {
+    ...current.design,
+    treatments: [{ ...treatment, name: "Renamed" }],
+  },
+};
+evidence = (request) =>
+  treatmentEvidence(renamed, request, { release: null, fingerprint: "later" });
+await openEvidence("Sep 2, 2026");
+await waitFor(
+  () => drawer().includes(m.evidence_stale_title()),
+  "evidence newer than the page says so",
+);
+assert.ok(drawer().includes("Renamed"));
+calls.splice(0);
+const before = invalidations;
+await press(button(m.evidence_stale_refresh()));
+await waitFor(() => calls.length, "refreshing reads the evidence again");
+assert.equal(invalidations, before + 1, "refreshing reads the page again");
+calls.splice(0);
+await closeEvidence();
+await waitFor(() => !byRole("dialog").length, "the later evidence closes");
+evidence = (request) =>
+  treatmentEvidence(frozen, request, {
+    release: released,
+    fingerprint: "kept",
+  });
 
 // Results are published, exported again and compared from one drawer.
 gaps = { waiting: 0, failed: 0, unread: 0 };
@@ -979,6 +1063,7 @@ assert.deepEqual(calls.splice(0), [
   { experiment: source.experiment.id, before: "release-1", after: null },
 ]);
 for (const text of [
+  m.result_changed_conditions(),
   m.change_from_to({ before: "v1", after: m.exp_no_version() }),
   m.result_changed_statistics({ count: 1 }),
   m.result_changed_cells({ count: 1 }),
@@ -987,6 +1072,44 @@ for (const text of [
   "85.0% ± 7.1%",
 ])
   assert.ok(drawer().includes(text), `the comparison says ${text}`);
+await press(button(m.releases_label()));
+assert.ok(drawer().includes("v2 · Submitted"));
+
+// A release is looked into where it is listed. Its units may have changed since, so none is a link.
+await press(
+  Array.from(body.querySelectorAll("button")).find(
+    (node) => node.textContent === `${m.release_view()} v1 · Mid-term`,
+  ),
+);
+await waitFor(() => drawer().includes("60.0% ± 43.6%"), "the release opens");
+assert.deepEqual(calls.splice(0), [
+  { experiment: source.experiment.id, release: "release-1" },
+]);
+await openEvidence("Sep 2, 2026");
+const keptEvidence = () => byRole("dialog").at(-1)!;
+await waitFor(() => byRole("dialog").length === 2, "its evidence opens");
+assert.deepEqual(calls.splice(0), [
+  {
+    experiment: source.experiment.id,
+    release: "release-1",
+    treatment: treatment.id,
+    observation: second.id,
+  },
+]);
+for (const text of [
+  "v1 · Mid-term",
+  m.evidence_unconfirmed({ count: 2 }),
+  "A2",
+  "5 / 50",
+])
+  assert.ok(
+    keptEvidence().textContent.includes(text),
+    `the release says ${text}`,
+  );
+assert.equal(keptEvidence().querySelectorAll("td a").length, 0);
+assert.ok(!keptEvidence().textContent.includes(m.evidence_stale_title()));
+await closeEvidence();
+await waitFor(() => byRole("dialog").length === 1, "its evidence closes");
 await press(button(m.releases_label()));
 assert.ok(drawer().includes("v2 · Submitted"));
 

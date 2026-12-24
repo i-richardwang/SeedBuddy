@@ -1,17 +1,20 @@
-import { type AnalysisFrame, analysisFrame, unitAnalysis } from "./analysis";
+import {
+  type AnalysisFrame,
+  analysisFrame,
+  type LegacyDayClasses,
+  unitAnalysis,
+} from "./analysis";
 import {
   type ObservationCells,
   observationCells,
   unitDays,
 } from "./cell-reading";
-import { rateKind } from "./measurement";
 import type {
   ExperimentRecords,
   ObservationImageCell,
   SheetCell,
   SheetRow,
   Unit,
-  UnitRowOverview,
 } from "./read-model";
 import type { ManualReading } from "./schema";
 
@@ -47,29 +50,15 @@ function unitSheetRow(
   };
 }
 
-export function sheetRows(records: ExperimentRecords): SheetRow[] {
-  const cells = observationCells(records.images, records.manualReadings);
-  const frame = analysisFrame(records.experiment, records.observations);
-  return records.units.map((unit) => unitSheetRow(records, unit, cells, frame));
-}
-
-export function unitRow(
+export function sheetRows(
   records: ExperimentRecords,
-  unitId: string,
-): UnitRowOverview | null {
-  const unit = records.units.find((item) => item.id === unitId);
-  const treatment = records.treatments.find(
-    (item) => item.id === unit?.treatment,
+  legacyDayClasses?: LegacyDayClasses,
+): SheetRow[] {
+  const cells = observationCells(records.images, records.manualReadings);
+  const frame = analysisFrame(
+    records.experiment,
+    records.observations,
+    legacyDayClasses,
   );
-  if (!unit || !treatment) return null;
-  const [row] = sheetRows({ ...records, units: [unit] });
-  return {
-    experiment: records.experiment,
-    treatment,
-    unit,
-    observations: records.observations,
-    rateKind: rateKind(records.experiment.measurement),
-    cells: row!.cells,
-    baseline: row!.baseline,
-  };
+  return records.units.map((unit) => unitSheetRow(records, unit, cells, frame));
 }

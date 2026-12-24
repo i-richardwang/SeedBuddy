@@ -1,9 +1,8 @@
 import { CircleDot, ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import type { RatedDay } from "../../domain/experiments/analysis";
 import { countChange } from "../../domain/experiments/cell-reading";
-import type { UnitDetail } from "../../domain/experiments/read-model";
+import type { RatedDay, UnitDetail } from "../../domain/experiments/read-model";
 import type {
   Experiment,
   ExperimentObservation,

@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { VersionPreview } from "../../domain/experiments/version-preview";
+import type { SummaryMeasure } from "../../domain/experiments/statistic";
+import type {
+  FollowingExperiment,
+  VersionPreview,
+} from "../../domain/experiments/version-preview";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
   classCount,
@@ -17,7 +21,6 @@ import type {
   ComparedImage,
   ComparedReading,
   CountAccuracy,
-  FollowingExperiment,
   VersionComparisonDetail,
 } from "../../domain/models/read-model";
 import type { Model, ModelVersion } from "../../domain/models/schema";
@@ -218,6 +221,7 @@ function VersionSession({
                   <ExperimentImpact
                     key={experiment.id}
                     experiment={experiment}
+                    modelId={model.id}
                   />
                 ))}
               </Flexbox>
@@ -274,60 +278,84 @@ function VersionSession({
 }
 
 /** One experiment that would move to the new version, and what its results would do. */
-function ExperimentImpact({ experiment }: { experiment: FollowingExperiment }) {
-  const { name, unconfirmedPhotos, readPhotos, preview } = experiment;
+function ExperimentImpact({
+  experiment: { name, coverage, missingClasses, preview },
+  modelId,
+}: {
+  experiment: FollowingExperiment;
+  modelId: string;
+}) {
+  const { previewed, total } = coverage;
   return (
     <Flexbox gap={4}>
       <Text size="xs" type="secondary">
-        {m.version_impact_photos({ name, count: unconfirmedPhotos })}
+        {m.version_impact_photos({ name, count: total })}
       </Text>
-      {preview ? (
-        <>
-          <Text size="xs" type="tertiary">
-            {m.version_impact_read({
-              read: formatCount(readPhotos),
-              waiting: formatCount(unconfirmedPhotos - readPhotos),
-            })}
-          </Text>
-          <ResultChanges preview={preview} />
-        </>
+      {missingClasses.length > 0 ? (
+        <Text size="xs" type="warning">
+          {m.version_impact_missing_classes({
+            classes: formatList(
+              missingClasses.map((item) => classLabel(item, modelId)),
+            ),
+          })}
+        </Text>
       ) : null}
+      {total > 0 ? (
+        <Text size="xs" type="tertiary">
+          {m.version_impact_read({
+            read: formatCount(previewed),
+            waiting: formatCount(total - previewed),
+          })}
+        </Text>
+      ) : null}
+      {preview
+        ? (["count", "rate"] as const).map((measure) => (
+            <MeasureImpact key={measure} preview={preview} measure={measure} />
+          ))
+        : null}
     </Flexbox>
   );
 }
 
-function ResultChanges({
-  preview: { cells, meanShift, rateKind },
+function MeasureImpact({
+  preview,
+  measure,
 }: {
   preview: VersionPreview;
+  measure: SummaryMeasure;
 }) {
+  const { changed, lost, gained, meanShift, meansLost, meansGained } =
+    preview[measure];
+  const shift = formatDecimal(
+    (meanShift ?? 0) * (measure === "rate" ? 100 : 1),
+    1,
+  );
   const changes = [
-    cells.changed && m.version_impact_changed({ count: cells.changed }),
-    cells.lost && m.version_impact_lost({ count: cells.lost }),
-    cells.gained && m.version_impact_gained({ count: cells.gained }),
-  ].filter((change) => change !== 0);
-  const shifts = (["count", "rate"] as const).flatMap((measure) => {
-    const scale = measure === "rate" ? 100 : 1;
-    const value = formatDecimal((meanShift[measure] ?? 0) * scale, 1);
-    // A shift too small to show reads as none.
-    return value === formatDecimal(0, 1)
-      ? []
-      : m.version_impact_shift_value({
-          measure: summaryMeasureLabel(measure, rateKind),
-          value: measure === "rate" ? m.composition_points({ value }) : value,
-        });
-  });
+    changed > 0 && m.version_impact_changed({ count: formatCount(changed) }),
+    lost > 0 && m.version_impact_lost({ count: formatCount(lost) }),
+    gained > 0 && m.version_impact_gained({ count: formatCount(gained) }),
+    // A shift too small to show reads as none. No shift at all to work out is said as such.
+    meanShift === null
+      ? m.version_impact_no_mean()
+      : shift !== formatDecimal(0, 1) &&
+        m.version_impact_shift({
+          value:
+            measure === "rate" ? m.composition_points({ value: shift }) : shift,
+        }),
+    meansLost > 0 &&
+      m.version_impact_means_lost({ count: formatCount(meansLost) }),
+    meansGained > 0 &&
+      m.version_impact_means_gained({ count: formatCount(meansGained) }),
+  ].filter((change) => change !== false);
   return (
-    <>
-      <Text size="xs" type={cells.lost ? "warning" : "secondary"}>
-        {changes.length ? changes.join(" · ") : m.version_impact_unchanged()}
-      </Text>
-      {shifts.length ? (
-        <Text size="xs" type="secondary">
-          {m.version_impact_shift({ shifts: shifts.join(" · ") })}
-        </Text>
-      ) : null}
-    </>
+    <Text size="xs" type={lost + meansLost > 0 ? "warning" : "secondary"}>
+      {m.version_impact_measure({
+        measure: summaryMeasureLabel(measure, preview.rateKind),
+        changes: changes.length
+          ? changes.join(" · ")
+          : m.version_impact_unchanged(),
+      })}
+    </Text>
   );
 }
 

@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { timestampSchema } from "../time";
 import {
-  experimentRecordsSchema,
   experimentSheetSchema,
   experimentSummarySchema,
   unitPageRequestSchema,
@@ -10,6 +9,9 @@ import {
 import { experimentIdSchema, experimentRefSchema } from "./schema";
 
 const releaseIdSchema = z.uuid();
+
+/** Published by someone, by archiving the experiment, or by the upgrade that ended per-day classes. */
+export const RELEASE_KINDS = ["published", "archived", "upgraded"] as const;
 
 const releaseFields = {
   label: z
@@ -36,31 +38,21 @@ export const releaseRefSchema = experimentRefSchema.extend({
 
 export type ReleaseRef = z.infer<typeof releaseRefSchema>;
 
-/** One published result of an experiment. Neither it nor what it froze ever changes. */
+/** One kept result of an experiment. Neither it nor what it froze ever changes. */
 export const resultReleaseSchema = z.strictObject({
   id: releaseIdSchema,
   experiment: experimentIdSchema,
   // Counts up from 1 within the experiment.
   version: z.int().min(1),
+  kind: z.enum(RELEASE_KINDS),
   ...releaseFields,
   createdAt: timestampSchema,
-  // Null once the account is deleted.
+  // The author's name at the time. Null when nobody published it by hand.
   createdBy: z.string().nullable(),
   effectiveVersionId: z.string().nullable(),
 });
 
 export type ResultRelease = z.infer<typeof resultReleaseSchema>;
-
-/**
- * The stored form of a release. Releases are kept for good, so a change to the records' shape
- * needs a new version here, beside a reader for every version already stored.
- */
-export const releaseSnapshotSchema = z.strictObject({
-  schemaVersion: z.literal(1),
-  records: experimentRecordsSchema,
-});
-
-export type ReleaseSnapshot = z.infer<typeof releaseSnapshotSchema>;
 
 export const releaseSheetRequestSchema = releaseRefSchema.extend(
   unitPageRequestSchema.omit({ query: true }).shape,
@@ -79,7 +71,7 @@ export type ReleaseSheet = z.infer<typeof releaseSheetSchema>;
 /** What an export says about the release it was made from. */
 export type ReleaseStamp = Pick<
   ResultRelease,
-  "version" | "label" | "createdAt"
+  "version" | "kind" | "label" | "createdAt"
 >;
 
 /** `after` is null to compare with the experiment as it reads now. */
@@ -91,3 +83,6 @@ export const releaseComparisonRequestSchema = experimentRefSchema.extend({
 export type ReleaseComparisonRequest = z.infer<
   typeof releaseComparisonRequestSchema
 >;
+
+/** How many cells an answer lists when the reader takes it whole. */
+export const LISTED_CELL_CHANGES = 200;

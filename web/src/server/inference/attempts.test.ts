@@ -30,8 +30,7 @@ import {
   retireModelVersion,
   setCurrentVersion,
 } from "../models/registry";
-import { listImageCells } from "../queries/experiment-records";
-import { workerPresenceDetail } from "../queries/public";
+import { readResult, workerPresenceDetail } from "../queries/public";
 import { readReadings } from "../readings/public";
 import {
   contendedTest,
@@ -663,9 +662,7 @@ test("a new framing expires dish detections and leaves whole-image and archived 
     expect(a.manifest.modelVersionId).toBe(version.id);
     await completeInferenceTask(target(a), result(a, w), owner(a, w), start);
   }
-  const archivedExperiment = await archiveExperiment({
-    experiment: frozen.experiment.id,
-  });
+  await archiveExperiment({ experiment: frozen.experiment.id });
   await setExperimentVersionPin({
     experiment: following.experiment.id,
     versionId: active.id,
@@ -675,10 +672,11 @@ test("a new framing expires dish detections and leaves whole-image and archived 
 
   expect(await detected(digest, model, active.id)).toBeNull();
   expect(await detected(digest, model, whole.id)).not.toBeNull();
+  const kept = (await readResult(frozen.experiment.id, "live"))!;
   expect(
-    await listImageCells(archivedExperiment, await database(), {
-      units: "all",
-    }),
+    kept.result.rows.flatMap(({ cells }) =>
+      cells.flatMap(({ image }) => image ?? []),
+    ),
   ).toMatchObject([{ digest, state: "analyzed" }]);
   await maintainInferenceTasks();
   const queued = await readInferenceTask({ versionId: active.id, digest });

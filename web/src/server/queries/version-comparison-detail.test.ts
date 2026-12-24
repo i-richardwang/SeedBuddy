@@ -33,6 +33,7 @@ import { listExperimentOverviews } from "./list-experiment-overviews";
 import { listModelOverviews } from "./list-model-overviews";
 import { modelDetail } from "./model-detail";
 import { versionComparisonDetail } from "./version-comparison-detail";
+import { versionImpactDetail } from "./version-impact";
 
 test("a candidate is scored against the reviewers' counts on the held-out images both versions have read", async () => {
   const baseline = await singleClassVersion("compare-detector", "compare-v1");
@@ -178,8 +179,8 @@ test("following and archived experiments resolve and report independent versions
       {
         id: following.experiment.id,
         name: following.experiment.name,
-        unconfirmedPhotos: 1,
-        readPhotos: 0,
+        coverage: { previewed: 0, total: 1 },
+        missingClasses: [],
         preview: null,
       },
     ],
@@ -287,18 +288,104 @@ test("switching is previewed from the photographs the candidate has already read
   const impact = async () =>
     (await versionComparisonDetail(model, candidate.id))!.impact
       .followingExperiments;
+  const moved = {
+    changed: 1,
+    lost: 0,
+    gained: 0,
+    meansLost: 0,
+    meansGained: 0,
+  };
   expect(await impact()).toEqual([
     {
       id: experiment.id,
       name: experiment.name,
-      unconfirmedPhotos: 3,
-      readPhotos: 2,
+      coverage: { previewed: 2, total: 3 },
+      missingClasses: [],
       preview: {
         rateKind: "rate",
-        cells: { changed: 1, lost: 0, gained: 0 },
         // The mean of 4, 6, 6 and 4 becomes that of 8, 6, 6 and 4.
-        meanShift: { count: 1, rate: expect.closeTo(0.1, 6) },
+        count: { ...moved, meanShift: 1 },
+        rate: { ...moved, meanShift: expect.closeTo(0.1, 6) },
       },
+    },
+  ]);
+});
+
+test("a candidate without the denominator's class is said to lose every rate, read or not", async () => {
+  // "ungerminated + germinated" becomes "germinated" alone.
+  const { id: model } = await createModel({
+    id: "impact-classes",
+    name: "Impact classes",
+    classes: ["ungerminated", "germinated"],
+  });
+  const first = await registerTrainedVersion(model, "first");
+  await setCurrentVersion({ model, version: first.id });
+  const candidate = await registerTrainedVersion(
+    model,
+    "next",
+    "image",
+    undefined,
+    ["germinated"],
+  );
+  const { experiment, digests } = await observeImages(
+    "Lost denominator",
+    ["impact-classes-a", "impact-classes-b"],
+    first,
+  );
+  await updateExperiment({
+    ...experimentRequestSchema
+      .omit({ treatments: true, model: true })
+      .parse({ name: experiment.name, inoculatedOn: experiment.inoculatedOn }),
+    experiment: experiment.id,
+    measurement: {
+      baselineMode: "same_day",
+      numeratorClasses: ["germinated"],
+      denominatorClasses: ["ungerminated", "germinated"],
+    },
+  });
+  const read = async (
+    version: typeof first,
+    index: number,
+    counts: Record<string, number>,
+  ) =>
+    seedDetectionResult(
+      { versionId: version.id, digest: digests[index]! },
+      await countedResult(
+        version,
+        ["impact-classes-a", "impact-classes-b"][index]!,
+        counts,
+        ULTRALYTICS_RUNTIME,
+      ),
+      { runtime: ULTRALYTICS_RUNTIME },
+    );
+  for (const index of [0, 1])
+    await read(first, index, { ungerminated: 6, germinated: 4 });
+  const impact = async () =>
+    (await versionImpactDetail(model, candidate.id)).followingExperiments;
+
+  const unread = {
+    id: experiment.id,
+    name: experiment.name,
+    coverage: { previewed: 0, total: 2 },
+    missingClasses: ["ungerminated"],
+    preview: null,
+  };
+  expect(await impact()).toEqual([unread]);
+  for (const index of [0, 1]) await read(candidate, index, { germinated: 4 });
+  // A visible proportion reads both its counts off one photograph, so the count goes with the rate.
+  const lost = {
+    changed: 0,
+    lost: 2,
+    gained: 0,
+    meanShift: null,
+    meansLost: 1,
+    meansGained: 0,
+  };
+  expect(await impact()).toEqual([
+    {
+      ...unread,
+      coverage: { previewed: 2, total: 2 },
+      preview: { rateKind: "visible_proportion", count: lost, rate: lost },
     },
   ]);
 });

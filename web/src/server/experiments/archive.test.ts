@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
-import { observedTwice } from "../testing/experiments";
+import { observedTwice, recordsOf } from "../testing/experiments";
 import { createObservation } from "./observations";
 import * as writes from "./public";
 
@@ -10,7 +9,7 @@ test("archived experiment refuses all record, design, baseline and version write
     "Archive write protection",
   );
   const ref = { experiment: experiment.id };
-  const before = (await experimentRecordsDetail(experiment.id))!;
+  const before = await recordsOf(experiment.id);
   const treatment = before.treatments[0]!;
   const unit = units.get("A-1")!;
   const design = { name: treatment.name, note: "other", factor: null };
@@ -81,8 +80,8 @@ test("archived experiment refuses all record, design, baseline and version write
     await expect(write()).rejects.toMatchObject({
       code: "experiment_archived",
     });
-  const after = await experimentRecordsDetail(experiment.id);
-  expect(after!.observations).toEqual(before.observations);
-  expect(after!.units).toEqual(before.units);
-  expect(after!.manualReadings).toEqual(before.manualReadings);
+  const after = await recordsOf(experiment.id);
+  expect(after.observations).toEqual(before.observations);
+  expect(after.units).toEqual(before.units);
+  expect(after.manualReadings).toEqual(before.manualReadings);
 });

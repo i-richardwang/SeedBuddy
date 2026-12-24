@@ -5,7 +5,10 @@ import { experimentCommands } from "../domain/experiments/commands";
 import { treatmentEvidenceRequestSchema } from "../domain/experiments/evidence";
 import { placedPhotosRequestSchema } from "../domain/experiments/photos";
 import { experimentPageRequestSchema } from "../domain/experiments/read-model";
-import { releaseComparisonRequestSchema } from "../domain/experiments/releases";
+import {
+  releaseComparisonRequestSchema,
+  releaseRefSchema,
+} from "../domain/experiments/releases";
 import {
   experimentRefSchema,
   manualEntryRequestSchema,
@@ -52,8 +55,8 @@ import {
   manualEntryDetail,
   observationImageStamp,
   photoSlotsDetail,
-  releaseComparison,
-  releaseRecords,
+  releaseSummaryDetail,
+  resultComparison,
   treatmentEvidence,
   unitWorkbench,
 } from "../server/queries/public";
@@ -92,16 +95,21 @@ export const getExperimentReleases = createServerFn({ method: "GET" })
   .validator(experimentRefSchema)
   .handler(({ data }) => experimentReleases(data.experiment));
 
+export const getReleaseSummary = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(releaseRefSchema)
+  .handler(({ data }) => releaseSummaryDetail(data));
+
 export const getReleaseComparison = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .validator(releaseComparisonRequestSchema)
-  .handler(({ data }) => releaseComparison(data));
+  .handler(({ data }) => resultComparison(data));
 
 export const createExperimentRelease = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(experimentCommands.createRelease.input)
   .handler(({ data, context }) =>
-    publishRelease(data, releaseRecords, undefined, context.user.id),
+    publishRelease(data, undefined, context.user.id),
   );
 
 export const getObservationImageStamp = createServerFn({ method: "GET" })
@@ -258,7 +266,9 @@ export const createImageAnalysisRetry = createServerFn({ method: "POST" })
 export const archiveExperiment = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(experimentCommands.archive.input)
-  .handler(({ data }) => archiveExperimentService(data));
+  .handler(({ data, context }) =>
+    archiveExperimentService(data, undefined, context.user.id),
+  );
 
 export const unarchiveExperiment = createServerFn({ method: "POST" })
   .middleware([signedIn])

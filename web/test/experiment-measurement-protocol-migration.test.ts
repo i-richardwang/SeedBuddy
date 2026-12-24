@@ -3,8 +3,8 @@ import { afterEach, expect, test } from "bun:test";
 import { sheetRows } from "../src/domain/experiments/sheet";
 import { SEED_DETECTOR } from "../src/domain/models/builtins";
 import { DEFAULT_MODEL_ANNOTATION } from "../src/domain/models/schema";
+import { experimentDesign } from "../src/server/experiments/public";
 import { listModels } from "../src/server/models/registry";
-import { experimentDesign } from "../src/server/queries/experiment-design";
 import { experimentRecords } from "../src/server/queries/experiment-records";
 import {
   applyBefore,

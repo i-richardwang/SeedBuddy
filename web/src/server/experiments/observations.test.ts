@@ -11,13 +11,13 @@ import { ModelNotFoundError } from "../../domain/models/errors";
 import { database } from "../infra/db/client";
 import { experimentObservations } from "../infra/db/schema";
 import { setCurrentVersion } from "../models/registry";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
 import { listExperimentOverviews } from "../queries/list-experiment-overviews";
 import {
   assignImages,
   createExperiment,
   enterCounts,
   INOCULATED,
+  recordsOf,
   unitsOf,
 } from "../testing/experiments";
 import {
@@ -57,6 +57,24 @@ test("archiving pins the default atomically and unarchiving retains it", async (
     inoculatedOn: INOCULATED,
   });
   const ref = { experiment: experiment.id };
+  // Without records there is no result to hold to a version.
+  expect((await archiveExperiment(ref)).pinnedVersionId).toBeNull();
+  await unarchiveExperiment(ref);
+  const day = await createObservation({
+    ...ref,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  await enterCounts({
+    ...ref,
+    observation: day.id,
+    readings: [
+      {
+        unit: (await unitsOf(experiment.id)).get("A-1")!,
+        tally: Object.fromEntries(first.classes.map((name) => [name, 3])),
+      },
+    ],
+  });
   const archived = await archiveExperiment(ref);
   expect(archived.pinnedVersionId).toBe(first.id);
   await expect(
@@ -109,7 +127,7 @@ test("an observation can be scheduled before any image exists", async () => {
   ).resolves.toMatchObject({ observedOn: "2026-08-15" });
 
   await deleteExperiment({ experiment: experiment.id });
-  expect(await experimentRecordsDetail(experiment.id)).toBeNull();
+  await expect(recordsOf(experiment.id)).rejects.toThrow("missing experiment");
 });
 
 test("observations are dated once and ordered by the day they happened", async () => {
@@ -163,19 +181,19 @@ test("observations are dated once and ordered by the day they happened", async (
     "A-2": "s-a2-14",
   });
 
-  const records = await experimentRecordsDetail(experiment.id);
+  const records = await recordsOf(experiment.id);
   expect(
-    records?.observations.map(({ id, observedOn }) => [id, observedOn]),
+    records.observations.map(({ id, observedOn }) => [id, observedOn]),
   ).toEqual([
     [day7.id, "2026-08-08"],
     [day14.id, "2026-08-15"],
     [day21.id, "2026-08-22"],
   ]);
-  expect(records?.units.map((unit) => unit.code)).toEqual([
+  expect(records.units.map((unit) => unit.code)).toEqual([
     ...Array.from({ length: 10 }, (_, index) => `A-${index + 1}`),
     "B-1",
   ]);
-  expect(records?.images).toHaveLength(4);
+  expect(records.images).toHaveLength(4);
 
   const summary = (await listExperimentOverviews()).find(
     ({ experiment: item }) => item.id === experiment.id,
@@ -264,9 +282,7 @@ test("observation dates can be corrected and empty days removed", async () => {
     "2026-08-09",
     "Images checked",
   ]);
-  expect((await experimentRecordsDetail(experiment.id))?.images).toHaveLength(
-    2,
-  );
+  expect((await recordsOf(experiment.id)).images).toHaveLength(2);
 
   await deleteObservation({
     experiment: experiment.id,
@@ -320,7 +336,7 @@ test("correcting dates cannot move records beyond a unit's removal", async () =>
         note: "",
       }),
     ).rejects.toThrow(UnitConflictError);
-    const records = (await experimentRecordsDetail(experiment.id))!;
+    const records = await recordsOf(experiment.id);
     expect(
       records.observations.find((item) => item.id === observation.id)!
         .observedOn,

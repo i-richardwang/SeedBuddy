@@ -53,8 +53,12 @@ export function ManualHistory({
               )}
             </span>
             <Text as="span" size="xs" type="tertiary">
-              {revision.recordedBy ?? m.deleted_user()}
-              {" · "}
+              {revision.recordedBy === null ? null : (
+                <>
+                  {revision.recordedBy}
+                  {" · "}
+                </>
+              )}
               <Timestamp value={revision.recordedAt} />
             </Text>
           </li>

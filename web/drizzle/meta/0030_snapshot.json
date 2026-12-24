@@ -1072,145 +1072,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.experiment_archived_image_pins": {
-      "name": "experiment_archived_image_pins",
-      "schema": "",
-      "columns": {
-        "experiment_id": {
-          "name": "experiment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "observation_image_id": {
-          "name": "observation_image_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "archived": {
-          "name": "archived",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "model_id": {
-          "name": "model_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "image_id": {
-          "name": "image_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision_id": {
-          "name": "revision_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "detection": {
-          "name": "detection",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "detection_tally": {
-          "name": "detection_tally",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "document_tally(detection)",
-            "type": "stored"
-          }
-        },
-        "unclear": {
-          "name": "unclear",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "archived_pins_observation_image_fk": {
-          "name": "archived_pins_observation_image_fk",
-          "tableFrom": "experiment_archived_image_pins",
-          "tableTo": "experiment_observation_images",
-          "columnsFrom": [
-            "experiment_id",
-            "observation_image_id"
-          ],
-          "columnsTo": [
-            "experiment_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "archived_pins_experiment_fk": {
-          "name": "archived_pins_experiment_fk",
-          "tableFrom": "experiment_archived_image_pins",
-          "tableTo": "experiments",
-          "columnsFrom": [
-            "experiment_id",
-            "model_id",
-            "archived"
-          ],
-          "columnsTo": [
-            "id",
-            "model_id",
-            "archived"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "archived_pins_revision_fk": {
-          "name": "archived_pins_revision_fk",
-          "tableFrom": "experiment_archived_image_pins",
-          "tableTo": "annotation_revisions",
-          "columnsFrom": [
-            "revision_id",
-            "image_id",
-            "model_id"
-          ],
-          "columnsTo": [
-            "id",
-            "image_id",
-            "model_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "experiment_archived_image_pins_experiment_id_observation_image_id_pk": {
-          "name": "experiment_archived_image_pins_experiment_id_observation_image_id_pk",
-          "columns": [
-            "experiment_id",
-            "observation_image_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "archived_pins_archived_check": {
-          "name": "archived_pins_archived_check",
-          "value": "\"experiment_archived_image_pins\".\"archived\""
-        },
-        "archived_pins_detection_check": {
-          "name": "archived_pins_detection_check",
-          "value": "\"experiment_archived_image_pins\".\"detection\" is null or detection->'image'->>'digest' = \"experiment_archived_image_pins\".\"image_id\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.experiment_culture_events": {
       "name": "experiment_culture_events",
       "schema": "",
@@ -1592,19 +1453,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "manual_revision_author_fk": {
-          "name": "manual_revision_author_fk",
-          "tableFrom": "experiment_manual_reading_revisions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "recorded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1632,6 +1480,10 @@
         "manual_revision_tally_check": {
           "name": "manual_revision_tally_check",
           "value": "\"experiment_manual_reading_revisions\".\"tally\" is null or jsonb_typeof(\"experiment_manual_reading_revisions\".\"tally\") = 'object'"
+        },
+        "manual_revision_parent_check": {
+          "name": "manual_revision_parent_check",
+          "value": "\"experiment_manual_reading_revisions\".\"parent_revision_id\" is distinct from \"experiment_manual_reading_revisions\".\"id\""
         }
       },
       "isRLSEnabled": false
@@ -1949,6 +1801,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "legacy_counted_classes": {
+          "name": "legacy_counted_classes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1997,6 +1855,10 @@
         "experiment_observations_date_check": {
           "name": "experiment_observations_date_check",
           "value": "\"experiment_observations\".\"observed_on\" >= \"experiment_observations\".\"inoculated_on\""
+        },
+        "experiment_observations_legacy_classes_check": {
+          "name": "experiment_observations_legacy_classes_check",
+          "value": "\"experiment_observations\".\"legacy_counted_classes\" is null or (jsonb_typeof(\"experiment_observations\".\"legacy_counted_classes\") = 'array' and jsonb_array_length(\"experiment_observations\".\"legacy_counted_classes\") > 0)"
         }
       },
       "isRLSEnabled": false
@@ -2022,6 +1884,40 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "detection": {
+          "name": "detection",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detection_tally": {
+          "name": "detection_tally",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "document_tally(detection)",
+            "type": "stored"
+          }
+        },
+        "framing_digest": {
+          "name": "framing_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dish": {
+          "name": "dish",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unclear": {
+          "name": "unclear",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -2093,7 +1989,16 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "result_release_images_detection_check": {
+          "name": "result_release_images_detection_check",
+          "value": "\"experiment_result_release_images\".\"detection\" is null or detection->'image'->>'digest' = \"experiment_result_release_images\".\"image_id\""
+        },
+        "result_release_images_dish_check": {
+          "name": "result_release_images_dish_check",
+          "value": "\"experiment_result_release_images\".\"dish\" is null or (\"experiment_result_release_images\".\"dish\"->'x' is not null and \"experiment_result_release_images\".\"dish\"->'y' is not null and \"experiment_result_release_images\".\"dish\"->'radius' is not null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.experiment_result_releases": {
@@ -2154,6 +2059,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {},
@@ -2169,19 +2080,6 @@
             "id"
           ],
           "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "result_release_author_fk": {
-          "name": "result_release_author_fk",
-          "tableFrom": "experiment_result_releases",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "result_release_model_version_fk": {
@@ -2207,6 +2105,14 @@
             "experiment_id",
             "version"
           ]
+        },
+        "experiment_result_releases_subject": {
+          "name": "experiment_result_releases_subject",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "experiment_id"
+          ]
         }
       },
       "policies": {},
@@ -2225,7 +2131,11 @@
         },
         "experiment_result_releases_snapshot_check": {
           "name": "experiment_result_releases_snapshot_check",
-          "value": "coalesce(\"experiment_result_releases\".\"snapshot\"->'records'->'experiment'->>'id' = \"experiment_result_releases\".\"experiment_id\"::text, false)"
+          "value": "coalesce(\"experiment_result_releases\".\"snapshot\"->'design'->'experiment'->>'id' = \"experiment_result_releases\".\"experiment_id\"::text, false)"
+        },
+        "experiment_result_releases_kind_check": {
+          "name": "experiment_result_releases_kind_check",
+          "value": "\"experiment_result_releases\".\"kind\" in ('published', 'archived', 'upgraded')"
         }
       },
       "isRLSEnabled": false
@@ -2507,7 +2417,7 @@
         },
         "experiment_units_initial_count_check": {
           "name": "experiment_units_initial_count_check",
-          "value": "\"experiment_units\".\"initial_count\" is null or \"experiment_units\".\"initial_count\" >= 1"
+          "value": "\"experiment_units\".\"initial_count\" is null or \"experiment_units\".\"initial_count\" between 1 and 100000"
         }
       },
       "isRLSEnabled": false
@@ -2576,16 +2486,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "archived": {
-          "name": "archived",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "generated": {
-            "as": "archived_at is not null",
-            "type": "stored"
-          }
-        },
         "counts_unclear": {
           "name": "counts_unclear",
           "type": "boolean",
@@ -2629,6 +2529,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "archived_release_id": {
+          "name": "archived_release_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2706,6 +2612,21 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "experiments_archived_release_fk": {
+          "name": "experiments_archived_release_fk",
+          "tableFrom": "experiments",
+          "tableTo": "experiment_result_releases",
+          "columnsFrom": [
+            "archived_release_id",
+            "id"
+          ],
+          "columnsTo": [
+            "id",
+            "experiment_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2716,15 +2637,6 @@
           "columns": [
             "id",
             "inoculated_on"
-          ]
-        },
-        "experiments_id_model_archived": {
-          "name": "experiments_id_model_archived",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "model_id",
-            "archived"
           ]
         }
       },
@@ -2756,7 +2668,11 @@
         },
         "experiments_measurement_check": {
           "name": "experiments_measurement_check",
-          "value": "case \"experiments\".\"baseline_mode\"\n        when 'measured_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"default_initial_count\" is null\n        when 'fixed_count' then \"experiments\".\"denominator_classes\" is null and \"experiments\".\"default_initial_count\" is not null and \"experiments\".\"default_initial_count\" >= 1\n        when 'same_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"denominator_classes\" @> \"experiments\".\"numerator_classes\" and \"experiments\".\"default_initial_count\" is null\n        else false\n      end"
+          "value": "case \"experiments\".\"baseline_mode\"\n        when 'measured_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"default_initial_count\" is null\n        when 'fixed_count' then \"experiments\".\"denominator_classes\" is null and \"experiments\".\"default_initial_count\" is not null and \"experiments\".\"default_initial_count\" between 1 and 100000\n        when 'same_day' then \"experiments\".\"denominator_classes\" is not null and jsonb_typeof(\"experiments\".\"denominator_classes\") = 'array' and jsonb_array_length(\"experiments\".\"denominator_classes\") > 0 and \"experiments\".\"denominator_classes\" @> \"experiments\".\"numerator_classes\" and \"experiments\".\"default_initial_count\" is null\n        else false\n      end"
+        },
+        "experiments_archived_release_check": {
+          "name": "experiments_archived_release_check",
+          "value": "\"experiments\".\"archived_release_id\" is null or \"experiments\".\"archived_at\" is not null"
         }
       },
       "isRLSEnabled": false
@@ -6967,6 +6883,133 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.legacy_archived_image_pins": {
+      "name": "legacy_archived_image_pins",
+      "schema": "",
+      "columns": {
+        "experiment_id": {
+          "name": "experiment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observation_image_id": {
+          "name": "observation_image_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_id": {
+          "name": "model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "image_id": {
+          "name": "image_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision_id": {
+          "name": "revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detection": {
+          "name": "detection",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detection_tally": {
+          "name": "detection_tally",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "document_tally(detection)",
+            "type": "stored"
+          }
+        },
+        "unclear": {
+          "name": "unclear",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "legacy_archived_image_pins_image_idx": {
+          "name": "legacy_archived_image_pins_image_idx",
+          "columns": [
+            {
+              "expression": "image_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "archived_pins_observation_image_fk": {
+          "name": "archived_pins_observation_image_fk",
+          "tableFrom": "legacy_archived_image_pins",
+          "tableTo": "experiment_observation_images",
+          "columnsFrom": [
+            "experiment_id",
+            "observation_image_id"
+          ],
+          "columnsTo": [
+            "experiment_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "archived_pins_revision_fk": {
+          "name": "archived_pins_revision_fk",
+          "tableFrom": "legacy_archived_image_pins",
+          "tableTo": "annotation_revisions",
+          "columnsFrom": [
+            "revision_id",
+            "image_id",
+            "model_id"
+          ],
+          "columnsTo": [
+            "id",
+            "image_id",
+            "model_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "legacy_archived_pins_pk": {
+          "name": "legacy_archived_pins_pk",
+          "columns": [
+            "experiment_id",
+            "observation_image_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "archived_pins_detection_check": {
+          "name": "archived_pins_detection_check",
+          "value": "\"legacy_archived_image_pins\".\"detection\" is null or detection->'image'->>'digest' = \"legacy_archived_image_pins\".\"image_id\""
+        }
+      },
       "isRLSEnabled": false
     }
   },

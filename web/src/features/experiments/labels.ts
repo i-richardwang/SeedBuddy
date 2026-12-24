@@ -17,6 +17,7 @@ import type {
   BaselineGap,
   CountDrop,
   Denominator,
+  DesignObservation,
   Exclusion,
   ReviewState,
   SheetCell,
@@ -25,6 +26,7 @@ import type {
 import type { ReleaseStamp } from "../../domain/experiments/releases";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
 import type { SummaryMeasure } from "../../domain/experiments/statistic";
+import { sameClasses } from "../../domain/models/classes";
 import { m } from "../../paraglide/messages";
 import { formatDay } from "../../ui/Day";
 import type { StatusTone } from "../../ui/kit/Status";
@@ -40,14 +42,29 @@ export function observationLabel(observation: ExperimentObservation): string {
   return formatDay(observation.observedOn);
 }
 
-/** Such as "v2 · Submission". */
-export function releaseLabel({
-  version,
+/** Nobody named the releases the application made itself, so they are named in the reader's language. */
+const OWN_RELEASE_LABELS = {
+  archived: m.release_label_archived,
+  upgraded: m.release_label_upgraded,
+} as const satisfies Record<
+  Exclude<ReleaseStamp["kind"], "published">,
+  () => string
+>;
+
+export function releaseName({
+  kind,
   label,
-}: Pick<ReleaseStamp, "version" | "label">): string {
+}: Pick<ReleaseStamp, "kind" | "label">): string {
+  return kind === "published" ? label : OWN_RELEASE_LABELS[kind]();
+}
+
+/** Such as "v2 · Submission". */
+export function releaseLabel(
+  release: Pick<ReleaseStamp, "version" | "kind" | "label">,
+): string {
   return m.experiment_facts_joined({
-    first: m.release_number({ number: version }),
-    second: label,
+    first: m.release_number({ number: release.version }),
+    second: releaseName(release),
   });
 }
 
@@ -182,6 +199,26 @@ export function measurementFormula(
         denominator: sum(measurement.denominatorClasses),
       });
   }
+}
+
+export function countedClasses(
+  classes: readonly string[],
+  modelId: string,
+): string {
+  return m.measurement_counted_classes({
+    classes: countedClassesLabel(classes, modelId),
+  });
+}
+
+/** What a day counted, when that is not what the measurement says: only results kept from before. */
+export function dayClasses(
+  { numeratorClasses }: DesignObservation,
+  measurement: Measurement,
+  modelId: string,
+): string | null {
+  return sameClasses(numeratorClasses, measurement.numeratorClasses)
+    ? null
+    : countedClasses(numeratorClasses, modelId);
 }
 
 const RATE_NOTES = {

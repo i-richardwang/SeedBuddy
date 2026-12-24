@@ -3,12 +3,10 @@ import assert from "node:assert/strict";
 import { mock } from "bun:test";
 import type { ReactNode } from "react";
 
+import type { FollowingExperiment } from "../src/domain/experiments/version-preview";
 import { SEED_DETECTOR } from "../src/domain/models/builtins";
 import { compareVersions } from "../src/domain/models/comparison";
-import type {
-  FollowingExperiment,
-  VersionOverview,
-} from "../src/domain/models/read-model";
+import type { VersionOverview } from "../src/domain/models/read-model";
 import type { ModelVersion } from "../src/domain/models/schema";
 import { STANDARD_RECIPE } from "../src/domain/training/recipes";
 import { m } from "../src/paraglide/messages";
@@ -226,46 +224,82 @@ const impactOf = (followingExperiments: FollowingExperiment[]) =>
       onClose={() => {}}
     />,
   );
+const unmoved = {
+  changed: 0,
+  lost: 0,
+  gained: 0,
+  meanShift: 0,
+  meansLost: 0,
+  meansGained: 0,
+};
 const following: FollowingExperiment = {
   id: "spring",
   name: "Spring trial",
-  unconfirmedPhotos: 8,
-  readPhotos: 5,
+  coverage: { previewed: 5, total: 8 },
+  missingClasses: [],
   preview: {
     rateKind: "rate",
-    cells: { changed: 3, lost: 1, gained: 0 },
-    meanShift: { count: 1.44, rate: 0.0321 },
+    count: { ...unmoved, changed: 3, gained: 1, meanShift: 1.44 },
+    rate: { ...unmoved, changed: 2, lost: 1, meanShift: 0.0321, meansLost: 1 },
   },
 };
 const shown = () => byRole("dialog")[0]!.textContent;
+const line = (measure: string, changes: string[]) =>
+  m.version_impact_measure({ measure, changes: changes.join(" · ") });
 await impactOf([following]);
 for (const text of [
   m.version_impact_photos({ name: "Spring trial", count: 8 }),
   m.version_impact_read({ read: "5", waiting: "3" }),
-  m.version_impact_changed({ count: 3 }),
-  m.version_impact_lost({ count: 1 }),
-  "±1.4",
-  "±3.2 pts",
+  line(m.summary_measure_count(), [
+    m.version_impact_changed({ count: 3 }),
+    m.version_impact_gained({ count: 1 }),
+    m.version_impact_shift({ value: "1.4" }),
+  ]),
+  line(m.summary_measure_rate(), [
+    m.version_impact_changed({ count: 2 }),
+    m.version_impact_lost({ count: 1 }),
+    m.version_impact_shift({ value: m.composition_points({ value: "3.2" }) }),
+    m.version_impact_means_lost({ count: 1 }),
+  ]),
 ])
   assert.ok(shown().includes(text), text);
-assert.ok(!shown().includes(m.version_impact_gained({ count: 0 })));
 
+// A shift too small to show reads as no change. No mean left to compare never does.
 await impactOf([
   {
     ...following,
     preview: {
-      ...following.preview!,
-      cells: { changed: 0, lost: 0, gained: 0 },
-      meanShift: { count: 0, rate: 0.0001 },
+      rateKind: "rate",
+      count: { ...unmoved, meanShift: 0.0001 },
+      rate: { ...unmoved, lost: 4, meanShift: null, meansLost: 2 },
     },
   },
 ]);
-assert.ok(shown().includes(m.version_impact_unchanged()));
-assert.ok(!shown().includes("±"), "a shift too small to show is not shown");
+for (const text of [
+  line(m.summary_measure_count(), [m.version_impact_unchanged()]),
+  line(m.summary_measure_rate(), [
+    m.version_impact_lost({ count: 4 }),
+    m.version_impact_no_mean(),
+    m.version_impact_means_lost({ count: 2 }),
+  ]),
+])
+  assert.ok(shown().includes(text), text);
 
-// With nothing read yet, the dialog says only how much would be read again.
-await impactOf([{ ...following, readPhotos: 0, preview: null }]);
+// With nothing read yet, the dialog says how much would be read again, and which classes it lacks.
+await impactOf([
+  {
+    ...following,
+    coverage: { previewed: 0, total: 8 },
+    missingClasses: ["ungerminated"],
+    preview: null,
+  },
+]);
 assert.ok(shown().includes("Spring trial"));
+assert.ok(
+  shown().includes(
+    m.version_impact_missing_classes({ classes: "Ungerminated" }),
+  ),
+);
 assert.ok(!shown().includes(m.version_impact_unchanged()));
 await unmount();
 console.log("Model workflows passed");

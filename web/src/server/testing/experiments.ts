@@ -23,11 +23,12 @@ import { createExperiment as createExperimentRecord } from "../experiments/desig
 import { recordManualReadings } from "../experiments/manual-readings";
 import { assignObservationImages } from "../experiments/observation-images";
 import { createObservation } from "../experiments/observations";
+import { experimentDesign } from "../experiments/read-design";
 import { listManualReadings, listUnits } from "../experiments/records";
 import { database, type Executor, snapshot } from "../infra/db/client";
 import { experimentObservationImages } from "../infra/db/schema";
 import { readModel } from "../models/registry";
-import { experimentRecordsDetail } from "../queries/experiment-records-detail";
+import { experimentRecords } from "../queries/experiment-records";
 import { type UnitView, unitDetail } from "../queries/unit-detail";
 import { countedImageResult, imageDigest, storeTexts } from "./images";
 import { seedDetectionResult } from "./inference";
@@ -203,13 +204,21 @@ async function listExperimentObservationImages(
   return new Map(rows.map((row) => [row.unitId, row.id]));
 }
 
-export async function listObservationImageRefs(experimentId: string) {
-  const records = await experimentRecordsDetail(experimentId);
-  if (!records) throw new Error(`missing experiment ${experimentId}`);
+/** What is recorded now, whatever an archived experiment kept. */
+export async function recordsOf(experiment: string) {
+  return snapshot(async (db) => {
+    const design = await experimentDesign(experiment, db);
+    if (!design) throw new Error(`missing experiment ${experiment}`);
+    return experimentRecords(design, db);
+  });
+}
+
+export async function listObservationImageRefs(experiment: string) {
+  const { images } = await recordsOf(experiment);
   return new Map(
-    records.images.map((image) => [
+    images.map((image) => [
       filenameStem(image.filename),
-      { experiment: experimentId, observationImage: image.id },
+      { experiment, observationImage: image.id },
     ]),
   );
 }
@@ -232,8 +241,8 @@ export async function createExperiment(
 export async function unitsOf(
   experiment: string,
 ): Promise<Map<string, string>> {
-  const records = await experimentRecordsDetail(experiment);
-  return new Map(records!.units.map((unit) => [unit.code, unit.id]));
+  const units = await listUnits(experiment, await database());
+  return new Map(units.map((unit) => [unit.code, unit.id]));
 }
 
 export async function assignImages(

@@ -2,13 +2,12 @@ import { denominatorGap } from "./analysis";
 import { cellValue, compositionChanges } from "./composition";
 import { rateKind } from "./measurement";
 import type {
-  ExperimentRecords,
+  ExperimentDesign,
   ExperimentSummary,
   SheetRow,
   TreatmentDaySummary,
 } from "./read-model";
 import type { ExperimentObservation } from "./schema";
-import { sheetRows } from "./sheet";
 import { type SummaryMeasure, statistic } from "./statistic";
 
 export function summaryCell(
@@ -58,34 +57,27 @@ function treatmentSummary(
   });
 }
 
-/** One treatment on one day. `rows` are the treatment's own. */
-export function treatmentDaySummary(
-  treatment: string,
+/** `rows` are the design's units, each with one cell per observation in the same places. */
+export function resultSummary(
+  {
+    experiment,
+    treatments,
+    observations,
+  }: Pick<ExperimentDesign, "experiment" | "treatments" | "observations">,
   rows: readonly SheetRow[],
-  observations: readonly ExperimentObservation[],
-  observation: ExperimentObservation,
-): TreatmentDaySummary {
-  return treatmentSummary(treatment, rows, observations)[
-    observations.indexOf(observation)
-  ]!;
-}
-
-export function recordsSummary(
-  records: ExperimentRecords,
-  rows = sheetRows(records),
 ): ExperimentSummary {
   const byTreatment = new Map<string, SheetRow[]>(
-    records.treatments.map(({ id }) => [id, []]),
+    treatments.map(({ id }) => [id, []]),
   );
   for (const row of rows) byTreatment.get(row.unit.treatment)?.push(row);
   return {
-    rateKind: rateKind(records.experiment.measurement),
+    rateKind: rateKind(experiment.measurement),
     unrated: rows.flatMap(({ unit, cells }) => {
       const gap = cells.map(denominatorGap).find((gap) => gap !== null);
       return gap ? [{ id: unit.id, code: unit.code, gap }] : [];
     }),
-    cells: records.treatments.flatMap(({ id }) =>
-      treatmentSummary(id, byTreatment.get(id)!, records.observations),
+    cells: treatments.flatMap(({ id }) =>
+      treatmentSummary(id, byTreatment.get(id)!, observations),
     ),
   };
 }

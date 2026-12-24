@@ -33,6 +33,11 @@ export const calendarDaySchema = z
 
 export type CalendarDay = z.infer<typeof calendarDaySchema>;
 
+/** How many days `later` comes after `day`. Dates without a time are read as UTC, so none is short. */
+export function daysAfter(day: CalendarDay, later: CalendarDay): number {
+  return (Date.parse(later) - Date.parse(day)) / 86_400_000;
+}
+
 export function today(): CalendarDay {
   const now = new Date();
   const pad = (part: number) => String(part).padStart(2, "0");
@@ -330,12 +335,20 @@ export type UnitsTreatmentUpdate = z.infer<typeof unitsTreatmentUpdateSchema>;
 
 const manualRevisionIdSchema = z.uuid();
 
+const manualRecordFields = {
+  // Counts up from 1 within the unit and the day.
+  number: z.int().min(1),
+  recordedAt: timestampSchema,
+  // The author's name at the time. Null for a count from before counts named their author.
+  recordedBy: z.string().nullable(),
+};
+
 export const manualReadingSchema = z.strictObject({
   unit: unitIdSchema,
   observation: observationIdSchema,
   tally: tallySchema,
-  recordedAt: timestampSchema,
   revisionId: manualRevisionIdSchema,
+  ...manualRecordFields,
 });
 
 export type ManualReading = z.infer<typeof manualReadingSchema>;
@@ -343,13 +356,9 @@ export type ManualReading = z.infer<typeof manualReadingSchema>;
 /** One entry in the history of a unit's manual count on a day. Entries are never edited or removed. */
 export const manualRevisionSchema = z.strictObject({
   id: manualRevisionIdSchema,
-  // Counts up from 1 within the unit and the day.
-  number: z.int().min(1),
   // Null when the count was withdrawn.
   tally: tallySchema.nullable(),
-  recordedAt: timestampSchema,
-  // Null for a count from before counts named their author, or whose account was deleted.
-  recordedBy: z.string().nullable(),
+  ...manualRecordFields,
 });
 
 export type ManualRevision = z.infer<typeof manualRevisionSchema>;

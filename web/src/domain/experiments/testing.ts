@@ -4,6 +4,7 @@ import type { CultureEvent } from "./culture-events";
 import { type Measurement, numeratorCounting } from "./measurement";
 import type {
   CellReading,
+  DesignObservation,
   ExperimentRecords,
   ObservationImageCell,
   SheetCell,
@@ -11,7 +12,8 @@ import type {
 } from "./read-model";
 import type { ExperimentObservation, ManualReading } from "./schema";
 
-export function observation(ordinal: number): ExperimentObservation {
+/** `records` gives each day its experiment's own numerator classes. */
+export function observation(ordinal: number): DesignObservation {
   return {
     id: `day-${ordinal}`,
     ordinal,
@@ -19,6 +21,7 @@ export function observation(ordinal: number): ExperimentObservation {
     note: "",
     hasRecords: true,
     baselineDay: ordinal === 1,
+    numeratorClasses: ["germinated"],
   };
 }
 
@@ -56,12 +59,15 @@ export function photograph(
     state: "analyzed",
     detectionTally: null,
     detectionClasses: SEED_DETECTOR.classes,
+    detectionVersionId: null,
+    framingDigest: null,
     uncertainty: null,
     hasPendingAi: false,
     annotationTally: null,
     annotationRevisionId: null,
     error: null,
     unclear: false,
+    dish: null,
     ...overrides,
   };
 }
@@ -76,6 +82,8 @@ export function counted(
     tally,
     recordedAt: "2026-09-08T00:00:00.000Z",
     revisionId: "5f0c7a52-9a3e-4c1e-8f0b-0a7d3c0e9b11",
+    number: 1,
+    recordedBy: null,
   };
 }
 export function event(
@@ -92,7 +100,7 @@ export function event(
 export function records(
   overrides: Partial<ExperimentRecords> = {},
 ): ExperimentRecords {
-  return {
+  const made: ExperimentRecords = {
     model: SEED_DETECTOR,
     defaultVersionId: null,
     effectiveVersionId: null,
@@ -117,6 +125,14 @@ export function records(
     images: [],
     manualReadings: [],
     ...overrides,
+  };
+  const { numeratorClasses } = made.experiment.measurement;
+  return {
+    ...made,
+    observations: made.observations.map((day) => ({
+      ...day,
+      numeratorClasses,
+    })),
   };
 }
 

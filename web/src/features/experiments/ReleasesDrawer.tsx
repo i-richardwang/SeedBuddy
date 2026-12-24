@@ -2,13 +2,19 @@ import { ArrowLeft, BookmarkPlus, Download } from "lucide-react";
 import { useState } from "react";
 
 import type { ArchiveGaps } from "../../domain/experiments/read-model";
-import type { ResultDiff } from "../../domain/experiments/release-diff";
 import type { ResultRelease } from "../../domain/experiments/releases";
+import type {
+  ResultDiff,
+  ResultOverview,
+} from "../../domain/experiments/result";
 import type { Experiment } from "../../domain/experiments/schema";
+import type { SummaryMeasure } from "../../domain/experiments/statistic";
+import { summaryMeasure } from "../../domain/experiments/summary";
 import {
   getExperimentArchiveGaps,
   getExperimentReleases,
   getReleaseComparison,
+  getReleaseSummary,
 } from "../../functions/experiments";
 import { m } from "../../paraglide/messages";
 import { found } from "../../ui/found";
@@ -24,6 +30,7 @@ import { Timestamp } from "../../ui/Timestamp";
 import { releaseLabel } from "./labels";
 import { PublishReleaseDialog } from "./PublishReleaseDialog";
 import { ResultDiffView } from "./ResultDiffView";
+import { SummaryMeasures, SummaryTable } from "./SummaryTable";
 
 // Stands for the experiment as it reads now, which has no release of its own.
 const CURRENT = "current";
@@ -39,7 +46,13 @@ export function readReleases(experiment: string): Promise<ResultRelease[]> {
   return getExperimentReleases({ data: { experiment } });
 }
 
-/** The experiment's published results: publish one, take one's files again, or see what changed. */
+/** One release and what it kept. */
+interface ReleaseView {
+  release: ResultRelease;
+  overview: ResultOverview;
+}
+
+/** The experiment's published results: publish one, look into one, or see what changed. */
 export function ReleasesDrawer({
   experiment,
   hasRecords,
@@ -57,17 +70,19 @@ export function ReleasesDrawer({
   const [read, setRead] = useState(initial);
   const [published, setPublished] = useState<readonly ResultRelease[]>([]);
   const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [view, setView] = useState<ReleaseView | null>(null);
   // Opening the drawer again reads the list again.
   if (read !== initial) {
     setRead(initial);
     setPublished([]);
     setComparison(null);
+    setView(null);
   }
   const releases = [...published, ...initial];
-  const comparing = useAsyncAction();
+  const reading = useAsyncAction();
   const publishing = useLoadedDialog<{ gaps: ArchiveGaps }>();
   const compare = (before: string, after: string | null) =>
-    void comparing.run(
+    void reading.run(
       () =>
         getReleaseComparison({
           data: { experiment: experiment.id, before, after },
@@ -78,15 +93,36 @@ export function ReleasesDrawer({
         onSuccess: (diff) => setComparison({ before, after, diff }),
       },
     );
+  const look = (release: ResultRelease) =>
+    void reading.run(
+      async () =>
+        found(
+          await getReleaseSummary({
+            data: { experiment: experiment.id, release: release.id },
+          }),
+        ),
+      m.release_not_loaded(),
+      {
+        invalidate: false,
+        onSuccess: (overview) => setView({ release, overview }),
+      },
+    );
+  const inList = !comparison && !view;
   return (
     <>
       <Drawer
         open={open}
         width={760}
-        title={comparison ? m.release_compare_title() : m.releases_label()}
+        title={
+          comparison
+            ? m.release_compare_title()
+            : view
+              ? releaseLabel(view.release)
+              : m.releases_label()
+        }
         onClose={onClose}
         footer={
-          comparison ? null : (
+          !inList ? null : (
             <Button
               type="primary"
               icon={BookmarkPlus}
@@ -113,22 +149,14 @@ export function ReleasesDrawer({
         {comparison ? (
           <div className="flex flex-col gap-5">
             <div className="flex flex-col items-start gap-2">
-              <Button
-                type="text"
-                size="small"
-                flush="start"
-                icon={ArrowLeft}
-                onClick={() => setComparison(null)}
-              >
-                {m.releases_label()}
-              </Button>
+              <BackToReleases onClick={() => setComparison(null)} />
               <div className="flex w-full items-center gap-2">
                 <Select
                   className="min-w-0 flex-1"
                   aria-label={m.release_compare_before()}
                   size="small"
                   popupWidth="content"
-                  disabled={comparing.busy}
+                  disabled={reading.busy}
                   options={releases.map((release) => ({
                     value: release.id,
                     label: releaseLabel(release),
@@ -145,7 +173,7 @@ export function ReleasesDrawer({
                   aria-label={m.release_compare_after()}
                   size="small"
                   popupWidth="content"
-                  disabled={comparing.busy}
+                  disabled={reading.busy}
                   options={[
                     { value: CURRENT, label: m.release_current() },
                     ...releases.map((release) => ({
@@ -168,6 +196,12 @@ export function ReleasesDrawer({
               modelId={experiment.modelId}
             />
           </div>
+        ) : view ? (
+          <ReleaseResult
+            {...view}
+            experiment={experiment.id}
+            onBack={() => setView(null)}
+          />
         ) : releases.length === 0 ? (
           <EmptyPlace variant="outlined">
             <Empty
@@ -182,7 +216,8 @@ export function ReleasesDrawer({
                 <ReleaseItem
                   experiment={experiment.id}
                   release={release}
-                  comparing={comparing.busy}
+                  busy={reading.busy}
+                  onView={() => look(release)}
                   onCompare={() => compare(release.id, null)}
                 />
               </li>
@@ -205,15 +240,70 @@ export function ReleasesDrawer({
   );
 }
 
+function BackToReleases({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      type="text"
+      size="small"
+      flush="start"
+      icon={ArrowLeft}
+      onClick={onClick}
+    >
+      {m.releases_label()}
+    </Button>
+  );
+}
+
+/** What a release kept. Its numbers open their evidence as today's do. */
+function ReleaseResult({
+  experiment,
+  release,
+  overview: {
+    design: { experiment: subject, treatments, observations },
+    summary,
+    fingerprint,
+  },
+  onBack,
+}: ReleaseView & { experiment: string; onBack: () => void }) {
+  const last = observations.at(-1);
+  const [measure, setMeasure] = useState<SummaryMeasure>(() =>
+    last ? summaryMeasure(summary, last.id) : "count",
+  );
+  return (
+    <div className="flex flex-col items-start gap-5">
+      <BackToReleases onClick={onBack} />
+      <div className="flex w-full flex-col gap-3">
+        <SummaryMeasures
+          measurement={subject.measurement}
+          modelId={subject.modelId}
+          measure={measure}
+          onChange={setMeasure}
+        />
+        <SummaryTable
+          source={{ experiment, release: release.id, fingerprint }}
+          treatments={treatments}
+          observations={observations}
+          summary={summary}
+          measurement={subject.measurement}
+          modelId={subject.modelId}
+          measure={measure}
+        />
+      </div>
+    </div>
+  );
+}
+
 function ReleaseItem({
   experiment,
   release,
-  comparing,
+  busy,
+  onView,
   onCompare,
 }: {
   experiment: string;
   release: ResultRelease;
-  comparing: boolean;
+  busy: boolean;
+  onView: () => void;
   onCompare: () => void;
 }) {
   const files = `/experiments/${experiment}/releases/${release.id}`;
@@ -225,8 +315,12 @@ function ReleaseItem({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <Text weight="medium">{label}</Text>
         <Text as="span" size="xs" type="tertiary">
-          {release.createdBy ?? m.deleted_user()}
-          {" · "}
+          {release.createdBy === null ? null : (
+            <>
+              {release.createdBy}
+              {" · "}
+            </>
+          )}
           <Timestamp value={release.createdAt} />
         </Text>
       </div>
@@ -236,6 +330,10 @@ function ReleaseItem({
         </Text>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
+        <Button size="small" disabled={busy} onClick={onView}>
+          {m.release_view()}
+          {of}
+        </Button>
         <Button
           size="small"
           icon={Download}
@@ -252,12 +350,7 @@ function ReleaseItem({
           {m.experiment_export_long()}
           {of}
         </Button>
-        <Button
-          size="small"
-          type="text"
-          disabled={comparing}
-          onClick={onCompare}
-        >
+        <Button size="small" type="text" disabled={busy} onClick={onCompare}>
           {m.release_compare_current()}
           {of}
         </Button>

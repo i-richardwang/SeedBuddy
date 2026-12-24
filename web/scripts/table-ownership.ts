@@ -38,7 +38,7 @@ const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
     "experimentUnits",
     "experimentCultureEvents",
     "experimentObservationImages",
-    "experimentArchivedImagePins",
+    "legacyArchivedImagePins",
     "experimentManualReadingRevisions",
     "experimentManualReadings",
     "experimentResultReleases",

@@ -17,6 +17,7 @@ import {
   experimentObservationImages,
   experimentResultReleaseImages,
   images,
+  legacyArchivedImagePins,
   modelSamples,
   photoInbox,
   trainingSnapshotImages,
@@ -31,6 +32,7 @@ const GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
 function unclaimed() {
   return sql`not exists (select 1 from ${experimentObservationImages} where ${experimentObservationImages.imageId} = ${images.id})
     and not exists (select 1 from ${experimentResultReleaseImages} where ${experimentResultReleaseImages.imageId} = ${images.id})
+    and not exists (select 1 from ${legacyArchivedImagePins} where ${legacyArchivedImagePins.imageId} = ${images.id})
     and not exists (select 1 from ${photoInbox} where ${photoInbox.imageId} = ${images.id})
     and not exists (select 1 from ${modelSamples} where ${modelSamples.imageId} = ${images.id})
     and not exists (select 1 from ${trainingSnapshotImages} where ${trainingSnapshotImages.imageId} = ${images.id})
