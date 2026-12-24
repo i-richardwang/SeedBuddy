@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { expireStaleAnnotationRuns } from "../src/server/annotation-runs/public";
 import { bootstrap } from "../src/server/bootstrap";
+import { reconcileCorpora } from "../src/server/corpus/public";
 import { refreshImageAnalysis } from "../src/server/images/public";
 import { maintainInferenceTasks } from "../src/server/inference/public";
 import { closeDatabase } from "../src/server/infra/db/client";
@@ -48,6 +49,10 @@ try {
     repeat("Annotation runs", 5 * 60_000, async () => {
       const expired = await expireStaleAnnotationRuns();
       if (expired) console.log(`Expired ${expired} idle annotation run(s)`);
+    }),
+    repeat("Model samples", 60 * 1000, async () => {
+      const added = await reconcileCorpora();
+      if (added) console.log(`Synced ${added} sample(s) from experiments`);
     }),
     repeat("Blob collection", 60 * 60 * 1000, async () => {
       console.log(collectionReport(await collectUnreferencedBlobs()));

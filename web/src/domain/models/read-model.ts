@@ -1,5 +1,5 @@
 import type { SampleOverview, TrainingReadiness } from "../corpus/read-model";
-import type { ModelTag } from "../corpus/schema";
+import type { ModelTag, SampleSourceState } from "../corpus/schema";
 import type { VersionImpact } from "../experiments/version-preview";
 import type { TrainingRunOverview } from "../training/read-model";
 import type { Tally } from "./classes";
@@ -51,8 +51,8 @@ export type ModelDetail<Review = unknown> = ModelHeader &
         tags: ModelTag[];
         experiments: { id: string; name: string }[];
         reviewedSinceLastRun: number;
-        /** Experiments whose confirmed photographs join the samples by themselves. */
-        syncingExperiments: number;
+        /** The model's experiments, each with whether its photographs join the samples by themselves. */
+        sources: SampleSourceState[];
         confirmed: number;
         confirmedTrain: number;
         validation: number;
@@ -120,7 +120,5 @@ export interface VersionComparisonImages extends VersionComparison {
 
 export interface VersionComparisonDetail extends VersionComparisonImages {
   unknownTrainingOverlap: boolean;
-  /** Held-out images showing a dish that either version trained on in another photograph. */
-  sharedUnitLeakageCount: number;
   impact: VersionImpact;
 }

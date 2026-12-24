@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { expect, spyOn, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
 
 import { SEED_DETECTOR } from "../../domain/models/builtins";
 import { DEFAULT_MODEL_ANNOTATION } from "../../domain/models/schema";
@@ -11,14 +11,23 @@ import { storeAnnotation } from "../annotations/documents";
 import {
   addModelSamples,
   renameModelTag,
+  setModelSampleSource,
   setSampleSplit,
 } from "../corpus/public";
+import { createObservation } from "../experiments/observations";
+import * as analysis from "../images/analysis-maintenance";
 import { storeImage } from "../images/public";
 import { database } from "../infra/db/client";
-import { models, trainingJobs } from "../infra/db/schema";
+import { modelSamples, models, trainingJobs } from "../infra/db/schema";
 import { requireModel, setModelSettings } from "../models/registry";
 import { signInAs } from "../testing/auth";
 import { reviewedCorpus } from "../testing/corpus";
+import {
+  assignImages,
+  createExperiment,
+  INOCULATED,
+  unitsOf,
+} from "../testing/experiments";
 import {
   analyzedWithDish,
   FIXTURE_COVERAGE,
@@ -32,7 +41,7 @@ import {
   trainingModel,
 } from "../testing/training";
 import { controlTrainingRun } from "./control";
-import { createTrainingRun } from "./runs";
+import { activeTrainingRun, createTrainingRun } from "./runs";
 import { readTrainingSnapshot, snapshotForRun } from "./snapshots";
 
 const account = (await signInAs("member")).user.id;
@@ -171,6 +180,159 @@ test("starting a dish training run settles pending dish analysis before freezing
       account,
     );
   }
+});
+
+test.each([
+  ["freezes with", 1],
+  ["gives up on", Number.POSITIVE_INFINITY],
+] as const)(
+  "a run %s the photographs that join while others are being looked at",
+  async (_, arrivals) => {
+    const name = `arrivals-${arrivals}`;
+    const { modelId: model } = await singleClassVersion(name, "dish-v1");
+    await setModelSettings({
+      model,
+      numeratorClasses: SEED_DETECTOR.classes,
+      denominatorClasses: SEED_DETECTOR.classes,
+      area: "dish",
+      annotation: DEFAULT_MODEL_ANNOTATION,
+    });
+    const experiment = await createExperiment({
+      model,
+      name,
+      inoculatedOn: INOCULATED,
+      treatments: [{ name: "A", replicates: 6 }],
+    });
+    const { id: observation } = await createObservation({
+      experiment: experiment.id,
+      observedOn: "2026-08-08",
+      note: "",
+    });
+    const contents = Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((index) => [`A-${index}`, `${name}-${index}`]),
+    );
+    const units = await unitsOf(experiment.id);
+    await assignImages(experiment.id, observation, units, contents);
+    const waiting = await Promise.all(Object.values(contents).map(imageDigest));
+    const arrive = async () => {
+      const digest = waiting.shift()!;
+      await storeAnnotation({ modelId: model, digest }, [], null, "reviewer", {
+        kind: "save",
+        complete: true,
+      });
+      return digest;
+    };
+    const arrived = [await arrive(), await arrive()];
+    await setModelSampleSource({
+      model,
+      experiment: experiment.id,
+      enabled: true,
+    });
+    for (const digest of arrived) await analyzedWithDish(digest);
+    // The third is confirmed, and only the run itself finds that it belongs to the samples.
+    arrived.push(await arrive());
+
+    let left = arrivals;
+    const looking = spyOn(
+      analysis,
+      "ensureImageDishAnalyzed",
+    ).mockImplementation(async (digest) => {
+      await analyzedWithDish(digest);
+      if (left-- > 0) arrived.push(await arrive());
+    });
+    try {
+      const starting = createTrainingRun(
+        model,
+        { recipe, targetWorkerId: null },
+        account,
+      );
+      if (arrivals > 1) {
+        await expect(starting).rejects.toThrow(/kept changing/);
+        expect(looking).toHaveBeenCalledTimes(3);
+        expect(await activeTrainingRun(model, await database())).toBeNull();
+        return;
+      }
+      const run = await starting;
+      const frozen = await readTrainingSnapshot(
+        run.snapshotId,
+        await database(),
+      );
+      expect(
+        frozen!.images.map(({ digest, coverage }) => [digest, coverage]),
+      ).toEqual(
+        [...arrived].sort().map((digest) => [digest, FIXTURE_COVERAGE]),
+      );
+      expect(arrived).toHaveLength(4);
+      await controlTrainingRun(
+        model,
+        run.id,
+        run.attempt,
+        { action: "cancel" },
+        account,
+      );
+    } finally {
+      looking.mockRestore();
+    }
+  },
+);
+
+test("no snapshot divides a dish, and starting a run puts it back together first", async () => {
+  const version = await singleClassVersion("undivided", "v1");
+  const model = version.modelId;
+  const { digests } = await reviewedCorpus(
+    "undivided-samples",
+    ["undivided-1", "undivided-2", "undivided-3"],
+    version,
+  );
+  // A second experiment holds the first two photographs of one dish.
+  const other = await createExperiment({
+    model,
+    name: "Undivided again",
+    inoculatedOn: INOCULATED,
+  });
+  const units = await unitsOf(other.id);
+  for (const [index, content] of ["undivided-1", "undivided-2"].entries()) {
+    const day = await createObservation({
+      experiment: other.id,
+      observedOn: `2026-08-0${index + 2}`,
+      note: "",
+    });
+    await assignImages(other.id, day.id, units, { "A-1": content });
+  }
+  const db = await database();
+  for (const [index, split] of (["train", "val", "val"] as const).entries())
+    await db
+      .update(modelSamples)
+      .set({ split })
+      .where(
+        and(
+          eq(modelSamples.modelId, model),
+          eq(modelSamples.imageId, digests[index]!),
+        ),
+      );
+  await expect(freezeSamples(model)).rejects.toThrow(/both sides of the split/);
+
+  const run = await createTrainingRun(
+    model,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  const frozen = await readTrainingSnapshot(run.snapshotId, db);
+  const splits = new Map(
+    frozen!.images.map(({ digest, split }) => [digest, split]),
+  );
+  expect(digests.map((digest) => splits.get(digest)!)).toEqual([
+    "train",
+    "train",
+    "val",
+  ]);
+  await controlTrainingRun(
+    model,
+    run.id,
+    run.attempt,
+    { action: "cancel" },
+    account,
+  );
 });
 
 test("a snapshot freezes the model's classes, and keeps them when a release has the model declare more", async () => {

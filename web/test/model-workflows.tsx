@@ -217,7 +217,6 @@ const impactOf = (followingExperiments: FollowingExperiment[]) =>
       comparison={{
         ...compareVersions(SEED_DETECTOR.classes, "current", []),
         unknownTrainingOverlap: false,
-        sharedUnitLeakageCount: 0,
         impact: { followingExperiments, unaffectedExperimentsCount: 0 },
       }}
       trainingRunId={null}

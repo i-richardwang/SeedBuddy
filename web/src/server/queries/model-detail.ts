@@ -16,6 +16,7 @@ import {
 } from "../annotations/public";
 import {
   eligibleExperimentPhotos,
+  listModelSampleSources,
   listModelTags,
   listSampleOverviews,
 } from "../corpus/public";
@@ -134,7 +135,7 @@ export async function modelDetail(
     ]);
     if (tab === "samples") {
       const eligible = eligibleExperimentPhotos(db).as("eligible");
-      const [samples, linked, newlyConfirmed, syncing] = await Promise.all([
+      const [samples, linked, newlyConfirmed, sources] = await Promise.all([
         listSampleOverviews(modelId, db),
         db
           .select({ id: experiments.id, name: experiments.name })
@@ -150,7 +151,7 @@ export async function modelDetail(
           )
           .orderBy(experiments.name),
         reviewedSinceLastRun(modelId, db),
-        db.$count(experiments, and(experimentScope, experiments.syncSamples)),
+        listModelSampleSources(modelId, db),
       ]);
       return {
         ...header,
@@ -161,7 +162,7 @@ export async function modelDetail(
         samples,
         experiments: linked,
         reviewedSinceLastRun: newlyConfirmed,
-        syncingExperiments: syncing,
+        sources,
       };
     }
     const [

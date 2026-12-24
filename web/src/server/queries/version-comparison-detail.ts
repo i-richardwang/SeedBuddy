@@ -9,10 +9,7 @@ import {
 } from "../inference/public";
 import { snapshot } from "../infra/db/client";
 import { models, modelVersions } from "../infra/db/schema";
-import {
-  countSharedUnitLeakage,
-  findVersionComparisons,
-} from "./find-version-comparisons";
+import { findVersionComparisons } from "./find-version-comparisons";
 import { versionImpact } from "./version-impact";
 
 export async function versionComparisonDetail(
@@ -39,16 +36,14 @@ export async function versionComparisonDetail(
         ),
       );
     if (!version || version.current === versionId) return null;
-    const [comparisons, sharedUnitLeakageCount, impact] = await Promise.all([
+    const [comparisons, impact] = await Promise.all([
       findVersionComparisons(modelId, versionId, db),
-      countSharedUnitLeakage(modelId, versionId, db),
       versionImpact(modelId, { id: versionId, classes: version.found }, db),
     ]);
     return {
       ...(comparisons.get(versionId) ??
         compareVersions(version.classes, version.current, [])),
       unknownTrainingOverlap: version.unknownTrainingOverlap,
-      sharedUnitLeakageCount,
       impact,
     };
   });

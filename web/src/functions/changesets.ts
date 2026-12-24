@@ -14,7 +14,6 @@ import {
   rejectImageScan,
   revertChangeset as revertBatch,
 } from "../server/annotations/public";
-import { syncReviewedSamples } from "../server/corpus/public";
 import { signedIn } from "./access";
 
 export const cancelReviewRun = createServerFn({ method: "POST" })
@@ -32,15 +31,9 @@ export const revertChangeset = createServerFn({ method: "POST" })
 export const updateImageSuggestions = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(suggestionDecisionSchema)
-  .handler(async ({ data, context }) => {
-    const decided = await decideImageSuggestions(
-      data.ref,
-      context.user.id,
-      data,
-    );
-    await syncReviewedSamples(data.ref.modelId);
-    return decided;
-  });
+  .handler(({ data, context }) =>
+    decideImageSuggestions(data.ref, context.user.id, data),
+  );
 
 export const rejectScan = createServerFn({ method: "POST" })
   .middleware([signedIn])
@@ -57,8 +50,6 @@ export const rejectScan = createServerFn({ method: "POST" })
 export const acceptClearSuggestions = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(clearSuggestionsAdoptionSchema)
-  .handler(async ({ data, context }) => {
-    const adopted = await adoptClearSuggestions(data.modelId, context.user.id);
-    await syncReviewedSamples(data.modelId);
-    return adopted;
-  });
+  .handler(({ data, context }) =>
+    adoptClearSuggestions(data.modelId, context.user.id),
+  );

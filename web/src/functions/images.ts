@@ -3,8 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { imageCommands } from "../domain/images/commands";
 import { dishOverrideRequestSchema } from "../domain/images/coverage";
 import { imageRefSchema } from "../domain/images/schema";
-import { clearUnclearMark } from "../server/corpus/public";
 import {
+  clearImageUnclear,
   markImageUnclear,
   resetImageDishOverride as resetOverride,
   setImageDishOverride as setOverride,
@@ -28,4 +28,4 @@ export const createUnclearMark = createServerFn({ method: "POST" })
 export const removeUnclearMark = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(imageCommands.clearUnclear.input)
-  .handler(({ data }) => clearUnclearMark(data));
+  .handler(({ data }) => clearImageUnclear(data));

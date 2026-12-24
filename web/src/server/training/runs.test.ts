@@ -10,6 +10,7 @@ import {
 } from "../../domain/workers/errors";
 import { WORKER_SESSION_LEASE_SECONDS } from "../../domain/workers/presence";
 import { storeAnnotation } from "../annotations/public";
+import { setModelSampleSource } from "../corpus/public";
 import { createObservation } from "../experiments/observations";
 import { imageBlobKey } from "../images/keys";
 import { markImageUnclear } from "../images/public";
@@ -146,7 +147,11 @@ test("a run trains on the photographs its experiments confirmed since the last s
     model: version.modelId,
     name: "Syncing run",
     inoculatedOn: INOCULATED,
-    syncSamples: true,
+  });
+  await setModelSampleSource({
+    model: version.modelId,
+    experiment: experiment.id,
+    enabled: true,
   });
   const observation = await createObservation({
     experiment: experiment.id,

@@ -28,7 +28,6 @@ import {
   unitRefSchema,
 } from "../../domain/experiments/schema";
 import { imageCommands } from "../../domain/images/commands";
-import { clearUnclearMark } from "../corpus/public";
 import {
   addReplicates,
   addTreatment,
@@ -56,7 +55,7 @@ import {
   updateTreatment,
   updateUnit,
 } from "../experiments/public";
-import { markImageUnclear } from "../images/public";
+import { clearImageUnclear, markImageUnclear } from "../images/public";
 import {
   experimentReleases,
   experimentSheetDetail,
@@ -199,14 +198,14 @@ export const experimentOperations = [
     ...experimentCommands.create,
     transaction: "operation",
     description:
-      "Create an experiment and its initial design. `measurement` states what every observation counts (`numeratorClasses`) and what rates divide by. `baselineMode` `measured_day` divides by `denominatorClasses` counted on the unit's first or chosen observation, so only later days have a rate. `fixed_count` divides by `defaultInitialCount`, such as seeds sown per dish, so every day has a rate. `same_day` divides by `denominatorClasses` counted that same day and gives a visible proportion, not a germination rate. Omit it to use the model's default classes with `measured_day`. `countsUnclear` controls whether unclear photos stay in statistics (default false). `syncSamples` adds this experiment's photos to its model's samples by themselves once a person confirms their annotation (default false).",
+      "Create an experiment and its initial design. `measurement` states what every observation counts (`numeratorClasses`) and what rates divide by. `baselineMode` `measured_day` divides by `denominatorClasses` counted on the unit's first or chosen observation, so only later days have a rate. `fixed_count` divides by `defaultInitialCount`, such as seeds sown per dish, so every day has a rate. `same_day` divides by `denominatorClasses` counted that same day and gives a visible proportion, not a germination rate. Omit it to use the model's default classes with `measured_day`. `countsUnclear` controls whether unclear photos stay in statistics (default false).",
     handler: (input, db) => createExperiment(input, db),
   }),
   command({
     ...experimentCommands.update,
     transaction: "operation",
     description:
-      "Update experiment metadata, start date, `measurement`, `countsUnclear` and `syncSamples`. Omit `syncSamples` to keep it; turning it on adds the photos already confirmed at once. Set `model` before the first observation, together with a `measurement` in its classes. Changing `measurement` or `countsUnclear` recounts existing records without re-running inference.",
+      "Update experiment metadata, start date, `measurement` and `countsUnclear`. Set `model` before the first observation, together with a `measurement` in its classes. Changing `measurement` or `countsUnclear` recounts existing records without re-running inference.",
     handler: (input, db) => updateExperiment(input, db),
   }),
   command({
@@ -327,7 +326,7 @@ export const experimentOperations = [
     transaction: "operation",
     description:
       "Clear an image's unclear flag by digest (idempotent; `cleared: false` if unset). Does not re-run inference.",
-    handler: (input, db) => clearUnclearMark(input, db),
+    handler: (input, db) => clearImageUnclear(input, db),
   }),
   command({
     ...experimentCommands.enterManualReadings,

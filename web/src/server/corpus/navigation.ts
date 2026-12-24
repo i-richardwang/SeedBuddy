@@ -14,7 +14,8 @@ import {
   modelSamples,
   modelSampleTagItems,
 } from "../infra/db/schema";
-import { sampleOrder, trainedWith, withTags } from "./samples";
+import { sampleOrder, withTags } from "./samples";
+import { countDishSamples, trainedOnDish } from "./splits";
 import { listModelTags } from "./tags";
 
 export async function corpusNavigation(
@@ -33,7 +34,7 @@ export async function corpusNavigation(
       height: images.height,
       dishAnalysis: images.dishAnalysis,
       dishOverride: images.dishOverride,
-      splitLocked: trainedWith(model, digest),
+      splitLocked: trainedOnDish(model, modelSamples.imageId),
     })
     .from(modelSamples)
     .innerJoin(images, eq(images.id, modelSamples.imageId))
@@ -94,6 +95,7 @@ export async function corpusNavigation(
       filename: sample.filename,
       split: sample.split,
       splitLocked: sample.splitLocked,
+      dishSamples: await countDishSamples(model, digest, db),
       dishStatus: imageDishState(sample).status,
       tags: assigned.map((t) => t.id),
     },

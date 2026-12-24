@@ -20,7 +20,12 @@ import {
   trainingRunId,
 } from "../../domain/training/schema";
 import type { AttemptOwner, WorkerIdentity } from "../../domain/workers/schema";
-import { resolveTags, syncSubscribedSamples } from "../corpus/public";
+import {
+  listReviewedRecords,
+  reconcileModelCorpus,
+  resolveTags,
+} from "../corpus/public";
+import { ensureImageDishAnalyzed } from "../images/public";
 import {
   type Executor,
   operationTime,
@@ -55,8 +60,9 @@ import {
   runIsHeld,
 } from "./runs-access";
 import {
+  awaitingDishAnalysis,
   createTrainingSnapshot,
-  settleTrainingSnapshotDishAnalysis,
+  dividedDishes,
 } from "./snapshots";
 import { sentToWorker, validateTrainingTarget } from "./targets";
 
@@ -219,16 +225,44 @@ export async function activeTrainingRun(
   return row ? toTrainingRun(row) : null;
 }
 
+/** Freezing starts over when the samples it finds are not ready. Each time brings what joined meanwhile. */
+const FREEZE_ATTEMPTS = 3;
+
+/**
+ * Starts a run on the samples as they stand under the model's lock: the photographs of its sources
+ * have joined, every dish is on one side, and somebody has looked for the dish in each. Looking
+ * takes long, so it happens between attempts, while others can work on the model.
+ */
 export async function createTrainingRun(
   modelId: string,
   request: Omit<StartTrainingRun, "model">,
   user: string,
 ): Promise<TrainingRun> {
+  const examined = new Set<string>();
+  for (let attempt = 0; attempt < FREEZE_ATTEMPTS; attempt++) {
+    const { run, unready } = await freezeRun(modelId, request, user, examined);
+    if (run) return run;
+    for (const digest of unready) {
+      await ensureImageDishAnalyzed(digest);
+      // One whose dish cannot be found trains in full.
+      examined.add(digest);
+    }
+  }
+  throw new TrainingRunConflictError(
+    `Samples of ${modelId} kept changing while they were prepared; start the run again`,
+  );
+}
+
+function freezeRun(
+  modelId: string,
+  request: Omit<StartTrainingRun, "model">,
+  user: string,
+  examined: ReadonlySet<string>,
+): Promise<
+  { run: TrainingRun; unready?: never } | { run?: never; unready: string[] }
+> {
   const { tagIds, targetWorkerId, overrides = {} } = request;
   const preset = request.preset ?? DEFAULT_TRAINING_PRESET_ID;
-  // First, so the photographs that join now also have their dish found before the snapshot.
-  await syncSubscribedSamples(modelId);
-  await settleTrainingSnapshotDishAnalysis(modelId, tagIds);
   return transaction(async (db) => {
     await validateTrainingTarget(targetWorkerId, user, db);
     const model = await lockCorpus(modelId, db);
@@ -240,12 +274,19 @@ export async function createTrainingRun(
     }
     const at = await operationTime(db);
     const tags = await resolveTags(modelId, tagIds ?? [], db);
-    const snapshot = await createTrainingSnapshot(
-      model,
-      tags.map((tag) => tag.id),
-      at,
+    await reconcileModelCorpus(modelId, db);
+    const samples = await listReviewedRecords(
+      modelId,
       db,
+      tags.map((tag) => tag.id),
     );
+    // Neither confirming a photograph nor joining dishes waits for the model, so what this read
+    // finds is checked and frozen as it is.
+    const unready = awaitingDishAnalysis(model, samples).filter(
+      (digest) => !examined.has(digest),
+    );
+    if (unready.length || dividedDishes(samples).length) return { unready };
+    const snapshot = await createTrainingSnapshot(model, samples, at, db);
     const recipe =
       request.recipe ??
       resolveTrainingRecipe(
@@ -283,12 +324,14 @@ export async function createTrainingRun(
         .returning(),
       "training_jobs",
     );
-    return toTrainingRun({
-      ...row,
-      snapshotId: snapshot.id,
-      createdAt: at,
-      recipe,
-    });
+    return {
+      run: toTrainingRun({
+        ...row,
+        snapshotId: snapshot.id,
+        createdAt: at,
+        recipe,
+      }),
+    };
   });
 }
 

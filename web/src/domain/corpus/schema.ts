@@ -31,12 +31,27 @@ export const splitSchema = modelRefSchema.extend({
   digest: imageDigestSchema,
   split: z.enum(IMAGE_SPLITS),
 });
+export type SampleSplit = z.infer<typeof splitSchema>;
 export const sampleSelectionSchema = modelRefSchema.extend({
   digests: z.array(imageDigestSchema).min(1),
 });
 export const samplesSplitSchema = sampleSelectionSchema.extend({
   split: splitSchema.shape.split,
 });
+export type SamplesSplit = z.infer<typeof samplesSplitSchema>;
+/** Whether an experiment's photographs join its model's samples by themselves, once confirmed. */
+export const sampleSourceSchema = modelRefSchema.extend({
+  experiment: observationRefSchema.shape.experiment,
+  enabled: z.boolean(),
+});
+export type SampleSource = z.infer<typeof sampleSourceSchema>;
+export const sampleSourceStateSchema = z.strictObject({
+  experiment: observationRefSchema.shape.experiment,
+  name: z.string(),
+  archived: z.boolean(),
+  enabled: z.boolean(),
+});
+export type SampleSourceState = z.infer<typeof sampleSourceStateSchema>;
 export const tagSelectionSchema = sampleSelectionSchema.extend({
   tagId: z.uuid(),
 });

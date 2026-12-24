@@ -22,7 +22,7 @@ import {
   hasRecords,
   holdDefaultVersion,
   lockExperiment,
-  toExperimentSetup,
+  toExperiment,
 } from "./records";
 import { keepResult, keepToday } from "./releases";
 
@@ -43,7 +43,7 @@ async function writeLifecycle(
     "experiments",
   );
   inferenceDemandChanged(db);
-  return toExperimentSetup(row);
+  return toExperiment(row);
 }
 
 /**

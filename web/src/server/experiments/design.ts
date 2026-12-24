@@ -26,7 +26,6 @@ import type {
   Experiment,
   ExperimentRef,
   ExperimentRequest,
-  ExperimentSetup,
   ExperimentUpdate,
   ReplicateRequest,
   Treatment,
@@ -41,7 +40,6 @@ import type {
   UnitsTreatmentUpdate,
   UnitUpdate,
 } from "../../domain/experiments/schema";
-import { syncSubscribedSamples } from "../corpus/public";
 import {
   type Executor,
   inTransaction,
@@ -56,6 +54,7 @@ import {
   experimentUnits,
 } from "../infra/db/schema";
 import { requireModel } from "../models/public";
+import { lockUnitRows } from "./dishes";
 import {
   assertExperimentActive,
   atTreatment,
@@ -71,7 +70,7 @@ import {
   requireUnit,
   requireUnits,
   selectedUnits,
-  toExperimentSetup,
+  toExperiment,
   toTreatment,
   toUnit,
   unitRowsIn,
@@ -81,7 +80,7 @@ import { countReleases } from "./releases";
 export async function createExperiment(
   value: ExperimentRequest,
   db?: Executor,
-): Promise<ExperimentSetup> {
+): Promise<Experiment> {
   const { treatments, model: modelId, measurement, ...page } = value;
   return inTransaction(db, async (db) => {
     const model = await requireModel(modelId, db);
@@ -108,7 +107,7 @@ export async function createExperiment(
     for (const [index, treatment] of treatments.entries()) {
       await insertTreatment(row.id, treatment, index + 1, db);
     }
-    return toExperimentSetup(row);
+    return toExperiment(row);
   });
 }
 
@@ -129,7 +128,7 @@ async function refuseTakenName<T>(
 export async function updateExperiment(
   value: ExperimentUpdate,
   db?: Executor,
-): Promise<ExperimentSetup> {
+): Promise<Experiment> {
   const { experiment: experimentId, model, measurement, ...page } = value;
   return inTransaction(db, async (db) => {
     const current = await assertExperimentActive(experimentId, db);
@@ -184,9 +183,7 @@ export async function updateExperiment(
       ),
       "experiments",
     );
-    if (row.syncSamples && !current.syncSamples)
-      await syncSubscribedSamples(row.modelId, db);
-    return toExperimentSetup(row);
+    return toExperiment(row);
   });
 }
 
@@ -207,6 +204,7 @@ export async function deleteExperiment(
         "An experiment with a released result cannot be deleted",
       );
     }
+    await lockUnitRows(db);
     await db.delete(experiments).where(eq(experiments.id, experiment));
   });
 }
@@ -251,12 +249,16 @@ async function insertReplicates(
   const rows = await db
     .insert(experimentUnits)
     .values(
-      replicateCodes(treatment.name, replicates, taken).map((code) => ({
-        experimentId,
-        id: randomUUID(),
-        code,
-        treatmentId: treatment.id,
-      })),
+      replicateCodes(treatment.name, replicates, taken).map((code) => {
+        const id = randomUUID();
+        return {
+          experimentId,
+          id,
+          code,
+          treatmentId: treatment.id,
+          dishId: id,
+        };
+      }),
     )
     .returning();
   return rows.map((row) => toUnit(row));
@@ -344,6 +346,7 @@ export async function deleteTreatment(
         "A treatment whose units have images, counts or culture events cannot be deleted",
       );
     }
+    await lockUnitRows(db);
     const [row] = await db
       .delete(experimentTreatments)
       .where(atTreatment(experimentId, treatmentId))
@@ -400,6 +403,7 @@ export async function moveUnits(
     await requireTreatment(experimentId, treatment, db);
     const units = await requireUnits(experimentId, value.units, db);
     await keepEveryTreatment(experimentId, units, treatment, db);
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ treatmentId: treatment })
@@ -425,6 +429,7 @@ export async function setUnitBaselines(
       requireObservation(await listObservations(experimentId, db), observation);
     }
     const { units, scope } = await selectedUnits(experimentId, value.units, db);
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ baselineObservationId: observation })
@@ -442,6 +447,7 @@ export async function setUnitInitialCounts(
     const experiment = await assertExperimentActive(experimentId, db);
     requireBaselineMode(experiment, "fixed_count");
     const { units, scope } = await selectedUnits(experimentId, value.units, db);
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ initialCount })

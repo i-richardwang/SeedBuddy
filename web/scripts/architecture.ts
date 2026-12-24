@@ -26,7 +26,6 @@ const dependencies: Record<string, readonly string[]> = {
   ],
   readings: ["annotations", "inference", "infra"],
   experiments: [
-    "corpus",
     "readings",
     "annotations",
     "images",
@@ -84,7 +83,7 @@ const dependencies: Record<string, readonly string[]> = {
   maintenance: ["annotation-runs", "images", "training", "models"],
   infra: [],
   bootstrap: ["infra", "models", "experiments"],
-  entry: ["bootstrap", "images"],
+  entry: ["bootstrap", "corpus", "images"],
 };
 
 const infrastructureEntries = new Set([
@@ -95,6 +94,7 @@ const infrastructureEntries = new Set([
   "src/server/infra/db/errors.ts",
   "src/server/infra/blobs/rooted.ts",
   "src/server/infra/blobs/store.ts",
+  "src/server/infra/corpus-sync.ts",
   "src/server/infra/demand.ts",
   "src/server/infra/deployment.ts",
   "src/server/infra/digest.ts",

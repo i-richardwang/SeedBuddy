@@ -25,7 +25,7 @@ spec:
         ## Services
         - workbench — built from `Dockerfile.web`, serves the UI, the agent
           API, and the two MCP servers on port 3000
-        - maintenance — built from the same `Dockerfile.web`, runs the three maintenance loops documented in
+        - maintenance — built from the same `Dockerfile.web`, runs the maintenance loops documented in
           `docs/images.md#maintenance`, without a public port
         - postgres — Postgres 18, the source of truth for records
         - minio — S3-compatible object store for immutable blobs

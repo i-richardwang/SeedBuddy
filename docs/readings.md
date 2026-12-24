@@ -47,7 +47,7 @@ In an active experiment, a detection must match the version’s [current framing
 
 Archiving an experiment that has records publishes a [result version](#result-versions), and the experiment reads that version until it is reopened. The workbench asks for confirmation when detections are pending or failed, or when any other photo gives no reading and lacks a complete manual tally. A photo is checked for the numerator classes, and for the denominator classes on a day that supplies a denominator, so a detection whose version does not find one of them counts as unread. Archived observations create no inference demand. A missing detection stays missing and an experiment archived without a version stays versionless. Reopen to edit records, follow live evidence and request missing detections; the result version stays. An experiment without photos, counts or culture events has no result, so archiving only puts it away and it can still be deleted once reopened.
 
-Drafts and pending AI suggestions are available for review in active experiments. A confirmed annotation can supply experiment counts and, for a model sample, enter future training snapshots.
+Drafts and pending AI suggestions are available for review in active experiments. A confirmed annotation can supply experiment counts and, for a model sample, enter future training snapshots. When the experiment is a [source of its model’s samples](domain.md#sample-sync), confirming also makes the photo a sample.
 
 ## Previewing a version
 

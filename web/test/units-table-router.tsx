@@ -48,7 +48,7 @@ const secondTreatment = {
   hasRecords: false,
 };
 const frame: ExperimentFrame = {
-  experiment: { ...source.experiment, id: "exp-1", syncSamples: false },
+  experiment: { ...source.experiment, id: "exp-1" },
   model: source.model,
   defaultVersionId: "v1",
   effectiveVersionId: "v1",

@@ -13,6 +13,7 @@ const TABLE_OWNERS: Readonly<Record<string, readonly string[]>> = {
   models: ["models", "modelVersions", "modelUploads"],
   corpus: [
     "modelSamples",
+    "modelSampleSources",
     "modelSampleRemovals",
     "modelSampleTags",
     "modelSampleTagItems",

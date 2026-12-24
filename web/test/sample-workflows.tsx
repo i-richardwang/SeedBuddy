@@ -35,7 +35,7 @@ const remember =
   (kind: string) =>
   async ({ data }: { data: unknown }) => {
     calls.push({ kind, data });
-    return { added: 1 };
+    return { added: 1, updated: 3, skipped: 0 };
   };
 mock.module("../src/functions/corpus", () => ({
   addModelSamples: remember("add"),
@@ -44,11 +44,21 @@ mock.module("../src/functions/corpus", () => ({
   removeModelSamples: remember("remove"),
   setSampleSplit: remember("split"),
   setSamplesSplit: remember("splits"),
+  setModelSampleSource: remember("source"),
   importCorpusManifest: remember("archive"),
+}));
+const toasts: string[] = [];
+mock.module("../src/ui/kit/Toast", () => ({
+  toast: {
+    success: (text: string) => toasts.push(text),
+    error: (text: string) => toasts.push(text),
+  },
 }));
 const { AddSamplesDialog } =
   await import("../src/features/corpus/AddSamplesDialog");
 const { CorpusTable } = await import("../src/features/corpus/CorpusTable");
+const { SampleSourcesDialog } =
+  await import("../src/features/corpus/SampleSourcesDialog");
 const tags = [
   { id: crypto.randomUUID(), name: "Spring" },
   { id: crypto.randomUUID(), name: "Summer" },
@@ -88,6 +98,7 @@ const images: SampleOverview[] = ["a", "b"].map((name) => ({
   filename: `${name}.jpg`,
   split: "train",
   splitLocked: false,
+  dishSamples: 1,
   dishStatus: "absent",
   tags: [],
   state: "unread",
@@ -204,5 +215,84 @@ assert.equal(
 );
 await press(labeled(m.ui_pagination_previous()));
 assert.equal(labeled(pages[0]!.filename)?.getAttribute("aria-checked"), "true");
+
+// Photographs of one dish change sides together, and every control says so beforehand.
+const { SplitControl } = await import("../src/features/corpus/SampleControls");
+await render(
+  <SplitControl model={model} sample={{ ...images[0]!, dishSamples: 3 }} />,
+);
+assert.ok(body.textContent.includes(m.corpus_split_dish({ count: 3 })));
+await render(<SplitControl model={model} sample={images[0]!} />);
+assert.ok(!body.textContent.includes(m.corpus_split_dish({ count: 1 })));
+const dish = [
+  { ...images[0]!, dishSamples: 3 },
+  { ...images[1]!, splitLocked: true, dishSamples: 2 },
+];
+await render(
+  <>
+    <Samples key="dish" rows={dish} />
+    <ModalHost />
+  </>,
+);
+const validate = m.corpus_split_dish_to({
+  split: m.image_split_val(),
+  count: 3,
+});
+await press(labeled(m.item_actions({ name: dish[0]!.filename })));
+await press(byRole("menuitem").find((item) => item.textContent === validate));
+assert.deepEqual(calls.splice(0), [
+  { kind: "split", data: { model, digest: digests[0], split: "val" } },
+]);
+await press(labeled(dish[0]!.filename));
+await press(button(m.image_split()));
+await press(
+  byRole("menuitem").find((item) => item.textContent === m.image_split_val()),
+);
+assert.deepEqual(calls.splice(0), [
+  { kind: "splits", data: { model, digests: [digests[0]], split: "val" } },
+]);
+assert.equal(
+  toasts.at(-1),
+  m.corpus_split_result_dishes({ updated: 3, along: 2, skipped: 0 }),
+);
+
+// The experiments a model draws samples from are switched one by one, where its samples are.
+const sources = [
+  {
+    experiment: "spring",
+    name: "Spring trial",
+    archived: false,
+    enabled: true,
+  },
+  { experiment: "old", name: "Old trial", archived: true, enabled: false },
+];
+await render(
+  <>
+    <SampleSourcesDialog
+      model={model}
+      sources={sources}
+      open
+      onClose={() => {}}
+    />
+    <ModalHost />
+  </>,
+);
+const dialog = await waitFor(() => byRole("dialog")[0], "the sources open");
+assert.ok(dialog.textContent.includes(m.corpus_sources_description()));
+const switches = byRole("switch");
+assert.deepEqual(
+  switches.map((item) => item.getAttribute("aria-checked")),
+  ["true", "false"],
+);
+await press(switches[0]);
+await press(switches[1]);
+assert.deepEqual(calls.splice(0), [
+  { kind: "source", data: { model, experiment: "spring", enabled: false } },
+  { kind: "source", data: { model, experiment: "old", enabled: true } },
+]);
+await render(
+  <SampleSourcesDialog model={model} sources={[]} open onClose={() => {}} />,
+);
+assert.ok(body.textContent.includes(m.exp_none_linked()));
 await unmount();
 console.log("Sample workflows passed");

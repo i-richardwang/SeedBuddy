@@ -95,6 +95,7 @@
     }
   ],
   "corpus_linked_count": "Ongoing experiments · {count}",
+  "corpus_manage_sources": "Manage sample sources",
   "corpus_manage_tags": "Manage tags",
   "corpus_new_count": "New confirmations since last run · {count}",
   "corpus_new_tag": "New sample tag",
@@ -126,9 +127,20 @@
   "corpus_select_matching": "Select all {count} matching",
   "corpus_selection": "Selected samples",
   "corpus_selection_count": "Selected samples ({count})",
-  "corpus_split_all_locked": "Every selected sample was used for training, so its split is fixed.",
-  "corpus_split_locked": "This image was used for training and cannot enter validation.",
+  "corpus_sources_description": "Confirmed photos of an experiment that is on join the model corpus by themselves, except unclear photos and those excluded by a culture event. Photos you remove stay out. Turning an experiment off keeps the samples it added.",
+  "corpus_split_all_locked": "The model has trained on every selected sample's dish, so their splits are fixed.",
+  "corpus_split_dish": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "Changes with all {formattedCount} samples of this dish"
+      }
+    }
+  ],
+  "corpus_split_dish_to": "Training split: {split} (all {count} samples of this dish)",
+  "corpus_split_locked": "This dish has a photo that was used for training, so it cannot enter validation.",
   "corpus_split_result": "Split updated for {updated} samples · Skipped (locked or removed): {skipped}",
+  "corpus_split_result_dishes": "Split updated for {updated} samples, {along} of them other samples of the same dishes · Skipped (locked or removed): {skipped}",
   "corpus_split_to": "Training split: {split}",
   "corpus_state_all": "All statuses",
   "corpus_state_filter": "Filter by status",

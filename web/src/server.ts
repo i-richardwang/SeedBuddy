@@ -1,6 +1,7 @@
 import handler from "@tanstack/react-start/server-entry";
 
 import { bootstrap } from "./server/bootstrap";
+import { enableBackgroundCorpusSync } from "./server/corpus/public";
 import { enableBackgroundImageAnalysis } from "./server/images/public";
 
 if (import.meta.env.DEV) {
@@ -12,5 +13,6 @@ if (import.meta.env.DEV) {
 
 bootstrap();
 enableBackgroundImageAnalysis();
+enableBackgroundCorpusSync();
 
 export default handler;

@@ -434,7 +434,7 @@ test("archiving before the first version freezes a null binding until reopening"
   expect(await readInferenceTask(target)).toMatchObject({ status: "queued" });
 });
 
-test("held-out photographs of a dish either version trained on are counted, not dropped", async () => {
+test("a version is not scored on another photograph of a dish either one trained on", async () => {
   const baseline = await singleClassVersion("leak-detector", "leak-v1");
   const model = baseline.modelId;
   const candidate = await registerTrainedVersion(model, "leak-v2");
@@ -451,11 +451,9 @@ test("held-out photographs of a dish either version trained on are counted, not 
     { content: "leak-fresh-day2", split: "val", reviewed },
     { content: "leak-unplaced", split: "val", reviewed },
   ]);
-  const leakage = async () => {
-    const detail = await versionComparisonDetail(model, candidate.id);
-    return [detail?.heldOut, detail?.sharedUnitLeakageCount];
-  };
-  expect(await leakage()).toEqual([heldOut.length, 0]);
+  const scored = async () =>
+    (await versionComparisonDetail(model, candidate.id))?.heldOut;
+  expect(await scored()).toBe(heldOut.length);
 
   const place = async (name: string, days: Record<string, string>[]) => {
     const experiment = await createExperiment({
@@ -486,12 +484,12 @@ test("held-out photographs of a dish either version trained on are counted, not 
       "A-3": "leak-fresh-day2",
     },
   ]);
-  expect(await leakage()).toEqual([heldOut.length, 2]);
+  expect(await scored()).toBe(heldOut.length - 2);
   // A second experiment with the same photographs counts no image twice.
   await place("Leaking dishes again", [
     { "A-1": "leak-candidate-day1" },
     { "A-1": "leak-candidate-day2" },
     { "A-1": "leak-candidate-day1-b" },
   ]);
-  expect(await leakage()).toEqual([heldOut.length, 2]);
+  expect(await scored()).toBe(heldOut.length - 2);
 });

@@ -110,6 +110,7 @@ const router = {
 };
 mock.module("@tanstack/react-router", () => ({
   ...routerModule,
+  useNavigate: () => router.navigate,
   useRouter: () => router,
   Link: ({
     children,
@@ -608,9 +609,8 @@ assert.equal(button(m.unit_add_photo()), undefined);
 assert.equal(button(m.manual_readings_enter()), undefined);
 assert.ok(body.textContent.includes(treatment.name));
 
-const setup = { ...source.experiment, syncSamples: false };
 const archived = {
-  ...setup,
+  ...source.experiment,
   archivedAt: manual.recordedAt,
   pinnedVersionId: "old",
 };
@@ -633,9 +633,23 @@ assert.deepEqual(
     m.experiment_export(),
     m.experiment_export_long(),
     m.release_menu(),
+    m.corpus_manage_sources(),
     m.exp_reopen(),
   ],
 );
+// Whether its photographs become samples is the model's business, so it is decided there.
+await press(
+  byRole("menuitem").find(
+    (item) => item.textContent === m.corpus_manage_sources(),
+  ),
+);
+assert.deepEqual(navigation, {
+  to: "/models/$model",
+  params: { model: archived.modelId },
+  search: { tab: "samples", sources: true },
+});
+navigation = undefined;
+await press(body.querySelector('button[aria-haspopup="menu"]'));
 await press(
   byRole("menuitem").find((item) => item.textContent === m.exp_reopen()),
 );
@@ -672,7 +686,7 @@ const requestArchive = async () => {
   await render(
     <>
       <ExperimentMenu
-        experiment={setup}
+        experiment={source.experiment}
         observations={[]}
         hasRecords
         releases={0}
@@ -809,7 +823,7 @@ for (const [count, disabled] of [
   await render(
     <ExperimentMenu
       key={count}
-      experiment={setup}
+      experiment={source.experiment}
       observations={[]}
       hasRecords={false}
       releases={count}
@@ -1137,7 +1151,7 @@ const editMeasurement = (
   render(
     <ExperimentDialog
       key={measurement.baselineMode}
-      experiment={{ ...source.experiment, measurement, syncSamples: true }}
+      experiment={{ ...source.experiment, measurement }}
       observations={[
         {
           ...first,
@@ -1183,19 +1197,16 @@ await press(button(m.experiment_save_changes()));
 assert.equal(calls.length, 0, "a fixed count is not saved without its number");
 await chooseMode(m.measurement_mode_measured_day());
 await press(button(m.experiment_save_changes()));
-const edited = calls.pop() as unknown as {
-  measurement: unknown;
-  syncSamples: boolean;
-};
-assert.deepEqual(edited.measurement, measuredDay());
-assert.equal(edited.syncSamples, true, "editing keeps the samples syncing");
+assert.deepEqual(
+  (calls.pop() as unknown as { measurement: unknown }).measurement,
+  measuredDay(),
+);
 
 const overview = {
   model: source.model,
   experiment: {
     ...source.experiment,
     notes: "Sucrose series",
-    syncSamples: false,
   },
   pendingAiImages: 3,
   lastObservedOn: second.observedOn,
@@ -1291,7 +1302,7 @@ const secondTreatment = {
   position: 2,
 };
 const unitFrame = (id: string): ExperimentFrame => ({
-  experiment: { ...source.experiment, id, syncSamples: false },
+  experiment: { ...source.experiment, id },
   model: source.model,
   treatments: [
     { ...treatment, units: 2, hasRecords: false },

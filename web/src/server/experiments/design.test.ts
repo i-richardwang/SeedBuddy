@@ -100,9 +100,11 @@ test("have server-owned identities and one name each", async () => {
 
   const invalidUnit = (async () => {
     const [treatment] = (await recordsOf(first.id)).treatments;
+    const id = randomUUID();
     await (await database()).insert(experimentUnits).values({
       experimentId: first.id,
-      id: randomUUID(),
+      id,
+      dishId: id,
       code: " A1 ",
       treatmentId: treatment.id,
     });

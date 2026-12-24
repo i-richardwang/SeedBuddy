@@ -17,7 +17,7 @@ import {
   changesetDetail,
   decideImageSuggestions,
 } from "../src/server/annotations/public";
-import { addModelSamples, setSampleSplit } from "../src/server/corpus/samples";
+import { addModelSamples, setSampleSplit } from "../src/server/corpus/public";
 import { setExperimentVersionPin } from "../src/server/experiments/lifecycle";
 import { experimentDesign } from "../src/server/experiments/public";
 import type { Executor } from "../src/server/infra/db/client";
@@ -500,13 +500,12 @@ async function verifyFullUpgrade(url: string, populated: boolean) {
         await tx.execute(sql`create temp view experiments as select e.*,
         o.model_id, null::text as pinned_version_id, null::timestamptz as archived_at, null::uuid as archived_release_id,
         o.counted_classes as numerator_classes, 'measured_day'::text as baseline_mode,
-        o.counted_classes as denominator_classes, null::integer as default_initial_count,
-        false as sync_samples
+        o.counted_classes as denominator_classes, null::integer as default_initial_count
         from public.experiments e join public.experiment_observations o on o.experiment_id=e.id`);
         await tx.execute(sql`create temp view models as select m.*, m.counted_classes as numerator_classes,
         m.counted_classes as denominator_classes from public.models m`);
         await tx.execute(
-          sql`create temp view experiment_units as select u.*, null::integer as initial_count from public.experiment_units u`,
+          sql`create temp view experiment_units as select u.*, null::integer as initial_count, u.id as dish_id from public.experiment_units u`,
         );
         await tx.execute(sql`create temp view images as select i.*,
         exists(select from public.unclear_images u where u.image_id=i.id) as unclear,

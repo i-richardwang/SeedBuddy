@@ -79,7 +79,7 @@
   "version_dialog_import_overlap_warning": "导入版本缺少训练图片清单，验证集可能包含训练图片。",
   "version_dialog_mean_error": "{class} 误差（每张）",
   "version_dialog_metric": "指标",
-  "version_dialog_no_comparison": "这个版本没有留出的验证图片，无法和当前版本对比。",
+  "version_dialog_no_comparison": "验证集中没有两个版本都未训练过的培养皿，无法和当前版本对比。",
   "version_dialog_pending": "待读",
   "version_dialog_reading": [
     {
@@ -106,14 +106,6 @@
       ],
       "match": {
         "candidate=*": "还在读图：{formattedCandidate}/{formattedTotal}。"
-      }
-    }
-  ],
-  "version_dialog_shared_unit_warning": [
-    {
-      "declarations": ["input count", "local formattedCount = count: number"],
-      "match": {
-        "count=*": "{formattedCount} 张验证图片所属的试验单元，有其他照片参与过其中一个版本的训练。在新的试验单元上，误差可能更高。"
       }
     }
   ],

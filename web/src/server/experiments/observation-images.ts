@@ -25,6 +25,7 @@ import {
   effectiveExperimentVersion,
   retryInferenceTask,
 } from "../inference/public";
+import { corpusSyncChanged } from "../infra/corpus-sync";
 import { type Executor, inTransaction } from "../infra/db/client";
 import {
   experimentObservationImages,
@@ -36,6 +37,7 @@ import {
 } from "../infra/db/schema";
 import { inferenceDemandChanged } from "../infra/demand";
 import { addInboxPhoto, releasePlacedPhotos } from "../photos/public";
+import { joinDishes } from "./dishes";
 import { createObservation } from "./observations";
 import {
   assertExperimentActive,
@@ -225,6 +227,7 @@ export async function assignObservationImages(
       })),
     );
     inferenceDemandChanged(db);
+    corpusSyncChanged(db);
     if (owner) {
       await releasePlacedPhotos(owner, digests, db);
       for (const photo of displaced) await addInboxPhoto(owner, photo, db);
@@ -236,6 +239,8 @@ export async function assignObservationImages(
         .map((assignment) => assignment.digest),
       db,
     );
+    // Last, because it may reach into other experiments and lets in one writer at a time.
+    await joinDishes(digests, db);
     return {
       observation: requireObservation(
         await listObservations(experimentId, db),

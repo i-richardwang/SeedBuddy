@@ -6,8 +6,8 @@ import {
 } from "../../domain/training/errors";
 import type { TrainingInputs } from "../../domain/training/history";
 import { canonicalJson } from "../../lib/json/canonical";
-import { reserveTrainedSamples } from "../corpus/public";
-import type { Executor } from "../infra/db/client";
+import { convergeDishSplits } from "../corpus/public";
+import { type Executor, queryBatches } from "../infra/db/client";
 import {
   trainingRecords,
   trainingRecordTrainImages,
@@ -53,17 +53,16 @@ export async function lockOfflineRecord(
       .onConflictDoNothing()
       .returning({ id: trainingRecords.id });
     const digests = [...new Set(corpus.trainDigests)];
-    if (created.length && digests.length) {
-      await db.insert(trainingRecordTrainImages).values(
-        digests.map((imageId) => ({
-          recordId: runId,
-          modelId,
-          imageId,
-        })),
-      );
+    if (created.length) {
+      for (const batch of queryBatches(digests))
+        await db
+          .insert(trainingRecordTrainImages)
+          .values(
+            batch.map((imageId) => ({ recordId: runId, modelId, imageId })),
+          );
+      // What it trained on, and the rest of those dishes, can no longer validate.
+      await convergeDishSplits(modelId, db);
     }
-    if (created.length && (digests.length || snapshot))
-      await reserveTrainedSamples(modelId, db);
   }
   const [record] = await db
     .select()

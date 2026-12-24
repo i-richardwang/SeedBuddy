@@ -142,6 +142,7 @@ async function store(
     units.map(({ id, code, treatment }) => ({
       ...own,
       id,
+      dishId: id,
       code,
       treatmentId: treatment,
     })),

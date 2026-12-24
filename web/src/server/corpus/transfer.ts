@@ -14,6 +14,7 @@ import { insertImportedAnnotations } from "../annotations/public";
 import { lockImage, markImagesUnclear } from "../images/public";
 import {
   type Executor,
+  mapBatches,
   operationTime,
   snapshot,
   transaction,
@@ -127,21 +128,18 @@ export async function importCorpus(
     }
     const digests = manifest.images.map((image) => image.digest).sort();
     for (const digest of digests) await lockImage(digest, db);
-    const stored = new Map(
-      digests.length === 0
-        ? []
-        : (
-            await db
-              .select({
-                digest: images.id,
-                width: images.width,
-                height: images.height,
-                bytes: images.bytes,
-              })
-              .from(images)
-              .where(inArray(images.id, digests))
-          ).map((image) => [image.digest, image]),
+    const found = await mapBatches(digests, (batch) =>
+      db
+        .select({
+          digest: images.id,
+          width: images.width,
+          height: images.height,
+          bytes: images.bytes,
+        })
+        .from(images)
+        .where(inArray(images.id, batch)),
     );
+    const stored = new Map(found.map((image) => [image.digest, image]));
     const missing = digests.filter((digest) => !stored.has(digest));
     if (missing.length > 0) {
       throw new CorpusImportInvalidError(
@@ -169,22 +167,24 @@ export async function importCorpus(
       } => image.annotation !== null,
     );
     if (reviewing.length > 0) {
-      const existing = await db
-        .select({
-          digest: annotationHeads.imageId,
-          complete: annotationHeads.complete,
-          document: annotationHeads.document,
-        })
-        .from(annotationHeads)
-        .where(
-          and(
-            eq(annotationHeads.modelId, model.id),
-            inArray(
-              annotationHeads.imageId,
-              reviewing.map((i) => i.digest),
+      const existing = await mapBatches(reviewing, (batch) =>
+        db
+          .select({
+            digest: annotationHeads.imageId,
+            complete: annotationHeads.complete,
+            document: annotationHeads.document,
+          })
+          .from(annotationHeads)
+          .where(
+            and(
+              eq(annotationHeads.modelId, model.id),
+              inArray(
+                annotationHeads.imageId,
+                batch.map((i) => i.digest),
+              ),
             ),
           ),
-        );
+      );
       const byDigest = new Map(existing.map((r) => [r.digest, r]));
       const conflicting = reviewing.filter((i) => {
         const row = byDigest.get(i.digest);

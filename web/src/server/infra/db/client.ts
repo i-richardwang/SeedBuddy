@@ -115,3 +115,14 @@ export function* queryBatches<T>(rows: readonly T[]) {
   for (let offset = 0; offset < rows.length; offset += size)
     yield rows.slice(offset, offset + size);
 }
+
+/** Reads or writes by a list of any length, a batch at a time, and answers with every row. */
+export async function mapBatches<T, R>(
+  values: readonly T[],
+  run: (batch: T[]) => PromiseLike<R[]>,
+): Promise<R[]> {
+  const rows: R[] = [];
+  for (const batch of queryBatches(values))
+    for (const row of await run(batch)) rows.push(row);
+  return rows;
+}

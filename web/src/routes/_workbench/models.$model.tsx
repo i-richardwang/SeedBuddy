@@ -11,6 +11,7 @@ import { MODEL_TABS, type ModelDetail } from "../../domain/models/read-model";
 import { AddSamplesDialog } from "../../features/corpus/AddSamplesDialog";
 import { CorpusTable } from "../../features/corpus/CorpusTable";
 import { ManageTagsDialog } from "../../features/corpus/ManageTagsDialog";
+import { SampleSourcesDialog } from "../../features/corpus/SampleSourcesDialog";
 import { bindingLabel } from "../../features/experiments/copy";
 import { modelCrumbs } from "../../features/models/crumbs";
 import { ImportModelDialog } from "../../features/models/ImportModelDialog";
@@ -71,6 +72,7 @@ const modelSearchSchema = z.object({
   tab: z.enum(MODEL_TABS).optional().catch(undefined),
   task: z.uuid().optional().catch(undefined),
   version: z.string().optional().catch(undefined),
+  sources: z.literal(true).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_workbench/models/$model")({
@@ -125,6 +127,7 @@ function ModelPage() {
   useModelProgress(detail, comparison);
   const {
     version: selectedVersion,
+    sources: managingSources = false,
     tag: requestedTag,
     split,
     filter,
@@ -158,6 +161,16 @@ function ModelPage() {
       replace: true,
       resetScroll: false,
     });
+  const manageSources = (open: boolean) =>
+    void navigate({
+      search: (previous) => ({ ...previous, sources: open || undefined }),
+      replace: true,
+      resetScroll: false,
+    });
+  const syncing =
+    detail.tab === "samples"
+      ? detail.sources.filter(({ enabled }) => enabled).length
+      : 0;
   return (
     <Page
       title={modelName(model)}
@@ -369,10 +382,8 @@ function ModelPage() {
               detail.reviewedSinceLastRun > 0
                 ? m.corpus_new_count({ count: detail.reviewedSinceLastRun })
                 : null,
-              detail.syncingExperiments > 0
-                ? m.corpus_syncing_experiments({
-                    count: detail.syncingExperiments,
-                  })
+              syncing > 0
+                ? m.corpus_syncing_experiments({ count: syncing })
                 : null,
             ]}
             aside={
@@ -417,6 +428,12 @@ function ModelPage() {
                       icon: Tags,
                       label: m.corpus_manage_tags(),
                       onClick: () => setDialog("tags"),
+                    },
+                    {
+                      key: "sources",
+                      icon: Beaker,
+                      label: m.corpus_manage_sources(),
+                      onClick: () => manageSources(true),
                     },
                   ]}
                 />
@@ -540,6 +557,14 @@ function ModelPage() {
           }))}
           open={dialog === "tags"}
           onClose={close}
+        />
+      )}
+      {tab === "samples" && (
+        <SampleSourcesDialog
+          model={model.id}
+          sources={detail.sources}
+          open={managingSources}
+          onClose={() => manageSources(false)}
         />
       )}
       {tab === "samples" && (

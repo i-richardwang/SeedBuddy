@@ -10,6 +10,7 @@ import type {
   ObservationRequest,
   ObservationUpdate,
 } from "../../domain/experiments/schema";
+import { corpusSyncChanged } from "../infra/corpus-sync";
 import {
   type Executor,
   inTransaction,
@@ -18,6 +19,7 @@ import {
 } from "../infra/db/client";
 import { experimentObservations, experimentUnits } from "../infra/db/schema";
 import { assertRecordsEndOffBench } from "./culture-events";
+import { lockUnitRows } from "./dishes";
 import {
   assertExperimentActive,
   atObservation,
@@ -125,6 +127,8 @@ export async function updateObservation(
         observations,
         db,
       );
+      // The day decides which culture events exclude its photographs.
+      corpusSyncChanged(db);
     }
     return requireObservation(observations, row.id);
   });
@@ -146,6 +150,7 @@ export async function deleteObservation(
         "An observation with images, counts or culture events cannot be deleted",
       );
     }
+    await lockUnitRows(db);
     await db
       .update(experimentUnits)
       .set({ baselineObservationId: null })

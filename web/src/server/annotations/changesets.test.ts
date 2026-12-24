@@ -944,7 +944,7 @@ test.each([
 });
 
 test("empty scans count as pending with zero operations and can confirm an unchanged empty draft", async () => {
-  const { ref, db, scan, tag } = await fixture("auto-empty-scan");
+  const { ref, db, scan } = await fixture("auto-empty-scan");
   await storeAnnotation(ref, [], null);
   const current = (await readHead(ref, db))!;
   const proposal = await scan([]);
@@ -960,7 +960,7 @@ test("empty scans count as pending with zero operations and can confirm an uncha
       needsCheck: 0,
     },
   ]);
-  const row = (await listSampleOverviews(ref.modelId, db, [tag.id])).find(
+  const row = (await listSampleOverviews(ref.modelId, db)).find(
     ({ digest }) => digest === ref.digest,
   );
   expect(row).toMatchObject({

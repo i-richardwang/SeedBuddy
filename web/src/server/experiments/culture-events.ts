@@ -19,6 +19,7 @@ import {
 } from "../../domain/experiments/errors";
 import type { Unit } from "../../domain/experiments/read-model";
 import type { ExperimentObservation } from "../../domain/experiments/schema";
+import { corpusSyncChanged } from "../infra/corpus-sync";
 import {
   type Executor,
   inTransaction,
@@ -168,6 +169,8 @@ export async function deleteCultureEvent(
     if (!row) {
       throw new CultureEventNotFoundError(`Unknown culture event: ${eventId}`);
     }
+    // Photographs the event excluded count again.
+    corpusSyncChanged(db);
   });
 }
 

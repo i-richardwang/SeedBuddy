@@ -39,37 +39,47 @@ export function SplitControl({
   sample,
 }: {
   model: string;
-  sample: Pick<SampleOverview, "digest" | "split" | "splitLocked">;
+  sample: Pick<
+    SampleOverview,
+    "digest" | "split" | "splitLocked" | "dishSamples"
+  >;
 }) {
   const { busy, run } = useAsyncAction();
   if (sample.splitLocked) return <SplitBadge sample={sample} />;
   return (
-    <Select
-      aria-label={m.image_split()}
-      size="small"
-      variant="borderless"
-      flush="start"
-      block={false}
-      popupWidth="content"
-      disabled={busy}
-      value={sample.split}
-      options={[
-        ...(["train", "val"] as const).map((value) => ({
-          value,
-          label: splitLabel(value),
-        })),
-      ]}
-      onChange={(split) => {
-        if (split === "train" || split === "val")
-          void run(
-            () =>
-              setSampleSplit({
-                data: { model, digest: sample.digest, split },
-              }),
-            m.corpus_update_failed(),
-          );
-      }}
-    />
+    <Flexbox gap={4} align="start">
+      <Select
+        aria-label={m.image_split()}
+        size="small"
+        variant="borderless"
+        flush="start"
+        block={false}
+        popupWidth="content"
+        disabled={busy}
+        value={sample.split}
+        options={[
+          ...(["train", "val"] as const).map((value) => ({
+            value,
+            label: splitLabel(value),
+          })),
+        ]}
+        onChange={(split) => {
+          if (split === "train" || split === "val")
+            void run(
+              () =>
+                setSampleSplit({
+                  data: { model, digest: sample.digest, split },
+                }),
+              m.corpus_update_failed(),
+            );
+        }}
+      />
+      {sample.dishSamples > 1 ? (
+        <Text size="xs" type="tertiary">
+          {m.corpus_split_dish({ count: sample.dishSamples })}
+        </Text>
+      ) : null}
+    </Flexbox>
   );
 }
 

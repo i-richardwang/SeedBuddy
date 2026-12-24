@@ -1,5 +1,6 @@
 import { STANDARD_RECIPE } from "../../domain/training/recipes";
 import type { AttemptOwner } from "../../domain/workers/schema";
+import { listReviewedRecords } from "../corpus/public";
 import { database, operationTime, transaction } from "../infra/db/client";
 import { lockCorpus } from "../models/public";
 import { createTrainingSnapshot } from "../training/snapshots";
@@ -19,14 +20,15 @@ export async function trainingModel(name: string) {
 }
 
 export function freezeSamples(modelId: string, tags: string[] = []) {
-  return transaction(async (db) =>
-    createTrainingSnapshot(
-      await lockCorpus(modelId, db),
-      tags,
+  return transaction(async (db) => {
+    const model = await lockCorpus(modelId, db);
+    return createTrainingSnapshot(
+      model,
+      await listReviewedRecords(modelId, db, tags),
       await operationTime(db),
       db,
-    ),
-  );
+    );
+  });
 }
 
 export function owner(

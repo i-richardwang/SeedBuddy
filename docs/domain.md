@@ -10,7 +10,7 @@ See [Readings](readings.md) for count precedence, baselines, exclusions, and sum
 
 ## Experimental design
 
-- **Experiment**: Case-insensitively unique name, protocol metadata, start date (`inoculatedOn`), a `countsUnclear` flag, a `syncSamples` flag ([sample sync](#sample-sync)), one recognition model and one [measurement](readings.md#measurement) shared by all observations.
+- **Experiment**: Case-insensitively unique name, protocol metadata, start date (`inoculatedOn`), a `countsUnclear` flag, one recognition model and one [measurement](readings.md#measurement) shared by all observations.
 - **Treatment & unit**: At least one treatment and one unit per treatment; unit codes are unique per experiment. Renaming or moving a unit preserves its ID and history. A unit may name its own baseline observation or initial count.
 - **Observation & photo**: An observation holds a date, a note and the evidence recorded that day. It does not say what to count. At most one observation per experiment per day (never before the start date) and at most one canonical photo per `(unit, observation)`. Source filename is traceability metadata only; replacing/unmatching keeps the canonical image and annotations.
 - **Manual count**: Each `(unit, observation)` has at most one standing manual tally, the head of an immutable [revision history](readings.md#manual-count-history).
@@ -41,18 +41,28 @@ A version with weights and no retirement timestamp can become current or be pinn
 
 A model’s corpus contains one sample per canonical image digest. The sample stores its filename, addition time and train or validation split. Uploads and photographs from linked experiments share this corpus. Unconfirmed samples queue detection when the model has a current version. Tags group samples within a model. Tag names are case-insensitively unique within their model. A tag may have the same name as its model ID. Renaming or deleting a tag preserves its samples.
 
-Training freezes the confirmed annotations in the whole corpus or the union of selected tags. New samples receive a stable split when added to the corpus. Photos of one unit in this model’s experiments share a split, because they show the same dish on different days: a new photo follows the unit’s earlier samples, and train wins when they disagree or one has been trained on. A photo placed in several units joins them into one group. Other images are split individually by digest. A split set by hand or by an imported manifest is kept, so a unit can still end up on both sides. A snapshot requires at least one confirmed training image and one confirmed validation image in the selected scope. Once a model has trained on an image in a snapshot or a declared offline corpus, that image stays in the training split even after removal and reimport. Each run retains its scope label even when another tag selection produces the same snapshot.
+Training freezes the confirmed annotations in the whole corpus or the union of selected tags. New samples receive a stable split when added to the corpus, [a whole culture dish at a time](#culture-dishes-and-splits). A snapshot requires at least one confirmed training image and one confirmed validation image in the selected scope. Once a model has trained on an image in a snapshot or a declared offline corpus, that image’s dish stays in the training split even after removal and reimport. Each run retains its scope label even when another tag selection produces the same snapshot.
 
-The live benchmark starts with confirmed validation samples. It excludes every image identified as training input for either compared version, using managed snapshots, imported training digest lists and imported snapshot IDs that resolve to a local snapshot of the same model. An explicit empty training list establishes known membership. An import with neither a list nor a matching snapshot has unknown overlap. Accuracy uses the remaining images read by both versions. The comparison also counts the remaining images whose unit has another photo that either version trained on. They stay in the score, and the workbench warns that it may be optimistic.
+The live benchmark starts with confirmed validation samples. It excludes every image identified as training input for either compared version, and every other photo of the same dishes, using managed snapshots, imported training digest lists and imported snapshot IDs that resolve to a local snapshot of the same model. An explicit empty training list establishes known membership. An import with neither a list nor a matching snapshot has unknown overlap. Accuracy uses the remaining images read by both versions.
+
+### Culture dishes and splits
+
+Photos of one dish show the same seeds on different days. A version scored on one after training on another would be scored on what it has seen, so a dish is on one side of a model’s split as a whole.
+
+- **Which photos show one dish**: Every unit has a `dish_id`, at first its own. Giving a photo to a unit while units of other experiments hold it makes them all one dish, and so on through any chain of shared photos. It makes no difference whether the shared photo is a sample. Dishes are only ever joined: taking the photo off a unit again does not part them. A photo no unit holds is a dish of its own.
+- **New samples** follow their dish. If any of its photos is in train or was trained on, they train. If its samples validate, they validate. Otherwise an imported manifest’s split decides, or else a hash of the dish. A corpus that would lack one side gets a dish on it.
+- **Changing a split** moves every sample of the dish, and the workbench says how many. A dish with a photo the model has trained on cannot move to validation.
+- **Joining dishes later** can bring a dish onto both sides. It then moves to train as a whole, at the latest before a run freezes its samples. No snapshot holds a dish on both sides.
 
 ### Sample sync
 
-An experiment with `syncSamples` adds its photos to its model’s corpus by rule. It is off unless someone turns it on. A photo qualifies when its annotation for the model is confirmed, the photo is not marked unclear and no culture event excludes its unit on that day. It enters like any other sample, so photos of one unit share a split and an image the model has trained on stays in train.
+An experiment can be a source of its model’s samples: its photos then join the corpus by themselves. None is until someone adds it, under **Manage sample sources** on the model’s Samples tab or with [`set-model-sample-source`](agent-api.md#model-corpus-operations). What enters a model’s corpus is a decision about the model, so it takes the `models` scope, and no experiment setting carries it. A photo qualifies when its annotation for the model is confirmed, the photo is not marked unclear and no culture event excludes its unit on that day. It enters like any other sample and follows its dish.
 
-- **When**: Turning the setting on adds every photo that qualifies. After that, confirming an annotation, accepting suggestions as confirmed and clearing an unclear mark each add what they made eligible. Starting a training run syncs first, whatever scope it trains on, so no confirmed photo is missing from the corpus it freezes. A change without its own sync, such as deleting a culture event, is caught by the next one.
-- **Only adds**: Marking a photo unclear later, excluding its unit or turning the setting off leaves samples in place. Remove them in the corpus.
+- **When**: Adding a source adds every photo that qualifies at once. After that, photos join in the background, seconds after whatever made them eligible: a confirmed annotation, a cleared unclear mark, a removed culture event. Starting a training run syncs first, whatever scope it trains on, so no confirmed photo is missing from the samples it freezes.
+- **Only adds**: Marking a photo unclear later, excluding its unit or removing the source leaves samples in place. Remove them in the corpus.
 - **Removal is remembered**: Removing a sample from the corpus keeps the sync from adding it back. Adding the image by hand, from an experiment or a manifest, lifts that.
 - **Archived experiments** keep syncing, since an archive freezes readings and not the model’s corpus.
+- **Changing an experiment’s model** ends its part in the old model’s samples. Somebody has to add it to the new one.
 - **Tags**: Synced samples have none, so a run scoped to tags does not include them until they are tagged.
 
 ## Corpus transfer

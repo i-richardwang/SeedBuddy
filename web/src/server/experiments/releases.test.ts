@@ -10,7 +10,7 @@ import {
   ReleaseWithoutRecordsError,
 } from "../../domain/experiments/errors";
 import { isSameResult } from "../../domain/experiments/result";
-import type { ExperimentSetup } from "../../domain/experiments/schema";
+import type { Experiment } from "../../domain/experiments/schema";
 import { discardCancelledRuns } from "../annotation-runs/public";
 import { storeAnnotation } from "../annotations/documents";
 import { collectImages } from "../images/collection";
@@ -67,7 +67,7 @@ function settingsOf({
   archivedAt: _archived,
   createdAt: _created,
   ...settings
-}: ExperimentSetup) {
+}: Experiment) {
   return { ...settings, experiment: id };
 }
 

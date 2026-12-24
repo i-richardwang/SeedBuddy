@@ -103,6 +103,7 @@ test("sample controls follow membership while task return and queue steps follow
         digest,
         split: "train",
         splitLocked: false,
+        dishSamples: 1,
         tags: [tags[0]!.id],
       },
       tags,

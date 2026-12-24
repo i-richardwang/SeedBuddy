@@ -1,9 +1,11 @@
+import { useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
   Bookmark,
   Camera,
   Download,
+  Images,
   Pencil,
   Pin,
   Rows3,
@@ -12,10 +14,7 @@ import {
 import { useState } from "react";
 
 import type { ObservationFrame } from "../../domain/experiments/read-model";
-import type {
-  Experiment,
-  ExperimentSetup,
-} from "../../domain/experiments/schema";
+import type { Experiment } from "../../domain/experiments/schema";
 import { identifierLabel } from "../../domain/identifiers/schema";
 import {
   archiveExperiment,
@@ -70,7 +69,7 @@ export function ExperimentMenu({
   defaultVersionId,
   onReleases,
 }: {
-  experiment: ExperimentSetup;
+  experiment: Experiment;
   observations: readonly ObservationFrame[];
   hasRecords: boolean;
   /** How many results are published. An experiment with one stays. */
@@ -81,6 +80,7 @@ export function ExperimentMenu({
   onReleases: () => void;
 }) {
   const confirmDestructive = useConfirmDestructive();
+  const navigate = useNavigate();
   const navigateAfterWrite = useNavigateAfterWrite();
   const [dialog, setDialog] = useState<
     "capture" | "edit" | "version" | "reopen" | null
@@ -147,6 +147,17 @@ export function ExperimentMenu({
       icon: Bookmark,
       label: m.release_menu(),
       onClick: onReleases,
+    },
+    {
+      key: "sources",
+      icon: Images,
+      label: m.corpus_manage_sources(),
+      onClick: () =>
+        void navigate({
+          to: "/models/$model",
+          params: { model: experiment.modelId },
+          search: { tab: "samples", sources: true },
+        }),
     },
     {
       key: "archive",

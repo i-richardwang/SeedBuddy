@@ -3,11 +3,7 @@ export {
   completeInferenceTask,
   failInferenceTask,
 } from "./attempts";
-export {
-  trainedOn,
-  unknownTrainingMembership,
-  validationBenchmark,
-} from "./benchmark";
+export { unknownTrainingMembership, validationBenchmark } from "./benchmark";
 export {
   atFreshOutcome,
   currentTaskStatus,

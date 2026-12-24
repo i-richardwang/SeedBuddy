@@ -320,7 +320,28 @@ export const modelSampleTagItems = pgTable(
   ],
 );
 
-/** Photographs taken out of a model's samples by hand. Syncing experiments never puts one back. */
+/**
+ * The experiments a model draws samples from: every photograph they count, once confirmed.
+ * An experiment that changes model leaves its old model's sources, by a trigger in migration 0030.
+ */
+export const modelSampleSources = pgTable(
+  "model_sample_sources",
+  {
+    modelId: text("model_id").notNull(),
+    experimentId: uuid("experiment_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.modelId, table.experimentId] }),
+    foreignKey({
+      name: "model_sample_sources_experiment_fk",
+      columns: [table.experimentId, table.modelId],
+      foreignColumns: [experiments.id, experiments.modelId],
+    }).onDelete("cascade"),
+    index("model_sample_sources_experiment_idx").on(table.experimentId),
+  ],
+);
+
+/** Photographs taken out of a model's samples by hand. No source ever puts one back. */
 export const modelSampleRemovals = pgTable(
   "model_sample_removals",
   {
@@ -581,7 +602,6 @@ export const experiments = pgTable(
     // The result an archived experiment reads until it is reopened. Null when it had no records.
     archivedReleaseId: uuid("archived_release_id"),
     countsUnclear: boolean("counts_unclear").notNull().default(false),
-    syncSamples: boolean("sync_samples").notNull().default(false),
     numeratorClasses: jsonb("numerator_classes").$type<string[]>().notNull(),
     baselineMode: text("baseline_mode", { enum: BASELINE_MODES }).notNull(),
     denominatorClasses: jsonb("denominator_classes").$type<string[]>(),
@@ -609,6 +629,7 @@ export const experiments = pgTable(
     index("experiments_model_idx").on(table.modelId),
     index("experiments_archived_idx").on(table.archivedAt),
     unique("experiments_id_inoculated").on(table.id, table.inoculatedOn),
+    unique("experiments_id_model").on(table.id, table.modelId),
     uniqueIndex("experiments_name").on(sql`lower(${table.name})`),
     check(
       "experiments_name_check",
@@ -747,6 +768,9 @@ export const experimentUnits = pgTable(
     baselineObservationId: uuid("baseline_observation_id"),
     // Read under `fixed_count`; null falls back to the experiment's default initial count.
     initialCount: integer("initial_count"),
+    // The culture dish the unit is: its own id, until one photograph shows it to be another unit's
+    // dish too. Units then share the smallest id, across experiments, and never part again.
+    dishId: uuid("dish_id").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.experimentId, table.id] }),
@@ -773,6 +797,7 @@ export const experimentUnits = pgTable(
       table.experimentId,
       table.treatmentId,
     ),
+    index("experiment_units_dish_idx").on(table.dishId),
     check(
       "experiment_units_code_check",
       sql`${table.code} = btrim(${table.code}) and length(${table.code}) between 1 and 60`,

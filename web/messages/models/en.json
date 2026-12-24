@@ -80,7 +80,7 @@
   "version_dialog_import_overlap_warning": "An imported version lacks a training image list. Its training images may appear in this comparison.",
   "version_dialog_mean_error": "{class} error per image",
   "version_dialog_metric": "Measure",
-  "version_dialog_no_comparison": "This version has no held-out validation images, so it cannot be compared with the current one.",
+  "version_dialog_no_comparison": "There is no validation image of a dish that is new to this version and the current one, so they cannot be compared.",
   "version_dialog_pending": "Waiting",
   "version_dialog_reading": [
     {
@@ -107,20 +107,6 @@
       ],
       "match": {
         "candidate=*": "Still reading: {formattedCandidate}/{formattedTotal}."
-      }
-    }
-  ],
-  "version_dialog_shared_unit_warning": [
-    {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural",
-        "local formattedCount = count: number"
-      ],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{formattedCount} validation image shows a dish that one of these versions trained on in another photo. Errors on new dishes may be higher.",
-        "countPlural=other": "{formattedCount} validation images show dishes that one of these versions trained on in other photos. Errors on new dishes may be higher."
       }
     }
   ],

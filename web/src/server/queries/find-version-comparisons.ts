@@ -11,15 +11,10 @@ import type {
 import {
   atFreshOutcome,
   taskHasFailed,
-  trainedOn,
   validationBenchmark,
 } from "../inference/public";
 import type { Executor } from "../infra/db/client";
-import {
-  inferenceOutcomes,
-  inferenceTasks,
-  modelVersions,
-} from "../infra/db/schema";
+import { inferenceOutcomes, inferenceTasks } from "../infra/db/schema";
 
 function reading(failed: boolean, counted: Tally | null): ComparedReading {
   return failed ? "failed" : counted;
@@ -61,29 +56,6 @@ function heldOutImages(
     .from(
       sql`${heldOutReadings(modelId, versionId)} order by b.candidate_id,b.image_id`,
     );
-}
-
-/**
- * Counts the candidate's held-out images whose dish either version trained on in another
- * photograph. Neither version saw the image itself, yet it is no fresh dish to them.
- */
-export async function countSharedUnitLeakage(
-  modelId: string,
-  versionId: string,
-  db: Executor,
-): Promise<number> {
-  const compared = alias(modelVersions, "compared");
-  const [row] = await db
-    .select({ count: sql`count(distinct b.image_id)`.mapWith(Number) })
-    .from(
-      sql`(${validationBenchmark}) b
-        join model_versions compared on compared.id in (b.candidate_id, b.current_version_id)
-        join experiment_observation_images held on held.image_id=b.image_id
-        join experiment_observation_images sibling on sibling.experiment_id=held.experiment_id and sibling.unit_id=held.unit_id
-        where b.model_id=${modelId} and b.candidate_id=${versionId}
-          and ${trainedOn(compared, sql`sibling.image_id`)}`,
-    );
-  return row!.count;
 }
 
 /** Digests what the comparisons of a model's versions are computed from. */
