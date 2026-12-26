@@ -7,6 +7,7 @@ import {
   createMemoryBlobStore,
   createS3BlobStore,
   ImmutableBlobConflictError,
+  SweptBlobError,
 } from "./store";
 
 async function contents(stream: ReadableStream<Uint8Array>): Promise<string> {
@@ -57,6 +58,89 @@ async function assertBlobStoreContract(store: BlobStore): Promise<void> {
 
 test("memory blob store obeys the immutable object contract", async () => {
   await assertBlobStoreContract(createMemoryBlobStore());
+});
+
+test("S3 putImmutable throws SweptBlobError when a 412 object disappears before GET", async () => {
+  const seen: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      seen.push(request.method);
+      if (request.method === "PUT") return new Response(null, { status: 412 });
+      if (request.method === "GET") return new Response(null, { status: 404 });
+      return new Response(null, { status: 500 });
+    },
+  });
+  try {
+    const store = createS3BlobStore({
+      endpoint: server.url.origin,
+      bucket: "test-bucket",
+      maxAttempts: 1,
+      credentials: { accessKeyId: "test", secretAccessKey: "test" },
+    });
+    await expect(
+      store.putImmutable("images/swept", "payload"),
+    ).rejects.toBeInstanceOf(SweptBlobError);
+    expect(seen).toEqual(["PUT", "GET"]);
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("S3 blob store aborts requests that exceed requestTimeout", async () => {
+  const pending: (() => void)[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      return new Promise<Response>((resolve) => {
+        pending.push(() => resolve(new Response(null, { status: 200 })));
+      });
+    },
+  });
+  try {
+    const store = createS3BlobStore({
+      endpoint: server.url.origin,
+      bucket: "test-bucket",
+      requestTimeoutMs: 75,
+      socketTimeoutMs: 75,
+      maxAttempts: 1,
+      credentials: { accessKeyId: "test", secretAccessKey: "test" },
+    });
+    await expect(store.exists("images/hang")).rejects.toThrow(
+      /requestTimeout|TimeoutError|timed out/i,
+    );
+  } finally {
+    for (const release of pending) release();
+    server.stop(true);
+  }
+});
+
+test("S3 blob store allows putImmutable uploads to outlast requestTimeout while socket stays active", async () => {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch() {
+      await Bun.sleep(100);
+      return new Response(null, { status: 200 });
+    },
+  });
+  try {
+    const store = createS3BlobStore({
+      endpoint: server.url.origin,
+      bucket: "test-bucket",
+      requestTimeoutMs: 40,
+      socketTimeoutMs: 500,
+      maxAttempts: 1,
+      credentials: { accessKeyId: "test", secretAccessKey: "test" },
+    });
+    await expect(
+      store.putImmutable("model-weights/slow-upload", "payload"),
+    ).resolves.toBeUndefined();
+  } finally {
+    server.stop(true);
+  }
 });
 
 const s3Endpoint = process.env.SEEDBUDDY_TEST_S3_ENDPOINT;

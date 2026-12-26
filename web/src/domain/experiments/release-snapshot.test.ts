@@ -33,7 +33,7 @@ test("a version 1 release still reads, and to the numbers it was published with"
   expect(grown.rate!.n).toBe(2);
   expect(grown.rate!.mean).toBeCloseTo(0.7);
   expect(grown.rate!.sd).toBeCloseTo(Math.SQRT2 / 10);
-  // Comparisons average again, so today's rule has to agree with what was stored.
+  // Current summary rules still reproduce the stored fixture summary.
   expect(resultSummary(result.design, result.rows)).toEqual(result.summary);
 });
 
@@ -82,6 +82,7 @@ test("a stored rate that alone says otherwise is a difference", () => {
   const cell = after.rows[0]!.cells[1]!;
   expect(cell.rate).toBe(0.8);
   cell.rate = 0.75;
+  after.summary = resultSummary(after.design, after.rows);
   const diff = diffResults(before, after);
   expect(isSameResult(diff)).toBe(false);
   expect(diff.cells).toMatchObject([
@@ -95,6 +96,45 @@ test("a stored rate that alone says otherwise is a difference", () => {
   expect(diff.statistics).toMatchObject([
     { observation: { observedOn: "2026-09-08" } },
   ]);
+});
+
+test("diffResults compares stored summaries directly even when recomputed values agree", () => {
+  const [before, after] = [
+    readReleaseSnapshot(stored),
+    readReleaseSnapshot(stored),
+  ];
+  const grown = summaryCell(after.summary, TREATMENT, GROWN)!;
+  grown.count = { ...grown.count!, mean: 36 };
+  const diff = diffResults(before, after);
+  expect(isSameResult(diff)).toBe(false);
+  expect(diff.cells).toEqual([]);
+  expect(diff.statistics).toMatchObject([
+    {
+      treatment: { id: TREATMENT },
+      observation: { id: GROWN, observedOn: "2026-09-08" },
+      before: { count: { mean: 35 } },
+      after: { count: { mean: 36 } },
+    },
+  ]);
+});
+
+test("reading a stored version 1 release clears composition changes between days that counted different classes", () => {
+  const preUpgrade = structuredClone(stored);
+  preUpgrade.design.observations[0]!.numeratorClasses = [
+    "ungerminated",
+    "germinated",
+    "dead",
+  ];
+  expect(preUpgrade.summary.cells[1]!.compositionChange.count).not.toBeNull();
+  expect(preUpgrade.summary.cells[2]!.compositionChange.count).not.toBeNull();
+
+  const hydrated = readReleaseSnapshot(preUpgrade);
+  expect(
+    summaryCell(hydrated.summary, TREATMENT, GROWN)!.compositionChange,
+  ).toEqual({ count: null, rate: null });
+  expect(
+    summaryCell(hydrated.summary, TREATMENT, uuid(8))!.compositionChange,
+  ).toEqual(preUpgrade.summary.cells[2]!.compositionChange);
 });
 
 /** Copies of the stored release that each say one thing otherwise, by where they say it. */
@@ -131,8 +171,26 @@ function* saidOtherwise(): Generator<[string, ExperimentResult]> {
     }
 }
 
-test("whatever one stored value says otherwise, results are the same exactly when their tables are", () => {
+function storedStatistics(result: ExperimentResult) {
+  const stat = (
+    value: { n: number; mean: number; sd: number | null } | null | undefined,
+  ) => (value ? { n: value.n, mean: value.mean, sd: value.sd } : null);
+  return Object.fromEntries(
+    result.design.treatments.flatMap((treatment) =>
+      result.design.observations.map((day) => {
+        const cell = summaryCell(result.summary, treatment.id, day.id);
+        return [
+          `${treatment.id}:${day.id}`,
+          { count: stat(cell?.count), rate: stat(cell?.rate) },
+        ];
+      }),
+    ),
+  );
+}
+
+test("whatever one stored value says otherwise, results are the same exactly when their tables and stored statistics are", () => {
   const before = readReleaseSnapshot(stored);
+  const beforeStats = storedStatistics(before);
   const answers = { same: 0, other: [] as string[] };
   for (const [place, after] of saidOtherwise()) {
     // Only results of one experiment are ever compared.
@@ -144,17 +202,22 @@ test("whatever one stored value says otherwise, results are the same exactly whe
       // It names a treatment or an observation the release does not have.
       continue;
     }
-    const same = Bun.deepEquals(exported, resultTable(before));
+    const same =
+      Bun.deepEquals(exported, resultTable(before)) &&
+      Bun.deepEquals(storedStatistics(after), beforeStats);
     for (const diff of [diffResults(before, after), diffResults(after, before)])
       if (isSameResult(diff) !== same)
         throw new Error(
-          `${place}: the tables are ${same ? "equal" : "different"}, the comparison says ${JSON.stringify(diff)}`,
+          `${place}: the tables and statistics are ${same ? "equal" : "different"}, the comparison says ${JSON.stringify(diff)}`,
         );
     if (same) answers.same++;
     else answers.other.push(place);
   }
-  // Both answers were put to the test, and the rate among them.
+  // Both answers were put to the test, and the rate and stored summary among them.
   expect(answers.same).toBeGreaterThan(100);
   expect(answers.other.length).toBeGreaterThan(300);
   expect(answers.other.some((place) => place.includes(".rate#"))).toBe(true);
+  expect(answers.other.some((place) => place.startsWith("summary."))).toBe(
+    true,
+  );
 });

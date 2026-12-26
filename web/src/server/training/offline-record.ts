@@ -7,6 +7,7 @@ import {
 import type { TrainingInputs } from "../../domain/training/history";
 import { canonicalJson } from "../../lib/json/canonical";
 import { convergeDishSplits } from "../corpus/public";
+import { lockImage } from "../images/public";
 import { type Executor, queryBatches } from "../infra/db/client";
 import {
   trainingRecords,
@@ -52,8 +53,9 @@ export async function lockOfflineRecord(
       })
       .onConflictDoNothing()
       .returning({ id: trainingRecords.id });
-    const digests = [...new Set(corpus.trainDigests)];
+    const digests = [...new Set(corpus.trainDigests)].sort();
     if (created.length) {
+      for (const digest of digests) await lockImage(digest, db);
       for (const batch of queryBatches(digests))
         await db
           .insert(trainingRecordTrainImages)

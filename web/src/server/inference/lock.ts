@@ -1,14 +1,15 @@
-import { sql } from "drizzle-orm";
-
 import type { Executor } from "../infra/db/client";
+import { ADVISORY_LOCK_CLASS, advisoryXactLock } from "../infra/db/locks";
 
-/** Serializes writes per (image, modelVersion). Key format is distinct from image digests to avoid colliding with lockImage. */
+/** Serializes writes per (image, modelVersion) in the inference lock class. */
 export async function lockDetection(
   digest: string,
   versionId: string,
   db: Executor,
 ): Promise<void> {
-  await db.execute(
-    sql`select pg_advisory_xact_lock(hashtext(${`${digest}:${versionId}`}))`,
+  await advisoryXactLock(
+    ADVISORY_LOCK_CLASS.inference,
+    `${digest}:${versionId}`,
+    db,
   );
 }

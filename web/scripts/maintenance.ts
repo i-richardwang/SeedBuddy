@@ -29,7 +29,7 @@ async function repeat(
     try {
       await work();
     } catch (error) {
-      delay = RETRY_INTERVAL_MS;
+      delay = Math.max(interval, RETRY_INTERVAL_MS);
       console.error(`${name} failed`, error);
     }
     try {

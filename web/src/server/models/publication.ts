@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { eq, inArray, lt, sql } from "drizzle-orm";
+import { eq, inArray, lt } from "drizzle-orm";
 
 import type { ModelBundle } from "../../domain/models/bundle";
 import { classesAmong } from "../../domain/models/classes";
@@ -29,6 +29,7 @@ import {
   queryBatches,
   transaction,
 } from "../infra/db/client";
+import { ADVISORY_LOCK_CLASS, advisoryXactLock } from "../infra/db/locks";
 import { modelUploads, modelVersions } from "../infra/db/schema";
 import { contentDigest, documentDigest } from "../infra/digest";
 import {
@@ -285,7 +286,7 @@ export async function lockModelWeights(
   key: string,
   db: Executor,
 ): Promise<void> {
-  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+  await advisoryXactLock(ADVISORY_LOCK_CLASS.modelWeights, key, db);
 }
 
 // Trained weights are written before the version that roots them.

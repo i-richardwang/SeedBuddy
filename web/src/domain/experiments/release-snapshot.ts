@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { countsAlike } from "./cell-reading";
+import type { CompositionChange, DesignObservation } from "./read-model";
 import type { ExperimentResult } from "./result";
 
 /*
@@ -211,7 +213,43 @@ export function toReleaseSnapshot(result: ExperimentResult): ReleaseSnapshot {
   return releaseSnapshotV1Schema.parse({ schemaVersion: 1, ...result });
 }
 
+function comparableCompositionChange(
+  change: CompositionChange | null,
+  observation: DesignObservation | undefined,
+  observations: ReadonlyMap<string, DesignObservation>,
+): CompositionChange | null {
+  if (!change || !observation) return change;
+  const previous = observations.get(change.previousObservation);
+  return previous && countsAlike(previous, observation) ? change : null;
+}
+
 export function readReleaseSnapshot(stored: unknown): ExperimentResult {
   const { schemaVersion: _, ...result } = releaseSnapshotV1Schema.parse(stored);
-  return result;
+  const observations = new Map(
+    result.design.observations.map((day) => [day.id, day]),
+  );
+  return {
+    ...result,
+    summary: {
+      ...result.summary,
+      cells: result.summary.cells.map((cell) => {
+        const observation = observations.get(cell.observation);
+        return {
+          ...cell,
+          compositionChange: {
+            count: comparableCompositionChange(
+              cell.compositionChange.count,
+              observation,
+              observations,
+            ),
+            rate: comparableCompositionChange(
+              cell.compositionChange.rate,
+              observation,
+              observations,
+            ),
+          },
+        };
+      }),
+    },
+  };
 }

@@ -51,15 +51,25 @@ export const modelSchema = z
     message: "Denominator classes must be the model's, in the model's order",
   });
 
-export const modelRequestSchema = z.strictObject({
-  id: resourceIdSchema,
-  name: z.string().min(1),
-  classes: classListSchema,
-  numeratorClasses: classListSchema.optional(),
-  denominatorClasses: classListSchema.optional(),
-  area: modelAreaSchema.optional(),
-  annotation: modelAnnotationFields.partial().optional(),
-});
+export const modelRequestSchema = z
+  .strictObject({
+    id: resourceIdSchema,
+    name: z.string().min(1),
+    classes: classListSchema,
+    numeratorClasses: classListSchema.optional(),
+    denominatorClasses: classListSchema.optional(),
+    area: modelAreaSchema.optional(),
+    annotation: modelAnnotationFields.partial().optional(),
+  })
+  .refine(
+    ({ annotation }) =>
+      (annotation?.halo ?? DEFAULT_MODEL_ANNOTATION.halo) <=
+      (annotation?.coreSize ?? DEFAULT_MODEL_ANNOTATION.coreSize),
+    {
+      path: ["annotation"],
+      message: "Context cannot exceed core size",
+    },
+  );
 
 /** Applies only to newly created experiments, snapshots, and runs; existing records keep their prior settings. */
 export const modelSettingsRequestSchema = z.strictObject({

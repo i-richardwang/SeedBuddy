@@ -159,6 +159,56 @@ interface ResultColumn {
   shown?: (line: ResultLine) => ResultValue;
 }
 
+interface UnitSubject {
+  unit: SheetRow["unit"];
+  treatment: Treatment;
+}
+
+const experimentColumn = <Name extends string>(
+  name: Name,
+  read: (design: ResultDesign) => ResultValue,
+) => ({
+  name,
+  says: "experiment" as const,
+  read,
+  value: ({ design }: ResultLine) => read(design),
+});
+
+const treatmentColumn = <Name extends string>(
+  name: Name,
+  read: (treatment: Treatment) => ResultValue,
+) => ({
+  name,
+  says: "treatment" as const,
+  read,
+  value: ({ treatment }: ResultLine) => read(treatment),
+});
+
+const unitColumn = <Name extends string>(
+  name: Name,
+  read: (subject: UnitSubject) => ResultValue,
+  shownRead?: (subject: UnitSubject) => ResultValue,
+) => ({
+  name,
+  says: "unit" as const,
+  read,
+  ...(shownRead && { shownRead }),
+  value: ({ unit, treatment }: ResultLine) => read({ unit, treatment }),
+  ...(shownRead && {
+    shown: ({ unit, treatment }: ResultLine) => shownRead({ unit, treatment }),
+  }),
+});
+
+const observationColumn = <Name extends string>(
+  name: Name,
+  read: (day: DesignObservation) => ResultValue,
+) => ({
+  name,
+  says: "observation" as const,
+  read,
+  value: ({ day }: ResultLine) => read(day),
+});
+
 const experimentOf = ({ design }: ResultLine) => design.experiment;
 const measurementOf = ({ design }: ResultLine) => design.experiment.measurement;
 
@@ -180,136 +230,75 @@ const RESULT_COLUMNS = [
     value: (line) => experimentOf(line).id,
     says: "key",
   },
-  {
-    name: "experiment_name",
-    value: (line) => experimentOf(line).name,
-    says: "experiment",
-  },
-  {
-    name: "plant_material",
-    value: (line) => experimentOf(line).plantMaterial,
-    says: "experiment",
-  },
-  {
-    name: "explant_type",
-    value: (line) => experimentOf(line).explantType,
-    says: "experiment",
-  },
-  {
-    name: "base_medium",
-    value: (line) => experimentOf(line).baseMedium,
-    says: "experiment",
-  },
-  {
-    name: "experiment_note",
-    value: (line) => experimentOf(line).notes,
-    says: "experiment",
-  },
-  {
-    name: "inoculated_on",
-    value: (line) => experimentOf(line).inoculatedOn,
-    says: "experiment",
-  },
-  {
-    name: "model_id",
-    value: ({ design }) => design.model.id,
-    says: "experiment",
-  },
-  {
-    name: "effective_version_id",
-    value: ({ design }) => design.effectiveVersionId,
-    says: "experiment",
-  },
-  {
-    name: "baseline_mode",
-    value: (line) => measurementOf(line).baselineMode,
-    says: "experiment",
-  },
+  experimentColumn("experiment_name", ({ experiment }) => experiment.name),
+  experimentColumn(
+    "plant_material",
+    ({ experiment }) => experiment.plantMaterial,
+  ),
+  experimentColumn("explant_type", ({ experiment }) => experiment.explantType),
+  experimentColumn("base_medium", ({ experiment }) => experiment.baseMedium),
+  experimentColumn("experiment_note", ({ experiment }) => experiment.notes),
+  experimentColumn(
+    "inoculated_on",
+    ({ experiment }) => experiment.inoculatedOn,
+  ),
+  experimentColumn("model_id", ({ model }) => model.id),
+  experimentColumn(
+    "effective_version_id",
+    ({ effectiveVersionId }) => effectiveVersionId,
+  ),
+  experimentColumn(
+    "baseline_mode",
+    ({ experiment }) => experiment.measurement.baselineMode,
+  ),
   {
     name: "rate_kind",
     value: (line) => rateKind(measurementOf(line)),
     says: "derived",
   },
-  {
-    name: "denominator_classes",
-    value: (line) => {
-      const measurement = measurementOf(line);
-      return measurement.baselineMode === "fixed_count"
-        ? null
-        : measurement.denominatorClasses.join(";");
-    },
-    says: "experiment",
-  },
-  {
-    name: "default_initial_count",
-    value: (line) => {
-      const measurement = measurementOf(line);
-      return measurement.baselineMode === "fixed_count"
+  experimentColumn("denominator_classes", ({ experiment: { measurement } }) =>
+    measurement.baselineMode === "fixed_count"
+      ? null
+      : measurement.denominatorClasses.join(";"),
+  ),
+  experimentColumn(
+    "default_initial_count",
+    ({ experiment: { measurement } }) =>
+      measurement.baselineMode === "fixed_count"
         ? measurement.defaultInitialCount
-        : null;
-    },
-    says: "experiment",
-  },
-  {
-    name: "counts_unclear",
-    value: (line) => experimentOf(line).countsUnclear,
-    says: "experiment",
-  },
-  {
-    name: "treatment_id",
-    value: ({ treatment }) => treatment.id,
-    says: "unit",
-    shown: ({ treatment }) => treatment.name,
-  },
-  {
-    name: "treatment",
-    value: ({ treatment }) => treatment.name,
-    says: "treatment",
-  },
-  {
-    name: "factor_name",
-    value: ({ treatment }) => treatment.factor?.name ?? null,
-    says: "treatment",
-  },
-  {
-    name: "factor_level",
-    value: ({ treatment }) => treatment.factor?.level ?? null,
-    says: "treatment",
-  },
-  {
-    name: "factor_unit",
-    value: ({ treatment }) => treatment.factor?.unit ?? null,
-    says: "treatment",
-  },
-  {
-    name: "treatment_note",
-    value: ({ treatment }) => treatment.note,
-    says: "treatment",
-  },
+        : null,
+  ),
+  experimentColumn(
+    "counts_unclear",
+    ({ experiment }) => experiment.countsUnclear,
+  ),
+  unitColumn(
+    "treatment_id",
+    ({ treatment }) => treatment.id,
+    ({ treatment }) => treatment.name,
+  ),
+  treatmentColumn("treatment", (treatment) => treatment.name),
+  treatmentColumn("factor_name", (treatment) => treatment.factor?.name ?? null),
+  treatmentColumn(
+    "factor_level",
+    (treatment) => treatment.factor?.level ?? null,
+  ),
+  treatmentColumn("factor_unit", (treatment) => treatment.factor?.unit ?? null),
+  treatmentColumn("treatment_note", (treatment) => treatment.note),
   { name: "unit_id", value: ({ unit }) => unit.id, says: "key" },
-  { name: "unit_code", value: ({ unit }) => unit.code, says: "unit" },
+  unitColumn("unit_code", ({ unit }) => unit.code),
   { name: "observation_id", value: ({ day }) => day.id, says: "key" },
-  {
-    name: "observation_date",
-    value: ({ day }) => day.observedOn,
-    says: "observation",
-  },
-  {
-    name: "observation_note",
-    value: ({ day }) => day.note,
-    says: "observation",
-  },
+  observationColumn("observation_date", (day) => day.observedOn),
+  observationColumn("observation_note", (day) => day.note),
   {
     name: "days_after_inoculation",
     value: (line) =>
       daysAfter(experimentOf(line).inoculatedOn, line.day.observedOn),
     says: "derived",
   },
-  {
-    name: "numerator_classes",
-    value: ({ day }) => day.numeratorClasses.join(";"),
-    says: "observation",
-  },
+  observationColumn("numerator_classes", (day) =>
+    day.numeratorClasses.join(";"),
+  ),
   {
     name: "numerator_count",
     value: ({ cell }) => cell.reading?.count ?? null,
@@ -419,17 +408,43 @@ const CLASS_COLUMNS = "model_classes";
 
 export type ConditionField = ConditionColumnName | typeof CLASS_COLUMNS;
 
-interface ConditionColumn extends ResultColumn {
-  name: ConditionColumnName;
-  says: ConditionScope;
-}
-
-const isCondition = (column: ResultColumn): column is ConditionColumn =>
-  (conditionScopeSchema.options as readonly string[]).includes(column.says);
-
-const CONDITION_COLUMNS = (RESULT_COLUMNS as readonly ResultColumn[]).filter(
-  isCondition,
+const EXPERIMENT_COLUMNS = RESULT_COLUMNS.filter(
+  (
+    column,
+  ): column is Extract<
+    (typeof RESULT_COLUMNS)[number],
+    { says: "experiment" }
+  > => column.says === "experiment",
 );
+const TREATMENT_COLUMNS = RESULT_COLUMNS.filter(
+  (
+    column,
+  ): column is Extract<
+    (typeof RESULT_COLUMNS)[number],
+    { says: "treatment" }
+  > => column.says === "treatment",
+);
+const UNIT_COLUMNS = RESULT_COLUMNS.filter(
+  (
+    column,
+  ): column is Extract<(typeof RESULT_COLUMNS)[number], { says: "unit" }> =>
+    column.says === "unit",
+);
+const OBSERVATION_COLUMNS = RESULT_COLUMNS.filter(
+  (
+    column,
+  ): column is Extract<
+    (typeof RESULT_COLUMNS)[number],
+    { says: "observation" }
+  > => column.says === "observation",
+);
+
+const CONDITION_COLUMNS = [
+  ...EXPERIMENT_COLUMNS,
+  ...TREATMENT_COLUMNS,
+  ...UNIT_COLUMNS,
+  ...OBSERVATION_COLUMNS,
+];
 
 /** A class nobody looked for is missing, which is not the same as zero. */
 function classReading(
@@ -628,14 +643,14 @@ const idOf = ({ id }: { id: string }) => id;
 
 type SubjectScope = SubjectChange["scope"];
 
-const SUBJECT_OF: Record<
-  SubjectScope,
-  (line: ResultLine) => { id: string; label: string }
-> = {
-  treatment: ({ treatment }) => ({ id: treatment.id, label: treatment.name }),
-  unit: ({ unit }) => ({ id: unit.id, label: unit.code }),
-  observation: ({ day }) => ({ id: day.id, label: day.observedOn }),
-};
+interface SubjectMap {
+  treatment: Map<string, Treatment>;
+  observation: Map<string, DesignObservation>;
+  unit: Map<string, UnitSubject>;
+}
+
+type SubjectOf<S extends SubjectScope> =
+  SubjectMap[S] extends Map<string, infer V> ? V : never;
 
 const SUBJECT_SCOPES = [
   "treatment",
@@ -643,40 +658,76 @@ const SUBJECT_SCOPES = [
   "unit",
 ] as const satisfies readonly SubjectScope[];
 
-/** One line for each subject: every line of a subject agrees on the subject's own columns. */
-function bySubject(lines: readonly ResultLine[], scope: SubjectScope) {
-  const found = new Map<string, ResultLine>();
-  for (const line of lines) {
-    const { id } = SUBJECT_OF[scope](line);
-    if (!found.has(id)) found.set(id, line);
+const SUBJECT_LABEL: {
+  [S in SubjectScope]: (subject: SubjectOf<S>) => {
+    id: string;
+    label: string;
+  };
+} = {
+  treatment: (treatment) => ({ id: treatment.id, label: treatment.name }),
+  observation: (day) => ({ id: day.id, label: day.observedOn }),
+  unit: ({ unit }) => ({ id: unit.id, label: unit.code }),
+};
+
+/** Subjects present on a side, derived from design and rows even when there are no observations. */
+function subjectsOf({ design, rows }: ExperimentResult): SubjectMap {
+  const treatmentsById = new Map(
+    design.treatments.map((item) => [item.id, item]),
+  );
+  const treatment = new Map<string, Treatment>();
+  const unit = new Map<string, UnitSubject>();
+  for (const row of rows) {
+    const group = treatmentsById.get(row.unit.treatment);
+    if (!group) continue;
+    if (!treatment.has(group.id)) treatment.set(group.id, group);
+    if (!unit.has(row.unit.id))
+      unit.set(row.unit.id, { unit: row.unit, treatment: group });
   }
-  return found;
+  const observation = new Map(design.observations.map((day) => [day.id, day]));
+  return { treatment, observation, unit };
 }
 
 function subjectChanges(
-  before: readonly ResultLine[],
-  after: readonly ResultLine[],
-  designs: Change<ResultDesign>,
+  before: ExperimentResult,
+  after: ExperimentResult,
+  wasAll: SubjectMap,
+  isAll: SubjectMap,
 ): SubjectChange[] {
   // A treatment that lost its last unit is still a treatment.
   const stands = (scope: SubjectScope, id: string, design: ResultDesign) =>
     scope === "treatment" && design.treatments.some((item) => item.id === id);
-  return SUBJECT_SCOPES.flatMap((scope) => {
-    const was = bySubject(before, scope);
-    const is = bySubject(after, scope);
+
+  const scopeChanges = <S extends SubjectScope>(scope: S): SubjectChange[] => {
+    const was = wasAll[scope];
+    const is = isAll[scope];
+    const labelOf = SUBJECT_LABEL[scope];
     return [
-      ...[...is].flatMap(([id, line]) =>
-        was.has(id) || stands(scope, id, designs.before)
+      ...[...is].flatMap(([id, subject]) =>
+        was.has(id) || stands(scope, id, before.design)
           ? []
-          : [{ scope, change: "added" as const, ...SUBJECT_OF[scope](line) }],
+          : [
+              {
+                scope,
+                change: "added" as const,
+                ...labelOf(subject as SubjectOf<S>),
+              },
+            ],
       ),
-      ...[...was].flatMap(([id, line]) =>
-        is.has(id) || stands(scope, id, designs.after)
+      ...[...was].flatMap(([id, subject]) =>
+        is.has(id) || stands(scope, id, after.design)
           ? []
-          : [{ scope, change: "removed" as const, ...SUBJECT_OF[scope](line) }],
+          : [
+              {
+                scope,
+                change: "removed" as const,
+                ...labelOf(subject as SubjectOf<S>),
+              },
+            ],
       ),
     ];
-  });
+  };
+
+  return SUBJECT_SCOPES.flatMap((scope) => scopeChanges(scope));
 }
 
 /** A class more or less, or another order, makes another table even where nobody counted the class. */
@@ -698,39 +749,65 @@ function classColumnsChange({
 }
 
 function conditionChanges(
-  before: readonly ResultLine[],
-  after: readonly ResultLine[],
+  before: ExperimentResult,
+  after: ExperimentResult,
+  wasAll: SubjectMap,
+  isAll: SubjectMap,
 ): ConditionChange[] {
   const changes = new Map<string, ConditionChange>();
-  const compare = (
+  const compare = <Subject>(
     scope: ConditionScope,
-    from: ResultLine,
-    to: ResultLine,
+    columns: readonly {
+      name: ConditionColumnName;
+      read: (subject: Subject) => ResultValue;
+      shownRead?: (subject: Subject) => ResultValue;
+    }[],
+    from: Subject,
+    to: Subject,
     subject: ConditionChange["subjects"][number] | null,
   ) => {
-    for (const { name, says, value, shown = value } of CONDITION_COLUMNS) {
-      if (says !== scope || value(from) === value(to)) continue;
-      const change = { before: shown(from), after: shown(to) };
-      const key = JSON.stringify([scope, name, value(from), value(to)]);
+    for (const { name, read, shownRead = read } of columns) {
+      const was = read(from);
+      const is = read(to);
+      if (was === is) continue;
+      const key = JSON.stringify([scope, name, was, is]);
       const alike = changes.get(key) ?? {
         scope,
         field: name,
         subjects: [],
-        ...change,
+        before: shownRead(from),
+        after: shownRead(to),
       };
       if (subject) alike.subjects.push(subject);
       changes.set(key, alike);
     }
   };
-  const [from, to] = [before[0], after[0]];
-  if (from && to) compare("experiment", from, to, null);
-  for (const scope of SUBJECT_SCOPES) {
-    const was = bySubject(before, scope);
-    for (const [id, line] of bySubject(after, scope)) {
+  compare("experiment", EXPERIMENT_COLUMNS, before.design, after.design, null);
+  const compareScope = <S extends SubjectScope>(
+    scope: S,
+    columns: readonly {
+      name: ConditionColumnName;
+      read: (subject: SubjectOf<S>) => ResultValue;
+      shownRead?: (subject: SubjectOf<S>) => ResultValue;
+    }[],
+  ) => {
+    const was = wasAll[scope];
+    const labelOf = SUBJECT_LABEL[scope];
+    for (const [id, current] of isAll[scope]) {
       const earlier = was.get(id);
-      if (earlier) compare(scope, earlier, line, SUBJECT_OF[scope](line));
+      if (earlier)
+        compare(
+          scope,
+          columns,
+          earlier as SubjectOf<S>,
+          current as SubjectOf<S>,
+          labelOf(current as SubjectOf<S>),
+        );
     }
-  }
+  };
+  compareScope("treatment", TREATMENT_COLUMNS);
+  compareScope("observation", OBSERVATION_COLUMNS);
+  compareScope("unit", UNIT_COLUMNS);
   return [...changes.values()];
 }
 
@@ -800,10 +877,9 @@ function statisticsChanges(
   before: ExperimentResult,
   after: ExperimentResult,
 ): StatisticsChange[] {
-  // Worked out again on both sides, so a release and today's result are averaged by the same rule.
-  const cellsOf = ({ design, rows }: ExperimentResult) =>
+  const cellsOf = ({ summary }: ExperimentResult) =>
     new Map(
-      resultSummary(design, rows).cells.map((cell) => [
+      summary.cells.map((cell) => [
         `${cell.treatment}:${cell.observation}`,
         cell,
       ]),
@@ -859,6 +935,8 @@ export function diffResults(
   const was = new Map(beforeLines.map((line) => [lineKey(line), line]));
   const is = new Map(afterLines.map((line) => [lineKey(line), line]));
   const designs = { before: before.design, after: after.design };
+  const wasSubjects = subjectsOf(before);
+  const isSubjects = subjectsOf(after);
   const changed = union(beforeLines, afterLines, lineKey).flatMap((line) => {
     const key = lineKey(line);
     return cellChange(was.get(key), is.get(key), cellColumns) ?? [];
@@ -870,9 +948,9 @@ export function diffResults(
     },
     conditions: [
       ...classColumnsChange(designs),
-      ...conditionChanges(beforeLines, afterLines),
+      ...conditionChanges(before, after, wasSubjects, isSubjects),
     ],
-    subjects: subjectChanges(beforeLines, afterLines, designs),
+    subjects: subjectChanges(before, after, wasSubjects, isSubjects),
     statistics: statisticsChanges(before, after),
     cells: changed.filter(({ kinds }) => !kinds.every(isEvidence)),
     evidence: changed.filter(({ kinds }) => kinds.every(isEvidence)),

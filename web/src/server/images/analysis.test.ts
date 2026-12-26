@@ -1,8 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 
-import { database } from "../infra/db/client";
+import { database, transaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
 import { analyzedWithDish, FIXTURE_DISH, storeTexts } from "../testing/images";
 import {
@@ -12,6 +12,7 @@ import {
   imageDishState,
   resolveDishCoverage,
 } from "./analysis";
+import * as analysisMaintenance from "./analysis-maintenance";
 import { DISH_RECIPE_ID } from "./dish-recipe";
 import { resetImageDishOverride, setImageDishOverride } from "./framing";
 import { canonicalize } from "./ingest";
@@ -116,6 +117,33 @@ test("framing overrides take precedence over maintenance and reset requests fres
     dishAnalysisAttemptedAt: null,
   });
   expect(imageDishState(await image()).status).toBe("pending");
+});
+
+test("resetImageDishOverride kicks image analysis only after its transaction commits", async () => {
+  const [digest] = (await storeTexts(["override-reset-commit"])) as [string];
+  await setImageDishOverride({ digest, override: { kind: "full" } });
+  const kick = spyOn(
+    analysisMaintenance,
+    "kickImageAnalysis",
+  ).mockImplementation(() => {});
+  try {
+    await expect(
+      transaction(async (tx) => {
+        await resetImageDishOverride({ digest }, tx);
+        expect(kick).toHaveBeenCalledTimes(0);
+        throw new Error("abort reset");
+      }),
+    ).rejects.toThrow("abort reset");
+    expect(kick).toHaveBeenCalledTimes(0);
+
+    await transaction(async (tx) => {
+      await resetImageDishOverride({ digest }, tx);
+      expect(kick).toHaveBeenCalledTimes(0);
+    });
+    expect(kick).toHaveBeenCalledTimes(1);
+  } finally {
+    kick.mockRestore();
+  }
 });
 
 test("the database reads the same dish off an image as the application", async () => {

@@ -432,6 +432,109 @@ test("a change made alike to many subjects is said once", () => {
   ).toEqual([["numerator_classes", 2]]);
 });
 
+describe("comparing results when one or both sides have no observations", () => {
+  test("surviving treatments and units are not marked removed, and their condition changes are reported", () => {
+    const emptyObservations = records({
+      ...base,
+      effectiveVersionId: "v2",
+      experiment: {
+        ...base.experiment,
+        name: "Renamed",
+        countsUnclear: true,
+        notes: "Cleared days",
+        measurement: sameDay(),
+      },
+      treatments: [
+        control,
+        {
+          ...treated,
+          name: "Treated v2",
+          factor: { name: "GA3", level: "10", unit: "mg/L" },
+        },
+      ],
+      units: [
+        unit("a", { code: "A-renamed" }),
+        unit("b", { treatment: treated.id }),
+        unit("c", { treatment: treated.id }),
+      ],
+      observations: [],
+      images: [],
+      manualReadings: [],
+    });
+
+    const diff = diffOf(base, emptyObservations);
+    expect(isSameResult(diff)).toBe(false);
+    expect(
+      diff.subjects.map(({ scope, change, label }) => [scope, change, label]),
+    ).toEqual([
+      ["observation", "removed", sown.observedOn],
+      ["observation", "removed", grown.observedOn],
+    ]);
+    expect(
+      diff.conditions.map(({ scope, field, before, after }) => [
+        scope,
+        field,
+        before,
+        after,
+      ]),
+    ).toEqual([
+      ["experiment", "experiment_name", "Experiment", "Renamed"],
+      ["experiment", "experiment_note", "", "Cleared days"],
+      ["experiment", "effective_version_id", "v1", "v2"],
+      ["experiment", "baseline_mode", "measured_day", "same_day"],
+      ["experiment", "counts_unclear", false, true],
+      ["treatment", "treatment", "Treated", "Treated v2"],
+      ["treatment", "factor_level", "0", "10"],
+      ["unit", "unit_code", "A", "A-renamed"],
+      ["unit", "treatment_id", "Control", "Treated v2"],
+    ]);
+
+    const reverse = diffOf(emptyObservations, base);
+    expect(
+      reverse.subjects.map(({ scope, change, label }) => [
+        scope,
+        change,
+        label,
+      ]),
+    ).toEqual([
+      ["observation", "added", sown.observedOn],
+      ["observation", "added", grown.observedOn],
+    ]);
+  });
+
+  test("two 0-observation results detect experiment, treatment, and unit condition changes", () => {
+    const emptyBefore = records({
+      ...base,
+      observations: [],
+      images: [],
+      manualReadings: [],
+    });
+    expect(isSameResult(diffOf(emptyBefore, emptyBefore))).toBe(true);
+
+    const emptyAfter = records({
+      ...emptyBefore,
+      experiment: { ...emptyBefore.experiment, name: "After" },
+      treatments: [control, { ...treated, note: "Revised" }],
+      units: [unit("a", { code: "A-2" }), ...emptyBefore.units.slice(1)],
+    });
+    const diff = diffOf(emptyBefore, emptyAfter);
+    expect(isSameResult(diff)).toBe(false);
+    expect(diff.subjects).toEqual([]);
+    expect(
+      diff.conditions.map(({ scope, field, before, after }) => [
+        scope,
+        field,
+        before,
+        after,
+      ]),
+    ).toEqual([
+      ["experiment", "experiment_name", "Experiment", "After"],
+      ["treatment", "treatment_note", "", "Revised"],
+      ["unit", "unit_code", "A", "A-2"],
+    ]);
+  });
+});
+
 /** A repeatable stream of numbers in [0, 1). */
 function stream(seed: number) {
   let state = seed;

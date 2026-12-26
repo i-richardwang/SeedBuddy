@@ -1,14 +1,15 @@
 import { denominatorGap } from "./analysis";
+import { countsAlike } from "./cell-reading";
 import type {
   BaselineGap,
   CompositionChange,
+  DesignObservation,
   Exclusion,
   SheetCell,
   SheetRow,
   Statistic,
   Unit,
 } from "./read-model";
-import type { ExperimentObservation } from "./schema";
 import { type SummaryMeasure, statistic } from "./statistic";
 
 /** Why a unit adds nothing to a statistic on a day. */
@@ -81,10 +82,14 @@ export interface Composition {
 
 // A row has one cell per observation, in the same places.
 type MeasuredRow = Pick<SheetRow, "unit" | "cells">;
+type CountedObservation = Pick<
+  DesignObservation,
+  "id" | "ordinal" | "numeratorClasses"
+>;
 
 /** The places of the observations, from the first day to the last. */
 function chronological(
-  observations: readonly ExperimentObservation[],
+  observations: readonly Pick<CountedObservation, "ordinal">[],
 ): number[] {
   return observations
     .map((_, at) => at)
@@ -93,42 +98,46 @@ function chronological(
 
 /**
  * For each observation, how many units left and joined since the last day with a value, or null where
- * the same units count or there is nothing to compare. `rows` are one treatment's. One pass over the
- * days, as a summary asks for all of them.
+ * the same units count, the days count different classes, or there is nothing to compare. `rows` are
+ * one treatment's. One pass over the days, as a summary asks for all of them.
  */
 export function compositionChanges(
   rows: readonly MeasuredRow[],
-  observations: readonly ExperimentObservation[],
+  observations: readonly CountedObservation[],
   measure: SummaryMeasure,
 ): (CompositionChange | null)[] {
   const changes = observations.map((): CompositionChange | null => null);
-  let previous: { observation: string; counted: boolean[] } | null = null;
+  let previous: {
+    observation: CountedObservation;
+    counted: boolean[];
+  } | null = null;
   for (const at of chronological(observations)) {
+    const observation = observations[at]!;
     const counted = rows.map(
       ({ cells }) => cellValue(cells[at]!, measure) !== null,
     );
     if (!counted.includes(true)) continue;
-    if (previous) {
+    if (previous && countsAlike(previous.observation, observation)) {
       const before = previous.counted;
       const left = before.filter((was, unit) => was && !counted[unit]).length;
       const joined = counted.filter((is, unit) => is && !before[unit]).length;
       if (left + joined > 0)
         changes[at] = {
-          previousObservation: previous.observation,
+          previousObservation: previous.observation.id,
           left,
           joined,
         };
     }
-    previous = { observation: observations[at]!.id, counted };
+    previous = { observation, counted };
   }
   return changes;
 }
 
-/** Null when nothing counts on this day, or nothing did before it. `rows` are one treatment's. */
+/** Null when nothing counts on this day, nothing did before it, or the two days count different classes. `rows` are one treatment's. */
 export function composition(
   rows: readonly MeasuredRow[],
-  observations: readonly ExperimentObservation[],
-  observation: ExperimentObservation,
+  observations: readonly CountedObservation[],
+  observation: CountedObservation,
   measure: SummaryMeasure,
 ): Composition | null {
   const at = observations.findIndex(({ id }) => id === observation.id);
@@ -141,6 +150,7 @@ export function composition(
       rows.some(({ cells }) => cellValue(cells[day]!, measure) !== null),
     );
   if (earlier === undefined) return null;
+  if (!countsAlike(observations[earlier]!, observations[at]!)) return null;
   const stayed: NamedUnit[] = [];
   const left: AbsentUnit[] = [];
   const joined: AbsentUnit[] = [];

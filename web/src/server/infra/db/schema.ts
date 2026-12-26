@@ -1499,6 +1499,8 @@ export const trainingRecordTrainImages = pgTable(
       t.modelId,
       t.imageId,
     ),
+    index("training_record_train_images_image_idx").on(t.imageId),
+    check("training_record_train_images_image_id_check", isDigest(t.imageId)),
   ],
 );
 

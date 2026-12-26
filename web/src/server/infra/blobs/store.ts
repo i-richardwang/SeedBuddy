@@ -64,6 +64,8 @@ export function reachBlobStore(): Promise<void> {
 
 export class ImmutableBlobConflictError extends Error {}
 
+export class SweptBlobError extends Error {}
+
 function bytes(contents: Uint8Array | string): Uint8Array {
   return typeof contents === "string"
     ? new TextEncoder().encode(contents)
@@ -156,9 +158,18 @@ function unreachable(store: string, error: unknown): Error {
   return new Error(`Blob store ${store} ${reason}`, { cause: error });
 }
 
+const S3_CONNECTION_TIMEOUT_MS = 5_000;
+const S3_REQUEST_TIMEOUT_MS = 30_000;
+const S3_SOCKET_TIMEOUT_MS = 30_000;
+
 interface S3BlobStoreOptions {
   endpoint: string;
   bucket: string;
+  connectionTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  socketTimeoutMs?: number;
+  maxAttempts?: number;
+  credentials?: { accessKeyId: string; secretAccessKey: string };
 }
 
 export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
@@ -168,6 +179,17 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
     endpoint,
     region,
     forcePathStyle: true,
+    ...(options.maxAttempts !== undefined
+      ? { maxAttempts: options.maxAttempts }
+      : {}),
+    ...(options.credentials ? { credentials: options.credentials } : {}),
+    requestHandler: {
+      connectionTimeout:
+        options.connectionTimeoutMs ?? S3_CONNECTION_TIMEOUT_MS,
+      requestTimeout: options.requestTimeoutMs ?? S3_REQUEST_TIMEOUT_MS,
+      socketTimeout: options.socketTimeoutMs ?? S3_SOCKET_TIMEOUT_MS,
+      throwOnRequestTimeout: true,
+    },
   });
 
   async function get(key: string) {
@@ -207,14 +229,17 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
         ContentLength: content.byteLength,
         IfNoneMatch: "*",
       });
+      // Large weight uploads (up to 512 MiB) can take >30s while actively streaming;
+      // rely on connectionTimeout + socketTimeout for stalled uploads instead of a wall-clock cap.
+      const putOptions = { requestTimeout: 0 };
       try {
-        await client.send(request);
+        await client.send(request, putOptions);
         return;
       } catch (error) {
         let failure = error;
         if (statusOf(error) === 409) {
           try {
-            await client.send(request);
+            await client.send(request, putOptions);
             return;
           } catch (retryError) {
             failure = retryError;
@@ -224,7 +249,7 @@ export function createS3BlobStore(options: S3BlobStoreOptions): BlobStore {
       }
       const existing = await get(validKey);
       if (!existing)
-        throw new Error(`Blob ${validKey} disappeared after upload`);
+        throw new SweptBlobError(`Blob ${validKey} disappeared after upload`);
       const stored = await existing.Body.transformToByteArray();
       if (!sameBytes(stored, content)) throw conflict(validKey);
     },

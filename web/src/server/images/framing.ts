@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { DishOverride } from "../../domain/images/coverage";
 import { ImageSourceInvalidError } from "../../domain/images/errors";
 import type { ImageRef } from "../../domain/images/schema";
-import { type Executor, inTransaction } from "../infra/db/client";
+import { afterCommit, type Executor, inTransaction } from "../infra/db/client";
 import { images } from "../infra/db/schema";
 import { inferenceDemandChanged } from "../infra/demand";
 import { dishFramingDigest } from "./analysis";
@@ -48,6 +48,7 @@ async function writeFraming(
       )
       .where(eq(images.id, digest));
     inferenceDemandChanged(db);
+    if (!override) afterCommit(db, kickImageAnalysis);
   });
 }
 export function setImageDishOverride(
@@ -56,10 +57,6 @@ export function setImageDishOverride(
 ) {
   return writeFraming(digest, override, db);
 }
-export async function resetImageDishOverride(
-  { digest }: ImageRef,
-  db?: Executor,
-) {
-  await writeFraming(digest, null, db);
-  if (!db) kickImageAnalysis();
+export function resetImageDishOverride({ digest }: ImageRef, db?: Executor) {
+  return writeFraming(digest, null, db);
 }
