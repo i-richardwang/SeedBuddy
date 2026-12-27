@@ -24,7 +24,7 @@ spec:
 
         ## Services
         - workbench — built from `Dockerfile.web`, serves the UI, the agent
-          API, and the two MCP servers on port 3000
+          API, and the unified MCP server (`/api/mcp`) on port 3000
         - maintenance — built from the same `Dockerfile.web`, runs the maintenance loops documented in
           `docs/images.md#maintenance`, without a public port
         - postgres — Postgres 18, the source of truth for records

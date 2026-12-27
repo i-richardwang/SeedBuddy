@@ -25,6 +25,7 @@ import { connect } from "../src/server/infra/db/connection";
 import { modelVersions as modelVersionsCheck } from "../src/server/infra/db/schema";
 import { experimentRecords } from "../src/server/queries/experiment-records";
 import { versionOptions } from "../src/server/queries/model-options";
+import { testDatabaseUrl } from "../src/server/testing/contention";
 
 const MIGRATION = "0022_domain_model_convergence";
 
@@ -892,17 +893,15 @@ for (const populated of [false, true]) {
     : "a fresh database";
   test(`current migrations upgrade ${condition} in PGlite`, () =>
     verifyFullUpgrade("pglite://", populated));
-  const url =
-    process.env.TEST_DATABASE_URL ?? process.env.SEEDBUDDY_TEST_DATABASE_URL;
-  test.skipIf(!url)(
+  test.skipIf(!testDatabaseUrl)(
     `current migrations upgrade ${condition} in PostgreSQL`,
     async () => {
       const name = `convergence_${crypto.randomUUID().replaceAll("-", "")}`;
-      const admin = postgres(url!, { max: 1, onnotice: () => {} });
+      const admin = postgres(testDatabaseUrl!, { max: 1, onnotice: () => {} });
       try {
         await admin`create database ${admin(name)}`;
         try {
-          const target = new URL(url!);
+          const target = new URL(testDatabaseUrl!);
           target.pathname = `/${name}`;
           await verifyFullUpgrade(target.href, populated);
         } finally {

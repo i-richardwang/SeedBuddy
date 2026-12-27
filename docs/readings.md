@@ -19,7 +19,7 @@ A **visible proportion** is not a germination rate. Grown seedlings can hide see
 
 A new experiment starts with its model’s suggested classes under `measured_day`: for `seed-detector`, `germinated` over `ungerminated + germinated + dead` on the first observation. Changing the measurement recounts stored tallies without re-running inference. Settings of a mode the experiment has left stay stored but have no effect, and a baseline or initial count can only be set under the mode that uses it.
 
-Experiments from before this setting took it from their observations: the first day’s classes became the denominator and the last day’s the numerator, under `measured_day`. A single day gave both. Only where it still had the classes `seed-detector` came with then, `ungerminated + germinated + dead`, did it count `germinated` over them; any other choice of classes was kept as it was. Where the change alters what a day counts, the experiment has a result version named “Pre-upgrade” that keeps its results as they were.
+An `upgraded` [result version](#result-versions) (“Pre-upgrade”) preserves results whose observations previously counted different classes.
 
 ## Classes
 
@@ -77,7 +77,7 @@ A day marker turns to the warning tone while its photo is unreviewed and carries
 
 ## Attribution
 
-Manual tallies and culture events record who entered them in `recorded_by`, from the workbench and the Agent API alike. A culture event refers to the account and loses its author with it. A manual tally and a result version keep the author’s name as it was, and deleting the account leaves them untouched. Rows from before this was recorded have none. The unit inspector names the author of the manual count and culture events of the observation shown.
+Manual tallies and culture events record who entered them in `recorded_by`, from the workbench and the Agent API alike. A culture event refers to the account and loses its author with it. A manual tally and a result version keep the author’s name as it was, and deleting the account leaves them untouched. Unattributed legacy rows have no author. The unit inspector names the author of the manual count and culture events of the observation shown.
 
 ## Manual count history
 
@@ -88,7 +88,6 @@ Each manual tally of a cell is an immutable revision with its own ID, time and a
 - **Concurrent edits**: Every entry names the revision it replaces in `expectedRevisionId`, or null when it saw no count. If another count stands by then, the whole request is refused with `manual_reading_conflict` and the affected units are named.
 - **What an entry started from**: The entry dialog ties an entry to the count on screen when the first number was typed or the count cleared. Loading the units again, by searching, paging or refreshing, never ties it to a newer one. If the count of a unit has changed since, the dialog names the unit, and its entry can no longer be saved until **Load latest counts** starts that unit over from the new count. What was entered for the other units is kept.
 - **Deletion**: A standing tally blocks deleting its unit or observation. Once every tally is cleared the unit or observation can be deleted. Its history stays in the database for audit, though no page lists it any more, and goes only when the whole experiment is deleted. An experiment with a result version never can be. Result versions keep the counts they froze.
-- **Older counts**: Tallies from before the history existed are the first revision of their cell. What they had overwritten is not recoverable.
 
 ## Exclusions
 
@@ -128,7 +127,7 @@ A result version (`release` in the code and the Agent API) keeps what an experim
 - **Archiving**: An archived experiment reads the version its archiving made, on every page and in every export. Reopening returns to the live records and leaves the version in the list.
 - **Reading back**: A version opens with its own summary, and each number opens its evidence. `/experiments/$experiment/releases/$release/workbook` and `/experiments/$experiment/releases/$release/records.csv` export it at any time.
 - **What can be recomputed**: Readings from a confirmed annotation or a manual count rest on a revision that is kept for good. An unconfirmed detection was never checked by a person. Its boxes are kept, but the count is only as good as the model version that made it, and the evidence drawer says how many units rest on one.
-- **From before the upgrade**: Every observation used to name its own classes. The first start keeps those results, counted by the old rules, for each archived experiment with records and for each active one with a day that counts something else now. Neither framing nor the dish was recorded then, so those versions have none and never show the ones the photo has today. Where days counted different classes, the version is labelled “Each observation by its own classes”, every day names what it counted, and there is no change between such days and no trend line.
+- **`upgraded` releases**: Created for experiments whose observations previously counted different classes under per-observation rules. Neither framing nor dish is recorded on these releases, and they never display the photo's current framing or dish. Where days counted different classes, the release is labelled “Each observation by its own classes”, each day names what it counted, and cross-class days show no change or trend line.
 
 ## Comparing results
 

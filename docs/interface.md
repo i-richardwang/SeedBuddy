@@ -6,7 +6,7 @@ SeedBuddy pages compose primitives from `web/src/ui/kit/`. The kit owns control 
 
 `web/src/styles/app.css` defines the Tailwind v4 theme. Kit styles live in the `components` cascade layer. Callers can adjust layout with utilities.
 
-- Use the system font stack and the 12, 14, 16, 20, 24 and 28 px type scale. Use `Text` and kit headings for typography.
+- Use the system font stack and the 12, 14, 16, 20, 24, 28 and 30 px (`--text-4xl`) type scale. Use `Text` and kit headings for typography.
 - Choose semantic tokens for text, surfaces, borders, elevation and status. Use chart tokens for data series. Annotation class colors come from `web/src/domain/models/classes.ts` so the editor, image rendering and exports agree.
 - Set the color scheme on `html` before paint. Primary, secondary and tertiary text meet 4.5:1 contrast on neutral surfaces in both themes. Status text, danger actions and tooltip content also meet that threshold on their respective backgrounds.
 - Use a 4 px spacing grid. Closely grouped toolbar icons use a 2 px gap. Use the `mobile` and `laptop` breakpoints in CSS and their matching media-query hooks for interaction changes. The first client render matches the server markup.
@@ -28,7 +28,7 @@ An inspector sits beside the subject on desktop and opens in a drawer on compact
 
 - **Forms.** Use `Form.Group` for related editable fields and `Disclosure` for read-only details. Group the inspector with `WorkbenchSection`. Inputs, selects and outlined toggle groups use a resting border in light mode and a filled surface in dark mode. Focus and validation take priority over hover.
 - **Selection.** Use a full-row `Checkbox` for independent choices and a named group of `OptionRow` radios for one choice. Tables with multiple bulk actions use `SelectionBar`. Its sticky anchor preserves page geometry. On phones each action has a named icon. On larger screens actions have visible labels and disabled actions can explain their constraint.
-- **Overlays.** `CloseButton` provides the shared dismiss control with a 40 px target on panels and dialogs. Use `HelpTip` for short explanations reachable by keyboard. Form dialogs mount a fresh session when opened and retain the form while a write is pending. `RevealOnceDialog` displays a one-time secret and invalidates on close.
+- **Overlays.** `CloseButton` provides the shared dismiss control (`40 px` hit target / `32 px` visual for `middle` on panels and dialogs; `32 px` hit target / `24 px` visual for `small` on toasts). Use `HelpTip` for short explanations reachable by keyboard. Form dialogs mount a fresh session when opened and retain the form while a write is pending. `RevealOnceDialog` displays a one-time secret and invalidates on close.
 - **Async states.** Pending routes show shape-matched skeletons after 200 ms. A page waiting for background work calls `useRefreshOnChange` with a probe that returns a small server stamp, and reloads the route only when the stamp differs from the one its loader returned. Polling pauses in hidden tabs and during navigation. The page ignores late answers after polling stops or its stamp changes. Tabs returning after five minutes away reload once. Use `useAsyncAction` for writes and inline error reporting for modal forms. Persistent problems use `Alert` with error details available on demand. A success toast is appropriate when the result is outside the current view.
 - **Destructive actions.** `useConfirmDestructive` confirms the target and invalidates the active route by default. Use `useNavigateAfterWrite` for writes that navigate.
 

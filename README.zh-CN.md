@@ -77,7 +77,7 @@ flowchart LR
 以下文档为英文：
 
 - [实验记录、模型与样本库](docs/domain.md)：实验设计、模型生命周期与样本库传输。
-- [Readings](docs/readings.md)：计数优先级、统计排除规则、萌发率、汇总统计与 Excel 导出。
+- [Readings](docs/readings.md)：计数优先级、统计排除规则、萌发率、汇总统计与 Excel / CSV 导出。
 - [Images](docs/images.md)：图片标准化、培养皿检测与后台维护循环。
 - [seedctl](docs/seedctl.md)：计算节点、本地训练、切块策略与模型交付。
 - [Desktop app](docs/desktop.md)：macOS / Windows 安装、托管节点机制与发布流程。

@@ -8,7 +8,7 @@ SeedBuddy has four top-level components:
 
 ## Web boundaries
 
-Enforced automatically by `bun run architecture:check` (`web/scripts/architecture.ts`); Vite also blocks `web/src/server/` from client bundles.
+Enforced automatically by `bun run architecture:check` (`web/scripts/check-architecture.ts`, which orchestrates `architecture.ts`, `composition.ts`, `operation-contracts.ts`, `public-exports.ts`, and `table-ownership.ts`); Vite also blocks `web/src/server/` from client bundles.
 
 - `domain/` and `lib/` are pure TypeScript (no React, i18n, `features/`, `server/`, or browser globals; `lib/` cannot import `domain/`).
 - `ui/` may use domain types, never `features/` or Server Functions.

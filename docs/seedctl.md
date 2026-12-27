@@ -70,7 +70,7 @@ For `dish` models, snapshots and manifests freeze per-image dish crop windows (e
 
 ### Resolution and tiles
 
-Frames scale their longer edge to `imgsz` and slice into `tile × tile` windows when `tile < imgsz` (≥25% overlap). Each tile owns a non-overlapping core along overlap midlines; objects belong to the tile whose core holds their center (`max_det` applies per tile; `agnostic_nms` enables class-agnostic NMS). Tiled training supports `patches_per_image`, class-balanced `foreground_sampling`, and lossless square `rot90`. Tiled inference omits dish corners outside the dish circle and executes hardware-sized tile batches (`16` on MPS, up to `32` on CUDA). `imageSize`, `tileSize`, and `agnosticNms` (when enabled) enter the artifact digest.
+Frames scale their longer edge to `imgsz` and slice into `tile × tile` windows when `tile < imgsz` (≥25% overlap). Each tile owns a non-overlapping core along overlap midlines; objects belong to the tile whose core holds their center (`max_det` applies per tile; `agnostic_nms` enables class-agnostic NMS). Tiled training supports `patches_per_image`, class-balanced `foreground_sampling`, and lossless square `rot90`. Tiled inference omits dish corners outside the dish circle and executes hardware-sized tile batches (`16` on MPS when `tile_size ≤ 1024`, or `4` when larger; `32` on CUDA when `tile_size ≤ 1024` and memory ≥ 12 GB, `16` when `tile_size ≤ 1024` with less memory, `4` when larger, or `1` when memory is unknown; `4` on CPU). `imageSize`, `tileSize`, and `agnosticNms` (when enabled) enter the artifact digest.
 
 ### CLI commands
 

@@ -586,9 +586,25 @@ const scenarios: Record<string, () => Promise<void>> = {
 };
 
 const name = process.argv[2] ?? "";
-const scenario = scenarios[name];
-assert.ok(scenario, `unknown scenario ${name}`);
-await scenario();
-await unmount();
-console.log(`kit ${name} behaves`);
+if (name === "all") {
+  for (const [scenarioName, run] of Object.entries(scenarios)) {
+    await run();
+    // Unmount tree and clear any portals left outside the root mount before the next scenario.
+    await render(null);
+    const mount = body.firstElementChild;
+    while (body.childElementCount > 1) {
+      const last = body.lastElementChild;
+      if (last && last !== mount) last.remove();
+    }
+    console.log(`kit ${scenarioName} behaves`);
+  }
+  await unmount();
+  console.log("kit all behaves");
+} else {
+  const scenario = scenarios[name];
+  assert.ok(scenario, `unknown scenario ${name}`);
+  await scenario();
+  await unmount();
+  console.log(`kit ${name} behaves`);
+}
 process.exit(0);

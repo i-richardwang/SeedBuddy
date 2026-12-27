@@ -36,7 +36,7 @@ The model Review tab lists running images with their filename, completed regions
 
 Read `structuredContent` for typed results, including the same `ref: {model, digest}` in `annotation-read` and `annotation-pending`. Visual tools retain their labeled PNG panels.
 
-Built-in MCP prompts (`annotate-initial`, `calibrate-annotations`) and live tool schemas are served by the MCP endpoint. Multi-agent prompt templates live in [`docs/ai-annotation-prompts/`](ai-annotation-prompts/coordinator.md).
+Built-in MCP prompts (`annotate-initial`, `calibrate-annotations` in `web/src/server/transport/mcp/annotation-prompts.ts`) carry the canonical single-agent tool loops and live schemas. Multi-agent delegation templates live in [`docs/ai-annotation-prompts/`](ai-annotation-prompts/coordinator.md).
 
 ## Evidence, dish coverage, and seam collection
 
