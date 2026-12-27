@@ -1,8 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { PlacedPhoto } from "../../domain/experiments/photos";
 import { atImageObservation, atImageUnit } from "../experiments/public";
-import { snapshot } from "../infra/db/client";
+import { among, snapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
   experimentObservations,
@@ -28,7 +28,7 @@ export function findPlacedPhotos(
       .where(
         and(
           eq(experimentObservationImages.experimentId, experimentId),
-          inArray(experimentObservationImages.imageId, [...digests]),
+          among(experimentObservationImages.imageId, digests),
         ),
       ),
   );

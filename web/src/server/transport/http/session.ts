@@ -10,7 +10,8 @@ export async function readSession(
   headers: Headers,
 ): Promise<WorkbenchUser | null> {
   const session = await (await auth()).api.getSession({ headers });
-  return session ? workbenchUserSchema.parse(session.user) : null;
+  if (!session || session.user.banned) return null;
+  return workbenchUserSchema.parse(session.user);
 }
 
 export function redirect(to: string): Response {

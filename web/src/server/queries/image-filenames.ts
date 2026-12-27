@@ -1,7 +1,7 @@
-import { asc, inArray } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 
 import { atImageObservation } from "../experiments/public";
-import type { Executor } from "../infra/db/client";
+import { among, type Executor } from "../infra/db/client";
 import {
   experimentObservationImages,
   experimentObservations,
@@ -21,7 +21,7 @@ export async function imageFilenames(
       })
       .from(experimentObservationImages)
       .innerJoin(experimentObservations, atImageObservation())
-      .where(inArray(experimentObservationImages.imageId, digests))
+      .where(among(experimentObservationImages.imageId, digests))
       .orderBy(
         asc(experimentObservations.observedOn),
         asc(experimentObservations.createdAt),
@@ -34,7 +34,7 @@ export async function imageFilenames(
         filename: modelSamples.filename,
       })
       .from(modelSamples)
-      .where(inArray(modelSamples.imageId, digests))
+      .where(among(modelSamples.imageId, digests))
       .orderBy(asc(modelSamples.addedAt), asc(modelSamples.modelId)),
   ]);
   const names = new Map<string, string>();

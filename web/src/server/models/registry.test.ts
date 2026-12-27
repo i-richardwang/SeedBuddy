@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { ValidationError } from "../../domain/errors";
 import { SEED_DETECTOR_MODEL_ID } from "../../domain/models/builtins";
 import {
   ClassInvalidError,
@@ -493,4 +494,15 @@ test("retirement preserves pins and delivery, fences new selections and restores
   await expect(setCurrentVersion(ref)).rejects.toThrow(/Restore/);
   expect((await restoreModelVersion(ref)).retiredAt).toBeNull();
   expect((await setCurrentVersion(ref)).id).toBe(candidate.id);
+});
+
+test("creating a model with invalid annotation geometry throws a ValidationError", async () => {
+  await expect(
+    createModel({
+      id: "invalid-geometry-model",
+      name: "Invalid geometry model",
+      classes: ["seed"],
+      annotation: { coreSize: 16, halo: 32, displayScale: 1, instructions: "" },
+    }),
+  ).rejects.toBeInstanceOf(ValidationError);
 });

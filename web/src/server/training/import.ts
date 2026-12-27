@@ -12,7 +12,6 @@ import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { modelVersions } from "../infra/db/schema";
 import { contentDigest } from "../infra/digest";
 import {
-  legacyUploadDigest,
   lockCorpus,
   openUploadRegistration,
   recordSelectedEpoch,
@@ -28,10 +27,9 @@ export async function importModelUpload(
   uploadId: string,
   history?: TrainingHistoryBatch,
 ) {
-  const legacy = await legacyUploadDigest(uploadId);
   return transaction(async (db) => {
     const at = await operationTime(db);
-    const opened = await openUploadRegistration(uploadId, legacy, at, db);
+    const opened = await openUploadRegistration(uploadId, at, db);
     const version =
       opened.registered ??
       (await registerDraft(opened.draft, history?.runId, at, db));

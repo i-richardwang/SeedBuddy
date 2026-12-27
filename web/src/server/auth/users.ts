@@ -1,3 +1,4 @@
+import { APIError } from "better-auth/api";
 import { asc, eq } from "drizzle-orm";
 
 import {
@@ -66,8 +67,21 @@ export async function createUser(input: {
   password: string;
   role: UserRole;
 }): Promise<UserAccount> {
-  const { user } = await (await auth()).api.createUser({ body: input });
-  return toAccount(user);
+  try {
+    const { user } = await (await auth()).api.createUser({ body: input });
+    return toAccount(user);
+  } catch (error) {
+    if (
+      error instanceof APIError &&
+      (error.body?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
+        error.body?.code === "USER_ALREADY_EXISTS")
+    ) {
+      throw new UserAccountConflictError(
+        "A user with this email already exists",
+      );
+    }
+    throw error;
+  }
 }
 
 export async function setUserRole(

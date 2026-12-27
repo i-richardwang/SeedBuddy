@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -64,22 +65,36 @@ class WorkerHttpClient:
         self._client.close()
 
     def request(
-        self, method: str, url: str, *, deadline: float | None = None, **kwargs: Any
+        self,
+        method: str,
+        url: str,
+        *,
+        deadline: float | None = None,
+        cancelled: Callable[[], bool] | None = None,
+        **kwargs: Any,
     ) -> httpx.Response:
         attempt = 0
         while True:
+            if cancelled is not None and cancelled():
+                raise httpx.TimeoutException("Request cancelled")
             try:
-                if deadline is None:
+                if deadline is None and cancelled is None:
                     response = self._client.request(method, url, **kwargs)
                 else:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise httpx.TimeoutException("Request deadline exceeded")
-                    bounded = {**kwargs, "timeout": min(5.0, remaining)}
+                    if deadline is None:
+                        timeout = 5.0
+                    else:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise httpx.TimeoutException("Request deadline exceeded")
+                        timeout = min(5.0, remaining)
+                    bounded = {**kwargs, "timeout": timeout}
                     with self._client.stream(method, url, **bounded) as stream:
                         chunks = []
                         for chunk in stream.iter_bytes():
-                            if time.monotonic() >= deadline:
+                            if cancelled is not None and cancelled():
+                                raise httpx.TimeoutException("Request cancelled")
+                            if deadline is not None and time.monotonic() >= deadline:
                                 raise httpx.TimeoutException(
                                     "Response deadline exceeded"
                                 )
@@ -95,10 +110,12 @@ class WorkerHttpClient:
                             content=b"".join(chunks),
                             request=stream.request,
                         )
-                    if time.monotonic() >= deadline:
+                    if cancelled is not None and cancelled():
+                        raise httpx.TimeoutException("Request cancelled")
+                    if deadline is not None and time.monotonic() >= deadline:
                         raise httpx.TimeoutException("Request deadline exceeded")
             except httpx.TransportError:
-                if attempt == 2:
+                if attempt == 2 or (cancelled is not None and cancelled()):
                     raise
             else:
                 if response.status_code == 401:
@@ -111,6 +128,8 @@ class WorkerHttpClient:
                 if response.status_code not in RETRYABLE_STATUS_CODES or attempt == 2:
                     return response
                 response.close()
+            if cancelled is not None and cancelled():
+                raise httpx.TimeoutException("Request cancelled")
             delay = 0.5 * 2**attempt
             if deadline is not None:
                 delay = min(delay, max(0, deadline - time.monotonic()))

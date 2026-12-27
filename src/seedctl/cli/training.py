@@ -195,6 +195,7 @@ def _import_history(args: argparse.Namespace) -> int:
         if not target["runId"]:
             raise ValueError("An independent training record requires a run ID")
     epochs = read_epochs(args.epochs) if args.epochs else []
+    outbound("training-history", {"epochs": epochs})
     json_output(
         client(args).call(
             "import-training-record",

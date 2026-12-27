@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import type { StartAnnotationRun } from "../../domain/annotation-runs/schema";
+import { ValidationError } from "../../domain/errors";
 import { modelSettingsRequestSchema } from "../../domain/models/schema";
 import { database } from "../infra/db/client";
 import { annotationRuns } from "../infra/db/schema";
@@ -252,4 +253,51 @@ test("starting on an absent canonical image uses the shared image refusal", asyn
       scope: null,
     }),
   ).rejects.toMatchObject({ code: "image_not_found" });
+});
+
+test("invalid annotation input throws a ValidationError instead of a raw ZodError", async () => {
+  const { request } = await setup("invalid-run-input");
+  const model = await createModel({
+    id: "invalid-run-input-model",
+    name: "Invalid run input",
+    classes: ["ungerminated"],
+    annotation: {
+      instructions: "Box seeds.",
+      coreSize: 16,
+      halo: 8,
+      displayScale: 1,
+    },
+  });
+  const ref = { ...request.ref, modelId: model.id };
+  await expect(
+    createAnnotationRun({
+      ref,
+      scope: null,
+      input: [
+        {
+          id: "oob",
+          class: "ungerminated",
+          bbox: { x: 99999, y: 0, width: 10, height: 10 },
+        },
+      ],
+    }),
+  ).rejects.toBeInstanceOf(ValidationError);
+  await expect(
+    createAnnotationRun({
+      ref,
+      scope: null,
+      input: [
+        {
+          id: "dup",
+          class: "ungerminated",
+          bbox: { x: 1, y: 1, width: 4, height: 4 },
+        },
+        {
+          id: "dup",
+          class: "ungerminated",
+          bbox: { x: 8, y: 8, width: 4, height: 4 },
+        },
+      ],
+    }),
+  ).rejects.toBeInstanceOf(ValidationError);
 });

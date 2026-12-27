@@ -13,10 +13,8 @@ export const Route = createFileRoute("/healthz")({
           await db.execute(sql`select 1`);
           await reachBlobStore();
         } catch (error) {
-          return new Response(
-            error instanceof Error ? error.message : String(error),
-            { status: 503 },
-          );
+          console.error("Health check failed", error);
+          return new Response("unavailable", { status: 503 });
         }
         return new Response("ok");
       },

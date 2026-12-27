@@ -236,7 +236,9 @@ def test_a_run_fetches_only_the_images_this_machine_does_not_hold(
             requested.append("snapshot")
             return snapshot
 
-        def download_image(self, _claim: TrainingClaim, digest: str) -> bytes:
+        def download_image(
+            self, _claim: TrainingClaim, digest: str, **_options
+        ) -> bytes:
             requested.append(digest)
             return images[digest]
 
@@ -1168,7 +1170,9 @@ def test_materialized_dataset_is_exported_in_the_snapshot_mode(
         def fetch_snapshot(self, _claim: TrainingClaim):
             return snapshot
 
-        def download_image(self, _claim: TrainingClaim, digest: str) -> bytes:
+        def download_image(
+            self, _claim: TrainingClaim, digest: str, **_options
+        ) -> bytes:
             return images[digest]
 
     cache = ImageCache(tmp_path / "images")
@@ -1187,3 +1191,73 @@ def test_materialized_dataset_is_exported_in_the_snapshot_mode(
         coverage,
         None,
     ]
+
+
+def test_stopping_aborts_in_flight_training_image_download(tmp_path: Path) -> None:
+    train_pixels = encoded_image(variant=0)
+    val_pixels = encoded_image(variant=1)
+    digest = write_blob(tmp_path / "unused", train_pixels)
+    val_digest = write_blob(tmp_path / "unused", val_pixels)
+    snapshot = _snapshot(
+        [
+            _snapshot_image(digest, "train", []),
+            _snapshot_image(val_digest, "val", []),
+        ]
+    )
+    started = threading.Event()
+    stopped = threading.Event()
+
+    class SlowStream(httpx.SyncByteStream):
+        def __iter__(self):
+            started.set()
+            for _ in range(100):
+                time.sleep(0.05)
+                yield b"x"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/snapshot"):
+            return httpx.Response(200, json=snapshot)
+        if request.url.path.endswith(f"/images/{digest}") or request.url.path.endswith(
+            f"/images/{val_digest}"
+        ):
+            return httpx.Response(200, stream=SlowStream())
+        return httpx.Response(404)
+
+    worker = WorkerClient(
+        WorkerConnection(server_url="https://example.test", token="secret"),
+        SESSION,
+        transport=httpx.MockTransport(respond),
+    )
+    client = TrainingClient(worker)
+    cache = ImageCache(tmp_path / "images")
+    claim = TrainingClaim.from_document(_run())
+    outcome: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            materialize_snapshot(
+                client,
+                claim,
+                tmp_path / "dataset",
+                images=cache,
+                cancelled=stopped.is_set,
+            )
+        except BaseException as error:  # noqa: BLE001
+            outcome.append(error)
+
+    try:
+        thread = threading.Thread(target=run)
+        thread.start()
+        assert started.wait(5), f"download never started; outcome={outcome!r}"
+        stopped_at = time.monotonic()
+        stopped.set()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        cache.close()
+        elapsed = time.monotonic() - stopped_at
+        assert elapsed < 2.0
+        assert len(outcome) == 1
+        assert isinstance(outcome[0], YoloTrainingInterruptedError)
+    finally:
+        cache.close()
+        worker.close()

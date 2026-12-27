@@ -10,6 +10,7 @@ import {
   imageCoverageSchema,
 } from "../src/domain/images/coverage";
 import { inferenceAssignmentSchema } from "../src/domain/inference/assignments";
+import { inferenceFailureSchema } from "../src/domain/inference/tasks";
 import { modelBundleSchema } from "../src/domain/models/bundle";
 import { trainingArtifactCompletionSchema } from "../src/domain/training/artifact";
 import {
@@ -54,6 +55,7 @@ const contracts: ReadonlyArray<[string, ZodType]> = [
   ["dish-recipe", dishRecipeSchema],
   ["corpus-manifest", corpusManifestSchema],
   ["inference-assignment", inferenceAssignmentSchema],
+  ["inference-failure", inferenceFailureSchema],
   ["detection-result", detectionResultSchema],
   ["training-run", trainingRunSchema],
   ["training-history", historyBatchSchema],

@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { MAX_CORPUS_IMAGES } from "../../../domain/corpus/limits";
+import { ClassInvalidError } from "../../../domain/models/errors";
 import { Route as ArchiveRoute } from "../../../routes/models.$model.archive";
+import * as corpusPublic from "../../corpus/public";
 import { database } from "../../infra/db/client";
 import { createModel } from "../../models/public";
 import { serveCorpusImport, serveCorpusManifest } from "./corpus-transfer";
@@ -130,4 +132,41 @@ test("both export endpoints refuse an oversized model corpus before streaming", 
   });
   expect(zip.status).toBe(422);
   expect(await zip.text()).toBe(message);
+});
+
+test("corpus import maps non-import DomainError subclasses cleanly instead of throwing", async () => {
+  const spy = spyOn(corpusPublic, "importCorpus").mockRejectedValueOnce(
+    new ClassInvalidError("Invalid class selection"),
+  );
+  try {
+    const response = await serveCorpusImport(
+      "valid-model",
+      request("valid-model", ["seed"]),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: { code: "invalid_request", message: "Invalid class selection" },
+    });
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("model archive uses attachmentResponse headers", async () => {
+  const model = "archive-headers-model";
+  await createModel({ id: model, name: model, classes: ["seed"] });
+  const handlers = ArchiveRoute.options.server?.handlers as {
+    GET: (context: {
+      params: { model: string };
+      request: Request;
+    }) => Promise<Response>;
+  };
+  const zip = await handlers.GET({
+    params: { model },
+    request: new Request(`http://localhost/models/${model}/archive`),
+  });
+  expect(zip.status).toBe(200);
+  expect(zip.headers.get("Content-Type")).toBe("application/zip");
+  expect(zip.headers.get("Cache-Control")).toBe("no-store");
+  expect(zip.headers.get("Content-Disposition")).toContain("filename*=UTF-8''");
 });

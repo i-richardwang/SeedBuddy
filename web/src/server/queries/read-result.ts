@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type {
   ExperimentDesign,
@@ -19,11 +19,12 @@ import {
   readArchivedResult,
   readKeptResult,
 } from "../experiments/public";
-import { atFreshOutcome } from "../inference/public";
+import { atFreshOutcome, detectionIsShown } from "../inference/public";
 import { type Executor, inSnapshot } from "../infra/db/client";
 import {
   experimentObservationImages,
   inferenceOutcomes,
+  inferenceTasks,
   modelVersions,
 } from "../infra/db/schema";
 import { documentDigest } from "../infra/digest";
@@ -124,7 +125,20 @@ async function versionReadings(
         inferenceOutcomes,
         atFreshOutcome(inferenceOutcomes, photo.imageId, sql`${version}::text`),
       )
-      .where(eq(photo.experimentId, experiment)),
+      .innerJoin(modelVersions, eq(modelVersions.id, version))
+      .leftJoin(
+        inferenceTasks,
+        and(
+          eq(inferenceTasks.imageId, photo.imageId),
+          eq(inferenceTasks.modelVersionId, version),
+        ),
+      )
+      .where(
+        and(
+          eq(photo.experimentId, experiment),
+          detectionIsShown(sql`${inferenceOutcomes.imageId} is not null`),
+        ),
+      ),
   ]);
   return {
     version,

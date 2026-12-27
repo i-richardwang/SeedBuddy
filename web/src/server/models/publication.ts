@@ -19,7 +19,6 @@ import {
   listBlobs,
   openBlob,
   putImmutableBlob,
-  readBlob,
   removeBlob,
 } from "../infra/blobs/store";
 import {
@@ -136,29 +135,6 @@ async function requireUpload(id: string, at: Date, db: Executor, lock = true) {
   return row;
 }
 
-/** Older reservations may have staged bytes but no recorded artifact digest. */
-export async function legacyUploadDigest(id: string) {
-  const db = await database();
-  const row = await requireUpload(id, await operationTime(db), db, false);
-  if (
-    row.artifactDigest ||
-    row.versionId ||
-    row.weightsKey !== `model-artifacts/${id}/${row.bundle.weights.digest}`
-  )
-    return null;
-  const bytes = await readBlob(row.weightsKey);
-  if (
-    !bytes ||
-    bytes.byteLength !== row.bundle.weights.bytes ||
-    contentDigest(bytes) !== row.bundle.weights.digest
-  )
-    return null;
-  return {
-    key: row.weightsKey,
-    digest: artifactDigest(bytes, row.bundle.inference),
-  };
-}
-
 interface UploadRegistration {
   uploadId: string;
   modelId: string;
@@ -172,7 +148,6 @@ interface UploadRegistration {
 /** Locks the reservation and answers with the version it already made, or what registering one needs. */
 export async function openUploadRegistration(
   uploadId: string,
-  legacy: { key: string; digest: string } | null,
   at: Date,
   db: Executor,
 ): Promise<
@@ -197,9 +172,7 @@ export async function openUploadRegistration(
       .where(eq(modelUploads.id, uploadId));
     return { registered: existing };
   }
-  const digest =
-    row.artifactDigest ??
-    (legacy?.key === row.weightsKey ? legacy.digest : null);
+  const digest = row.artifactDigest;
   if (!digest)
     throw new ModelPublicationInvalidError(
       "Upload weights before registering the version",

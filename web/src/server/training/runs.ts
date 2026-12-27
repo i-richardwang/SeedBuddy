@@ -493,14 +493,13 @@ export async function recordTrainingEpoch(
   return transaction(async (db) => {
     const current = await lockTrainingRun(runId, db);
     const at = await operationTime(db, suppliedAt);
-    if (current.state.status !== "running")
-      throw ownershipConflict(runId, owner);
-    if (current.state.phase !== "training") {
+    const owned = await requireOwnedRunningRun(current, owner, db, at);
+    if (owned.state.phase !== "training") {
       throw new TrainingRunConflictError(
-        `Training run ${runId} cannot record epochs while ${current.state.phase}`,
+        `Training run ${runId} cannot record epochs while ${owned.state.phase}`,
       );
     }
-    const total = current.recipe.parameters.epochs;
+    const total = owned.recipe.parameters.epochs;
     if (report.epoch > total) {
       throw new TrainingRunConflictError(
         `Training run ${runId} has ${total} epochs, not ${report.epoch}`,
@@ -508,7 +507,7 @@ export async function recordTrainingEpoch(
     }
     const previous = await latestTrainingEpoch(runId, owner.attempt, db);
     const advanced = previous === null || report.epoch > previous;
-    await saveTrainingEpochs(runId, current.attempt, [report], at, db);
+    await saveTrainingEpochs(runId, owner.attempt, [report], at, db);
     return fencedUpdate(
       runId,
       owner,
@@ -519,7 +518,7 @@ export async function recordTrainingEpoch(
           sessionId: owner.sessionId,
           phase: "training",
           progress: Math.max(
-            current.state.progress,
+            owned.state.progress,
             PHASE_PROGRESS.training +
               TRAINING_PROGRESS_RANGE * (report.epoch / total),
           ),
@@ -528,8 +527,8 @@ export async function recordTrainingEpoch(
           ? {
               lastProgressAt: at,
               checkpoint:
-                current.checkpoint && report.epoch < current.checkpoint.epoch
-                  ? current.checkpoint
+                owned.checkpoint && report.epoch < owned.checkpoint.epoch
+                  ? owned.checkpoint
                   : {
                       attempt: owner.attempt,
                       epoch: report.epoch,

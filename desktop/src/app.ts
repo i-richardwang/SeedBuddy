@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, mkdir, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 
@@ -46,6 +46,9 @@ const connectPage = path.join(import.meta.dirname, "connect.html");
 const data = app.getPath("userData");
 const settingsFile = path.join(data, "settings.json");
 const failureFile = path.join(data, "failure.log");
+const WORKER_PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const workerLogFile = (workerName: string) =>
+  path.join(data, "worker", "profiles", workerName, "worker.log");
 const uv = resource(process.platform === "win32" ? "uv.exe" : "uv");
 const text = messages(app.getLocale());
 const sessionFetch: Fetch = (url, init) =>
@@ -122,9 +125,26 @@ function showMenu(): void {
         label: text.logs,
         click: () =>
           void openLogs().catch((error) =>
-            dialog.showErrorBox(text.logs, String(error)),
+            dialog.showErrorBox(
+              text.logs,
+              error instanceof Error ? error.message : String(error),
+            ),
           ),
       },
+      ...(settings.server !== null
+        ? [
+            {
+              label: text.workerLogs,
+              click: () =>
+                void openWorkerLogs().catch((error) =>
+                  dialog.showErrorBox(
+                    text.workerLogs,
+                    error instanceof Error ? error.message : String(error),
+                  ),
+                ),
+            },
+          ]
+        : []),
       ...(device ? [{ label: text.device(device), enabled: false }] : []),
       { type: "separator" },
       {
@@ -159,6 +179,19 @@ async function openLogs(): Promise<void> {
   await mkdir(data, { recursive: true });
   await appendFile(failureFile, "");
   const error = await shell.openPath(failureFile);
+  if (error) throw new Error(error);
+}
+
+async function openWorkerLogs(): Promise<void> {
+  if (!WORKER_PROFILE_NAME.test(settings.workerName))
+    throw new Error(text.workerLogMissing);
+  const file = workerLogFile(settings.workerName);
+  const exists = await stat(file).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+  if (!exists) throw new Error(text.workerLogMissing);
+  const error = await shell.openPath(file);
   if (error) throw new Error(error);
 }
 

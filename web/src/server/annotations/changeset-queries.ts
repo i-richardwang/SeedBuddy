@@ -6,7 +6,6 @@ import {
   exists,
   getTableColumns,
   isNotNull,
-  isNull,
   or,
   type SQLWrapper,
   sql,
@@ -335,29 +334,59 @@ export async function changesetDetail(id: string, db: Executor) {
         eq(experiments.modelId, proposal.modelId),
       ),
     );
-  const receipts = await db
-    .select({
-      opId: changesetOps.id,
-      actor: annotationRevisions.actor,
-      source: annotationRevisions.source,
-      revisionId: annotationRevisions.id,
-      at: annotationRevisions.createdAt,
-    })
-    .from(annotationRevisions)
-    .leftJoin(
-      changesetOps,
-      and(
-        eq(changesetOps.changesetId, id),
-        eq(changesetOps.appliedRevisionId, annotationRevisions.id),
-      ),
+  const [opReceipts, changesetRevisions] = await Promise.all([
+    db
+      .select({
+        opId: changesetOps.id,
+        actor: annotationRevisions.actor,
+        source: annotationRevisions.source,
+        revisionId: annotationRevisions.id,
+        at: annotationRevisions.createdAt,
+        sequence: annotationRevisions.sequence,
+        position: changesetOps.position,
+      })
+      .from(changesetOps)
+      .innerJoin(
+        annotationRevisions,
+        eq(annotationRevisions.id, changesetOps.appliedRevisionId),
+      )
+      .where(eq(changesetOps.changesetId, id)),
+    db
+      .select({
+        actor: annotationRevisions.actor,
+        source: annotationRevisions.source,
+        revisionId: annotationRevisions.id,
+        at: annotationRevisions.createdAt,
+        sequence: annotationRevisions.sequence,
+      })
+      .from(annotationRevisions)
+      .where(eq(annotationRevisions.changesetId, id)),
+  ]);
+  const linkedRevisionIds = new Set(opReceipts.map((row) => row.revisionId));
+  const receipts = [
+    ...opReceipts,
+    ...changesetRevisions
+      .filter((row) => !linkedRevisionIds.has(row.revisionId))
+      .map((row) => ({ ...row, opId: null, position: null })),
+  ]
+    .sort(
+      (a, b) =>
+        a.sequence - b.sequence ||
+        (a.position === null
+          ? b.position === null
+            ? 0
+            : 1
+          : b.position === null
+            ? -1
+            : a.position - b.position),
     )
-    .where(
-      or(
-        and(eq(annotationRevisions.changesetId, id), isNull(changesetOps.id)),
-        eq(changesetOps.changesetId, id),
-      ),
-    )
-    .orderBy(asc(annotationRevisions.sequence), asc(changesetOps.position));
+    .map(({ opId, actor, source, revisionId, at }) => ({
+      opId,
+      actor,
+      source,
+      revisionId,
+      at,
+    }));
   return { proposal, images, ops, memberships, cells, receipts };
 }
 

@@ -15,7 +15,12 @@ from seedctl.worker.inference import WORKER_ERRORS, InferenceRunner
 from seedctl.worker.inference_process import InferenceProcess
 from seedctl.worker.inference_protocol import InferenceClient
 from seedctl.worker.process import ProcessScope
-from seedctl.worker.session import WorkerClient, WorkerSession, WorkerSettings
+from seedctl.worker.session import (
+    SessionSupersededError,
+    WorkerClient,
+    WorkerSession,
+    WorkerSettings,
+)
 from seedctl.worker.training import TrainingClient, serve_training_claim
 
 __all__ = ["Worker", "load_worker_runtime", "run_worker"]
@@ -98,6 +103,9 @@ def run_worker(
         while not control.draining.is_set():
             try:
                 worked = worker.serve_once(control.stopped, control.draining)
+            except SessionSupersededError as error:
+                LOGGER.warning("worker session superseded; stopping: %s", error)
+                return
             except YoloTrainingInterruptedError:
                 LOGGER.info("training interrupted; this worker will claim it again")
                 worked = False

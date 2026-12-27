@@ -10,7 +10,9 @@ import {
   experimentUnits,
   imageDishes,
   images,
+  photoInbox,
 } from "../infra/db/schema";
+import { signInAs } from "../testing/auth";
 import { createExperiment, INOCULATED } from "../testing/experiments";
 import { recordCultureEvents } from "./culture-events";
 import { recordManualReadings } from "./manual-readings";
@@ -184,3 +186,88 @@ test("one write reaches every unit of an experiment larger than a statement has 
   for (const batch of queryBatches(digests))
     await db.delete(images).where(inArray(images.id, batch));
 }, 120_000);
+
+test("bulk replacement returns displaced photos to the owner's inbox in batches", async () => {
+  const count = 600;
+  const owner = (await signInAs("member")).user.id;
+  const { id: experiment } = await createExperiment({
+    name: "Bulk inbox displacement",
+    inoculatedOn: INOCULATED,
+    treatments: [
+      { name: "T1", replicates: 200 },
+      { name: "T2", replicates: 200 },
+      { name: "T3", replicates: 200 },
+    ],
+  });
+  const db = await database();
+  const units = (await listUnits(experiment, db)).map(({ id }) => id);
+  const day = await createObservation({
+    experiment,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  const firstBatch = Array.from({ length: count }, (_, index) =>
+    `c${index.toString(16)}`.padStart(64, "0"),
+  );
+  const secondBatch = Array.from({ length: count }, (_, index) =>
+    `d${index.toString(16)}`.padStart(64, "0"),
+  );
+  for (const batch of queryBatches([...firstBatch, ...secondBatch]))
+    await db.insert(images).values(
+      batch.map((id) => ({
+        id,
+        width: 1,
+        height: 1,
+        bytes: 1,
+        receivedAt: new Date(),
+      })),
+    );
+  await transaction((tx) =>
+    assignObservationImages(
+      {
+        experiment,
+        observation: day.id,
+        images: units.map((unit, index) => ({
+          unit,
+          digest: firstBatch[index]!,
+          filename: `old-${index}.jpg`,
+          replaces: null,
+          unclear: false,
+        })),
+      },
+      tx,
+      owner,
+    ),
+  );
+  await transaction((tx) =>
+    assignObservationImages(
+      {
+        experiment,
+        observation: day.id,
+        images: units.map((unit, index) => ({
+          unit,
+          digest: secondBatch[index]!,
+          filename: `new-${index}.jpg`,
+          replaces: firstBatch[index]!,
+          unclear: false,
+        })),
+      },
+      tx,
+      owner,
+    ),
+  );
+  expect(await db.$count(photoInbox, eq(photoInbox.ownerId, owner))).toBe(
+    count,
+  );
+  const returned = await db
+    .select({ id: photoInbox.imageId })
+    .from(photoInbox)
+    .where(eq(photoInbox.ownerId, owner));
+  expect(returned.map((row) => row.id).sort()).toEqual([...firstBatch].sort());
+  await db.delete(photoInbox).where(eq(photoInbox.ownerId, owner));
+  await db
+    .delete(experimentObservationImages)
+    .where(eq(experimentObservationImages.experimentId, experiment));
+  for (const batch of queryBatches([...firstBatch, ...secondBatch]))
+    await db.delete(images).where(inArray(images.id, batch));
+}, 60_000);

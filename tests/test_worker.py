@@ -27,6 +27,7 @@ from seedctl.worker.service import Worker
 from seedctl.worker.session import (
     DEFAULT_POLL_SECONDS,
     LeaseLostError,
+    SessionSupersededError,
     WorkerClient,
     WorkerSession,
     WorkerSettings,
@@ -343,6 +344,54 @@ def test_finished_work_is_not_failed_by_a_heartbeat_that_crosses_its_last_write(
     gone = httpx.Response(200, json=heartbeat_receipt(False))
     with (
         _beating(monkeypatch, [gone]) as (client, _beats),
+        keep_work(client, WORK) as lost,
+    ):
+        _until(lost)
+
+
+def test_heartbeat_409_stops_worker_instead_of_looping(
+    tmp_path: Path, monkeypatch, processes
+) -> None:
+    from seedctl.worker import service
+    from seedctl.worker.control import WorkerControl
+
+    monkeypatch.setattr(
+        worker_session, "ultralytics_runtime_descriptor", lambda: ULTRALYTICS
+    )
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(409, text="Worker has a newer active session")
+
+    settings = WorkerSettings(
+        server_url="https://example.test",
+        token="secret",
+        work_dir=tmp_path,
+        device=None,
+        poll_seconds=0.01,
+    )
+    real_worker = Worker(
+        settings,
+        on_training=lambda _active: None,
+        processes=processes,
+        transport=httpx.MockTransport(respond),
+    )
+    monkeypatch.setattr(service, "Worker", lambda *_args, **_kwargs: real_worker)
+    control = WorkerControl(processes)
+    service.run_worker(
+        settings, control, on_ready=lambda: None, on_training=lambda _active: None
+    )
+    assert calls == ["/api/worker/heartbeat"]
+
+
+def test_keep_work_propagates_session_superseded_even_after_body_finishes(monkeypatch):
+    with (
+        _beating(monkeypatch, [httpx.Response(409, text="superseded")]) as (
+            client,
+            _beats,
+        ),
+        pytest.raises(SessionSupersededError, match="superseded"),
         keep_work(client, WORK) as lost,
     ):
         _until(lost)

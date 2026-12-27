@@ -99,13 +99,15 @@ class InferenceClient:
     def fail(
         self, assignment: Assignment, code: str, message: str, deadline: float
     ) -> None:
+        failure = outbound(
+            "inference-failure",
+            {"code": code, "message": message[:2000] or code},
+        )
         response = self.worker.request(
             "POST",
             f"api/worker/inference/claims/{assignment.version_id}/{assignment.image}/fail",
             headers=self.worker.attempt_headers(assignment.attempt),
-            json={
-                "failure": {"code": code, "message": message[:2000] or code},
-            },
+            json={"failure": failure},
             deadline=deadline,
         )
         self.worker.require_current_session(response)

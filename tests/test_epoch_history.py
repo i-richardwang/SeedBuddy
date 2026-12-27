@@ -53,3 +53,36 @@ def test_journal_requires_a_measured_metric(tmp_path, observation):
     source.write_text(json.dumps({"epoch": 1, **observation}))
     with pytest.raises(ValueError, match="epochs.jsonl:1"):
         read_epochs(source)
+
+
+def test_training_import_rejects_over_300_epochs_before_request(
+    tmp_path, monkeypatch, capsys
+):
+    from seedctl.cli import main
+    from seedctl.cli import training as training_cli
+
+    source = tmp_path / "epochs.jsonl"
+    source.write_text(
+        "\n".join(json.dumps({"epoch": i, "fitness": 0.5}) for i in range(1, 302))
+    )
+
+    def unexpected_client(_args):
+        pytest.fail("training import must validate epoch batch size before connecting")
+
+    monkeypatch.setattr(training_cli, "client", unexpected_client)
+    assert (
+        main(
+            [
+                "training",
+                "import",
+                "--model",
+                "m",
+                "--run-id",
+                "r",
+                "--epochs",
+                str(source),
+            ]
+        )
+        != 0
+    )
+    assert "training-history.epochs" in capsys.readouterr().err

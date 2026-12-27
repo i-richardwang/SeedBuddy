@@ -8,6 +8,7 @@ export {
   atFreshOutcome,
   currentTaskStatus,
   currentVersion,
+  detectionIsShown,
   effectiveExperimentVersion,
   hasFreshOutcome,
   runnableVersion,

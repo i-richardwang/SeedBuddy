@@ -18,6 +18,7 @@ import {
   type StartAnnotationRun,
 } from "../../domain/annotation-runs/schema";
 import { regions } from "../../domain/annotation-runs/tasks";
+import { ValidationError } from "../../domain/errors";
 import type { ImageRectangle } from "../../domain/images/geometry";
 import { assertInstanceClasses } from "../../domain/models/classes";
 import {
@@ -123,6 +124,10 @@ function readingInput(
   return { input: seed.instances, inputUncertainIds: seed.uncertainIds };
 }
 
+class AnnotationInvalidError extends ValidationError {
+  readonly code = "annotation_invalid";
+}
+
 async function freezeDefinition(request: StartAnnotationRun, db: Executor) {
   const image = await requireStoredImage(request.ref.digest, db);
   const model = await requireModel(request.ref.modelId, db);
@@ -134,11 +139,22 @@ async function freezeDefinition(request: StartAnnotationRun, db: Executor) {
       : { input: request.input, inputUncertainIds: [] };
   const { input } = initial;
   if (input) {
-    annotationSchema.parse({
+    const parsed = annotationSchema.safeParse({
       schemaVersion: 1,
       image: frame,
       instances: input,
     });
+    if (!parsed.success) {
+      throw new AnnotationInvalidError(
+        parsed.error.issues
+          .map((issue) =>
+            issue.path.length
+              ? `${issue.path.join(".")}: ${issue.message}`
+              : issue.message,
+          )
+          .join("; "),
+      );
+    }
     assertInstanceClasses(model.classes, input, "AI annotation input");
   }
   if (request.scope) {

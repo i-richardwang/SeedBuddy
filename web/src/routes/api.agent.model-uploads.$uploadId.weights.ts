@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { apiResponse } from "../server/transport/http/failure";
 import { serveModelWeightsUpload } from "../server/transport/http/model-upload";
 
 export const Route = createFileRoute(
@@ -9,7 +8,7 @@ export const Route = createFileRoute(
   server: {
     handlers: {
       PUT: ({ params, request }) =>
-        apiResponse(() => serveModelWeightsUpload(params.uploadId, request)),
+        serveModelWeightsUpload(params.uploadId, request),
     },
   },
 });

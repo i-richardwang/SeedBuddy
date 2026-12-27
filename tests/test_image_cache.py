@@ -54,3 +54,33 @@ def test_the_cache_forgets_the_least_recently_used_image_nothing_pins(
             assert cache.path(pinned).is_file()
     finally:
         cache.close()
+
+
+def test_trim_tolerates_files_removed_concurrently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contents = {
+        hashlib.sha256(bytes([n]) * 10).hexdigest(): bytes([n]) * 10 for n in range(3)
+    }
+    vanished_before_stat, vanished_before_unlink, kept = contents
+    cache = ImageCache(tmp_path, budget_bytes=10)
+    try:
+        for digest in contents:
+            cache.fetch(digest, contents.__getitem__).result()
+        cache.path(vanished_before_stat).unlink()
+        original_unlink = Path.unlink
+
+        def flaky_unlink(self: Path, missing_ok: bool = False) -> None:
+            if self == cache.path(vanished_before_unlink):
+                original_unlink(self)
+                raise FileNotFoundError(self)
+            original_unlink(self, missing_ok=missing_ok)
+
+        monkeypatch.setattr(Path, "unlink", flaky_unlink)
+        for digest in contents:
+            cache.release(digest)
+        assert not cache.path(vanished_before_stat).exists()
+        assert not cache.path(vanished_before_unlink).exists()
+        assert cache.path(kept).is_file()
+    finally:
+        cache.close()

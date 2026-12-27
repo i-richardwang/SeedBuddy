@@ -35,7 +35,11 @@ import {
 } from "../infra/db/schema";
 import { lockCorpus } from "../models/public";
 import { hasConfirmedAnnotation } from "../readings/public";
-import { eligibleExperimentPhotos, insertLockedSamples } from "./samples";
+import {
+  eligibleExperimentPhotos,
+  eligiblePhotoOrder,
+  insertLockedSamples,
+} from "./samples";
 import { convergeDishSplits, straySamples } from "./splits";
 
 /**
@@ -76,7 +80,7 @@ async function syncSubscribedSamples(
   db: Executor,
 ): Promise<number> {
   const photos = await missingPhotos(model, db)
-    .orderBy(asc(experimentObservationImages.imageId))
+    .orderBy(...eligiblePhotoOrder)
     // Until they are samples, nothing else keeps these images from being collected.
     .for("key share", { of: images });
   if (!photos.length) return 0;

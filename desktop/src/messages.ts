@@ -13,6 +13,8 @@ interface Messages {
   retry: string;
   retryNow: string;
   logs: string;
+  workerLogs: string;
+  workerLogMissing: string;
   cancel: string;
   offline: string;
   noWorkbench: string;
@@ -47,6 +49,8 @@ const en: Messages = {
   retry: "Retry",
   retryNow: "Retry now",
   logs: "Open logs",
+  workerLogs: "Open Worker log",
+  workerLogMissing: "The Worker log has not been created yet.",
   cancel: "Cancel",
   offline: "Workbench is offline",
   device: ({ name, limitation }) =>
@@ -110,6 +114,8 @@ const zh: Messages = {
   retry: "重试",
   retryNow: "立即重试",
   logs: "打开日志",
+  workerLogs: "打开计算节点日志",
+  workerLogMissing: "计算节点日志文件尚未生成。",
   cancel: "取消",
   offline: "工作台暂时离线",
   device: ({ name, limitation }) =>
