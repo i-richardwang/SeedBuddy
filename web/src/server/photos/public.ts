@@ -1,5 +1,6 @@
 export {
   addInboxPhoto,
+  addLockedInboxPhotos,
   inboxProgress,
   listInboxPhotos,
   releasePlacedPhotos,

@@ -1,5 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 
+import { ValidationError } from "../../domain/errors";
 import { SEED_DETECTOR } from "../../domain/models/builtins";
 import { chosenClasses, classesAmong } from "../../domain/models/classes";
 import {
@@ -149,11 +150,15 @@ export async function registerModel(
   return existing;
 }
 
+class ModelInvalidError extends ValidationError {
+  readonly code = "model_invalid";
+}
+
 export async function createModel(
   request: ModelRequest,
   db?: Executor,
 ): Promise<Model> {
-  const model = modelSchema.parse({
+  const parsed = modelSchema.safeParse({
     ...request,
     numeratorClasses: chosenClasses(
       request.classes,
@@ -166,6 +171,18 @@ export async function createModel(
     area: request.area ?? DEFAULT_MODEL_AREA,
     annotation: { ...DEFAULT_MODEL_ANNOTATION, ...request.annotation },
   });
+  if (!parsed.success) {
+    throw new ModelInvalidError(
+      parsed.error.issues
+        .map((issue) =>
+          issue.path.length
+            ? `${issue.path.join(".")}: ${issue.message}`
+            : issue.message,
+        )
+        .join("; "),
+    );
+  }
+  const model = parsed.data;
   db ??= await database();
   const created = single(
     await refusingUnique(

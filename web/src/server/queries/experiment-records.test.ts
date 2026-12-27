@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
 
 import {
   cellReadingFromImage,
@@ -12,6 +13,7 @@ import {
 } from "../annotations/public";
 import { createObservation } from "../experiments/observations";
 import { database } from "../infra/db/client";
+import { inferenceTasks } from "../infra/db/schema";
 import { setCurrentVersion } from "../models/public";
 import { readReadings } from "../readings/public";
 import {
@@ -33,6 +35,7 @@ import {
   trainedVersion,
 } from "../testing/models";
 import { TEST_RUNTIME, ultralyticsWorker as worker } from "../testing/workers";
+import { readResult } from "./read-result";
 
 test("two experiments analyzing one image with one version share one inference", async () => {
   const version = await trainedVersion("exp-shared");
@@ -170,4 +173,54 @@ test("a photograph read by a version that finds fewer classes than its model nam
     state: "analyzed",
     detectionClasses: trained.classes,
   });
+});
+
+test("versionReadings suppresses a fresh detection when the current framing attempt failed", async () => {
+  const version = await trainedVersion("exp-preview-failed");
+  const [digest] = await storeTexts(["preview-failed-image"]);
+  const experiment = await createExperiment({
+    model: version.modelId,
+    name: "Preview failed",
+    inoculatedOn: INOCULATED,
+    treatments: [{ name: "P", replicates: 1 }],
+  });
+  const units = await unitsOf(experiment.id);
+  const observation = await createObservation({
+    experiment: experiment.id,
+    observedOn: "2026-08-08",
+    note: "",
+  });
+  await placePhotos({
+    experiment: experiment.id,
+    observation: observation.id,
+    images: [{ unit: units.get("P-1")!, digest: digest!, filename: "P1.jpg" }],
+  });
+  await seedDetectionResult(
+    { versionId: version.id, digest: digest! },
+    countedImageResult(version, digest!, 4),
+    worker,
+  );
+  const before = (await readResult(experiment.id, {
+    candidateVersionId: version.id,
+  }))!;
+  expect(before.result.rows[0]!.cells[0]!.image?.detectionTally).toEqual({
+    ungerminated: 4,
+  });
+
+  await (
+    await database()
+  )
+    .update(inferenceTasks)
+    .set({ status: "failed", error: "worker crashed on retry" })
+    .where(
+      and(
+        eq(inferenceTasks.imageId, digest!),
+        eq(inferenceTasks.modelVersionId, version.id),
+      ),
+    );
+  expect((await recordsOf(experiment.id)).images[0]?.detectionTally).toBeNull();
+  const after = (await readResult(experiment.id, {
+    candidateVersionId: version.id,
+  }))!;
+  expect(after.result.rows[0]!.cells[0]!.image?.detectionTally).toBeNull();
 });

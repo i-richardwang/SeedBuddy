@@ -1,8 +1,110 @@
 import { describe, expect, test } from "bun:test";
 
+import { Route as AuthRoute } from "../../routes/api.auth.$";
 import { sessionHeaders, signInAs, TEST_PASSWORD } from "../testing/auth";
 import { readSession } from "../transport/http/session";
 import { auth } from "./service";
+
+type AuthHandler = (context: { request: Request }) => Promise<Response>;
+function authHandlers() {
+  return AuthRoute.options.server?.handlers as {
+    GET: AuthHandler;
+    POST: AuthHandler;
+  };
+}
+
+describe("auth HTTP surface", () => {
+  test("blocks direct HTTP access to Better Auth admin and api-key routes", async () => {
+    const { GET, POST } = authHandlers();
+    const blocked = [
+      ["POST", "/api/auth/admin/set-role"],
+      ["POST", "/api/auth/admin/set-user-password"],
+      ["POST", "/api/auth/admin/impersonate-user"],
+      ["POST", "/api/auth/api-key/create"],
+      ["POST", "/api/auth/api-key/update"],
+      ["GET", "/api/auth/admin/list-users"],
+      ["POST", "/api/auth//admin/set-role"],
+      ["POST", "/api/auth/%61dmin/set-role"],
+      ["POST", "/api/auth/x/%2e%2e/api-key/create"],
+      ["POST", "/api/auth/API-KEY/create"],
+    ] as const;
+    for (const [method, path] of blocked) {
+      const request = new Request(`http://localhost${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      });
+      const response = await (method === "GET" ? GET : POST)({ request });
+      expect(response.status, `${method} ${path}`).toBe(404);
+    }
+  });
+
+  test("preserves sign-in, sign-out, change-password, and oauth2 endpoints", async () => {
+    const { POST } = authHandlers();
+    const { user, headers } = await signInAs("member");
+    const signIn = await POST({
+      request: new Request(
+        `${process.env.BETTER_AUTH_URL}/api/auth/sign-in/email`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: user.email, password: TEST_PASSWORD }),
+        },
+      ),
+    });
+    expect(signIn.status).toBe(200);
+
+    const changePassword = await POST({
+      request: new Request(
+        `${process.env.BETTER_AUTH_URL}/api/auth/change-password`,
+        {
+          method: "POST",
+          headers: new Headers([
+            ...headers,
+            ["content-type", "application/json"],
+          ]),
+          body: JSON.stringify({
+            currentPassword: "wrong-password",
+            newPassword: "new-correct-horse-battery",
+          }),
+        },
+      ),
+    });
+    expect(changePassword.status).not.toBe(404);
+
+    const signOut = await POST({
+      request: new Request(`${process.env.BETTER_AUTH_URL}/api/auth/sign-out`, {
+        method: "POST",
+        headers,
+      }),
+    });
+    expect(signOut.status).toBe(200);
+
+    const oauthToken = await POST({
+      request: new Request(
+        `${process.env.BETTER_AUTH_URL}/api/auth/oauth2/token`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: "grant_type=client_credentials",
+        },
+      ),
+    });
+    expect(oauthToken.status).not.toBe(404);
+  });
+
+  test("strips impersonate from the admin role", async () => {
+    const instance = await auth();
+    const allowed = await instance.api.userHasPermission({
+      body: { role: "admin", permissions: { user: ["impersonate"] } },
+    });
+    expect(allowed.success).toBe(false);
+    const manage = await instance.api.userHasPermission({
+      body: { role: "admin", permissions: { user: ["create"] } },
+    });
+    expect(manage.success).toBe(true);
+  });
+});
 
 describe("personal account", () => {
   test("a user changes their own password and revokes other sessions", async () => {

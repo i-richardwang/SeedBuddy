@@ -18,10 +18,7 @@ import { Absent } from "../../ui/Absent";
 import { isOvertaken } from "../../ui/errors";
 import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import { found } from "../../ui/found";
-import {
-  type AsyncAction,
-  useAsyncAction,
-} from "../../ui/hooks/useAsyncAction";
+import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { Alert } from "../../ui/kit/Alert";
 import { Button } from "../../ui/kit/Button";
@@ -87,7 +84,7 @@ export function EnterManualReadingsDialog(props: {
 }
 
 function ManualReadingsSession({
-  experiment,
+  experiment: { id: experiment, modelId, measurement },
   observation,
   treatments,
   entry,
@@ -104,57 +101,14 @@ function ManualReadingsSession({
   afterClose: () => void;
 }) {
   const action = useAsyncAction({ report: "inline" });
+  const loading = useAsyncAction();
   const singleUnit = treatments.length === 1 && entry.rows.length === 1;
-  return (
-    <FormDialog
-      open={open}
-      onClose={onClose}
-      afterClose={afterClose}
-      title={m.manual_readings_title({
-        observation: observationLabel(observation),
-      })}
-      okText={m.manual_readings_save()}
-      formId={FORM_ID}
-      busy={action.busy}
-      width={singleUnit ? undefined : "wide"}
-    >
-      <ManualReadingsForm
-        experiment={experiment}
-        observation={observation}
-        treatments={treatments}
-        entry={entry}
-        singleUnit={singleUnit}
-        action={action}
-        onDone={onClose}
-      />
-    </FormDialog>
-  );
-}
-
-function ManualReadingsForm({
-  experiment: { id: experiment, modelId, measurement },
-  observation,
-  treatments,
-  entry,
-  singleUnit,
-  action,
-  onDone,
-}: {
-  experiment: Experiment;
-  observation: ExperimentObservation;
-  treatments: readonly Treatment[];
-  entry: ManualEntry;
-  singleUnit: boolean;
-  action: AsyncAction;
-  onDone: () => void;
-}) {
   const classes = requiredManualClasses(measurement, observation);
   // The photograph's reading sums these, which are fewer than the classes entered on some days.
   const photographedClasses = countedClassesLabel(
     measurement.numeratorClasses,
     modelId,
   );
-  const loading = useAsyncAction();
   const [shown, setShown] = useState(entry.treatment);
   const [read, setRead] = useState<ReadonlyMap<string, ManualEntryRow[]>>(
     () => new Map([[entry.treatment, entry.rows]]),
@@ -277,218 +231,233 @@ function ManualReadingsForm({
   const soleWithdrawn = sole && drafts.get(sole.unit.id)?.withdrawn;
 
   return (
-    <Form
-      id={FORM_ID}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const checked = manualReadingEntries(classes, drafts);
-        setIncomplete(checked.incomplete);
-        if (checked.incomplete.length > 0) return;
-        if (checked.entries.length === 0) {
-          onDone();
-          return;
-        }
-        void action
-          .run(
-            () =>
-              updateManualReadings({
-                data: {
-                  experiment,
-                  observation: observation.id,
-                  readings: checked.entries,
-                },
-              }),
-            m.manual_readings_not_saved(),
-            {
-              onSuccess: onDone,
-            },
-          )
-          .then((result) =>
-            setOvertaken(!result.ok && isOvertaken(result.error)),
-          );
-      }}
+    <FormDialog
+      open={open}
+      onClose={onClose}
+      afterClose={afterClose}
+      title={m.manual_readings_title({
+        observation: observationLabel(observation),
+      })}
+      okText={m.manual_readings_save()}
+      okDisabled={changed.length > 0}
+      formId={FORM_ID}
+      busy={action.busy}
+      width={singleUnit ? undefined : "wide"}
     >
-      <Text as="p" size="xs" type="secondary">
-        {m.manual_readings_description()}
-      </Text>
-      {action.error ? (
-        <Alert
-          type="error"
-          {...action.error}
-          action={overtaken ? loadLatest : undefined}
-        />
-      ) : null}
-      {changed.length > 0 && !overtaken ? (
-        <Alert
-          type="warning"
-          title={m.manual_readings_changed({
-            units: formatList(changed.map(({ code }) => code)),
-          })}
-          description={m.manual_readings_changed_description()}
-          action={loadLatest}
-        />
-      ) : null}
-      {incomplete.length > 0 ? (
-        <Alert
-          type="error"
-          title={m.manual_readings_incomplete({
-            units: formatList(
-              incomplete.map((unit) => codeOf.get(unit) ?? unit),
-            ),
-          })}
-        />
-      ) : null}
-      {sole ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-            <div className="flex items-center gap-2">
-              <Text as="span" weight="medium">
-                {sole.unit.code}
-              </Text>
-              {sole.photographed ? (
-                <Text
-                  as="span"
-                  size="xs"
-                  type="tertiary"
-                  className="tabular-nums"
-                >
-                  {m.manual_readings_from_photo({
-                    classes: photographedClasses,
-                    count: formatCount(sole.photographed.count),
-                  })}
-                </Text>
-              ) : null}
-              {soleWithdrawn ? <WithdrawnTag /> : null}
-            </div>
-            {canWithdraw(drafts, sole) ? (
-              <Button
-                type="text"
-                size="small"
-                icon={soleWithdrawn ? Undo2 : Eraser}
-                disabled={action.busy}
-                onClick={() => withdraw(sole, !soleWithdrawn)}
-              >
-                {soleWithdrawn ? m.unit_manual_keep() : m.unit_manual_clear()}
-              </Button>
-            ) : null}
-          </div>
-          {classes.map((name) => (
-            <Form.Field
-              key={name}
-              layout="horizontal"
-              label={classLabel(name, modelId)}
-            >
-              {numberInput(sole, name, { className: "w-28" })}
-            </Form.Field>
-          ))}
-        </div>
-      ) : (
-        <Table
-          aria-label={m.manual_readings_label()}
-          size="small"
-          toolbar={
-            treatments.length > 1 ? (
-              <Select
-                aria-label={m.treatment_label()}
-                className="max-w-52"
-                popupWidth="content"
-                size="small"
-                disabled={action.busy || loading.busy}
-                options={treatments.map((item) => ({
-                  value: item.id,
-                  label: <TreatmentName treatment={item} />,
-                }))}
-                value={shown}
-                onChange={show}
-              />
-            ) : undefined
+      <Form
+        id={FORM_ID}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (changed.length > 0) return;
+          const checked = manualReadingEntries(classes, drafts);
+          setIncomplete(checked.incomplete);
+          if (checked.incomplete.length > 0) return;
+          if (checked.entries.length === 0) {
+            onClose();
+            return;
           }
-        >
-          <TableHeader>
-            <tr>
-              <TableHead fixed="start" className="min-w-24 whitespace-nowrap">
-                {m.experiment_column_unit()}
-              </TableHead>
-              {classes.map((name) => (
-                <TableHead key={name} className="min-w-28">
-                  {classLabel(name, modelId)}
-                </TableHead>
-              ))}
-              <TableHead className="min-w-24" numeric>
-                {m.manual_readings_column_photograph({
-                  classes: photographedClasses,
-                })}
-              </TableHead>
-              <TableHead className="w-12">
-                <span className="sr-only">{m.column_actions()}</span>
-              </TableHead>
-            </tr>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => {
-              const { unit, photographed } = row;
-              const withdrawn = drafts.get(unit.id)?.withdrawn ?? false;
-              const hasIssue = incompleteSet.has(unit.id);
-              return (
-                <TableRow key={unit.id}>
-                  <TableCell
-                    fixed="start"
-                    cellSlot="title"
-                    className="whitespace-nowrap"
-                  >
-                    <Text
-                      as="span"
-                      type={hasIssue ? "error" : undefined}
-                      weight={hasIssue ? "medium" : undefined}
-                    >
-                      {unit.code}
-                    </Text>
-                    {withdrawn ? <WithdrawnTag /> : null}
-                    {changedSet.has(unit.id) ? (
-                      <Tag color="error" size="small" className="ms-2">
-                        {m.manual_readings_changed_tag()}
-                      </Tag>
-                    ) : null}
-                  </TableCell>
-                  {classes.map((name) => (
-                    <TableCell key={name}>
-                      {numberInput(row, name, {
-                        className: "w-24",
-                        size: "small",
-                      })}
-                    </TableCell>
-                  ))}
-                  <TableCell numeric>
-                    <Text as="span" type="tertiary" className="tabular-nums">
-                      {photographed ? (
-                        formatCount(photographed.count)
-                      ) : (
-                        <Absent />
-                      )}
-                    </Text>
-                  </TableCell>
-                  <TableCell>
-                    {canWithdraw(drafts, row) ? (
-                      <ActionIcon
-                        icon={withdrawn ? Undo2 : Eraser}
-                        size="small"
-                        disabled={action.busy}
-                        title={
-                          withdrawn
-                            ? m.manual_readings_keep({ unit: unit.code })
-                            : m.manual_readings_clear({ unit: unit.code })
-                        }
-                        onClick={() => withdraw(row, !withdrawn)}
-                      />
-                    ) : null}
-                  </TableCell>
-                </TableRow>
-              );
+          void action
+            .run(
+              () =>
+                updateManualReadings({
+                  data: {
+                    experiment,
+                    observation: observation.id,
+                    readings: checked.entries,
+                  },
+                }),
+              m.manual_readings_not_saved(),
+              {
+                onSuccess: onClose,
+              },
+            )
+            .then((result) =>
+              setOvertaken(!result.ok && isOvertaken(result.error)),
+            );
+        }}
+      >
+        <Text as="p" size="xs" type="secondary">
+          {m.manual_readings_description()}
+        </Text>
+        {action.error ? (
+          <Alert
+            type="error"
+            {...action.error}
+            action={overtaken ? loadLatest : undefined}
+          />
+        ) : null}
+        {changed.length > 0 && !overtaken ? (
+          <Alert
+            type="warning"
+            title={m.manual_readings_changed({
+              units: formatList(changed.map(({ code }) => code)),
             })}
-          </TableBody>
-        </Table>
-      )}
-    </Form>
+            description={m.manual_readings_changed_description()}
+            action={loadLatest}
+          />
+        ) : null}
+        {incomplete.length > 0 ? (
+          <Alert
+            type="error"
+            title={m.manual_readings_incomplete({
+              units: formatList(
+                incomplete.map((unit) => codeOf.get(unit) ?? unit),
+              ),
+            })}
+          />
+        ) : null}
+        {sole ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+              <div className="flex items-center gap-2">
+                <Text as="span" weight="medium">
+                  {sole.unit.code}
+                </Text>
+                {sole.photographed ? (
+                  <Text
+                    as="span"
+                    size="xs"
+                    type="tertiary"
+                    className="tabular-nums"
+                  >
+                    {m.manual_readings_from_photo({
+                      classes: photographedClasses,
+                      count: formatCount(sole.photographed.count),
+                    })}
+                  </Text>
+                ) : null}
+                {soleWithdrawn ? <WithdrawnTag /> : null}
+              </div>
+              {canWithdraw(drafts, sole) ? (
+                <Button
+                  type="text"
+                  size="small"
+                  icon={soleWithdrawn ? Undo2 : Eraser}
+                  disabled={action.busy}
+                  onClick={() => withdraw(sole, !soleWithdrawn)}
+                >
+                  {soleWithdrawn ? m.unit_manual_keep() : m.unit_manual_clear()}
+                </Button>
+              ) : null}
+            </div>
+            {classes.map((name) => (
+              <Form.Field
+                key={name}
+                layout="horizontal"
+                label={classLabel(name, modelId)}
+              >
+                {numberInput(sole, name, { className: "w-28" })}
+              </Form.Field>
+            ))}
+          </div>
+        ) : (
+          <Table
+            aria-label={m.manual_readings_label()}
+            size="small"
+            toolbar={
+              treatments.length > 1 ? (
+                <Select
+                  aria-label={m.treatment_label()}
+                  className="max-w-52"
+                  popupWidth="content"
+                  size="small"
+                  disabled={action.busy || loading.busy}
+                  options={treatments.map((item) => ({
+                    value: item.id,
+                    label: <TreatmentName treatment={item} />,
+                  }))}
+                  value={shown}
+                  onChange={show}
+                />
+              ) : undefined
+            }
+          >
+            <TableHeader>
+              <tr>
+                <TableHead fixed="start" className="min-w-24 whitespace-nowrap">
+                  {m.experiment_column_unit()}
+                </TableHead>
+                {classes.map((name) => (
+                  <TableHead key={name} className="min-w-28">
+                    {classLabel(name, modelId)}
+                  </TableHead>
+                ))}
+                <TableHead className="min-w-24" numeric>
+                  {m.manual_readings_column_photograph({
+                    classes: photographedClasses,
+                  })}
+                </TableHead>
+                <TableHead className="w-12">
+                  <span className="sr-only">{m.column_actions()}</span>
+                </TableHead>
+              </tr>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => {
+                const { unit, photographed } = row;
+                const withdrawn = drafts.get(unit.id)?.withdrawn ?? false;
+                const hasIssue = incompleteSet.has(unit.id);
+                return (
+                  <TableRow key={unit.id}>
+                    <TableCell
+                      fixed="start"
+                      cellSlot="title"
+                      className="whitespace-nowrap"
+                    >
+                      <Text
+                        as="span"
+                        type={hasIssue ? "error" : undefined}
+                        weight={hasIssue ? "medium" : undefined}
+                      >
+                        {unit.code}
+                      </Text>
+                      {withdrawn ? <WithdrawnTag /> : null}
+                      {changedSet.has(unit.id) ? (
+                        <Tag color="error" size="small" className="ms-2">
+                          {m.manual_readings_changed_tag()}
+                        </Tag>
+                      ) : null}
+                    </TableCell>
+                    {classes.map((name) => (
+                      <TableCell key={name}>
+                        {numberInput(row, name, {
+                          className: "w-24",
+                          size: "small",
+                        })}
+                      </TableCell>
+                    ))}
+                    <TableCell numeric>
+                      <Text as="span" type="tertiary" className="tabular-nums">
+                        {photographed ? (
+                          formatCount(photographed.count)
+                        ) : (
+                          <Absent />
+                        )}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      {canWithdraw(drafts, row) ? (
+                        <ActionIcon
+                          icon={withdrawn ? Undo2 : Eraser}
+                          size="small"
+                          disabled={action.busy}
+                          title={
+                            withdrawn
+                              ? m.manual_readings_keep({ unit: unit.code })
+                              : m.manual_readings_clear({ unit: unit.code })
+                          }
+                          onClick={() => withdraw(row, !withdrawn)}
+                        />
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </Form>
+    </FormDialog>
   );
 }
 

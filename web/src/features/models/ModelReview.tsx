@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { CheckCheck, ListChecks, Play } from "lucide-react";
 import { useState } from "react";
 
+import { clearAdoptableCount } from "../../domain/annotation/read-model";
 import {
   acceptClearSuggestions,
   cancelReviewRun,
@@ -56,7 +57,7 @@ export function ModelReview({
   const confirm = useConfirmDestructive();
   const first = images[0];
   const clearCount = images.reduce(
-    (sum, image) => sum + Math.max(0, image.pendingAiCount - image.needsCheck),
+    (sum, image) => sum + clearAdoptableCount(image),
     0,
   );
   // Retain last open task during the drawer exit transition.

@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 
 import type { SemanticOp } from "../../domain/annotation/changesets";
 import { AnnotationConflictError } from "../../domain/annotation/errors";
+import { ValidationError } from "../../domain/errors";
 import { DEFAULT_MODEL_ANNOTATION } from "../../domain/models/schema";
 import {
   createAnnotationRun,
@@ -1209,4 +1210,64 @@ test("draft conversion supersedes the scan and only confirmed scan members count
   expect((await revertChangeset(rejected.id, "reviewer")).skippedImages).toBe(
     0,
   );
+});
+
+test("invalid box geometry and duplicate box IDs throw ValidationError in changesets and direct saves", async () => {
+  const { ref, db } = await fixture("invalid-geometry");
+  const proposal = await createChangeset(ref.modelId, "invalid", "agent");
+  const baseRevisionId = (await readHead(ref, db))?.revisionId ?? null;
+  await expect(
+    appendChanges(
+      proposal.id,
+      ref.digest,
+      baseRevisionId,
+      [
+        {
+          type: "add",
+          box: {
+            id: "oob",
+            class: "ungerminated",
+            bbox: { x: 99999, y: 0, width: 4, height: 4 },
+          },
+        },
+      ],
+      "agent",
+    ),
+  ).rejects.toBeInstanceOf(ValidationError);
+  await storeAnnotation(ref, [box("src", 2)], null);
+  await expect(
+    appendChanges(
+      proposal.id,
+      ref.digest,
+      (await readHead(ref, db))!.revisionId,
+      [
+        {
+          type: "split",
+          sourceBoxId: "src",
+          boxes: [box("dup", 2), box("dup", 10)],
+        },
+      ],
+      "agent",
+    ),
+  ).rejects.toBeInstanceOf(ValidationError);
+  await expect(
+    storeAnnotation(
+      ref,
+      [box("dup", 2), box("dup", 10)],
+      (await readHead(ref, db))!.revisionId,
+    ),
+  ).rejects.toBeInstanceOf(ValidationError);
+  await expect(
+    storeAnnotation(
+      ref,
+      [
+        {
+          id: "oob",
+          class: "ungerminated",
+          bbox: { x: 99999, y: 0, width: 4, height: 4 },
+        },
+      ],
+      (await readHead(ref, db))!.revisionId,
+    ),
+  ).rejects.toBeInstanceOf(ValidationError);
 });

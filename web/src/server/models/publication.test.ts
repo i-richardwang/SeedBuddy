@@ -220,21 +220,6 @@ test("a late PUT for an expired reservation cannot supply its replacement", asyn
   expect((await openModelWeights(version.id)).size).toBe(weights.length);
 });
 
-test("a legacy reservation with staged weights can register without a second upload", async () => {
-  const m = await model("legacy-staged-weights");
-  const { uploadId } = await prepareModelUpload(m.id, bundle());
-  const key = `model-artifacts/${uploadId}/${contentDigest(weights)}`;
-  await (
-    await database()
-  )
-    .update(modelUploads)
-    .set({ weightsKey: key })
-    .where(eq(modelUploads.id, uploadId));
-  await putImmutableBlob(key, weights);
-  const version = await importModelUpload(uploadId);
-  expect((await openModelWeights(version.id)).size).toBe(weights.length);
-});
-
 test("an unknown upload has its own typed refusal", async () => {
   await expect(
     uploadModelWeights("unknown-upload", weights),

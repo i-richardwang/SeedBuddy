@@ -51,6 +51,7 @@ export {
   UNIT_ORDER,
   type UnitScope,
   type UnitWindow,
+  unitExcludedOn,
 } from "./records";
 export {
   countReleases,

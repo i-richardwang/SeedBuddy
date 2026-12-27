@@ -6,7 +6,6 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +16,7 @@ import type { Point } from "../../domain/annotation/geometry";
 import type { ImageSize } from "../../domain/annotation/schema";
 import type { DishCircle } from "../../domain/images/coverage";
 import { m } from "../../paraglide/messages";
+import { useIsomorphicLayoutEffect } from "../hooks/useIsomorphicLayoutEffect";
 import { ActionIcon } from "../kit/ActionIcon";
 import { Text } from "../kit/Text";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "../kit/Toolbar";
@@ -134,6 +134,9 @@ export function usePanGesture(
     onPointerCancel(event: React.PointerEvent) {
       if (drag?.pointerId === event.pointerId) setDrag(null);
     },
+    onLostPointerCapture(event: React.PointerEvent) {
+      if (drag?.pointerId === event.pointerId) setDrag(null);
+    },
   };
 }
 
@@ -217,7 +220,7 @@ export function ImageViewport({
     [onRelativeChange, frame, size],
   );
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const element = frameRef.current;
     if (!element) return;
     const measure = () =>
@@ -306,6 +309,7 @@ export function ImageViewport({
       onPointerMove={pan.onPointerMove}
       onPointerUp={pan.onPointerUp}
       onPointerCancel={pan.onPointerCancel}
+      onLostPointerCapture={pan.onLostPointerCapture}
     >
       <div
         className="absolute top-0 left-0 origin-top-left"

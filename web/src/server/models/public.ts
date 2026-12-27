@@ -2,7 +2,6 @@ export { prepareDatabase } from "./bootstrap";
 export {
   artifactDigest,
   collectUnreferencedModelWeights,
-  legacyUploadDigest,
   lockModelWeights,
   openModelWeights,
   openUploadRegistration,

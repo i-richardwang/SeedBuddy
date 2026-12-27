@@ -245,6 +245,7 @@ export function confirmModal(config: ConfirmConfig): () => void {
 
 function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
   const { config, id, open } = entry;
+  const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     mountedConfirms.add(id);
@@ -253,6 +254,8 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
     };
   }, [id]);
   const ok = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       const result = config.onOk();
       if (result) {
@@ -260,6 +263,7 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
         await result;
       }
     } catch {
+      busyRef.current = false;
       setBusy(false);
       return;
     }

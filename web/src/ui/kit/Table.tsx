@@ -1,14 +1,9 @@
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { m } from "../../paraglide/messages";
+import { useIsomorphicLayoutEffect } from "../hooks/useIsomorphicLayoutEffect";
 import { Checkbox } from "./Checkbox";
 import { cn } from "./cn";
 import { type DropdownItem, DropdownMenu } from "./DropdownMenu";
@@ -83,12 +78,11 @@ export function Table({
 
 // Computes cumulative sticky inline offsets for pinned columns and tracks horizontal scroll shadows.
 function useFixedColumns() {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const tableRef = useRef<HTMLTableElement>(null);
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  const [table, setTable] = useState<HTMLTableElement | null>(null);
   const [shadow, setShadow] = useState({ start: false, end: false });
 
   const measureScroll = useCallback(() => {
-    const content = contentRef.current;
     if (!content) return;
     const scrolled = Math.abs(content.scrollLeft);
     const start = scrolled > 0;
@@ -98,10 +92,9 @@ function useFixedColumns() {
         ? previous
         : { start, end },
     );
-  }, []);
+  }, [content]);
 
   const place = useCallback(() => {
-    const table = tableRef.current;
     if (!table) return;
     for (const row of table.rows) {
       const cells = [...row.cells];
@@ -119,21 +112,24 @@ function useFixedColumns() {
       }
     }
     measureScroll();
-  }, [measureScroll]);
+  }, [measureScroll, table]);
 
-  useLayoutEffect(place);
+  useIsomorphicLayoutEffect(place);
 
   useEffect(() => {
-    const table = tableRef.current;
-    const content = contentRef.current;
     if (!table || !content) return;
     const observer = new ResizeObserver(place);
     observer.observe(table);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [place]);
+  }, [content, place, table]);
 
-  return { contentRef, onScroll: measureScroll, shadow, tableRef };
+  return {
+    contentRef: setContent,
+    onScroll: measureScroll,
+    shadow,
+    tableRef: setTable,
+  };
 }
 
 export function TableHeader({ className, ...props }: ComponentProps<"thead">) {

@@ -41,7 +41,11 @@ import {
   models,
 } from "../infra/db/schema";
 import { inferenceDemandChanged } from "../infra/demand";
-import { addInboxPhoto, releasePlacedPhotos } from "../photos/public";
+import {
+  addInboxPhoto,
+  addLockedInboxPhotos,
+  releasePlacedPhotos,
+} from "../photos/public";
 import { joinDishes } from "./dishes";
 import { createObservation } from "./observations";
 import {
@@ -168,8 +172,9 @@ export async function assignObservationImages(
 
     const held = await heldPhotos({ experimentId, observationId }, unitIds, db);
     refuseOvertaken(assignments, held, units);
+    const assignedDigests = new Set(digests);
     const displaced = [...held.values()].filter(
-      ({ digest }) => !digests.includes(digest),
+      ({ digest }) => !assignedDigests.has(digest),
     );
     // In one order with every other writer, the photos on their way to the inbox included.
     const touched = [...digests, ...displaced.map(({ digest }) => digest)];
@@ -233,7 +238,7 @@ export async function assignObservationImages(
     corpusSyncChanged(db);
     if (owner) {
       await releasePlacedPhotos(owner, digests, db);
-      for (const photo of displaced) await addInboxPhoto(owner, photo, db);
+      await addLockedInboxPhotos(owner, displaced, db);
     }
     // Unclear status is keyed by image digest, so it persists if the image is moved.
     await markImagesUnclear(

@@ -157,7 +157,7 @@ export function reduceEditing(
         },
       };
     case "discard":
-      return { ...state, draft: null, selectedId: null };
+      return { ...state, draft: null, stored: null, selectedId: null };
     case "select":
       return { ...state, selectedId: action.id };
     case "activeClass":

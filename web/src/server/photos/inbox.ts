@@ -40,6 +40,30 @@ export async function addInboxPhoto(
   });
 }
 
+/** Caller must lock and verify all image digests before calling. */
+export async function addLockedInboxPhotos(
+  ownerId: string,
+  photos: readonly InboxPhotoInput[],
+  db: Executor,
+): Promise<void> {
+  if (photos.length === 0) return;
+  const addedAt = await operationTime(db);
+  for (const batch of queryBatches(photos))
+    await db
+      .insert(photoInbox)
+      .values(
+        batch.map(({ digest, filename }) => ({
+          ownerId,
+          imageId: digest,
+          filename,
+          addedAt,
+        })),
+      )
+      .onConflictDoNothing({
+        target: [photoInbox.ownerId, photoInbox.imageId],
+      });
+}
+
 export async function releasePlacedPhotos(
   owner: string,
   digests: string[],

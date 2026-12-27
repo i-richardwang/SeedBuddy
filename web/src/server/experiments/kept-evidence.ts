@@ -6,9 +6,8 @@ import type { ImageAnalysisState } from "../../domain/experiments/schema";
 import { dishCircleSql } from "../images/public";
 import {
   atFreshOutcome,
+  detectionIsShown,
   effectiveExperimentVersion,
-  taskHasFailed,
-  versionCanInfer,
 } from "../inference/public";
 import type { Executor } from "../infra/db/client";
 import {
@@ -42,7 +41,7 @@ export async function keepLiveEvidence(
   db: Executor,
 ): Promise<void> {
   // The same detection the experiment shows: none while the latest attempt at the photograph failed.
-  const shown = sql`${inferenceOutcomes.imageId} is not null and not (${versionCanInfer()} and ${taskHasFailed()})`;
+  const shown = detectionIsShown(sql`${inferenceOutcomes.imageId} is not null`);
   await db.insert(kept).select(
     db
       .select({

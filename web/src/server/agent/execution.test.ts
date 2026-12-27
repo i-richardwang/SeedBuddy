@@ -9,8 +9,9 @@ import { models } from "../infra/db/schema";
 import { createModel } from "../models/public";
 import { readModel } from "../models/registry";
 import { signInAs } from "../testing/auth";
+import { observeImages } from "../testing/experiments";
 import { type AgentOperation, command, query } from "./definition";
-import { executeAgentOperation } from "./execution";
+import { executeAgentOperation, executeAgentTool } from "./execution";
 import { agentOperations } from "./operations";
 import { failure } from "./testing";
 
@@ -312,4 +313,41 @@ test("queries and service-owned commands receive the acting account and no opera
     ok: true,
     output: null,
   });
+});
+
+test("invalid annotation geometry in changeset-append returns invalid_request, not internal_error", async () => {
+  const observed = await observeImages("Agent geometry validation", [
+    "agent-geom-1",
+  ]);
+  const created = await executeAgentTool(
+    "changeset-create",
+    { model: observed.version.modelId, title: "Bad box" },
+    account,
+  );
+  expect(created.ok).toBe(true);
+  if (!created.ok) return;
+  const { changesetId } = created.output as { changesetId: string };
+  const appended = await executeAgentTool(
+    "changeset-append",
+    {
+      changesetId,
+      digest: observed.digests[0]!,
+      baseRevisionId: null,
+      ops: [
+        {
+          type: "add",
+          box: {
+            id: "oob",
+            class: observed.version.classes[0]!,
+            bbox: { x: 99999, y: 0, width: 4, height: 4 },
+          },
+        },
+      ],
+    },
+    account,
+  );
+  expect(failure(appended).code).toBe("invalid_request");
+  expect(failure(appended).message).toContain(
+    "Bounding box exceeds image bounds",
+  );
 });

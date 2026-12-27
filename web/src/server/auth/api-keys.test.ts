@@ -47,6 +47,22 @@ describe("API keys", () => {
       { user: user.id, client: issued.id, scopes: ["models"] },
     );
     expect(
+      await apiKeyPrincipal(
+        new Request("http://workbench/api/agent/list-experiments", {
+          headers: { authorization: `bearer ${issued.secret}` },
+        }),
+        "models",
+      ),
+    ).toEqual({ user: user.id, client: issued.id, scopes: ["models"] });
+    expect(
+      await apiKeyPrincipal(
+        new Request("http://workbench/api/agent/list-experiments", {
+          headers: { authorization: `BEARER   ${issued.secret}  ` },
+        }),
+        "models",
+      ),
+    ).toEqual({ user: user.id, client: issued.id, scopes: ["models"] });
+    expect(
       await apiKeyPrincipal(requestWith(issued.secret), "experiments"),
     ).toBeNull();
     expect(await apiKeyPrincipal(requestWith(null), "models")).toBeNull();

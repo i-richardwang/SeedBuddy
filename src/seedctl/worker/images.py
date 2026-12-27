@@ -113,12 +113,22 @@ class ImageCache:
             return
         # Sort by mtime to reflect cross-process access; Timsort preserves in-process LRU
         # order when filesystem mtime granularity ties.
-        idle = [digest for digest in self._sizes if digest not in self._pins]
-        idle.sort(key=lambda digest: self.path(digest).stat().st_mtime)
-        for digest in idle:
+        timed: list[tuple[float, str]] = []
+        for digest in list(self._sizes):
+            if digest in self._pins:
+                continue
+            try:
+                timed.append((self.path(digest).stat().st_mtime, digest))
+            except FileNotFoundError:
+                total -= self._sizes.pop(digest)
+        timed.sort(key=lambda entry: entry[0])
+        for _mtime, digest in timed:
             if total <= self.budget_bytes:
                 break
-            self.path(digest).unlink()
+            try:
+                self.path(digest).unlink()
+            except FileNotFoundError:
+                pass
             total -= self._sizes.pop(digest)
 
     def _touch(self, digest: str) -> bool:

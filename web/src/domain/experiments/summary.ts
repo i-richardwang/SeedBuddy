@@ -2,12 +2,12 @@ import { denominatorGap } from "./analysis";
 import { cellValue, compositionChanges } from "./composition";
 import { rateKind } from "./measurement";
 import type {
+  DesignObservation,
   ExperimentDesign,
   ExperimentSummary,
   SheetRow,
   TreatmentDaySummary,
 } from "./read-model";
-import type { ExperimentObservation } from "./schema";
 import { type SummaryMeasure, statistic } from "./statistic";
 
 export function summaryCell(
@@ -35,7 +35,7 @@ export function summaryMeasure(
 function treatmentSummary(
   treatment: string,
   rows: readonly SheetRow[],
-  observations: readonly ExperimentObservation[],
+  observations: readonly DesignObservation[],
 ): TreatmentDaySummary[] {
   const change = {
     count: compositionChanges(rows, observations, "count"),

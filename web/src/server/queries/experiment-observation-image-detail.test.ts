@@ -288,4 +288,14 @@ test("retired versions suppress failed task alerts, and archived experiments fre
       (item) => item.experiment.id === experiment.id,
     )?.pendingAiImages,
   ).toBe(0);
+  const archivedBeforeRetire = await experimentObservationImageDetail(ref);
+  expect(archivedBeforeRetire).toMatchObject({
+    effectiveVersionId: runnable.id,
+    canInfer: false,
+  });
+  const replacement = await registerTrainedVersion(version.modelId, "yolo-v3");
+  await setCurrentVersion({ model: version.modelId, version: replacement.id });
+  await retireModelVersion({ model: version.modelId, version: runnable.id });
+  const archivedAfterRetire = await experimentObservationImageDetail(ref);
+  expect(archivedAfterRetire).toEqual(archivedBeforeRetire);
 });

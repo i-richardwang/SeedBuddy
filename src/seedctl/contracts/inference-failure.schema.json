@@ -1,0 +1,29 @@
+{
+  "$id": "https://seedbuddy.local/contracts/inference-failure.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "transport",
+        "execution",
+        "invalid_input",
+        "interrupted",
+        "timeout",
+        "lease_expired",
+        "session_replaced"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "additionalProperties": false
+}

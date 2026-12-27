@@ -182,6 +182,80 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert.ok(body.querySelector("[data-empty]"), "the empty state shows");
   },
 
+  async tableEmptyToRowsResizeObserver() {
+    const { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } =
+      await import("../src/ui/kit/Table");
+    const observed: Element[] = [];
+    let disconnected = 0;
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "ResizeObserver",
+    );
+    class TrackingResizeObserver {
+      observe(target: Element) {
+        observed.push(target);
+      }
+      unobserve() {}
+      disconnect() {
+        disconnected += 1;
+      }
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", {
+      configurable: true,
+      writable: true,
+      value: TrackingResizeObserver,
+    });
+    try {
+      function List({ rows }: { rows: string[] }) {
+        return (
+          <Table
+            aria-label="Letters"
+            empty={
+              rows.length === 0 ? <p data-empty="">Nothing yet</p> : undefined
+            }
+          >
+            <TableHeader>
+              <tr>
+                <TableHead fixed="start">Letter</TableHead>
+              </tr>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row}>
+                  <TableCell cellSlot="title" fixed="start">
+                    {row}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        );
+      }
+      await render(<List rows={[]} />);
+      assert.equal(observed.length, 0, "empty table observes nothing");
+      await render(<List rows={["a"]} />);
+      assert.equal(
+        observed.some((el) => el.tagName === "TABLE"),
+        true,
+        "transitioning empty -> rows attaches ResizeObserver to the table",
+      );
+      assert.equal(
+        observed.some((el) => el.classList.contains("ui-table-content")),
+        true,
+        "transitioning empty -> rows attaches ResizeObserver to the scroll container",
+      );
+      await render(<List rows={[]} />);
+      assert.ok(
+        disconnected >= 1,
+        "returning to empty disconnects the ResizeObserver",
+      );
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, "ResizeObserver", originalDescriptor);
+      }
+    }
+  },
+
   async form() {
     const { Form } = await import("../src/ui/kit/Form");
     const { Input } = await import("../src/ui/kit/Input");
@@ -512,9 +586,25 @@ const scenarios: Record<string, () => Promise<void>> = {
 };
 
 const name = process.argv[2] ?? "";
-const scenario = scenarios[name];
-assert.ok(scenario, `unknown scenario ${name}`);
-await scenario();
-await unmount();
-console.log(`kit ${name} behaves`);
+if (name === "all") {
+  for (const [scenarioName, run] of Object.entries(scenarios)) {
+    await run();
+    // Unmount tree and clear any portals left outside the root mount before the next scenario.
+    await render(null);
+    const mount = body.firstElementChild;
+    while (body.childElementCount > 1) {
+      const last = body.lastElementChild;
+      if (last && last !== mount) last.remove();
+    }
+    console.log(`kit ${scenarioName} behaves`);
+  }
+  await unmount();
+  console.log("kit all behaves");
+} else {
+  const scenario = scenarios[name];
+  assert.ok(scenario, `unknown scenario ${name}`);
+  await scenario();
+  await unmount();
+  console.log(`kit ${name} behaves`);
+}
 process.exit(0);

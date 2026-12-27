@@ -1,0 +1,2 @@
+CREATE INDEX "training_record_train_images_image_idx" ON "training_record_train_images" USING btree ("image_id");--> statement-breakpoint
+ALTER TABLE "training_record_train_images" ADD CONSTRAINT "training_record_train_images_image_id_check" CHECK ("training_record_train_images"."image_id" ~ '^[0-9a-f]{64}$');

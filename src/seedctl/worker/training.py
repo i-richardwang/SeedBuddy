@@ -89,11 +89,20 @@ class TrainingClient:
         )
         self.worker.require_current_session(response)
 
-    def download_image(self, claim: TrainingClaim, digest: str) -> bytes:
+    def download_image(
+        self,
+        claim: TrainingClaim,
+        digest: str,
+        *,
+        deadline: float | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> bytes:
         response = self.worker.request(
             "GET",
             f"api/worker/training/runs/{claim.run_id}/images/{digest}",
             headers=self.worker.attempt_headers(claim.attempt),
+            deadline=deadline,
+            cancelled=cancelled,
         )
         self.worker.require_current_session(response)
         return response.content
@@ -156,9 +165,19 @@ def materialize_snapshot(
         return dataset
     snapshot = client.fetch_snapshot(claim)
     started = time.monotonic()
+
+    def fetch(digest: str) -> bytes:
+        if cancelled():
+            raise YoloTrainingInterruptedError("training interrupted")
+        return client.download_image(
+            claim,
+            digest,
+            cancelled=cancelled,
+        )
+
     with images.holding(
         (image.digest for image in snapshot.images),
-        lambda digest: client.download_image(claim, digest),
+        fetch,
     ) as pending:
         dataset_images: list[DatasetImage] = []
         for image in snapshot.images:

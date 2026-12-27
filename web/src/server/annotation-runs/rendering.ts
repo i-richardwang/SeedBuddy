@@ -262,8 +262,10 @@ export async function markCrop(
     label: `${index + 1} ${name}`,
     color: classColor(classes, name).hex,
   }));
-  return sharp(bytes)
-    .composite([{ input: overlay(crop.width, crop.height, numbered) }])
-    .png()
-    .toBuffer();
+  return renderRegion(() =>
+    sharp(bytes)
+      .composite([{ input: overlay(crop.width, crop.height, numbered) }])
+      .png()
+      .toBuffer(),
+  );
 }

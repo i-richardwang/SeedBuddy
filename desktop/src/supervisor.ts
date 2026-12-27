@@ -78,6 +78,7 @@ export class Supervisor {
   // Fencing counter that invalidates queued exit handlers when control intent or process lifecycle changes.
   #revision = 0;
   #closed = false;
+  #closing: Promise<void> | null = null;
   readonly #passes = new Serial();
   #abort = new AbortController();
   #cancelRetry: (() => void) | null = null;
@@ -104,24 +105,30 @@ export class Supervisor {
   }
 
   async setServing(serving: boolean): Promise<void> {
-    if (this.#closed) return;
+    if (this.#closed || this.#closing !== null) return;
     this.#supersede();
     await Promise.all([this.#save({ serving }), this.reconcile()]);
   }
 
   /** Re-attempts enrollment after window navigation in case the user signed in. */
   navigated(): void {
-    if (this.#settings.serving && !this.#settings.enrolled)
+    if (
+      !this.#closed &&
+      this.#closing === null &&
+      this.#settings.serving &&
+      !this.#settings.enrolled
+    )
       void this.reconcile();
   }
 
   async rememberOwner(ownerId: string): Promise<void> {
-    if (this.#closed || !this.#settings.enrolled) return;
+    if (this.#closed || this.#closing !== null || !this.#settings.enrolled)
+      return;
     await this.#save({ ownerId });
   }
 
   async switchAccount(ownerId: string): Promise<void> {
-    if (this.#closed) return;
+    if (this.#closed || this.#closing !== null) return;
     const intent = this.#supersede();
     await this.#passes.run(async () => {
       if (intent !== this.#intent) return;
@@ -145,11 +152,21 @@ export class Supervisor {
     return this.#passes.run(() => this.#update());
   }
 
-  async close(): Promise<void> {
-    this.#closed = true;
+  close(): Promise<void> {
+    if (this.#closed) return Promise.resolve();
+    if (this.#closing !== null) return this.#closing;
     this.#supersede();
-    await this.#stop();
-    await this.#passes.run(async () => {});
+    const closing = (async () => {
+      try {
+        await this.#stop();
+        await this.#passes.run(async () => {});
+        this.#closed = true;
+      } finally {
+        this.#closing = null;
+      }
+    })();
+    this.#closing = closing;
+    return closing;
   }
 
   #supersede(): number {
@@ -173,7 +190,7 @@ export class Supervisor {
   }
 
   #show(phase: Phase): void {
-    if (this.#closed) return;
+    if (this.#closed || this.#closing !== null) return;
     this.#phase = phase;
     this.#onPhase(phase);
   }
@@ -194,7 +211,7 @@ export class Supervisor {
   async #reconcile(): Promise<void> {
     this.#cancelRetry?.();
     this.#cancelRetry = null;
-    if (this.#closed) return;
+    if (this.#closed || this.#closing !== null) return;
     const signal = this.#begin();
     try {
       if (!this.#settings.serving) {
@@ -333,6 +350,7 @@ export class Supervisor {
     const running = this.#running;
     if (
       this.#closed ||
+      this.#closing !== null ||
       running === null ||
       running.draining ||
       running.stopping
@@ -341,7 +359,13 @@ export class Supervisor {
     const signal = this.#begin();
     const shipped = await this.#ports.describe(signal).catch(() => null);
     if (shipped === null || shipped.id === running.runtimeId) return;
-    if (signal.aborted || this.#closed || this.#running !== running) return;
+    if (
+      signal.aborted ||
+      this.#closed ||
+      this.#closing !== null ||
+      this.#running !== running
+    )
+      return;
     running.draining = true;
     this.#ports.drain();
   }
@@ -359,7 +383,8 @@ export class Supervisor {
     drained: boolean,
     revision: number,
   ): Promise<void> {
-    if (this.#closed || revision !== this.#revision) return;
+    if (this.#closed || this.#closing !== null || revision !== this.#revision)
+      return;
     if (drained && status?.state === "stopped") {
       await this.#reconcile();
       return;
@@ -368,7 +393,12 @@ export class Supervisor {
       // Stay disabled until the user explicitly re-enables serving.
       case "unenrolled":
         await this.#save({ serving: false });
-        if (this.#closed || revision !== this.#revision) return;
+        if (
+          this.#closed ||
+          this.#closing !== null ||
+          revision !== this.#revision
+        )
+          return;
         this.#show({ kind: "removed" });
         return;
       case "suspended":

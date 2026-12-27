@@ -13,7 +13,11 @@ import {
 import { maintainInferenceTasks, readInferenceTask } from "../inference/public";
 import { database } from "../infra/db/client";
 import { modelSamples } from "../infra/db/schema";
-import { createModel, setCurrentVersion } from "../models/public";
+import {
+  createModel,
+  retireModelVersion,
+  setCurrentVersion,
+} from "../models/public";
 import { agentProposal } from "../testing/annotation";
 import { snapshotImages } from "../testing/corpus";
 import {
@@ -26,7 +30,11 @@ import {
 } from "../testing/experiments";
 import { countedInstances, countedResult } from "../testing/images";
 import { seedDetectionResult } from "../testing/inference";
-import { registerTrainedVersion, singleClassVersion } from "../testing/models";
+import {
+  registerTrainedVersion,
+  singleClassVersion,
+  trainedVersion,
+} from "../testing/models";
 import { ULTRALYTICS_RUNTIME } from "../testing/workers";
 import { experimentPage } from "./experiment-page";
 import { listExperimentOverviews } from "./list-experiment-overviews";
@@ -492,4 +500,14 @@ test("a version is not scored on another photograph of a dish either one trained
     { "A-1": "leak-candidate-day1-b" },
   ]);
   expect(await scored()).toBe(heldOut.length - 2);
+});
+
+test("versionImpactDetail rejects retired versions", async () => {
+  const version = await trainedVersion("impact-retired");
+  const next = await registerTrainedVersion(version.modelId, "impact-next");
+  await setCurrentVersion({ model: version.modelId, version: next.id });
+  await retireModelVersion({ model: version.modelId, version: version.id });
+  await expect(
+    versionImpactDetail(version.modelId, version.id),
+  ).rejects.toMatchObject({ code: "model_version_not_found" });
 });

@@ -1,8 +1,18 @@
-import { blobExists, putImmutableBlob } from "./store";
+import {
+  type BlobStore,
+  blobExists,
+  putImmutableBlob,
+  SweptBlobError,
+} from "./store";
 
 const ATTEMPTS = 3;
 
-class SweptBlobError extends Error {}
+type RootedBlobStore = Pick<BlobStore, "putImmutable" | "exists">;
+
+const defaultStore: RootedBlobStore = {
+  putImmutable: putImmutableBlob,
+  exists: blobExists,
+};
 
 /**
  * Stores a blob and commits the row that roots it. The upload stays outside the transaction, so
@@ -14,12 +24,13 @@ export async function storeRootedBlob<T>(
   key: string,
   contents: Uint8Array,
   commit: (confirm: () => Promise<void>) => Promise<T>,
+  store: RootedBlobStore = defaultStore,
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
-    await putImmutableBlob(key, contents);
     try {
+      await store.putImmutable(key, contents);
       return await commit(async () => {
-        if (!(await blobExists(key)))
+        if (!(await store.exists(key)))
           throw new SweptBlobError(`Blob ${key} was swept before its commit`);
       });
     } catch (error) {

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { createSingleFlight } from "../../lib/async/work";
 import { expectedFraming } from "../images/public";
 import { type Executor, operationTime, transaction } from "../infra/db/client";
 import { inferenceTasks, modelVersions } from "../infra/db/schema";
@@ -76,6 +77,7 @@ export async function materializeInferenceDemand(
 const instant = (suppliedAt = new Date()) => suppliedAt.getTime();
 
 let lastScan: { revision: number; at: number } | undefined;
+const singleFlightRefresh = createSingleFlight<void>();
 
 /** Scans every active experiment and corpus, whether or not anything changed. */
 export async function scanInferenceDemand(suppliedAt?: Date): Promise<void> {
@@ -84,7 +86,13 @@ export async function scanInferenceDemand(suppliedAt?: Date): Promise<void> {
   await transaction(async (db) =>
     materializeInferenceDemand(await operationTime(db, suppliedAt), db),
   );
-  lastScan = scan;
+  if (
+    lastScan === undefined ||
+    scan.revision > lastScan.revision ||
+    (scan.revision === lastScan.revision && scan.at > lastScan.at)
+  ) {
+    lastScan = scan;
+  }
 }
 
 /**
@@ -94,10 +102,14 @@ export async function scanInferenceDemand(suppliedAt?: Date): Promise<void> {
 export async function refreshInferenceDemand(
   suppliedAt?: Date,
 ): Promise<boolean> {
-  if (lastScan?.revision === inferenceDemandRevision()) {
+  const targetRevision = inferenceDemandRevision();
+  if (lastScan?.revision === targetRevision) {
     const age = instant(suppliedAt) - lastScan.at;
     if (age >= 0 && age < INFERENCE_DEMAND_MAX_AGE_SECONDS * 1000) return false;
   }
-  await scanInferenceDemand(suppliedAt);
+  await singleFlightRefresh("refresh", () => scanInferenceDemand(suppliedAt));
+  if (lastScan === undefined || lastScan.revision < targetRevision) {
+    await singleFlightRefresh("refresh", () => scanInferenceDemand(suppliedAt));
+  }
   return true;
 }

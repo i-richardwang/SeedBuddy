@@ -131,7 +131,7 @@ export function ImageSubject({
   const [locked, setEditLocked] = useEditLocked(!pending && review.complete);
   const decision = useAsyncAction();
   const session = useImageSession({ review, model });
-  const busy = session.saving !== null || decision.busy;
+  const busy = session.saving !== null || session.saveBusy || decision.busy;
   const [state, dispatch] = useReducer(reduceWorkbench, OPEN_CANVAS);
   const view = projectWorkbench(state, {
     locked,

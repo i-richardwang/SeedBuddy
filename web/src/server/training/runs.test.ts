@@ -1038,3 +1038,125 @@ test("only the sender or an admin can interrupt an owned run", async () => {
     ).state.status,
   ).toBe("cancelled");
 });
+
+test("concurrent resume and start serialize cleanly with conflict errors", async () => {
+  const modelId = await trainingModel("resume-race");
+  const first = await createTrainingRun(
+    modelId,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  await controlTrainingRun(
+    modelId,
+    first.id,
+    first.attempt,
+    { action: "pause" },
+    account,
+  );
+  const second = await createTrainingRun(
+    modelId,
+    { recipe, targetWorkerId: null },
+    account,
+  );
+  await controlTrainingRun(
+    modelId,
+    second.id,
+    second.attempt,
+    { action: "pause" },
+    account,
+  );
+  const resumeBoth = await Promise.allSettled([
+    controlTrainingRun(
+      modelId,
+      first.id,
+      first.attempt,
+      { action: "resume", targetWorkerId: null, restart: false },
+      account,
+    ),
+    controlTrainingRun(
+      modelId,
+      second.id,
+      second.attempt,
+      { action: "resume", targetWorkerId: null, restart: false },
+      account,
+    ),
+  ]);
+  expect(resumeBoth.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const refused = resumeBoth.find((r) => r.status === "rejected") as
+    PromiseRejectedResult | undefined;
+  expect(refused?.reason).toMatchObject({ code: "training_run_conflict" });
+
+  const winner = (
+    resumeBoth.find(
+      (r) => r.status === "fulfilled",
+    ) as PromiseFulfilledResult<TrainingRun>
+  ).value;
+  await controlTrainingRun(
+    modelId,
+    winner.id,
+    winner.attempt,
+    { action: "pause" },
+    account,
+  );
+  const raceWithStart = await Promise.allSettled([
+    controlTrainingRun(
+      modelId,
+      winner.id,
+      winner.attempt,
+      { action: "resume", targetWorkerId: null, restart: false },
+      account,
+    ),
+    createTrainingRun(modelId, { recipe, targetWorkerId: null }, account),
+  ]);
+  expect(raceWithStart.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const startRefused = raceWithStart.find((r) => r.status === "rejected") as
+    PromiseRejectedResult | undefined;
+  expect(startRefused?.reason).toMatchObject({ code: "training_run_conflict" });
+  const startWinner = (
+    raceWithStart.find(
+      (r) => r.status === "fulfilled",
+    ) as PromiseFulfilledResult<TrainingRun>
+  ).value;
+  await controlTrainingRun(
+    modelId,
+    startWinner.id,
+    startWinner.attempt,
+    { action: "cancel" },
+    account,
+  );
+});
+
+test("stale attempt cannot write or conflict against the active attempt's epochs", async () => {
+  const modelId = await trainingModel("stale-epoch-fence");
+  const first = await trainer("stale-epoch-worker");
+  const run = await createTrainingRun(
+    modelId,
+    { recipe, targetWorkerId: first.workerId },
+    account,
+  );
+  const start = new Date();
+  expect((await claimTrainingRun(first, start))?.id).toBe(run.id);
+  await enterTrainingPhase(run.id, "training", first, start);
+  await recordTrainingEpoch(run.id, epochReport(1), first, start);
+
+  const later = new Date(start.getTime() + 10 * 60 * 1000);
+  await trainer("stale-epoch-worker", later);
+  const second = { ...first, attempt: 2 };
+  expect((await claimTrainingRun(second, later))?.id).toBe(run.id);
+  await enterTrainingPhase(run.id, "training", second, later);
+  await recordTrainingEpoch(run.id, epochReport(1), second, later);
+
+  // Stale attempt 1 reports a conflicting fitness for epoch 1 while attempt 2 is actively training.
+  await expect(
+    recordTrainingEpoch(
+      run.id,
+      { ...epochReport(1), fitness: 0.99 },
+      first,
+      later,
+    ),
+  ).rejects.toThrow(/not owned/);
+  const history = (await readTrainingHistory({ runId: run.id }))!.epochs;
+  expect(history).toHaveLength(1);
+  expect(history[0]?.fitness).toBe(0.12);
+  await failTrainingRun(run.id, "stopped", second);
+});

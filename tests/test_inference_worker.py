@@ -15,7 +15,7 @@ from seedctl.detectors.contract import RuntimeDescriptor
 from seedctl.detectors.ultralytics.hardware import WorkerHardware
 from seedctl.worker import inference
 from seedctl.worker import session as worker_session
-from seedctl.worker.connection import WorkerConnection
+from seedctl.worker.connection import WorkerConnection, WorkerSuspendedError
 from seedctl.worker.inference import InferenceRunner
 from seedctl.worker.inference_process import InferenceExecutionError
 from seedctl.worker.inference_protocol import Assignment, InferenceClient
@@ -378,3 +378,36 @@ def test_assignment_carries_the_dish_a_version_reads_within():
     assert Assignment.from_document(DOCUMENT).coverage is None
     with pytest.raises(ValueError, match="assignment.coverage"):
         Assignment.from_document({**DOCUMENT, "coverage": {"kind": "dish"}})
+
+
+def test_worker_refusal_propagates_without_failing_the_attempt():
+    server = Workbench()
+    client = server.client()
+
+    def refuse(_check):
+        raise WorkerSuspendedError("account suspended")
+
+    process = Process(refuse)
+    try:
+        with pytest.raises(WorkerSuspendedError, match="account suspended"):
+            InferenceRunner(client, process).run_once(threading.Event())  # type: ignore[arg-type]
+        assert not any(r.url.path.endswith("/fail") for r in server.calls)
+        assert not any(r.method == "PUT" for r in server.calls)
+    finally:
+        client.worker.close()
+
+
+def test_outbound_failure_is_validated_before_any_network_request():
+    server = Workbench()
+    client = server.client()
+    try:
+        with pytest.raises(ValueError, match="inference-failure.code.*shared contract"):
+            client.fail(
+                Assignment.from_document(DOCUMENT),
+                "not_a_valid_code",
+                "bad failure",
+                time.monotonic() + 10,
+            )
+        assert [r.url.path for r in server.calls] == ["/api/worker/heartbeat"]
+    finally:
+        client.worker.close()

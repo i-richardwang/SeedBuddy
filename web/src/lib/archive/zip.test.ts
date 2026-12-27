@@ -99,3 +99,71 @@ test("archives the workbench did not write are refused", async () => {
   oversized.writeUInt32LE(100_001, 22);
   await expect(entriesOf(oversized)).rejects.toThrow(/too large/);
 });
+
+test("readStoredZip rejects a truncated extra field even for empty entries", async () => {
+  const empty = Buffer.from(
+    await collect(storedZip([{ name: "e", bytes: new Uint8Array(0) }])),
+  );
+  // Local header ends at byte 30 + nameLength(1) = 31; declare 4 bytes of extra field with none following.
+  const truncatedExtra = Buffer.from(empty.subarray(0, 31));
+  truncatedExtra.writeUInt16LE(4, 28);
+  await expect(entriesOf(truncatedExtra)).rejects.toThrow(/ends before/);
+});
+
+test("readStoredZip cancels and releases the stream on error and early break", async () => {
+  let cancelledOnError = 0;
+  const badStream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(new TextEncoder().encode("nope"));
+    },
+    cancel() {
+      cancelledOnError += 1;
+    },
+  });
+  await expect(
+    (async () => {
+      for await (const _ of readStoredZip(badStream, {
+        maxEntries: 10,
+        maxEntryBytes: 1000,
+      })) {
+        // unreachable
+      }
+    })(),
+  ).rejects.toThrow(/not a ZIP/);
+  expect(cancelledOnError).toBe(1);
+  expect(badStream.locked).toBe(false);
+
+  const archive = await collect(
+    storedZip([
+      { name: "first", bytes: new TextEncoder().encode("1") },
+      { name: "second", bytes: new TextEncoder().encode("2") },
+    ]),
+  );
+  let cancelledOnBreak = 0;
+  let chunk = 0;
+  const twoEntryStream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (chunk === 0) {
+        chunk += 1;
+        controller.enqueue(archive.subarray(0, 40));
+      } else if (chunk === 1) {
+        chunk += 1;
+        controller.enqueue(archive.subarray(40));
+      }
+    },
+    cancel() {
+      cancelledOnBreak += 1;
+    },
+  });
+  const seen: string[] = [];
+  for await (const entry of readStoredZip(twoEntryStream, {
+    maxEntries: 10,
+    maxEntryBytes: 1000,
+  })) {
+    seen.push(entry.name);
+    break;
+  }
+  expect(seen).toEqual(["first"]);
+  expect(cancelledOnBreak).toBe(1);
+  expect(twoEntryStream.locked).toBe(false);
+});

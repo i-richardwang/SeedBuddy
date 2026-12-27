@@ -145,6 +145,77 @@ describe("comparing a treatment's units with its last measured day", () => {
     ]);
     expect(found.joined).toHaveLength(1);
   });
+
+  test("two days that counted different classes are not compared", () => {
+    const preUpgradeSown = {
+      ...sown,
+      numeratorClasses: ["ungerminated", "germinated", "dead"],
+    };
+    const days = [preUpgradeSown, grown, late];
+    const base = records();
+    const experiment: ExperimentRecords = {
+      ...base,
+      experiment: { ...base.experiment, measurement: fixedCount(100) },
+      treatments: [
+        { id: "t", name: "Treated", factor: null, note: "", position: 1 },
+      ],
+      units: [unit("a"), unit("b"), unit("c")],
+      observations: days,
+      manualReadings: [
+        counted("a", preUpgradeSown, {
+          ungerminated: 10,
+          germinated: 0,
+          dead: 0,
+        }),
+        counted("b", preUpgradeSown, {
+          ungerminated: 10,
+          germinated: 0,
+          dead: 0,
+        }),
+        count("a", grown, 5),
+        count("a", late, 8),
+        count("c", late, 4),
+      ],
+    };
+    const sheet = sheetRows(
+      experiment,
+      new Map([[preUpgradeSown.id, preUpgradeSown.numeratorClasses]]),
+    );
+
+    expect(composition(sheet, days, grown, "count")).toBeNull();
+    expect(composition(sheet, days, grown, "rate")).toBeNull();
+    expect(composition(sheet, days, late, "count")).toMatchObject({
+      previousObservation: grown.id,
+      stayed: [{ code: "A" }],
+      joined: [{ unit: { code: "C" } }],
+    });
+    expect(composition(sheet, days, late, "rate")).toMatchObject({
+      previousObservation: grown.id,
+      stayed: [{ code: "A" }],
+      joined: [{ unit: { code: "C" } }],
+    });
+
+    expect(compositionChanges(sheet, days, "count")).toEqual([
+      null,
+      null,
+      { previousObservation: grown.id, left: 0, joined: 1 },
+    ]);
+    expect(compositionChanges(sheet, days, "rate")).toEqual([
+      null,
+      null,
+      { previousObservation: grown.id, left: 0, joined: 1 },
+    ]);
+
+    const summary = resultSummary(experiment, sheet);
+    expect(summary.cells[1]!.compositionChange).toEqual({
+      count: null,
+      rate: null,
+    });
+    expect(summary.cells[2]!.compositionChange).toEqual({
+      count: { previousObservation: grown.id, left: 0, joined: 1 },
+      rate: { previousObservation: grown.id, left: 0, joined: 1 },
+    });
+  });
 });
 
 describe("the changes of a whole summary", () => {

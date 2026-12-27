@@ -6,15 +6,19 @@ import {
   exists,
   inArray,
   isNull,
+  lt,
   lte,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 
 import {
+  CULTURE_EVENT_TYPES,
   type CultureEvent,
+  cultureEventExcludesFromAnalysis,
   cultureEventSchema,
   TERMINAL_CULTURE_EVENT_TYPES,
 } from "../../domain/experiments/culture-events";
@@ -398,6 +402,54 @@ export async function countUnitsByTreatment(
     .where(eq(experimentUnits.experimentId, experimentId))
     .groupBy(experimentUnits.treatmentId);
   return new Map(rows.map((row) => [row.treatment, row.units]));
+}
+
+const EXCLUDING_CULTURE_EVENT_TYPES = CULTURE_EVENT_TYPES.filter(
+  cultureEventExcludesFromAnalysis,
+);
+
+/** Whether a culture event excludes a unit's record on `observedOn` from analysis and review. */
+export function unitExcludedOn(
+  experimentId: AnyPgColumn | string,
+  unitId: SQLWrapper,
+  observedOn: AnyPgColumn | string,
+  db: Executor,
+) {
+  const eventObs = alias(experimentObservations, "exclusion_observation");
+  return exists(
+    db
+      .select({ id: experimentCultureEvents.id })
+      .from(experimentCultureEvents)
+      .innerJoin(
+        eventObs,
+        and(
+          eq(eventObs.experimentId, experimentCultureEvents.experimentId),
+          eq(eventObs.id, experimentCultureEvents.observationId),
+        ),
+      )
+      .where(
+        and(
+          eq(experimentCultureEvents.experimentId, experimentId),
+          eq(experimentCultureEvents.unitId, unitId),
+          or(
+            and(
+              inArray(
+                experimentCultureEvents.type,
+                EXCLUDING_CULTURE_EVENT_TYPES,
+              ),
+              lte(eventObs.observedOn, observedOn),
+            ),
+            and(
+              inArray(
+                experimentCultureEvents.type,
+                TERMINAL_CULTURE_EVENT_TYPES,
+              ),
+              lt(eventObs.observedOn, observedOn),
+            ),
+          ),
+        ),
+      ),
+  );
 }
 
 /** Subquery returning each off-bench unit's terminal event date; mirrors domain `unitLeftOn`. */

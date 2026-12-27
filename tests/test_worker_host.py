@@ -374,7 +374,7 @@ def test_a_hosted_process_that_does_not_finish_in_time_ends_itself(tmp_path) -> 
     assert _let_go(process) == 1
 
 
-@pytest.mark.parametrize("command", [b"", b"drain\n"])
+@pytest.mark.parametrize("command", [b"", b"drain\n", b"drain\r\n"])
 def test_hosted_worker_can_return_before_its_host_closes_stdin(command, tmp_path):
     script = """
 import time

@@ -19,8 +19,10 @@ const OPEN_ROUTES = {
     "/api/images",
     "/api/images/$digest",
     "/api/mcp",
-    "/api/personal-workers",
     "/api/transfer/models/$model",
+  ],
+  "a browser session checked inside personal-worker.ts (JSON 401/412)": [
+    "/api/personal-workers",
   ],
   "a Worker token": [
     "/api/worker/heartbeat",

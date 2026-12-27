@@ -1,6 +1,16 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "compute_online": "{online} 个计算节点在线",
+  "compute_online": [
+    {
+      "declarations": [
+        "input online",
+        "local formattedOnline = online: number"
+      ],
+      "match": {
+        "online=*": "{formattedOnline} 个计算节点在线"
+      }
+    }
+  ],
   "compute_status": "{online} 在线 · {training} 训练中",
   "compute_tasks": "排队或推理中：{queued} · 失败：{failed}",
   "compute_training_paused": "训练占用中，推理已暂停",

@@ -12,7 +12,9 @@ import {
 } from "../../domain/training/schema";
 import { isAdministrator } from "../auth/public";
 import { operationTime, transaction } from "../infra/db/client";
+import { refusingUnique } from "../infra/db/errors";
 import { trainingJobs } from "../infra/db/schema";
+import { lockCorpus } from "../models/public";
 import {
   activeTrainingRun,
   lockTrainingRunAndWorker,
@@ -29,6 +31,8 @@ export async function controlTrainingRun(
   user: string,
 ): Promise<TrainingRun> {
   return transaction(async (db) => {
+    // Serialize resume with run creation on the model lock (models -> workers -> training_jobs).
+    if (control.action === "resume") await lockCorpus(modelId, db);
     const run = await lockTrainingRunAndWorker(runId, db);
     const at = await operationTime(db);
     if (run.modelId !== modelId)
@@ -85,7 +89,14 @@ export async function controlTrainingRun(
           lastProgressAt: null,
         })
         .where(eq(trainingJobs.id, runId));
-      return transitionTrainingRun(run, { status: "queued" }, at, db);
+      return refusingUnique(
+        "training_jobs_one_active_per_model",
+        () =>
+          new TrainingRunConflictError(
+            `Another training run is already active for ${run.modelId}`,
+          ),
+        () => transitionTrainingRun(run, { status: "queued" }, at, db),
+      );
     }
     const next = control.action === "pause" ? "paused" : "cancelled";
     if (status === next) return run;

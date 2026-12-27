@@ -250,64 +250,73 @@ export async function* readStoredZip(
   stream: ReadableStream<Uint8Array>,
   limits: StoredZipLimits,
 ): AsyncGenerator<ReadArchiveEntry> {
-  const reader = new ByteReader(stream.getReader());
+  const rawReader = stream.getReader();
+  const reader = new ByteReader(rawReader);
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let entries = 0;
-  for (;;) {
-    const signatureBytes = await reader.read(4);
-    if (!signatureBytes) throw new ArchiveFormatError("The file is empty");
-    const signature = new DataView(
-      signatureBytes.buffer,
-      signatureBytes.byteOffset,
-      4,
-    ).getUint32(0, true);
-    if (
-      signature === CENTRAL_HEADER ||
-      signature === END_OF_CENTRAL_DIRECTORY
-    ) {
-      return;
+  try {
+    let entries = 0;
+    for (;;) {
+      const signatureBytes = await reader.read(4);
+      if (!signatureBytes) throw new ArchiveFormatError("The file is empty");
+      const signature = new DataView(
+        signatureBytes.buffer,
+        signatureBytes.byteOffset,
+        4,
+      ).getUint32(0, true);
+      if (
+        signature === CENTRAL_HEADER ||
+        signature === END_OF_CENTRAL_DIRECTORY
+      ) {
+        return;
+      }
+      if (signature !== LOCAL_HEADER) {
+        throw new ArchiveFormatError("The file is not a ZIP archive");
+      }
+      const header = await reader.read(26);
+      if (!header) throw new ArchiveFormatError("The archive ends in a header");
+      const view = new DataView(header.buffer, header.byteOffset, 26);
+      const version = view.getUint16(0, true);
+      const flags = view.getUint16(2, true);
+      const method = view.getUint16(4, true);
+      const expectedCrc = view.getUint32(10, true);
+      const compressedSize = view.getUint32(14, true);
+      const size = view.getUint32(18, true);
+      const nameLength = view.getUint16(22, true);
+      const extraLength = view.getUint16(24, true);
+      if (
+        version !== VERSION_STORED ||
+        method !== STORED ||
+        flags !== UTF8_NAMES ||
+        size === LIMIT_32 ||
+        compressedSize !== size
+      ) {
+        throw new ArchiveFormatError(
+          "The archive was rewritten; use the one the workbench produced",
+        );
+      }
+      entries += 1;
+      if (entries > limits.maxEntries) {
+        throw new ArchiveFormatError("The archive contains too many entries");
+      }
+      if (size > limits.maxEntryBytes) {
+        throw new ArchiveFormatError("An archive entry is too large");
+      }
+      const name = await reader.read(nameLength);
+      const extra = await reader.read(extraLength);
+      if (!name || (extraLength > 0 && extra === null)) {
+        throw new ArchiveFormatError("The archive ends before its entries do");
+      }
+      const bytes = await reader.read(size);
+      if (bytes === null) {
+        throw new ArchiveFormatError("The archive ends before its entries do");
+      }
+      if (crc32(bytes) !== expectedCrc) {
+        throw new ArchiveFormatError("An archive entry failed its CRC check");
+      }
+      yield { name: decoder.decode(name), bytes };
     }
-    if (signature !== LOCAL_HEADER) {
-      throw new ArchiveFormatError("The file is not a ZIP archive");
-    }
-    const header = await reader.read(26);
-    if (!header) throw new ArchiveFormatError("The archive ends in a header");
-    const view = new DataView(header.buffer, header.byteOffset, 26);
-    const version = view.getUint16(0, true);
-    const flags = view.getUint16(2, true);
-    const method = view.getUint16(4, true);
-    const expectedCrc = view.getUint32(10, true);
-    const compressedSize = view.getUint32(14, true);
-    const size = view.getUint32(18, true);
-    const nameLength = view.getUint16(22, true);
-    const extraLength = view.getUint16(24, true);
-    if (
-      version !== VERSION_STORED ||
-      method !== STORED ||
-      flags !== UTF8_NAMES ||
-      size === LIMIT_32 ||
-      compressedSize !== size
-    ) {
-      throw new ArchiveFormatError(
-        "The archive was rewritten; use the one the workbench produced",
-      );
-    }
-    entries += 1;
-    if (entries > limits.maxEntries) {
-      throw new ArchiveFormatError("The archive contains too many entries");
-    }
-    if (size > limits.maxEntryBytes) {
-      throw new ArchiveFormatError("An archive entry is too large");
-    }
-    const name = await reader.read(nameLength);
-    await reader.read(extraLength);
-    const bytes = await reader.read(size);
-    if (!name || bytes === null) {
-      throw new ArchiveFormatError("The archive ends before its entries do");
-    }
-    if (crc32(bytes) !== expectedCrc) {
-      throw new ArchiveFormatError("An archive entry failed its CRC check");
-    }
-    yield { name: decoder.decode(name), bytes };
+  } finally {
+    await rawReader.cancel().catch(() => {});
+    rawReader.releaseLock();
   }
 }

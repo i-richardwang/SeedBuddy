@@ -259,6 +259,7 @@ export function ExperimentMenu({
       />
       <ExperimentDialog
         observations={observations}
+        releases={releases}
         models={models}
         experiment={experiment}
         open={dialog === "edit"}

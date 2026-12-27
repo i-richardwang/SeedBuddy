@@ -205,7 +205,14 @@
   "exp_reopened_toast": "实验已重新打开",
   "exp_resume_default": "恢复跟随模型默认版本",
   "exp_resume_default_unavailable": "恢复跟随模型默认版本（{reason}）",
-  "exp_review_pending": "本实验有 {count} 张照片含待审 AI 建议",
+  "exp_review_pending": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "本实验有 {formattedCount} 张照片含待审 AI 建议"
+      }
+    }
+  ],
   "exp_sort": "实验排序",
   "exp_sort_created": "创建时间",
   "exp_sort_prefix": "排序",

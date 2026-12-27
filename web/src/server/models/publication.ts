@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { eq, inArray, lt, sql } from "drizzle-orm";
+import { eq, inArray, lt } from "drizzle-orm";
 
 import type { ModelBundle } from "../../domain/models/bundle";
 import { classesAmong } from "../../domain/models/classes";
@@ -19,7 +19,6 @@ import {
   listBlobs,
   openBlob,
   putImmutableBlob,
-  readBlob,
   removeBlob,
 } from "../infra/blobs/store";
 import {
@@ -29,6 +28,7 @@ import {
   queryBatches,
   transaction,
 } from "../infra/db/client";
+import { ADVISORY_LOCK_CLASS, advisoryXactLock } from "../infra/db/locks";
 import { modelUploads, modelVersions } from "../infra/db/schema";
 import { contentDigest, documentDigest } from "../infra/digest";
 import {
@@ -135,29 +135,6 @@ async function requireUpload(id: string, at: Date, db: Executor, lock = true) {
   return row;
 }
 
-/** Older reservations may have staged bytes but no recorded artifact digest. */
-export async function legacyUploadDigest(id: string) {
-  const db = await database();
-  const row = await requireUpload(id, await operationTime(db), db, false);
-  if (
-    row.artifactDigest ||
-    row.versionId ||
-    row.weightsKey !== `model-artifacts/${id}/${row.bundle.weights.digest}`
-  )
-    return null;
-  const bytes = await readBlob(row.weightsKey);
-  if (
-    !bytes ||
-    bytes.byteLength !== row.bundle.weights.bytes ||
-    contentDigest(bytes) !== row.bundle.weights.digest
-  )
-    return null;
-  return {
-    key: row.weightsKey,
-    digest: artifactDigest(bytes, row.bundle.inference),
-  };
-}
-
 interface UploadRegistration {
   uploadId: string;
   modelId: string;
@@ -171,7 +148,6 @@ interface UploadRegistration {
 /** Locks the reservation and answers with the version it already made, or what registering one needs. */
 export async function openUploadRegistration(
   uploadId: string,
-  legacy: { key: string; digest: string } | null,
   at: Date,
   db: Executor,
 ): Promise<
@@ -196,9 +172,7 @@ export async function openUploadRegistration(
       .where(eq(modelUploads.id, uploadId));
     return { registered: existing };
   }
-  const digest =
-    row.artifactDigest ??
-    (legacy?.key === row.weightsKey ? legacy.digest : null);
+  const digest = row.artifactDigest;
   if (!digest)
     throw new ModelPublicationInvalidError(
       "Upload weights before registering the version",
@@ -285,7 +259,7 @@ export async function lockModelWeights(
   key: string,
   db: Executor,
 ): Promise<void> {
-  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+  await advisoryXactLock(ADVISORY_LOCK_CLASS.modelWeights, key, db);
 }
 
 // Trained weights are written before the version that roots them.

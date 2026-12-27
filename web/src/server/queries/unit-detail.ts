@@ -1,21 +1,5 @@
-import {
-  and,
-  eq,
-  inArray,
-  isNull,
-  lt,
-  lte,
-  ne,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 
-import {
-  CULTURE_EVENT_TYPES,
-  cultureEventExcludesFromAnalysis,
-  TERMINAL_CULTURE_EVENT_TYPES,
-} from "../../domain/experiments/culture-events";
 import { requiredManualClasses } from "../../domain/experiments/measurement";
 import type {
   DayRecord,
@@ -36,13 +20,13 @@ import {
   manualReadingHistory,
   UNIT_ORDER,
   unitDeletionRefusal,
+  unitExcludedOn,
 } from "../experiments/public";
 import type { Executor } from "../infra/db/client";
 import {
   annotationHeads,
   experimentCultureEvents,
   experimentObservationImages,
-  experimentObservations,
   experimentTreatments,
   experimentUnits,
   manualReadingHeads,
@@ -258,42 +242,12 @@ async function readReviewQueue(
   db: Executor,
 ): Promise<Pick<UnitNavigation, "toReview" | "nextToReview">> {
   const { id: experimentId, modelId, countsUnclear, measurement } = experiment;
-  const events = experimentCultureEvents;
   const manual = manualReadingHeads;
   const photo = experimentObservationImages;
   const requiredClasses = sql.join(
     requiredManualClasses(measurement, observation).map((name) => sql`${name}`),
     sql`, `,
   );
-  const excluded = db
-    .select({ id: events.id })
-    .from(events)
-    .innerJoin(
-      experimentObservations,
-      and(
-        eq(experimentObservations.experimentId, events.experimentId),
-        eq(experimentObservations.id, events.observationId),
-      ),
-    )
-    .where(
-      and(
-        eq(events.experimentId, experimentId),
-        eq(events.unitId, ranked.id),
-        or(
-          and(
-            inArray(
-              events.type,
-              CULTURE_EVENT_TYPES.filter(cultureEventExcludesFromAnalysis),
-            ),
-            lte(experimentObservations.observedOn, observation.observedOn),
-          ),
-          and(
-            inArray(events.type, [...TERMINAL_CULTURE_EVENT_TYPES]),
-            lt(experimentObservations.observedOn, observation.observedOn),
-          ),
-        ),
-      ),
-    );
   const [next] = await db
     .select({
       id: ranked.id,
@@ -329,7 +283,9 @@ async function readReviewQueue(
     .where(
       and(
         ne(ranked.position, position),
-        notExists(excluded),
+        not(
+          unitExcludedOn(experimentId, ranked.id, observation.observedOn, db),
+        ),
         countsUnclear ? undefined : eq(storedImages.unclear, false),
         or(
           isNull(manual.unitId),

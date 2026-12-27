@@ -94,7 +94,7 @@ def running_profile(
                     pending += chunk
                     while b"\n" in pending:
                         line, pending = pending.split(b"\n", 1)
-                        if line == b"drain":
+                        if line.rstrip(b"\r") == b"drain":
                             control.draining.set()
                         else:
                             control.stop()

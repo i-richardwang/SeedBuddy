@@ -8,6 +8,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -18,6 +19,7 @@ import {
   useMarkPositionerAtOrigin,
   usePopupHandleStore,
 } from "./popupHandle";
+import { mergeRefs } from "./refs";
 
 const OPEN_DELAY = 400;
 const CLOSE_DELAY = 100;
@@ -122,6 +124,12 @@ export function OverflowTooltip({
 }) {
   const [node, setNode] = useState<HTMLElement | null>(null);
   const [cut, setCut] = useState(false);
+  const child = children as ReactElement<{ ref?: Ref<HTMLElement> }>;
+  const childRef = child.props.ref;
+  const ref = useMemo(
+    () => (childRef ? mergeRefs([childRef, setNode]) : setNode),
+    [childRef],
+  );
 
   useEffect(() => {
     if (!node) return;
@@ -138,9 +146,7 @@ export function OverflowTooltip({
 
   return (
     <Tooltip disabled={!cut} placement={placement} title={title}>
-      {cloneElement(children as ReactElement<{ ref?: Ref<HTMLElement> }>, {
-        ref: setNode,
-      })}
+      {cloneElement(child, { ref })}
     </Tooltip>
   );
 }

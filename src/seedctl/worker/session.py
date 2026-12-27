@@ -39,6 +39,10 @@ class LeaseLostError(RuntimeError):
     """The workbench no longer counts this session, or its current work, as ours."""
 
 
+class SessionSupersededError(LeaseLostError):
+    """Another worker session superseded this session's frozen identity on heartbeat."""
+
+
 def timestamp(value: str) -> float:
     return datetime.fromisoformat(value).timestamp()
 
@@ -124,6 +128,8 @@ class WorkerClient(WorkerHttpClient):
             json=outbound("worker-heartbeat", report),
             deadline=deadline,
         )
+        if response.status_code == 409:
+            raise SessionSupersededError(error_message(response))
         self.require_current_session(response)
         receipt = response.json()
         validate_wire_contract("worker-heartbeat-receipt", receipt, "heartbeat")
@@ -188,15 +194,15 @@ def keep_work(
         finally:
             closed.set()
             thread.join()
-    except WorkerRefusedError:
+    except (WorkerRefusedError, SessionSupersededError):
         raise
     except Exception:
-        if isinstance(loss, WorkerRefusedError):
+        if isinstance(loss, (WorkerRefusedError, SessionSupersededError)):
             raise loss
         if loss is not None:
             raise LeaseLostError(str(loss)) from loss
         raise
-    if isinstance(loss, WorkerRefusedError):
+    if isinstance(loss, (WorkerRefusedError, SessionSupersededError)):
         raise loss
 
 

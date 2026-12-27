@@ -79,7 +79,3 @@ export function Flexbox({
     </Container>
   );
 }
-
-export function Center(props: Omit<FlexboxProps, "align" | "justify">) {
-  return <Flexbox {...props} align="center" justify="center" />;
-}

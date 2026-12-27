@@ -93,11 +93,19 @@ interface ObservedImage {
 const excludingTypes = CULTURE_EVENT_TYPES.filter(
   cultureEventExcludesFromAnalysis,
 );
+const photoObs = alias(experimentObservations, "photo_obs");
+
+/** Deterministic order across multi-observation digests returned by `eligibleExperimentPhotos`. */
+export const eligiblePhotoOrder = [
+  asc(experimentObservationImages.imageId),
+  asc(photoObs.observedOn),
+  asc(experimentObservationImages.experimentId),
+  asc(experimentObservationImages.id),
+];
 
 /** The photographs `within` that count: neither unclear nor on a day a culture event excludes. */
 export function eligibleExperimentPhotos(db: Executor, within?: SQL) {
   const cell = experimentObservationImages;
-  const photoObs = alias(experimentObservations, "photo_obs");
   const eventObs = alias(experimentObservations, "event_obs");
   return observedImages(db)
     .innerJoin(images, eq(images.id, cell.imageId))
@@ -335,7 +343,8 @@ export function removeModelSamples(
     for (const batch of queryBatches(removed))
       await db
         .insert(modelSampleRemovals)
-        .values(batch.map(({ id }) => ({ modelId: model, imageId: id })));
+        .values(batch.map(({ id }) => ({ modelId: model, imageId: id })))
+        .onConflictDoNothing();
     return {
       removed: removed.length,
       absent: new Set(digests).size - removed.length,

@@ -20,6 +20,7 @@ import type {
   AnnotationDefinition,
 } from "../../domain/annotation-runs/schema";
 import { owns, regions } from "../../domain/annotation-runs/tasks";
+import { ValidationError } from "../../domain/errors";
 import { assertInstanceClasses } from "../../domain/models/classes";
 import { lockImage, requireStoredImage } from "../images/public";
 import {
@@ -97,6 +98,10 @@ async function observedBoxes(
     refuse("Unknown base revision for this image and model")
   );
 }
+class AnnotationInvalidError extends ValidationError {
+  readonly code = "annotation_invalid";
+}
+
 async function recordOps(
   id: string,
   ref: AnnotationRef,
@@ -110,11 +115,22 @@ async function recordOps(
     model = await requireModel(ref.modelId, db);
   const rows = ops.map((op) => {
     const delta = deltaFor(op, base);
-    annotationSchema.parse({
+    const parsed = annotationSchema.safeParse({
       schemaVersion: 1,
       image: { digest: ref.digest, width: image.width, height: image.height },
       instances: delta.after,
     });
+    if (!parsed.success) {
+      throw new AnnotationInvalidError(
+        parsed.error.issues
+          .map((issue) =>
+            issue.path.length
+              ? `${issue.path.join(".")}: ${issue.message}`
+              : issue.message,
+          )
+          .join("; "),
+      );
+    }
     assertInstanceClasses(model.classes, delta.after, "Changeset");
     const r = flagRegion(op);
     if (

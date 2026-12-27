@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNotNull, lte, not } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, lte, not, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { DetectionResult } from "../../domain/detection/schema";
@@ -65,11 +65,12 @@ async function claimFraming(
   db: Executor,
   task: Task,
   area: ModelArea,
-): Promise<Pick<Attempt, "coverage" | "framingDigest">> {
+): Promise<Pick<Attempt, "coverage" | "framingDigest"> | null> {
   if (area !== "dish") return { coverage: null, framingDigest: FULL_FRAMING };
   const { coverage, fallback } = resolveDishCoverage(
     await requireStoredImage(task.imageId, db),
   );
+  if (fallback === "pending" || fallback === "obsolete") return null;
   if (fallback)
     console.info(
       `${JSON.stringify({
@@ -160,6 +161,15 @@ async function claimQueuedTask(owner: WorkerIdentity, suppliedAt?: Date) {
             inferenceAttempts.finishedAt,
             new Date(at.getTime() - INFERENCE_WORKER_COOLDOWN_SECONDS * 1000),
           ),
+          // Clean shutdown/replacement and stale-framing failures do not cool the worker.
+          sql`(${inferenceAttempts.failure}->>'code' is null or ${inferenceAttempts.failure}->>'code' not in ('interrupted', 'session_replaced'))`,
+          eq(
+            inferenceAttempts.framingDigest,
+            expectedFraming(
+              inferenceAttempts.imageId,
+              inferenceAttempts.modelVersionId,
+            ),
+          ),
         ),
       )
       .limit(1);
@@ -204,6 +214,12 @@ async function claimQueuedTask(owner: WorkerIdentity, suppliedAt?: Date) {
     if (!candidate) return undefined;
 
     const { task } = candidate;
+    const framing = await claimFraming(
+      db,
+      task,
+      candidate.version.artifact!.inference.area,
+    );
+    if (!framing) return undefined;
     const deadlineAt = new Date(
       at.getTime() + inferenceBudgetSeconds(candidate.version.artifact!) * 1000,
     );
@@ -213,11 +229,7 @@ async function claimQueuedTask(owner: WorkerIdentity, suppliedAt?: Date) {
       attempt: task.attempt + 1,
       workerId: owner.workerId,
       sessionId: owner.sessionId,
-      ...(await claimFraming(
-        db,
-        task,
-        candidate.version.artifact!.inference.area,
-      )),
+      ...framing,
       startedAt: at,
       deadlineAt,
       status: "running",

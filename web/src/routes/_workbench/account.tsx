@@ -3,12 +3,10 @@ import { LogOut } from "lucide-react";
 import { useState } from "react";
 
 import { ChangePasswordDialog } from "../../features/account/ChangePasswordDialog";
-import { authClient } from "../../features/account/client";
+import { useSignOut } from "../../features/account/SignedInUser";
 import { userRoleLabel } from "../../features/users/labels";
 import { m } from "../../paraglide/messages";
 import { documentTitle } from "../../ui/documentTitle";
-import { useAsyncAction } from "../../ui/hooks/useAsyncAction";
-import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import { Button } from "../../ui/kit/Button";
 import {
   SettingsGroup,
@@ -32,23 +30,7 @@ export const Route = createFileRoute("/_workbench/account")({
 function AccountPage() {
   const { user } = workbench.useLoaderData();
   const [changingPassword, setChangingPassword] = useState(false);
-  const navigateAfterWrite = useNavigateAfterWrite();
-  const { busy: signingOut, run } = useAsyncAction();
-
-  const signOut = () =>
-    void run(
-      async () => {
-        const { error } = await authClient.signOut();
-        if (error) throw new Error(error.message);
-      },
-      m.account_not_signed_out(),
-      {
-        invalidate: false,
-        onSuccess: async () => {
-          await navigateAfterWrite({ to: "/login" });
-        },
-      },
-    );
+  const { busy: signingOut, signOut } = useSignOut();
 
   return (
     <SettingsPage title={m.account_label()}>

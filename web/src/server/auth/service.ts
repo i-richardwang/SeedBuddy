@@ -21,7 +21,13 @@ import { deploymentEndpoint } from "../infra/deployment";
 
 const accessControl = createAccessControl(defaultStatements);
 const ROLES = {
-  admin: accessControl.newRole(adminAc.statements),
+  admin: accessControl.newRole({
+    ...adminAc.statements,
+    user: adminAc.statements.user.filter(
+      (action): action is Exclude<typeof action, "impersonate"> =>
+        action !== "impersonate",
+    ),
+  }),
   member: accessControl.newRole({}),
 };
 

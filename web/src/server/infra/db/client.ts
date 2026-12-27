@@ -1,4 +1,5 @@
-import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { is, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { PgTransaction } from "drizzle-orm/pg-core";
 
 import type { Connection, Executor } from "./connection";
 
@@ -31,7 +32,7 @@ export async function database(): Promise<Executor> {
     handle.ready = undefined;
     throw error;
   });
-  return (await handle.ready).db;
+  return ensureTrackedRoot((await handle.ready).db);
 }
 
 export async function closeDatabase(): Promise<void> {
@@ -45,32 +46,105 @@ export async function closeDatabase(): Promise<void> {
 }
 
 const commitCallbacks = new WeakMap<Executor, (() => void)[]>();
+const trackedRoots = new WeakSet<Executor>();
+
+function runAfterCommit(run: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    console.error("afterCommit callback failed", error);
+  }
+}
+
+function attachSavepointTracking(
+  tx: Executor,
+  callbacks: (() => void)[],
+): void {
+  commitCallbacks.set(tx, callbacks);
+  if (typeof tx.transaction !== "function") return;
+  const baseTransaction = tx.transaction.bind(tx);
+  tx.transaction = (async (nestedWork, config) => {
+    const nestedCallbacks: (() => void)[] = [];
+    const result = await baseTransaction(async (nestedTx) => {
+      attachSavepointTracking(nestedTx, nestedCallbacks);
+      try {
+        return await nestedWork(nestedTx);
+      } finally {
+        commitCallbacks.delete(nestedTx);
+      }
+    }, config);
+    callbacks.push(...nestedCallbacks);
+    return result;
+  }) as Executor["transaction"];
+}
+
+type TransactionExecutor = Parameters<
+  Parameters<Executor["transaction"]>[0]
+>[0];
+
+async function runTrackedTransaction<T>(
+  baseTransaction: Executor["transaction"],
+  work: (db: TransactionExecutor) => Promise<T>,
+  config?: Parameters<Executor["transaction"]>[1],
+): Promise<T> {
+  const callbacks: (() => void)[] = [];
+  const result = await baseTransaction(async (tx) => {
+    attachSavepointTracking(tx, callbacks);
+    try {
+      return await work(tx);
+    } finally {
+      commitCallbacks.delete(tx);
+    }
+  }, config);
+  for (const run of callbacks) runAfterCommit(run);
+  return result;
+}
+
+function ensureTrackedRoot(db: Executor): Executor {
+  if (
+    !trackedRoots.has(db) &&
+    !is(db, PgTransaction) &&
+    typeof db.transaction === "function"
+  ) {
+    trackedRoots.add(db);
+    const baseTransaction = db.transaction.bind(db);
+    db.transaction = ((work, config) =>
+      runTrackedTransaction(
+        baseTransaction,
+        work,
+        config,
+      )) as Executor["transaction"];
+  }
+  return db;
+}
 
 export async function transaction<T>(
   work: (db: Executor) => Promise<T>,
 ): Promise<T> {
   const db = await database();
-  const callbacks: (() => void)[] = [];
-  const result = await db.transaction((db) => {
-    commitCallbacks.set(db, callbacks);
-    return work(db);
-  });
-  for (const run of callbacks) run();
-  return result;
+  return db.transaction(work);
 }
 
 /** Runs once the transaction behind `db` commits, never if it rolls back; at once outside a transaction. */
 export function afterCommit(db: Executor, run: () => void): void {
   const callbacks = commitCallbacks.get(db);
-  if (callbacks) callbacks.push(run);
-  else run();
+  if (callbacks) {
+    callbacks.push(run);
+    return;
+  }
+  // Never fire immediately inside an untracked transaction, which may still roll back.
+  if (is(db, PgTransaction)) return;
+  runAfterCommit(run);
 }
 
 export function inTransaction<T>(
   db: Executor | undefined,
   work: (db: Executor) => Promise<T>,
 ): Promise<T> {
-  return db ? work(db) : transaction(work);
+  if (!db) return transaction(work);
+  return is(db, PgTransaction)
+    ? work(db)
+    : ensureTrackedRoot(db).transaction(work);
 }
 
 export async function snapshot<T>(

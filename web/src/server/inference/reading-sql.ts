@@ -78,6 +78,14 @@ export function taskHasFailed(task: TaskColumns = inferenceTasks) {
   return sql<boolean>`(${failed})`;
 }
 
+/** Whether a fresh detection is shown: present and not superseded by a failed current-framing attempt. */
+export function detectionIsShown(
+  detected: SQLWrapper,
+  task: TaskColumns = inferenceTasks,
+) {
+  return sql<boolean>`(${detected} and not (${versionCanInfer()} and ${taskHasFailed(task)}))`;
+}
+
 /**
  * A task's status as it bears on the current framing: a run still to come, a fresh
  * detection or a failure. Null when the framing moved on since the task finished.

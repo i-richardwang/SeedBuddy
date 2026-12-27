@@ -2,12 +2,22 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
+import time
 from collections.abc import Callable
 from functools import partial
 
 import httpx
+from PIL import UnidentifiedImageError
+from PIL.Image import DecompressionBombError
 
 from seedctl.detectors.contract import DetectionProducer
+from seedctl.io.image_io import InvalidImageError
+from seedctl.worker.connection import (
+    WorkerNotEnrolledError,
+    WorkerProtocolError,
+    WorkerRefusedError,
+    WorkerSuspendedError,
+)
 from seedctl.worker.images import ImageCache
 from seedctl.worker.inference_protocol import Assignment, InferenceClient
 from seedctl.worker.model_store import ModelStore
@@ -26,6 +36,36 @@ class InferenceExecutionError(RuntimeError):
         self.code = code
 
 
+def _refusal_kind(error: WorkerRefusedError) -> str:
+    if isinstance(error, WorkerNotEnrolledError):
+        return "unenrolled"
+    if isinstance(error, WorkerSuspendedError):
+        return "suspended"
+    if isinstance(error, WorkerProtocolError):
+        return "incompatible"
+    return "refused"
+
+
+def _refusal_error(kind: str, message: str) -> WorkerRefusedError:
+    if kind == "unenrolled":
+        return WorkerNotEnrolledError()
+    if kind == "suspended":
+        return WorkerSuspendedError(message)
+    if kind == "incompatible":
+        return WorkerProtocolError(message)
+    return WorkerRefusedError(message)
+
+
+def _error_code(error: Exception) -> str:
+    if isinstance(
+        error, (InvalidImageError, UnidentifiedImageError, DecompressionBombError)
+    ):
+        return "invalid_input"
+    if isinstance(error, (httpx.HTTPError, OSError)):
+        return "transport"
+    return "execution"
+
+
 def _execute(
     connection: Connection, settings: WorkerSettings, session: WorkerSession
 ) -> None:
@@ -35,7 +75,9 @@ def _execute(
     images = ImageCache(settings.work_dir / "images")
     try:
         while True:
-            assignment, deadline = connection.recv()
+            assignment, timeout = connection.recv()
+            # Re-anchor the timeout locally; child and parent monotonic epochs may differ.
+            deadline = time.monotonic() + max(0.0, timeout)
             try:
                 image = images.fetch(
                     assignment.image, partial(client.download, deadline=deadline)
@@ -50,17 +92,22 @@ def _execute(
                 )
                 result.require_image(assignment.image)
                 connection.send(("result", result.to_dict()))
-            except Exception as error:  # noqa: BLE001 - errors cross the process boundary
-                code = (
-                    "transport"
-                    if isinstance(error, (httpx.HTTPError, OSError))
-                    else "execution"
+            except WorkerRefusedError as error:
+                connection.send(
+                    (
+                        "refused",
+                        {
+                            "kind": _refusal_kind(error),
+                            "message": str(error) or type(error).__name__,
+                        },
+                    )
                 )
+            except Exception as error:  # noqa: BLE001 - errors cross the process boundary
                 connection.send(
                     (
                         "error",
                         {
-                            "code": code,
+                            "code": _error_code(error),
                             "message": str(error) or type(error).__name__,
                         },
                     )
@@ -116,7 +163,8 @@ class InferenceProcess:
         connection = self._start()
         process = self._process
         assert process is not None
-        replies, reader = read_events(connection, (assignment, deadline))
+        timeout = max(0.0, deadline - time.monotonic())
+        replies, reader = read_events(connection, (assignment, timeout))
         try:
             while True:
                 check()
@@ -132,6 +180,8 @@ class InferenceProcess:
                 check()
                 if kind == "result":
                     return value
+                if kind == "refused":
+                    raise _refusal_error(value["kind"], value["message"])
                 if kind == "error":
                     raise InferenceExecutionError(value["code"], value["message"])
                 raise InferenceExecutionError(

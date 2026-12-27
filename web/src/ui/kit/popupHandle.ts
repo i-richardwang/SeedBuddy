@@ -1,4 +1,6 @@
-import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+
+import { useIsomorphicLayoutEffect } from "../hooks/useIsomorphicLayoutEffect";
 
 // Base UI's detached handle types omit store/subscribeStore; subscribe rather than capturing once because the handle swaps from an inert store when Root mounts.
 
@@ -42,7 +44,7 @@ export function useDestroyOnLostTrigger(
 ) {
   const open = Boolean(store.useState("open"));
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!open) return;
     let frame = 0;
     const look = () => {
@@ -65,7 +67,7 @@ export function useMarkPositionerAtOrigin(store: PopupStore) {
   const positioner = store.useState("positionerElement") as
     HTMLElement | null | undefined;
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const current = () => store.state.positionerElement ?? positioner;
     if (!open || !current()) return;
 

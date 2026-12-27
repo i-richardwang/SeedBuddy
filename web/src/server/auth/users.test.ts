@@ -39,7 +39,9 @@ describe("account directory", () => {
       await sessionHeaders(input.email, input.password),
     );
     expect(session?.id).toBe(created.id);
-    await expect(createUser(input)).rejects.toThrow();
+    await expect(createUser(input)).rejects.toBeInstanceOf(
+      UserAccountConflictError,
+    );
   });
 
   test("roles change for other accounts, never one's own", async () => {

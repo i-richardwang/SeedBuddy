@@ -30,6 +30,16 @@ let reload: ReturnType<typeof deferred> | undefined;
 let failure: "write" | "success" | null = null;
 let invalidate: false | undefined;
 let completedSuccess = false;
+let inlineRuns: Array<{ promise: Promise<number>; fail: boolean }> = [];
+
+function nextInlineWork() {
+  const entry = inlineRuns.shift();
+  if (!entry) return save();
+  return entry.promise.then((value) => {
+    if (entry.fail) throw new Error(`Inline refused ${value}`);
+    return value;
+  });
+}
 
 async function save() {
   await write.promise;
@@ -71,9 +81,26 @@ function Harness() {
           {`${inlineAction.error.title}: ${inlineAction.error.description}`}
         </div>
       ) : null}
-      <Button onClick={() => void inlineAction.run(save, "Inline save failed")}>
+      <Button
+        loading={inlineAction.busy}
+        onClick={() =>
+          void inlineAction.run(nextInlineWork, "Inline save failed", {
+            invalidate: false,
+          })
+        }
+      >
         Save inline
       </Button>
+      <button
+        type="button"
+        onClick={() =>
+          void inlineAction.run(nextInlineWork, "Inline save failed", {
+            invalidate: false,
+          })
+        }
+      >
+        Save inline overlapping
+      </button>
       <Button onClick={inlineAction.clearError}>Clear inline</Button>
       <Button loading={action.busy} onClick={() => setOpen(true)}>
         Edit
@@ -141,6 +168,10 @@ async function resolve(gate: ReturnType<typeof deferred>) {
   });
 }
 
+const originalConsoleError = console.error;
+const loggedErrors: unknown[] = [];
+console.error = (...args: unknown[]) => loggedErrors.push(args);
+
 await router.load();
 await render(<RouterProvider router={router} />);
 try {
@@ -151,6 +182,7 @@ try {
       await waitFor(() => button(label), "the dialog opens");
     };
     for (const stage of ["write", "success", null] as const) {
+      loggedErrors.length = 0;
       write = deferred();
       success = deferred();
       completedSuccess = false;
@@ -175,7 +207,7 @@ try {
       }
       if (stage === null) reload = deferred();
       await resolve(success);
-      if (stage !== null) {
+      if (stage === "write") {
         await waitFor(() => !busy(label), "failure makes retry available");
         assert.ok(dialog(), "failure keeps the dialog open");
         if (kind === "confirmation")
@@ -183,12 +215,33 @@ try {
             body.querySelector(".ui-toast-title")?.textContent,
             "Record not removed",
           );
-        assert.deepEqual(toastText(), [
-          stage === "write" ? "Write refused" : "Completion refused",
-        ]);
+        assert.deepEqual(toastText(), ["Write refused"]);
         assert.equal(loads, loaded, "failure does not invalidate the route");
         assert.equal(visibleRevision(), before);
         await press(button(m.ui_cancel()));
+      } else if (stage === "success") {
+        await waitFor(
+          () => loads > loaded,
+          "post-commit onSuccess error still invalidates the route",
+        );
+        assert.deepEqual(
+          toastText(),
+          [],
+          "post-commit onSuccess error does not emit write failure toast",
+        );
+        assert.ok(
+          loggedErrors.length >= 1,
+          "post-commit onSuccess error is logged",
+        );
+        if (kind === "confirmation") {
+          await waitFor(
+            () => !dialog(),
+            "committed confirmation closes even if onSuccess throws",
+          );
+        } else {
+          await waitFor(() => !busy(label), "command clears busy after reload");
+          await press(button(m.ui_cancel()));
+        }
       } else {
         await waitFor(
           () => loads > loaded,
@@ -231,6 +284,39 @@ try {
     invalidate = undefined;
   }
 
+  // Post-commit router.invalidate() failure does not report write failure and still closes confirmation.
+  const originalInvalidate = router.invalidate.bind(router);
+  loggedErrors.length = 0;
+  router.invalidate = async () => {
+    loads += 1;
+    throw new Error("Reload refused");
+  };
+  try {
+    write = deferred();
+    success = deferred();
+    failure = null;
+    const loaded = loads;
+    await press(button("Ask to remove"));
+    await waitFor(() => button("Remove"), "confirmation opens");
+    await press(button("Remove"));
+    await resolve(write);
+    await resolve(success);
+    await waitFor(
+      () => loads > loaded && !dialog(),
+      "committed confirmation closes even if router.invalidate throws",
+    );
+    assert.deepEqual(
+      toastText(),
+      [`Saved ${stored}`],
+      "invalidate failure does not emit write failure toast",
+    );
+    assert.ok(loggedErrors.length >= 1, "invalidate failure is logged");
+    await clearToasts();
+  } finally {
+    router.invalidate = originalInvalidate;
+    failure = null;
+  }
+
   // Inline error mode captures one structured error and suppresses the global toast.
   write = deferred();
   failure = "write";
@@ -248,7 +334,48 @@ try {
   await press(button("Clear inline"));
   assert.equal(body.querySelector("[data-inline-error]"), null);
 
+  // Overlapping runs keep busy true until all finish and ignore stale inline errors.
+  const firstRun = deferred();
+  const secondRun = deferred();
+  inlineRuns = [
+    { promise: firstRun.promise.then(() => 1), fail: true },
+    { promise: secondRun.promise.then(() => 2), fail: false },
+  ];
+  await press(button("Save inline"));
+  await press(button("Save inline overlapping"));
+  assert.equal(inlineRuns.length, 0, "both overlapping calls started");
+  assert.ok(busy("Save inline"), "overlapping calls start busy");
+  await resolve(secondRun);
+  assert.ok(
+    busy("Save inline"),
+    "busy stays true while earlier overlapping call is still in flight",
+  );
+  await resolve(firstRun);
+  await waitFor(
+    () => !busy("Save inline"),
+    "busy clears once all overlapping calls finish",
+  );
+  assert.equal(
+    body.querySelector("[data-inline-error]"),
+    null,
+    "stale failing call does not overwrite newer call state",
+  );
+
+  // Clearing inline error invalidates an in-flight failing call.
+  const clearedRun = deferred();
+  inlineRuns = [{ promise: clearedRun.promise.then(() => 3), fail: true }];
+  await press(button("Save inline"));
+  await press(button("Clear inline"));
+  await resolve(clearedRun);
+  await waitFor(() => !busy("Save inline"), "cleared run finishes");
+  assert.equal(
+    body.querySelector("[data-inline-error]"),
+    null,
+    "in-flight failure after clearError does not restore stale error",
+  );
+
   console.log("action completion preserves failure and success lifetimes");
 } finally {
+  console.error = originalConsoleError;
   await unmount();
 }

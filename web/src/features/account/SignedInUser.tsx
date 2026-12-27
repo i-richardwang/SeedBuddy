@@ -8,12 +8,9 @@ import { useNavigateAfterWrite } from "../../ui/hooks/useNavigateAfterWrite";
 import { AppShellAccount, useAppShell } from "../../ui/kit/AppShell";
 import { authClient } from "./client";
 
-export function SignedInUser({ user }: { user: WorkbenchUser }) {
+export function useSignOut() {
   const navigateAfterWrite = useNavigateAfterWrite();
-  const navigate = useNavigate();
-  const shell = useAppShell();
   const { busy, run } = useAsyncAction();
-
   const signOut = () =>
     void run(
       async () => {
@@ -28,6 +25,13 @@ export function SignedInUser({ user }: { user: WorkbenchUser }) {
         },
       },
     );
+  return { busy, signOut };
+}
+
+export function SignedInUser({ user }: { user: WorkbenchUser }) {
+  const navigate = useNavigate();
+  const shell = useAppShell();
+  const { busy, signOut } = useSignOut();
 
   return (
     <AppShellAccount

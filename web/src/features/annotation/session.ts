@@ -57,7 +57,7 @@ export function useImageSession({
   model: Model;
 }) {
   const router = useRouter();
-  const { run: runSave } = useAsyncAction();
+  const { run: runSave, busy: saveBusy } = useAsyncAction();
   const { run: runReload } = useAsyncAction();
   const served = useMemo(() => openingOf(review), [review]);
   const [state, dispatch] = useReducer(
@@ -67,7 +67,7 @@ export function useImageSession({
   );
   const draft = projectEditing(state, served);
   const { instances, selected, origin, dirty } = draft;
-  useLeaveGuard(dirty, draft.saving !== null);
+  useLeaveGuard(dirty, draft.saving !== null || saveBusy);
 
   const replaceInstances = (next: AnnotationInstance[]) =>
     dispatch({
@@ -78,8 +78,9 @@ export function useImageSession({
   const select = (id: string | null) => dispatch({ type: "select", id });
 
   const save = async (confirming: boolean) => {
-    if (draft.saving) return null;
+    if (draft.saving || saveBusy) return null;
     dispatch({ type: "submit", served, confirming });
+    let stored = false;
     const { scan, expectedRevisionId } = draft;
     const result = await runSave(
       () =>
@@ -111,13 +112,18 @@ export function useImageSession({
             dispatch({ type: "refused" });
             return;
           }
+          stored = true;
           const { revisionId } = value;
           dispatch({ type: "stored", served, revisionId, instances });
-          await router.invalidate();
+          await runReload(
+            () => router.invalidate(),
+            m.annotation_not_reloaded(),
+            { invalidate: false },
+          );
         },
       },
     );
-    if (!result.ok) dispatch({ type: "failed" });
+    if (!result.ok && !stored) dispatch({ type: "failed" });
     return result.ok && result.value.status === "saved" ? result.value : null;
   };
 
@@ -135,6 +141,8 @@ export function useImageSession({
     standing,
     /** Which save is in flight. */
     saving: draft.saving,
+    /** True while saving or refreshing after a save completes. */
+    saveBusy,
     conflicted: draft.conflicted,
     scanOnCanvas: draft.scan !== null,
     activeClass: draft.activeClass,

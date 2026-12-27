@@ -902,3 +902,61 @@ test("rememberOwner ignores unenrolled or closed supervisors", async () => {
   await closed.supervisor.rememberOwner("alice");
   expect(closed.saves).toEqual([]);
 });
+
+test("while close() awaits stop(), mutations and restarts are ignored", async () => {
+  const world = setUp();
+  await world.supervisor.reconcile();
+  const stopEntered = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  const originalStop = world.stop.bind(world);
+  world.stop = async () => {
+    stopEntered.resolve();
+    return originalStop();
+  };
+  world.ending = ended.promise;
+  world.did = [];
+  world.saves = [];
+
+  const closing = world.supervisor.close();
+  await stopEntered.promise;
+  await world.supervisor.setServing(false);
+  await world.supervisor.switchAccount("bob");
+  await world.supervisor.rememberOwner("alice");
+  world.supervisor.navigated();
+  await world.supervisor.reconcile();
+  ended.resolve();
+  await closing;
+
+  expect(world.did).toEqual(["stop"]);
+  expect(world.saves).toEqual([]);
+  expect(world.running).toBeNull();
+});
+
+test("if stop() rejects during close(), the supervisor is not wedged and can recover or retry close()", async () => {
+  const world = setUp();
+  await world.supervisor.reconcile();
+  const realStop = world.stop.bind(world);
+  world.stop = async () => {
+    world.did.push("stop-fail");
+    throw new Error("Worker cleanup is still in progress");
+  };
+  world.did = [];
+
+  await expect(world.supervisor.close()).rejects.toThrow(
+    "Worker cleanup is still in progress",
+  );
+  expect(world.did).toEqual(["stop-fail"]);
+
+  // Once cleanup succeeds, the supervisor is still controllable and close() can be retried.
+  world.stop = realStop;
+  await world.supervisor.reconcile();
+  expect(world.running).not.toBeNull();
+
+  await world.supervisor.setServing(false);
+  expect(world.supervisor.phase).toEqual({ kind: "off" });
+
+  await world.supervisor.close();
+  await world.supervisor.setServing(true);
+  expect(world.supervisor.phase).toEqual({ kind: "off" });
+  expect(world.running).toBeNull();
+});

@@ -9,10 +9,10 @@ import {
   MAX_CORPUS_MANIFEST_BYTES,
 } from "../../../domain/corpus/manifest";
 import { tagNameSchema } from "../../../domain/corpus/schema";
+import { DomainError } from "../../../domain/errors";
 import { resourceIdSchema } from "../../../domain/identifiers/schema";
-import { ModelNotFoundError } from "../../../domain/models/errors";
 import { importCorpus, readCorpusManifest } from "../../corpus/public";
-import { httpFailure } from "./failure";
+import { domainErrorResponse, httpFailure } from "./failure";
 import { exactLengthBody } from "./upload-body";
 
 async function manifestBody(request: Request): Promise<unknown | Response> {
@@ -72,13 +72,15 @@ export async function serveCorpusImport(
     const receipt = await importCorpus(parsed.data, true, actor);
     return Response.json(receipt, { status: 201 });
   } catch (error) {
-    if (error instanceof ModelNotFoundError)
-      return httpFailure(error.message, 404);
+    // [PROD-COMPAT] Live clients and corpus-transfer tests expect 409 for invalid corpus imports.
     if (
       error instanceof CorpusImportInvalidError ||
       error instanceof TagConflictError
     ) {
       return httpFailure(error.message, 409);
+    }
+    if (error instanceof DomainError) {
+      return domainErrorResponse(error);
     }
     throw error;
   }

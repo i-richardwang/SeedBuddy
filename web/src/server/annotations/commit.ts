@@ -12,6 +12,7 @@ import {
   type AnnotationRef,
   annotationSchema,
 } from "../../domain/annotation/schema";
+import { ValidationError } from "../../domain/errors";
 import { lockImage, requireStoredImage } from "../images/public";
 import { corpusSyncChanged } from "../infra/corpus-sync";
 import { type Executor, queryBatches } from "../infra/db/client";
@@ -108,6 +109,10 @@ async function writeScans(
       );
 }
 
+class AnnotationInvalidError extends ValidationError {
+  readonly code = "annotation_invalid";
+}
+
 interface CommitContext {
   actor: string;
   /** The head the actor saw. Omit it when the command itself states what must hold. */
@@ -150,11 +155,23 @@ export async function commitImageAnnotation(
   if (decision.revision) {
     const { instances, ...revision } = decision.revision;
     const { width, height } = await requireStoredImage(ref.digest, db);
-    const document = annotationSchema.parse({
+    const parsed = annotationSchema.safeParse({
       schemaVersion: 1,
       image: { digest: ref.digest, width, height },
       instances,
     });
+    if (!parsed.success) {
+      throw new AnnotationInvalidError(
+        parsed.error.issues
+          .map((issue) =>
+            issue.path.length
+              ? `${issue.path.join(".")}: ${issue.message}`
+              : issue.message,
+          )
+          .join("; "),
+      );
+    }
+    const document = parsed.data;
     next = await appendRevision(
       ref,
       head,

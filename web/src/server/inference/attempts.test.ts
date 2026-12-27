@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
 
@@ -17,6 +17,7 @@ import {
 import { createImageAnalysisRefresher } from "../images/analysis-maintenance";
 import { DISH_RECIPE_ID } from "../images/dish-recipe";
 import { setImageDishOverride } from "../images/framing";
+import * as imagesPublic from "../images/public";
 import { database, transaction } from "../infra/db/client";
 import {
   images,
@@ -1062,4 +1063,58 @@ test("an idle worker finds committed demand at once but does not scan for it on 
     owner(next!, w),
     at(32),
   );
+});
+
+test("interrupted, session_replaced, and stale-framing failures do not cool the worker", async () => {
+  for (const code of ["interrupted", "session_replaced"] as const) {
+    const { w, a, t, o } = await setup(`no-cool-${code}`);
+    await failInferenceTask(t, { code, message: "clean stop" }, o, later(1));
+    const next = await claimImage(w, a.image, later(7));
+    expect(next.attempt).toBe(a.attempt + 1);
+  }
+
+  const { w, digest, claim, selectFullImage } = await claimDishPhoto(
+    "no-cool-stale-framing",
+  );
+  await selectFullImage();
+  await failInferenceTask(
+    target(claim),
+    { code: "execution", message: "old framing failed" },
+    owner(claim, w),
+    later(1),
+  );
+  const next = await claimImage(w, digest, later(2));
+  expect(next.attempt).toBe(claim.attempt + 1);
+  expect(next.coverage).toBeNull();
+});
+
+test("claimFraming skips dispatch instead of falling back to full when dish coverage is pending or obsolete", async () => {
+  for (const fallback of ["pending", "obsolete"] as const) {
+    const { id: model } = await createModel({
+      id: `skip-${fallback}`,
+      name: `Skip ${fallback}`,
+      classes: ["seed"],
+      area: "dish",
+    });
+    const version = await registerTrainedVersion(model, "dish-v1", "dish");
+    await setCurrentVersion({ model, version: version.id });
+    const {
+      digests: [digest],
+    } = await observeImages(`skip-${fallback}`, [`skip-${fallback}`], version);
+    await analyzedWithDish(digest!);
+    await maintainInferenceTasks(start);
+    const w = await worker(`skip-${fallback}-worker`);
+    const spy = spyOn(imagesPublic, "resolveDishCoverage").mockReturnValue({
+      coverage: null,
+      fallback,
+    });
+    try {
+      expect(await claimInferenceTask(w, start)).toBeNull();
+      expect(
+        await readInferenceTask({ versionId: version.id, digest: digest! }),
+      ).toMatchObject({ status: "queued", attempt: 0 });
+    } finally {
+      spy.mockRestore();
+    }
+  }
 });

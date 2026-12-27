@@ -34,7 +34,14 @@ import { imageStamp } from "./stamps";
 
 type Evidence = Pick<
   ExperimentObservationImageDetail,
-  "model" | "review" | "failure" | "dish" | "unclear" | "stamp"
+  | "model"
+  | "review"
+  | "failure"
+  | "dish"
+  | "unclear"
+  | "stamp"
+  | "effectiveVersionId"
+  | "canInfer"
 >;
 
 export function experimentObservationImageDetail(
@@ -114,6 +121,8 @@ async function readFollowedEvidence(
           : null,
       dish: imageDishState(row),
       unclear: row.unclear,
+      effectiveVersionId: row.versionId,
+      canInfer: row.canInfer,
     }
   );
 }
@@ -155,6 +164,8 @@ async function readKeptEvidence(
       failure: null,
       dish: null,
       unclear: kept.unclear,
+      effectiveVersionId: release.result.design.effectiveVersionId,
+      canInfer: false,
     }
   );
 }
@@ -185,7 +196,5 @@ async function readObservationImage(
     },
     observation,
     ...evidence,
-    effectiveVersionId: row.versionId,
-    canInfer: row.canInfer,
   };
 }

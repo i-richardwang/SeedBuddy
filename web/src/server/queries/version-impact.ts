@@ -8,10 +8,13 @@ import {
 } from "../../domain/experiments/version-preview";
 import { ModelVersionNotFoundError } from "../../domain/models/errors";
 import { toExperiment } from "../experiments/public";
-import { hasFreshOutcome } from "../inference/public";
+import { hasFreshOutcome, versionCanInfer } from "../inference/public";
 import { type Executor, snapshot } from "../infra/db/client";
-import { experimentObservationImages, experiments } from "../infra/db/schema";
-import { readModelVersion } from "../models/public";
+import {
+  experimentObservationImages,
+  experiments,
+  modelVersions,
+} from "../infra/db/schema";
 import { hasConfirmedAnnotation } from "../readings/public";
 import { readResult } from "./read-result";
 
@@ -109,8 +112,17 @@ export function versionImpactDetail(
   versionId: string,
 ): Promise<VersionImpact> {
   return snapshot(async (db) => {
-    const version = await readModelVersion(versionId, db);
-    if (version?.modelId !== modelId)
+    const [version] = await db
+      .select({ id: modelVersions.id, classes: modelVersions.classes })
+      .from(modelVersions)
+      .where(
+        and(
+          eq(modelVersions.modelId, modelId),
+          eq(modelVersions.id, versionId),
+          versionCanInfer(),
+        ),
+      );
+    if (!version)
       throw new ModelVersionNotFoundError(
         `Unknown version for ${modelId}: ${versionId}`,
       );

@@ -10,7 +10,6 @@ import type { VersionOverview } from "../src/domain/models/read-model";
 import type { ModelVersion } from "../src/domain/models/schema";
 import { STANDARD_RECIPE } from "../src/domain/training/recipes";
 import { m } from "../src/paraglide/messages";
-import { ModalHost } from "../src/ui/kit/Modal";
 import { body, button, byRole, press, render, unmount, waitFor } from "./dom";
 
 const routerModule = await import("@tanstack/react-router");
@@ -41,6 +40,7 @@ mock.module("../src/ui/kit/Toast", () => ({
   },
 }));
 const { ModelReview } = await import("../src/features/models/ModelReview");
+const { ModalHost } = await import("../src/ui/kit/Modal");
 await render(
   <>
     <ModelReview
@@ -99,6 +99,86 @@ await waitFor(
   "accept-clear dialog closes",
 );
 assert.equal(receipt, m.ai_bulk_result({ accepted: 3, skipped: 2 }));
+
+// Empty clear scan enables Accept clear; non-clear scan and reviewed-image scan keep it disabled.
+const renderReviewImages = (
+  images: {
+    digest: string;
+    filename: string;
+    state: "reviewed" | "draft" | "detected" | "unread";
+    pendingAiCount: number;
+    needsCheck: number;
+    validation: boolean;
+    hasPendingAi: boolean;
+    hasPendingScan: boolean;
+  }[],
+) =>
+  render(
+    <>
+      <ModelReview
+        model={SEED_DETECTOR}
+        activeRuns={[]}
+        task={null}
+        tasks={[]}
+        images={images}
+      />
+      <ModalHost />
+    </>,
+  );
+
+await renderReviewImages([
+  {
+    digest: "c".repeat(64),
+    filename: "empty-scan.jpg",
+    state: "unread",
+    pendingAiCount: 0,
+    needsCheck: 0,
+    validation: false,
+    hasPendingAi: true,
+    hasPendingScan: true,
+  },
+]);
+assert.equal(
+  button(m.ai_accept_clear())?.disabled,
+  false,
+  "an empty clear pending scan enables Accept clear",
+);
+
+await renderReviewImages([
+  {
+    digest: "d".repeat(64),
+    filename: "flagged-scan.jpg",
+    state: "unread",
+    pendingAiCount: 10,
+    needsCheck: 1,
+    validation: false,
+    hasPendingAi: true,
+    hasPendingScan: true,
+  },
+]);
+assert.equal(
+  button(m.ai_accept_clear())?.disabled,
+  true,
+  "a non-clear atomic pending scan does not enable Accept clear",
+);
+
+await renderReviewImages([
+  {
+    digest: "e".repeat(64),
+    filename: "reviewed-scan.jpg",
+    state: "reviewed",
+    pendingAiCount: 0,
+    needsCheck: 0,
+    validation: false,
+    hasPendingAi: true,
+    hasPendingScan: true,
+  },
+]);
+assert.equal(
+  button(m.ai_accept_clear())?.disabled,
+  true,
+  "a pending scan on an already-reviewed image does not enable Accept clear",
+);
 
 const { VersionsTable } = await import("../src/features/models/VersionsTable");
 const { TrainingRunsTable } =

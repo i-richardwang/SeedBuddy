@@ -22,6 +22,7 @@ import {
 } from "../experiments/public";
 import { dishCircleSql } from "../images/public";
 import {
+  detectionIsShown,
   effectiveExperimentVersion,
   hasFreshOutcome,
   taskHasFailed,
@@ -129,7 +130,7 @@ export async function listImageCells(
   scored = typeof scope.units === "object" && "units" in scope.units,
 ): Promise<ObservationImageCell[]> {
   const readings = dayReadings();
-  const shown = sql`${readings.detection.detected} and not (${taskFailed})`;
+  const shown = detectionIsShown(readings.detection.detected);
   return withReadings(
     onTheirDays(
       db
