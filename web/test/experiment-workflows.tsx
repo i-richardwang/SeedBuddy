@@ -1282,6 +1282,24 @@ assert.deepEqual(
   (calls.pop() as unknown as { measurement: unknown }).measurement,
   measuredDay(),
 );
+// An experiment with published releases cannot change its model even with zero observations.
+await render(
+  <ExperimentDialog
+    key="released-model-fixed"
+    experiment={source.experiment}
+    observations={[]}
+    releases={1}
+    models={[{ ...source.model, currentVersionId: null }]}
+    open
+    onClose={() => {}}
+  />,
+);
+const modelSelect = byRole("combobox")[0];
+assert.ok(
+  modelSelect?.getAttribute("aria-disabled") === "true" ||
+    modelSelect?.hasAttribute("disabled"),
+  "model picker is disabled when releases > 0 even without observations",
+);
 
 const overview = {
   model: source.model,
@@ -2050,17 +2068,10 @@ await waitFor(
   "the form says whose count changed",
 );
 assert.equal(entered("A1").value, "", "the draft still stands");
-refusal = {
-  kind: "business_failure",
-  code: "manual_reading_conflict",
-  category: "conflict",
-  details: { overtaken: [{ id: seen.unit.id, code: "A1" }] },
-};
-await press(button(m.manual_readings_save()));
-assert.deepEqual(
-  saved(),
-  [{ unit: "u1", tally: null, expectedRevisionId: "u1-r1" }],
-  "the draft names the count it was made from, not the one read since",
+assert.equal(
+  button(m.manual_readings_save())?.disabled,
+  true,
+  "saving is disabled while a loaded unit's revision drifted",
 );
 await press(
   await waitFor(
@@ -2074,6 +2085,11 @@ await waitFor(
 );
 assert.ok(
   !body.textContent?.includes(m.manual_readings_changed({ units: "A1" })),
+);
+assert.equal(
+  button(m.manual_readings_save())?.disabled,
+  false,
+  "saving is re-enabled after loading latest counts",
 );
 await render(null);
 
@@ -2099,12 +2115,19 @@ await render(
     summary={{
       rateKind: "rate",
       unrated: [],
-      cells: legacyDays.map((day) => ({
+      cells: legacyDays.map((day, index) => ({
         treatment: treatment.id,
         observation: day.id,
         count: { n: 1, mean: 5, sd: null, se: null },
         rate: null,
-        compositionChange: { count: null, rate: null },
+        // Pre-hydrated change between days counting different classes must not render.
+        compositionChange: {
+          count:
+            index === 1
+              ? { previousObservation: legacyDays[0]!.id, left: 1, joined: 0 }
+              : null,
+          rate: null,
+        },
       })),
     }}
     empty={null}
@@ -2123,6 +2146,17 @@ assert.deepEqual(
     ([day, classes]) =>
       `${day}${m.measurement_counted_classes({ classes: classes! })}`,
   ),
+);
+assert.equal(
+  body.querySelectorAll(
+    `table [aria-label="${m.composition_changed({
+      day: "Sep 1, 2026",
+      left: "1",
+      joined: "0",
+    })}"]`,
+  ).length,
+  0,
+  "non-comparable days never show a composition change mark",
 );
 await render(null);
 const legacyCounts = [10, 5, 5];

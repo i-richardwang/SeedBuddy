@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { CircleCheck } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { m } from "../paraglide/messages";
 import { Button } from "./kit/Button";
@@ -27,17 +27,20 @@ export function RevealOnceDialog<T>({
 }) {
   const router = useRouter();
   const dismissed = useRef(false);
+  const [retained, setRetained] = useState(revealed);
+  useEffect(() => {
+    if (revealed !== null) {
+      dismissed.current = false;
+      setRetained(revealed);
+    }
+  }, [revealed]);
+  const shown = revealed ?? retained;
   const close = () => {
     if (dismissed.current || revealed === null) return;
     dismissed.current = true;
     onClose();
     void router.invalidate();
   };
-  const [shown, setShown] = useState(revealed);
-  if (revealed !== null && revealed !== shown) {
-    dismissed.current = false;
-    setShown(revealed);
-  }
   if (shown === null) return null;
   return (
     <Modal
@@ -51,7 +54,7 @@ export function RevealOnceDialog<T>({
       }
       dismissOnBackdrop={false}
       onClose={close}
-      afterClose={() => setShown(null)}
+      afterClose={() => setRetained(null)}
       footer={
         <Button block type="primary" onClick={close}>
           {m.ui_done()}

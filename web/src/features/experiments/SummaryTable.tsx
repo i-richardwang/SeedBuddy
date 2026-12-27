@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { ArrowRightLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { countsAlike } from "../../domain/experiments/cell-reading";
 import type { TreatmentEvidence } from "../../domain/experiments/evidence";
 import { rateKind } from "../../domain/experiments/measurement";
 import type {
@@ -10,11 +11,7 @@ import type {
   ExperimentSummary,
   Statistic,
 } from "../../domain/experiments/read-model";
-import type {
-  Experiment,
-  ExperimentObservation,
-  Treatment,
-} from "../../domain/experiments/schema";
+import type { Experiment, Treatment } from "../../domain/experiments/schema";
 import type { SummaryMeasure } from "../../domain/experiments/statistic";
 import { summaryCell } from "../../domain/experiments/summary";
 import { getTreatmentEvidence } from "../../functions/experiments";
@@ -169,6 +166,7 @@ export function SummaryTable({
                     key={observation.id}
                     statistic={cell?.[measure] ?? null}
                     change={cell?.compositionChange[measure] ?? null}
+                    observation={observation}
                     observations={observations}
                     measure={measure}
                     subject={m.evidence_open({
@@ -219,6 +217,7 @@ function MeasureHeads({ label }: { label: string }) {
 function SummaryCells({
   statistic,
   change,
+  observation,
   observations,
   measure,
   subject,
@@ -226,7 +225,8 @@ function SummaryCells({
 }: {
   statistic: Statistic | null;
   change: CompositionChange | null;
-  observations: readonly ExperimentObservation[];
+  observation: DesignObservation;
+  observations: readonly DesignObservation[];
   measure: SummaryMeasure;
   /** What pressing the number shows. */
   subject: string;
@@ -248,7 +248,11 @@ function SummaryCells({
             className="inline-flex items-center justify-end gap-1"
           >
             {change ? (
-              <CompositionMark change={change} observations={observations} />
+              <CompositionMark
+                change={change}
+                observation={observation}
+                observations={observations}
+              />
             ) : null}
             {formatCount(statistic.n)}
           </Text>
@@ -263,13 +267,15 @@ function SummaryCells({
 /** Says that the mean rests on other units than it did before, which can move it by itself. */
 function CompositionMark({
   change: { previousObservation, left, joined },
+  observation,
   observations,
 }: {
   change: CompositionChange;
-  observations: readonly ExperimentObservation[];
+  observation: DesignObservation;
+  observations: readonly DesignObservation[];
 }) {
   const before = observations.find((day) => day.id === previousObservation);
-  if (!before) return null;
+  if (!before || !countsAlike(before, observation)) return null;
   const note = m.composition_changed({
     day: observationLabel(before),
     left: formatCount(left),

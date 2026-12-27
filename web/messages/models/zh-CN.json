@@ -140,7 +140,18 @@
   "version_impact_measure": "{measure}：{changes}",
   "version_impact_missing_classes": "此版本不识别 {classes}，而该实验的测量口径需要这些类别。未确认的照片将失去计数或比率。",
   "version_impact_no_mean": "没有可比较的处理均值",
-  "version_impact_photos": "{name} · {count} 张尚未确认的照片",
+  "version_impact_photos": [
+    {
+      "declarations": [
+        "input count",
+        "input name",
+        "local formattedCount = count: number"
+      ],
+      "match": {
+        "count=*": "{name} · {formattedCount} 张尚未确认的照片"
+      }
+    }
+  ],
   "version_impact_read": "其中 {read} 张已由此版本识别，{waiting} 张在切换后识别",
   "version_impact_shift": "处理均值最大变化 ±{value}",
   "version_impact_unaffected": "不受此变更影响的实验：{count} 个",

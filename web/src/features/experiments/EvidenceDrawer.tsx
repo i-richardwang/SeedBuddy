@@ -416,8 +416,7 @@ function CompositionSection({
   measure: SummaryMeasure;
 }) {
   const before = observations.find((day) => day.id === previousObservation);
-  if (!before) return null;
-  const comparable = countsAlike(before, observation);
+  if (!before || !countsAlike(before, observation)) return null;
   const shifted = left.length + joined.length > 0;
   const absent = (
     units: readonly AbsentUnit[],
@@ -459,7 +458,6 @@ function CompositionSection({
             label={m.composition_everyone()}
             before={previous}
             after={current}
-            comparable={comparable}
             measure={measure}
           />
           {shifted && matched ? (
@@ -467,7 +465,6 @@ function CompositionSection({
               label={m.composition_matched()}
               before={matched.previous}
               after={matched.current}
-              comparable={comparable}
               measure={measure}
             />
           ) : null}
@@ -520,14 +517,11 @@ function ChangeRow({
   label,
   before,
   after,
-  comparable,
   measure,
 }: {
   label: string;
   before: Statistic;
   after: Statistic;
-  /** False when the two days count different classes. */
-  comparable: boolean;
   measure: SummaryMeasure;
 }) {
   const change = after.mean - before.mean;
@@ -545,15 +539,11 @@ function ChangeRow({
       <TableCell numeric>{cell(before)}</TableCell>
       <TableCell numeric>{cell(after)}</TableCell>
       <TableCell numeric className="whitespace-nowrap">
-        {!comparable ? (
-          <Absent />
-        ) : measure === "rate" ? (
-          m.composition_points({
-            value: formatDecimalChange(change * 100, 1),
-          })
-        ) : (
-          formatDecimalChange(change, 1)
-        )}
+        {measure === "rate"
+          ? m.composition_points({
+              value: formatDecimalChange(change * 100, 1),
+            })
+          : formatDecimalChange(change, 1)}
       </TableCell>
     </TableRow>
   );

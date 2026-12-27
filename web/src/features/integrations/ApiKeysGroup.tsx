@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import type { ApiKey } from "../../domain/auth/integrations";
 import { removeApiKey } from "../../functions/integrations";
@@ -32,7 +32,12 @@ export function ApiKeysGroup({
   empty: (create: () => void) => ReactNode;
 }) {
   const [creating, setCreating] = useState(false);
+  const [now, setNow] = useState<number | null>(null);
   const create = () => setCreating(true);
+
+  useEffect(() => {
+    setNow(Date.now());
+  }, []);
 
   return (
     <>
@@ -66,7 +71,7 @@ export function ApiKeysGroup({
           </TableHeader>
           <TableBody>
             {apiKeys.map((apiKey) => (
-              <ApiKeyRow key={apiKey.id} apiKey={apiKey} />
+              <ApiKeyRow key={apiKey.id} apiKey={apiKey} now={now} />
             ))}
           </TableBody>
         </Table>
@@ -76,10 +81,12 @@ export function ApiKeysGroup({
   );
 }
 
-function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
+function ApiKeyRow({ apiKey, now }: { apiKey: ApiKey; now: number | null }) {
   const confirmDestructive = useConfirmDestructive();
   const expired =
-    apiKey.expiresAt !== null && new Date(apiKey.expiresAt) <= new Date();
+    now !== null &&
+    apiKey.expiresAt !== null &&
+    Date.parse(apiKey.expiresAt) <= now;
 
   return (
     <TableRow>

@@ -22,7 +22,14 @@
   "ai_next_change": "下一处建议",
   "ai_pending_images_tab": "待审图片",
   "ai_pending_images_title": "待审图片（{count}）",
-  "ai_pending_summary_clear": "{count} 项建议",
+  "ai_pending_summary_clear": [
+    {
+      "declarations": ["input count", "local formattedCount = count: number"],
+      "match": {
+        "count=*": "{formattedCount} 项建议"
+      }
+    }
+  ],
   "ai_pending_tag_count": "AI 建议 · {count}",
   "ai_pending_tooltip": "有 AI 建议待确认",
   "ai_previous_change": "上一处建议",

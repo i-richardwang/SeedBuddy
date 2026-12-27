@@ -34,6 +34,7 @@ Object.defineProperty(globalThis, "ResizeObserver", {
 function Passthrough({ children }: { children?: ReactNode }) {
   return createElement("div", null, children);
 }
+let invalidateGate: { promise: Promise<void>; release: () => void } | undefined;
 mock.module("@tanstack/react-router", () => ({
   Link: ({
     children,
@@ -56,7 +57,9 @@ mock.module("@tanstack/react-router", () => ({
       children,
     ),
   useNavigate: () => async () => {},
-  useRouter: () => ({ invalidate: async () => {} }),
+  useRouter: () => ({
+    invalidate: () => invalidateGate?.promise ?? Promise.resolve(),
+  }),
   useBlocker: () => ({ status: "idle" }),
 }));
 mock.module("../src/ui/shell/Shell", () => ({
@@ -506,8 +509,16 @@ await render({
   pendingAi: [redrawOp, suggestion],
 });
 assert.equal(boxes(), 2);
+// Mid-drag switch to compare mode (V) cancels the drag without clobbering the redraw draft.
+const draggedBox = surface.querySelector(
+  `[data-instance-id="${existing.id}"] rect`,
+)!;
+await pointer(draggedBox, "pointerdown", 120, 120);
+const selectedX = Number(draggedBox.getAttribute("x"));
+await pointer(draggedBox, "pointermove", 200, 180);
 await key({ key: "v" });
 assert.equal(boxes(), 1, "V shows the canonical boxes");
+await pointer(draggedBox, "pointerup", 200, 180);
 const inspectorCount = () =>
   body.querySelector(".ui-statistic-hero-value")?.textContent;
 assert.equal(inspectorCount(), "1");
@@ -521,6 +532,32 @@ assert.equal(scan, priorConfirmation);
 assert.equal(saved, priorSave);
 await key({ key: "v" }, "keyup");
 assert.equal(boxes(), 2);
+assert.equal(
+  Number(
+    surface
+      .querySelector(`[data-instance-id="${existing.id}"] rect`)!
+      .getAttribute("x"),
+  ),
+  selectedX,
+  "releasing pointer while comparing does not move the box in the redraw draft",
+);
+// lostpointercapture also cancels an active drag gesture cleanly.
+const redrawBox = surface.querySelector(
+  `[data-instance-id="${existing.id}"] rect`,
+)!;
+await pointer(redrawBox, "pointerdown", 120, 120);
+await pointer(redrawBox, "pointermove", 180, 160);
+await pointer(redrawBox, "lostpointercapture", 180, 160);
+await pointer(redrawBox, "pointerup", 180, 160);
+assert.equal(
+  Number(
+    surface
+      .querySelector(`[data-instance-id="${existing.id}"] rect`)!
+      .getAttribute("x"),
+  ),
+  selectedX,
+  "lostpointercapture clears the drag gesture without committing a move",
+);
 assert.equal(inspectorCount(), "2");
 assert.equal(button(m.ai_adopt_confirm())?.disabled, false);
 assert.ok(button(m.ai_reject_redraw()));
@@ -605,6 +642,30 @@ await key({ key: "Enter" });
 assert.equal(saved!.data.decision.complete, true);
 assert.deepEqual(saved!.data.instances, [{ ...existing, id: "detected" }]);
 await act(async () => releaseSave?.("saved"));
+
+// Post-save router.invalidate() keeps commit controls disabled until refresh settles.
+await render({ ...draft });
+await tapEmpty();
+let releaseRefresh!: () => void;
+const pendingRefresh = new Promise<void>((resolve) => {
+  releaseRefresh = resolve;
+});
+invalidateGate = { promise: pendingRefresh, release: releaseRefresh };
+await key({ key: "Enter" });
+await act(async () => releaseSave?.("saved"));
+assert.equal(
+  button(m.annotation_save_confirm())?.disabled,
+  true,
+  "commit button stays disabled during post-save invalidation",
+);
+const savesBeforeEnter = saved;
+await key({ key: "Enter" });
+assert.equal(saved, savesBeforeEnter, "Enter is ignored during invalidation");
+await act(async () => {
+  invalidateGate?.release();
+  await pendingRefresh;
+});
+invalidateGate = undefined;
 
 // Non-dirty disabled state (e.g. adjusting dish circle) disables suggestion actions without blaming unsaved edits.
 await render({ ...review, pendingAi: [suggestion] });

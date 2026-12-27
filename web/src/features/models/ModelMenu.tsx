@@ -12,7 +12,7 @@ import { removeModel, updateModelSettings } from "../../functions/models";
 import { m } from "../../paraglide/messages";
 import { PageMenu } from "../../ui/ActionsMenu";
 import { useConfirmDestructive } from "../../ui/confirmDestructive";
-import { FormDialog } from "../../ui/FormDialog";
+import { DialogSession, FormDialog } from "../../ui/FormDialog";
 import {
   type AsyncAction,
   useAsyncAction,
@@ -105,20 +105,37 @@ export function ModelMenu({
   );
 }
 
-function ModelSettingsDialog({
+function ModelSettingsDialog(props: {
+  model: Model;
+  open: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <DialogSession open={props.open}>
+      {(afterClose) => (
+        <ModelSettingsDialogSession {...props} afterClose={afterClose} />
+      )}
+    </DialogSession>
+  );
+}
+
+function ModelSettingsDialogSession({
   model,
   open,
   onClose,
+  afterClose,
 }: {
   model: Model;
   open: boolean;
   onClose: () => void;
+  afterClose: () => void;
 }) {
   const action = useAsyncAction();
   return (
     <FormDialog
       open={open}
       onClose={onClose}
+      afterClose={afterClose}
       title={m.model_settings_title({ name: modelName(model) })}
       okText={m.save_action()}
       formId={FORM_ID}
@@ -228,7 +245,16 @@ function ModelSettingsForm({
               step={1}
               disabled={busy}
               onChange={(value) => {
-                if (value !== null) setTiling({ ...tiling, [key]: value });
+                if (value === null) return;
+                setTiling((current) =>
+                  key === "coreSize"
+                    ? {
+                        ...current,
+                        coreSize: value,
+                        halo: Math.min(current.halo, value),
+                      }
+                    : { ...current, [key]: value },
+                );
               }}
             />
           </Form.Field>

@@ -24,6 +24,7 @@ const FORM_ID = "edit-experiment";
 export function ExperimentDialog(props: {
   experiment: Experiment;
   observations: readonly ObservationFrame[];
+  releases?: number;
   models: ModelOption[];
   open: boolean;
   onClose: () => void;
@@ -40,6 +41,7 @@ export function ExperimentDialog(props: {
 function ExperimentDialogSession({
   experiment,
   observations,
+  releases = 0,
   models,
   open,
   onClose,
@@ -47,6 +49,7 @@ function ExperimentDialogSession({
 }: {
   experiment: Experiment;
   observations: readonly ObservationFrame[];
+  releases?: number;
   models: ModelOption[];
   open: boolean;
   onClose: () => void;
@@ -65,6 +68,7 @@ function ExperimentDialogSession({
     >
       <EditExperimentForm
         observations={observations}
+        releases={releases}
         experiment={experiment}
         models={models}
         action={action}
@@ -77,12 +81,14 @@ function ExperimentDialogSession({
 function EditExperimentForm({
   experiment,
   observations,
+  releases,
   models,
   action,
   onDone,
 }: {
   experiment: Experiment;
   observations: readonly ObservationFrame[];
+  releases: number;
   models: ModelOption[];
   action: AsyncAction;
   onDone: () => void;
@@ -101,7 +107,7 @@ function EditExperimentForm({
       models.find((model) => model.id === experiment.modelId)!,
     ),
   }));
-  const modelFixed = observations.length > 0;
+  const modelFixed = observations.length > 0 || releases > 0;
   const { measurement: drafted, ...page } = draft;
   const measurement = draftedMeasurement(
     drafted,

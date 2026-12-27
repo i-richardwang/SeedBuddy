@@ -4,13 +4,13 @@ import {
   type ReactNode,
   use,
   useCallback,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 
 import { m } from "../../paraglide/messages";
+import { useIsomorphicLayoutEffect } from "../hooks/useIsomorphicLayoutEffect";
 import { ActionIcon } from "../kit/ActionIcon";
 import { AppShellFlush } from "../kit/AppShell";
 import { Empty, type EmptyProps } from "../kit/Empty";
@@ -187,7 +187,7 @@ export function WorkbenchInspector({ children }: { children: ReactNode }) {
     throw new Error("WorkbenchInspector requires Workbench");
   }
   const { mount } = slot;
-  useLayoutEffect(mount, [mount]);
+  useIsomorphicLayoutEffect(mount, [mount]);
   if (!slot.node) return null;
   return createPortal(children, slot.node);
 }
@@ -210,11 +210,11 @@ export function WorkbenchSideView({
     throw new Error("WorkbenchSideView requires Workbench");
   }
   const back = useRef(onBack);
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     back.current = onBack;
   });
   const { show } = slot;
-  useLayoutEffect(
+  useIsomorphicLayoutEffect(
     () => show({ title, previewing, onBack: () => back.current() }),
     [show, title, previewing],
   );

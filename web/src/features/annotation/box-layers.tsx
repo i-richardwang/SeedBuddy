@@ -268,6 +268,7 @@ export function EditableBoxLayer({
   const [gesture, setGesture] = useState<BoxGesture | null>(null);
   const shown = layers.has("boxes");
   const editable = shown && !panning;
+  if (!editable && gesture) setGesture(null);
 
   const placement = (start: Point, end: Point) => {
     const dx = end.x - start.x,
@@ -340,6 +341,10 @@ export function EditableBoxLayer({
       return;
     }
     if (gesture.pointerId !== event.pointerId) return;
+    if (!editable) {
+      setGesture(null);
+      return;
+    }
     const point = viewport.toImagePoint(event);
     if (gesture.kind === "create") {
       setGesture({ ...gesture, box: placement(gesture.start, point) });
@@ -365,9 +370,10 @@ export function EditableBoxLayer({
     }
     if (gesture.pointerId !== event.pointerId) return;
     setGesture(null);
+    if (!editable) return;
     if (gesture.kind === "create") {
       const box = placement(gesture.start, viewport.toImagePoint(event));
-      if (box && editable) {
+      if (box) {
         const instance = instanceFromBox(activeClass, box);
         onInstancesChange([...instances, instance]);
         onSelect(instance.id);
@@ -394,6 +400,10 @@ export function EditableBoxLayer({
     else if (gesture.pointerId === event.pointerId) setGesture(null);
   };
 
+  const onLostPointerCapture = (event: React.PointerEvent) => {
+    if (gesture && gesture.pointerId === event.pointerId) setGesture(null);
+  };
+
   const cursor = pan.dragging ? "grabbing" : editable ? "crosshair" : "grab";
 
   return (
@@ -404,6 +414,7 @@ export function EditableBoxLayer({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onLostPointerCapture}
     >
       <rect width={image.width} height={image.height} fill="transparent" />
       {gesture?.kind === "create" && gesture.box && (

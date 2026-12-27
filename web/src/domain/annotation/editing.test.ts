@@ -228,6 +228,16 @@ describe("a stored result", () => {
     );
     expect(projectEditing(again, caughtUp).conflicted).toBe(false);
   });
+
+  test("is cleared on discard even when the served reading has not changed", () => {
+    expect(
+      projectEditing(run(stored, { type: "discard" }), first),
+    ).toMatchObject({
+      instances: first.instances,
+      expectedRevisionId: "r1",
+      dirty: false,
+    });
+  });
 });
 
 describe("a pending scan", () => {

@@ -32,6 +32,44 @@ test("every module speaks every locale with the same keys", async () => {
   }
 });
 
+test("every module formats the same inputs with : number across locales", async () => {
+  const numberInputs = (entry: unknown): string[] => {
+    if (!Array.isArray(entry)) return [];
+    const inputs = new Set<string>();
+    for (const variant of entry) {
+      if (!variant || typeof variant !== "object") continue;
+      const declarations = (variant as { declarations?: unknown }).declarations;
+      if (!Array.isArray(declarations)) continue;
+      for (const declaration of declarations) {
+        if (typeof declaration !== "string") continue;
+        const match = /^local\s+\w+\s*=\s*(\w+)\s*:\s*number$/.exec(
+          declaration.trim(),
+        );
+        if (match?.[1]) inputs.add(match[1]);
+      }
+    }
+    return [...inputs].sort();
+  };
+
+  for (const module of modules) {
+    const [base, ...others] = await Promise.all(
+      LOCALES.map((locale): Promise<Record<string, unknown>> =>
+        Bun.file(`${MESSAGES_DIR}/${module}/${locale}.json`).json(),
+      ),
+    );
+    for (const [key, value] of Object.entries(base ?? {})) {
+      if (key === "$schema") continue;
+      const expected = numberInputs(value);
+      for (const [index, bundle] of others.entries()) {
+        expect(
+          numberInputs(bundle?.[key]),
+          `${module}.${key} (${LOCALES[index + 1]})`,
+        ).toEqual(expected);
+      }
+    }
+  }
+});
+
 test("every message key is unique and called from a source file", async () => {
   const called = new Set(
     [...sources.values()].flatMap((source) =>

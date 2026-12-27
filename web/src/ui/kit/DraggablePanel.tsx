@@ -3,13 +3,13 @@ import {
   type ReactNode,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 
 import { m } from "../../paraglide/messages";
+import { useIsomorphicLayoutEffect } from "../hooks/useIsomorphicLayoutEffect";
 import { cn } from "./cn";
 import {
   createPanelController,
@@ -19,9 +19,6 @@ import {
 type DraggablePanelPlacement = "left" | "right";
 
 const PAN_THRESHOLD = 3;
-
-const useIsomorphicLayoutEffect =
-  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const useStore = <T,>(
   subscribe: (listener: () => void) => () => void,

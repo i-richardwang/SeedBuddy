@@ -8,7 +8,7 @@ import {
   Undo2,
 } from "lucide-react";
 
-import { classColor, type Tally } from "../../domain/models/classes";
+import { classColor } from "../../domain/models/classes";
 import { m } from "../../paraglide/messages";
 import { ActionIcon } from "../../ui/kit/ActionIcon";
 import { ColorSwatch } from "../../ui/kit/ColorSwatch";
@@ -33,7 +33,6 @@ export function EditTools({
 }: {
   modelId: string;
   classes: string[];
-  tally?: Tally;
   boxClass: string;
   onClassChange: (name: string) => void;
   history: { canUndo: boolean; canRedo: boolean };

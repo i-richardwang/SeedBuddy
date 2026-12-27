@@ -3,7 +3,9 @@ export function classShortcut(
   name: string,
 ): string | null {
   const index = classes.indexOf(name);
-  return classes.length > 1 && index < 9 ? String(index + 1) : null;
+  return classes.length > 1 && index >= 0 && index < 9
+    ? String(index + 1)
+    : null;
 }
 
 export function classForShortcut(
